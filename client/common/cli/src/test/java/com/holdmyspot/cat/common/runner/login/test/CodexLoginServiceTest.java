@@ -98,10 +98,7 @@ public final class CodexLoginServiceTest
 	 */
 	private static Path shortFolder(TemporaryDirectories cleanup) throws IOException
 	{
-		Path base = Path.of(System.getProperty("java.io.tmpdir"));
-		if (!Platform.current().isWindows())
-			base = Path.of("/tmp");
-		return cleanup.add(Files.createTempDirectory(base, "login-short-"));
+		return cleanup.add(LoginFixtures.shortFolder("login-short-"));
 	}
 
 	/**
@@ -304,7 +301,7 @@ public final class CodexLoginServiceTest
 			throw new SkipException("A stopped process on Windows runs no shutdown hooks");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path server = cleanup.add(Files.createTempDirectory("login-server-"));
+			Path server = cleanup.add(LoginFixtures.shortFolder("login-server-"));
 			try (Process process = UnclosedLoginServiceProcess.launch(server, argument))
 			{
 				Path folder = Path.of(new BufferedReader(new InputStreamReader(process.getInputStream(), UTF_8)).

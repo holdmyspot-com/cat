@@ -45,6 +45,23 @@ final class LoginFixtures
 	}
 
 	/**
+	 * Creates a folder whose path is short enough to hold a login service's folder and socket, in the place that a
+	 * short folder exists on the platform: {@code /tmp} off Windows, where the temporary folder of a macOS session is
+	 * longer than the 71 bytes that a service's folder may have, and the temporary folder on Windows.
+	 *
+	 * @param prefix the start of the folder's name
+	 * @return the folder, which the caller deletes
+	 * @throws IOException if it cannot be created
+	 */
+	static Path shortFolder(String prefix) throws IOException
+	{
+		Path base = Path.of(System.getProperty("java.io.tmpdir"));
+		if (!Platform.current().isWindows())
+			base = Path.of("/tmp");
+		return Files.createTempDirectory(base, prefix);
+	}
+
+	/**
 	 * Returns an access token in the form of a JSON web token, whose claims name the fixture's account.
 	 *
 	 * @param name   a word that makes the token unique

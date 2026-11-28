@@ -108,7 +108,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path parent = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path parent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path folder = leftBehind(parent, "login-11745206072389165831", MINUTES_AGO);
 
 			LoginFolderSweep.Result result = sweepOne(parent);
@@ -131,7 +131,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path server = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path server = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			try (Process process = UnclosedLoginServiceProcess.launch(server, "wait"))
 			{
 				Path folder = Path.of(new BufferedReader(new InputStreamReader(process.getInputStream(), UTF_8)).
@@ -168,7 +168,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path server = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path server = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			try (Process process = UnclosedLoginServiceProcess.launch(server, "wait"))
 			{
 				Path folder = Path.of(new BufferedReader(new InputStreamReader(process.getInputStream(), UTF_8)).
@@ -198,7 +198,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path parent = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path parent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path unlocked = leftBehind(parent, "login-1", Duration.ZERO);
 			Path withoutFile = Files.createDirectory(parent.resolve("login-2"));
 
@@ -225,7 +225,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path parent = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path parent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path absent = oldFolder(parent, "login-1");
 			Path refusing = oldFolder(parent, "login-2");
 			Path accepting = oldFolder(parent, "login-3");
@@ -290,8 +290,8 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path parent = cleanup.add(Files.createTempDirectory("login-sweep-"));
-			Path targetParent = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path parent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
+			Path targetParent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path target = leftBehind(targetParent, "login-9", MINUTES_AGO);
 			Path link = Files.createSymbolicLink(parent.resolve("login-1"), target);
 			Path file = Files.writeString(parent.resolve("login-2"), "not a folder");
@@ -319,7 +319,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path parent = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path parent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path folder = leftBehind(parent, "login-1", LONG_AGO);
 			UserPrincipal other;
 			try
@@ -352,7 +352,7 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path parent = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path parent = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path foreign = leftBehind(parent, "login-1", LONG_AGO);
 			Files.writeString(foreign.resolve("notes"), "not CAT's");
 			Path locked = leftBehind(parent, "login-2", LONG_AGO);
@@ -387,8 +387,8 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path server = cleanup.add(Files.createTempDirectory("login-sweep-"));
-			Path temporary = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path server = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
+			Path temporary = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path deadInServer = leftBehind(server, "login-1", MINUTES_AGO);
 			Path deadInTemporary = leftBehind(temporary, "login-2", MINUTES_AGO);
 			try (CodexLoginService first = start(server, temporary))
@@ -421,11 +421,11 @@ public final class LoginFolderSweepTest
 		// Requirement: R-I15
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path server = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path server = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			Path unrelated = Path.of(System.getProperty("java.io.tmpdir"));
 			Path unrelatedFolder = leftBehind(unrelated, "login-" + System.nanoTime(), LONG_AGO);
 			cleanup.add(unrelatedFolder);
-			Path temporary = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path temporary = cleanup.add(LoginFixtures.shortFolder("login-sweep-"));
 			try (CodexLoginService service = start(server, temporary))
 			{
 				requireThat(Files.exists(unrelatedFolder), "unrelatedFolderExists").isTrue();
