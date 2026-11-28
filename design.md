@@ -1687,9 +1687,10 @@ only process that reaches the operations in place. The server, the runner and th
 operations.
 
 A command that has to send a request when no server serves the session refuses with status 2 before it changes
-anything, and names the command that starts a server in the background, as a session launch does. This replaces the
-check that the optimizer's process can write `.git/worktrees`, which no session needs to pass any more. A command whose
-worktree links are intact and that removes nothing sends no request and needs no server for the worktree. A command
+anything, and names the command that starts a server in the background, as a session launch does; when the file that
+names the installed plugin cannot be read, the refusal is the same status and names that file and why it cannot be
+read. This replaces the check that the optimizer's process can write `.git/worktrees`, which no session needs to pass
+any more. A command whose worktree links are intact and that removes nothing sends no request and needs no server for the worktree. A command
 that can end by removing the campaign checks for the server before its first change, so that a delivery never writes the
 base and then cannot remove the campaign; if the server ends after that check, the removal fails, and the next command
 completes it, as for any interrupted removal ([§4.1](#41-storage)).

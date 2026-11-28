@@ -211,7 +211,7 @@ public final class SessionRequestCli
 			Optional<Path> requests = RequestServer.servedRequests(tools);
 			if (requests.isEmpty())
 			{
-				errors.println(RequestServer.missingServer(plugin, installed.find()));
+				errors.println(RequestServer.missingServer(plugin, installed));
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
 			return execute(args, requests.get(), RequestArchive.NULL_DEVICE, RequestLimits.UNBOUNDED, clock, pause,

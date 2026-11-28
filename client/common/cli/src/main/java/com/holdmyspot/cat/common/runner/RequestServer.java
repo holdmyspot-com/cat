@@ -463,6 +463,34 @@ public final class RequestServer
 	}
 
 	/**
+	 * Returns why a client finds no request server, as {@link #missingServer(Path, List)} does once it has found the
+	 * installed copies. When the configuration that names the installed copies cannot be read, which happens when the
+	 * client's sandbox does not let it read that file, the reason names the file and why it is not readable instead.
+	 *
+	 * @param plugin    the folder of the plugin that holds the client
+	 * @param installed finds the folders of the installed plugin
+	 * @return the reason
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a folder cannot be resolved
+	 */
+	static String missingServer(Path plugin, InstalledCopies installed) throws IOException
+	{
+		List<Path> copies;
+		try
+		{
+			copies = installed.find();
+		}
+		catch (IOException e)
+		{
+			return "No request server serves this session, and the installed CAT plugin cannot be found because " +
+				HarnessRunnerOptions.describe(e) + ". Make that file readable to this session, or start the " +
+				"installed plugin's request server in the background once, as a command of its own, and launch " +
+				"again with the installed plugin's launcher.";
+		}
+		return missingServer(plugin, copies);
+	}
+
+	/**
 	 * Returns why a client finds no request server, naming the command that starts one. Only the installed plugin's
 	 * request server has the sandbox exception that lets it run outside the session's sandbox, so a client in any other
 	 * copy of CAT names the installed plugin's.
@@ -655,7 +683,7 @@ public final class RequestServer
 			Optional<Path> requests = servedRequests(tools);
 			if (requests.isEmpty())
 			{
-				errors.println(missingServer(plugin, installed.find()));
+				errors.println(missingServer(plugin, installed));
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
 			return SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, harness, args, input,

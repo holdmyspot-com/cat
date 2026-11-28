@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
@@ -13,10 +14,13 @@ import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.SessionRequestCli;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -164,6 +168,52 @@ public final class SessionRequestCliServedTest
 
 			requireThat(errors, "errors").contains("Install CAT").
 				doesNotContain(plugin.resolve("bin/request-server").toString());
+		}
+	}
+
+	/**
+	 * Verifies that when no request server serves a session and the configuration that names the installed plugin cannot
+	 * be read, a request outside a nested session and a launch are refused with status 2 and a message that names the
+	 * file and says that it is not readable, rather than failing with an exception.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesWhenInstalledPluginCannotBeFound() throws IOException
+	{
+		// Requirement: R-I15
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = project(jvm, cleanup);
+			Path plugin = Files.createDirectory(project.resolveSibling("plugin"));
+			Path prompt = Files.writeString(project.resolveSibling("prompt"), "prompt bytes");
+			Path configuration = project.resolveSibling("config.toml");
+			InstalledCopies unreadable = () ->
+			{
+				throw new AccessDeniedException(configuration.toString());
+			};
+
+			StringWriter requestErrors = new StringWriter();
+			int requestStatus = SessionRequestCli.executeServed(submission(project, prompt), plugin, unreadable,
+				scopes(project), new ManualClock(Instant.EPOCH), () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, new PrintWriter(new StringWriter(), true), new PrintWriter(requestErrors, true));
+			StringWriter launchErrors = new StringWriter();
+			int launchStatus = RequestServer.forward("harness-a", submission(project, prompt), plugin, unreadable,
+				scopes(project), new StringReader(""), () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, OutputStream.nullOutputStream(), new PrintWriter(launchErrors, true));
+
+			requireThat(requestStatus, "requestStatus").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(launchStatus, "launchStatus").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			for (String errors : List.of(requestErrors.toString(), launchErrors.toString()))
+			{
+				requireThat(errors, "errors").contains(configuration.toString()).contains("permission denied").
+					doesNotContain("\tat ");
+			}
 		}
 	}
 

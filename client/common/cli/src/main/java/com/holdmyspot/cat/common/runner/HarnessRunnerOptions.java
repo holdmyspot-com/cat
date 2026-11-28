@@ -534,7 +534,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param failure the failure
 	 * @return the description
 	 */
-	private static String describe(IOException failure)
+	static String describe(IOException failure)
 	{
 		if (failure instanceof FileSystemException fileSystem && fileSystem.getFile() != null &&
 			fileSystem.getReason() == null)
