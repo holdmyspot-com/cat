@@ -4320,7 +4320,7 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-177 | Orchestrator for the live checks, which run on a hosted Windows runner with no credential and need a judgment on each result; `optimize-xhigh` for the code that follows | Decides from live checks whether CAT starts Codex sessions on native Windows, and changes the refusal that stops them; an error lifts it for a sandbox that lets a session write, read or connect beyond its policy, or keeps users off sessions that the sandbox contains. The code that follows first lets CAT's request server on Windows find out how its session's Codex process was launched, which the live checks need: the installer writes a rule that runs the request server outside the sandbox, and the server reads the Codex process's command line from Windows itself (user rulings 2026-11-27, "Plan the live checks" and "do the reading outside the sandbox"). |
 | WI-178 | `optimize-xhigh` | Superseded by WI-179 (D192) before it started. As planned: Starts Codex sessions on native Windows and reads which Windows sandbox implementation Codex applies, so that a session under `mxc` is bounded by its policy and a session under any other implementation is treated as having no sandbox: its children are not narrowed by its policy and no `PATH` warning is given (user ruling 2026-11-27); an error treats a session that `mxc` confines as unsandboxed, which widens its children past it, or refuses sessions that the ruling lets start, or states a Windows sandbox's limits wrongly. |
 | WI-179 | `optimize-xhigh` | Gives every session that CAT starts its parent's type of sandbox on every platform, starts runner sessions of both harnesses on native Windows, counts every Codex Windows implementation as a sandbox, makes the prompt optimizer fail fast when its session has no sandbox or its sandbox failed to start, and recommends `mxc` without forcing it (user rulings 2026-11-27); an error gives a sandboxed parent's child no sandbox or an unsandboxed parent's child a sandbox, lets trials run without a sandbox, refuses a runner launch that the ruling allows, or states a sandbox's weaknesses wrongly. |
-| WI-180 | `optimize-xhigh` | Applies the rulings on Q34 to Q36 and gives a Codex child under `unelevated` no denied reads, so that it starts; records the cause of error 267 under `elevated` and the open choice of its fix (Q37); an error leaves such a child refused, drops a denial under another implementation or platform, or makes a read that CAT denies today readable. |
+| WI-180 | `optimize-xhigh` | Applies the rulings on Q34 to Q36 and gives a Codex child under `unelevated` no denied reads, so that it starts; records the cause of error 267 under `elevated` and applies the ruling on its fix (Q37 (b)): the nested session's `control` folder and sibling-only denials under `elevated`; an error leaves such a child refused, drops a denial under another implementation or platform, or makes a read that CAT denies today readable. |
 | WI-108 | `optimize-medium` | Changes how every CAT launcher starts its JVM; an error makes launchers fail outside a sandbox too, or lets two JVMs in separate PID namespaces write the same perf-data file. |
 | WI-107 | `optimize-medium` | Changes what every nested session may read and which host permissions a Claude session receives; an error lets trials and judges read the user's project again, denies a session its own run or evidence, or removes a grant that trials need. |
 | WI-15 | Orchestrator, sending ESC for E2 as in P1–P3, with the user as the fallback. `optimize-low` may run the other end-to-end scenarios and collect their receipts. | Accepting the feature is a judgment against §9. ESC needs an interactive host, as in P1–P3. |
@@ -6112,6 +6112,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I47 | On native Windows, when the Codex implementation in effect is not `mxc` or CAT cannot tell which it is, the install's message and the session-start hook's `systemMessage` recommend `mxc`, name `[windows] sandbox = "mxc"` and the Windows builds that run it (Windows 11 24H2 build 26100.9278 or later, 25H2 build 26200.9278 or later, never Windows Server), and continue; under `mxc` and off Windows they say nothing of it. One owner reads the implementation from the configuration that Codex applies, without probing the machine: the requirements' `require_mxc` gives `mxc`, otherwise the winning layer's `[windows] sandbox`; `features.prefer_mxc`, `[windows] allow_mxc` in a layer or the requirements, or `mxc` under `allowed_sandbox_implementations` give "cannot tell". CAT never writes `mxc` or `features.prefer_mxc`. | D192 (f) | WI-179 | U: `CodexSessionStartHookTest`, `InstallCommandTest`, the tests of the reading's owner |
 | R-I48 | `docs/security-model.md` recommends `mxc` and lists, for `elevated`, `unelevated`, `mxc` and no sandbox, the known weaknesses with CAT's evidence (P38, P39 and the hard-link creation answer) and links to primary references where they exist, each one opened and supporting the sentence that cites it; it names each untested item as untested, and says that Claude Code has no sandbox on native Windows. `docs/installation.md` links to it and says what each harness's user on native Windows gets. The shipped runner rule and the optimizer's first-use text say that only prompt optimization needs a sandbox and no longer send runner users to WSL2. | D192 (f) | WI-179 | R: review against P38's and P39's receipts and each link |
 | R-I49 | On native Windows, a Codex child whose Windows implementation in effect is `unelevated`, read from the parent's Windows selection under the machine-wide layers and requirements, gets no denied reads in any permission profile of its configuration, neither its policy's nor the runner's own for the session, and its policy reports none; a child under `elevated` or `mxc`, one whose implementation CAT cannot tell, and every child off Windows keep them. | D192 (g) | WI-180 | U: `CodexSessionSandboxTest`, `CodexRunnerTest`, `ChildPolicyTest`, `CodexWindowsSandboxTest` |
+| R-I50 | A nested session's folder, in both harnesses on every platform, holds `project`, `home`, `artifacts` and `control`, made before any file, and its `session.json` and `turn-checkpoint.json` are in `control`, never beside the project; a Codex child under `elevated` whose manager has a fixed slot is denied reads of each existing entry beside the chain from the slot root to its working folder, home and granted folders and not of the slot root, so no file that is denied today is readable, and any other child, under `elevated` with no fixed slot, `mxc`, `unelevated` (which has none), on Linux, on macOS and with Claude Code, keeps its denial of the slot root; a folder in the earlier shape is not resumed. | D193, D194 | WI-180 | U: `NestedSessionManagerTest`, `SessionSlotsTest`, `CodexRunnerTest`, `ClaudeRunnerTest` |
 | R-T1 | The testability contract T1–T7 holds. | §10 | WI-1 | U: `TestabilityAuditTest` (source scan of the optimizer and capacity code: no non-`final` static fields, no `Thread.sleep`, no reads of `HOME`, `user.home` or `System.getenv` outside `main` classes and harness production scopes, only `final` fields in test classes); review audit at each work item's exit |
 | R-T2 | Packages, ports and adapters follow §9: the harness-neutral core imports no harness package, and production sources import no test-support type. | §9 | WI-1 | U: `TestabilityAuditTest` (import scan) |
 
@@ -12857,7 +12858,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	WSL2 and say that prompt optimization needs a sandbox. (5) **Acceptance:** the clean full offline build on Linux, the
 	`windows-x64` Build job, and a scan of every changed file other than `design.md` and `plan.md` and of the client's
 	Java sources for design and plan IDs.
-- **Open dependency, not blocking: the cause of error 267.** Found 2026-11-28 (`design.md` D193); its fix is WI-180's open choice Q37. As recorded then: every command of a child under `elevated` failed with
+- **Open dependency, not blocking: the cause of error 267.** Found 2026-11-28 (`design.md` D193); its fix is WI-180's choice Q37, ruled option (b) (`design.md` D194). As recorded then: every command of a child under `elevated` failed with
 	`CreateProcessWithLogonW` error 267 on the hosted runner (P38). Its investigation is separate (brief and runs in the
 	session's `temp/err267/`; no result recorded yet). No step of WI-179 waits on it: the documents record it as an open
 	issue, and its result, when it comes, updates them and is judged then (a CAT defect gets its own work item; a Codex
@@ -12907,7 +12908,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	each link checked and each untested item named; no design or plan ID appears in code, shipped text or those documents.
 	Closes R-I42 to R-I48 and the revisions of R-I8, R-I11 and R-I16.
 
-### WI-180 — Rulings on Q34 to Q36, no denied reads under `unelevated`, and the cause of error 267 (user rulings, 2026-11-28)
+### WI-180 — Rulings on Q34 to Q37, no denied reads under `unelevated`, and the fix of error 267 (user rulings, 2026-11-28)
 
 - **Problem:** WI-179 left three choices open (Q34 to Q36) and the cause of error 267 under `elevated` unknown. The
 	user ruled on 2026-11-28: Q34 "Refuse it", Q35 "Drop the denied reads", Q36 "Keep it sandboxed" (`design.md` D192
@@ -12920,40 +12921,52 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Scope:** `client/codex/cli` (`CodexRunner`, `CodexSessionSandbox`), `client/codex/installer`
 	(`CodexWindowsSandbox`, the one reading of the implementation in effect), `client/common/cli` (`ChildPolicy`),
 	their tests, `docs/security-model.md`, this design and plan. Q34 and Q36 need no change: what held is what the user
-	chose. Not in scope until Q37 is decided: the fix of error 267.
+	chose. Q37 (b) adds the nested session's `control` folder: `NestedSessionManager` and every reader of
+	`session.json` and `turn-checkpoint.json` (`SessionSlots`, `ResultsCopy`, `NestedSessionReceipt`,
+	`RetainedTrialPrefix`, `LeftoverNestedSessions`, `Cleanup`) in `client/common/cli`, with their tests and the tests of
+	both harnesses that name those paths, and `CodexRunner` for the sibling-only denials.
 - **Change:** (1) Q35: the runner decides once per launch whether Codex runs the child under `unelevated`, from the
 	child's Windows selection read with `CodexWindowsSandbox`'s rules under the machine-wide layers and requirements;
 	if it does, the child's policy has no read denials and its session profile gets none of the runner's own, so no
 	profile of its configuration denies a read. Where CAT cannot tell the implementation, the denied reads stay. (2)
-	Error 267: waits for Q37.
+	Error 267, Q37 (b) (`design.md` D194): the nested session's folder gets a `control` folder, made with `project`,
+	`home` and `artifacts` before any file, that holds `session.json` and `turn-checkpoint.json`; the runner of a child
+	under `elevated`, whose manager has a fixed slot, denies the entries beside the chain from the slot root to the
+	working folder, home and granted folders instead of the slot root. Every other type keeps its denials and takes the
+	shape.
 - **Order:** (1) **Tests first**, Java, CAT's real classes with the platform injected, each seen to fail on the current
 	tree: `CodexSessionSandboxTest` (a Windows child under `unelevated` from its selection, from the machine-wide
 	configuration, and not when the managed configuration or `require_mxc` selects another, when CAT cannot tell, or off
 	Windows), `CodexWindowsSandboxTest` (the implementation in effect), `ChildPolicyTest` (a policy without read
 	denials), `CodexRunnerTest` (a Windows child under `unelevated` has no `deny` entry in any profile; under `elevated`
-	it keeps them). (2) **Code** until they pass; each changed module builds with `-am` on Linux. (3) **Windows CI**:
+	it keeps them). For Q37: `NestedSessionManagerTest` (the folder has `control` with the manifest and the checkpoint, and
+	no `session.json` or `turn-checkpoint.json` beside the project, for a slot run and a generated ID), a test per
+	reader of the paths, `CodexRunnerTest` (under `elevated` with a fixed slot the profile denies the entries beside the
+	chain and not the slot root, and the denied list names `control`; with no fixed slot, under `mxc`, on Linux, on macOS
+	and with Claude Code it denies the root as before; an old-shape folder is no resumable session), and
+	`ClaudeRunnerTest` (the shape and the denial of the root). (2) **Code** until they pass; each changed module builds with `-am` on Linux. (3) **Windows CI**:
 	the Build workflow's `windows-x64` job on a throwaway branch, deleted afterwards. (4) **Documents:**
 	`docs/security-model.md` says what a child under `unelevated` can read and gives error 267's cause. (5)
 	**Acceptance:** the full build with the cache on (the uncached clean build is the integrator's) and the scan for
 	design and plan IDs.
-- **Choices**, open:
-	- **Q37: the fix of error 267 under `elevated`.** Holds: the runner denies the results folder, as on every platform,
-		and every command of a child whose parent's grant covers its slot fails with error 267. Alternatives: (a) under
-		`elevated` only, deny the entries beside the chain from the results folder down to the child's working folder,
-		home and granted folders (case `p3`, which started): a file that CAT creates or replaces later directly in the
-		results folder, the harness folder or the nested session's folder, such as `turn-checkpoint.json` and
-		`session.json` at each turn, becomes readable to the child's commands, which is weaker than today; (b) as (a),
-		and move every file that the nested-session manager and the runners write later in those folders into a
-		subfolder that exists before the profile is written, so that the sibling denials cover them: a change of the
-		nested session's layout in both harnesses, with a migration of the existing sessions; (c) put the child's
-		project and home outside the denied folder under `elevated` (case `p4`, which started): a second layout, whose
-		new parent folders then hold other sessions' workspaces that the same question reaches; (d) keep what holds and
-		document it, with `mxc` recommended.
-- **Prerequisites:** the user's ruling on Q37 for the error-267 part; none for the rest.
+- **Choices**, ruled 2026-11-28:
+	- **Q37: the fix of error 267 under `elevated`.** Ruled, option (b): "Under elevated, deny only the siblings along
+		the chain, and move the files CAT writes later (such as turn-checkpoint.json and session.json) into a subfolder
+		that exists, and is denied, before the profile is written." The user extended it: "For the sandbox directory
+		change, apply this to the other sandbox types across all platforms if it makes sense to do so." Decided per type
+		(`design.md` D194): `elevated` adopts the shape and the sibling-only denials; `mxc`, Linux (bubblewrap),
+		macOS (Seatbelt) and Claude Code on Linux and macOS adopt the shape and keep their whole-root denials, which
+		cover entries created later, so sibling-only denials would lose nothing they cover and add a list; `unelevated`
+		adopts the shape and has no denials (Q35); Claude Code on native Windows has no sandbox. Rejected: (a) the
+		siblings alone, which leaves the files that CAT writes later readable; (c) a second layout outside the denied
+		folder; (d) keeping the failure. The data migration: nested sessions are per-run state of the project's session
+		folders, outside the plugin data that an install migrates, so none is registered; an old-shape folder has no
+		manifest, so it is not resumable.
+- **Prerequisites:** none; Q37 is ruled.
 - **Tier and dependencies:** `optimize-xhigh`. Needs WI-179.
 - **Exit:** the tests pass and failed before; the full build passes; the `windows-x64` Build job passes;
-	`docs/security-model.md` says what D192 (g) and D193 say; no design or plan ID appears in code or that document.
-	Closes R-I49.
+	`docs/security-model.md` says what D192 (g), D193 and D194 say; no design or plan ID appears in code or that document.
+	Closes R-I49 and R-I50.
 
 ## 6. Dependency order
 
@@ -13129,7 +13142,7 @@ blocks only the part of a work item that it names.
 | WI-177 | WI-168, WI-176. Its checks run on a hosted Windows runner with no credential. |
 | WI-178 | Superseded by WI-179; nothing to run. |
 | WI-179 | WI-177 (D189 and D190 integrated), WI-176. The investigation of error 267 blocks none of its steps. |
-| WI-180 | WI-179. Its fix of error 267 also needs the user's ruling on Q37. |
+| WI-180 | WI-179. |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
