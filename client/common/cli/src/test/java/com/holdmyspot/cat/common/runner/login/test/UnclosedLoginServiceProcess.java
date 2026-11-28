@@ -13,12 +13,14 @@ import java.util.concurrent.CountDownLatch;
 
 /**
  * Plays, in a separate JVM for {@link CodexLoginServiceTest}, a request server whose process ends without closing its
- * login service: it starts the service, prints the service's folder, and then either exits or waits to be stopped.
+ * login service: it starts the service, prints the service's folder, and then either exits once its standard input
+ * closes or waits to be stopped.
  */
 public final class UnclosedLoginServiceProcess
 {
 	/**
-	 * The argument that makes the process exit by itself once it has printed the folder.
+	 * The argument that makes the process exit by itself once it has printed the folder and its standard input has
+	 * closed. Waiting for the close lets the caller examine the folder before the process's shutdown hook removes it.
 	 */
 	public static final String EXIT = "exit";
 
@@ -33,7 +35,8 @@ public final class UnclosedLoginServiceProcess
 	 * Starts the process in a separate JVM.
 	 *
 	 * @param server the absolute server folder
-	 * @param ending {@value #EXIT} if the process ends by itself, otherwise {@code wait}
+	 * @param ending {@value #EXIT} if the process ends by itself once the caller closes its standard input, otherwise
+	 *               {@code wait}
 	 * @return the process, whose first output line is the service's folder
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the process cannot start
@@ -53,8 +56,9 @@ public final class UnclosedLoginServiceProcess
 	/**
 	 * Starts a login service below a folder, prints the service's folder, and never closes the service.
 	 *
-	 * @param args the absolute server folder and {@code exit} if the process ends by itself, otherwise {@code wait}
-	 * @throws IOException          if the service cannot start
+	 * @param args the absolute server folder and {@code exit} if the process ends by itself once its standard input
+	 *             closes, otherwise {@code wait}
+	 * @throws IOException          if the service cannot start or the standard input cannot be read
 	 * @throws InterruptedException if the process is interrupted while it waits to be stopped
 	 */
 	@SuppressWarnings("PMD.CloseResource")
@@ -65,7 +69,13 @@ public final class UnclosedLoginServiceProcess
 		System.out.println(service.folder());
 		System.out.flush();
 		if (args[1].equals(EXIT))
+		{
+			// Read until the caller closes the input
+			while (System.in.read() != -1)
+			{
+			}
 			System.exit(0);
+		}
 		new CountDownLatch(1).await();
 	}
 }

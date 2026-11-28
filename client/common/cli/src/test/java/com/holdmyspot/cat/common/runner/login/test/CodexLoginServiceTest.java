@@ -309,6 +309,11 @@ public final class CodexLoginServiceTest
 				requireThat(folder, "folder").isDirectory();
 				if (stop)
 					process.destroy();
+				else
+				{
+					// Lets an exiting process proceed now that the folder has been seen
+					process.getOutputStream().close();
+				}
 				process.waitFor();
 				requireThat(Files.exists(folder), "folderExists").isFalse();
 			}
