@@ -44,6 +44,59 @@ public final class TestJvmScopeTest
 	}
 
 	/**
+	 * A build that leaves a Maven expression in the temporary directory is refused, because a directory made from it
+	 * would be created below the directory that the test JVM runs in.
+	 */
+	@Test
+	public void refusesUnresolvedExpression()
+	{
+		String value = "${project.rootDirectory}/../.cat/sessions/ff46b68a-55dd-4224-89aa-065d419b8827/temp";
+		try
+		{
+			TestJvmScope.buildTemporaryDirectory(value);
+			throw new AssertionError("The unresolved value was accepted: " + value);
+		}
+		catch (IllegalStateException e)
+		{
+			requireThat(e.getMessage(), "message").contains(value);
+		}
+	}
+
+	/**
+	 * A build whose temporary directory is relative is refused, because it would name a different directory in each
+	 * module whose tests run.
+	 */
+	@Test(expectedExceptions = IllegalStateException.class)
+	public void refusesRelativeDirectory()
+	{
+		TestJvmScope.buildTemporaryDirectory("../.cat/sessions/temp");
+	}
+
+	/**
+	 * A build that sets no temporary directory is refused.
+	 */
+	@Test(expectedExceptions = IllegalStateException.class)
+	public void refusesMissingProperty()
+	{
+		TestJvmScope.buildTemporaryDirectory(null);
+	}
+
+	/**
+	 * An absolute directory is used as it is.
+	 *
+	 * @throws IOException if the scope cannot be created
+	 */
+	@Test
+	public void acceptsAbsoluteDirectory() throws IOException
+	{
+		try (TestJvmScope build = new TestJvmScope())
+		{
+			Path directory = build.temporaryDirectory();
+			requireThat(TestJvmScope.buildTemporaryDirectory(directory.toString()), "directory").isEqualTo(directory);
+		}
+	}
+
+	/**
 	 * Verifies closed scopes refuse temporary-directory access.
 	 */
 	@Test(expectedExceptions = IllegalStateException.class)
