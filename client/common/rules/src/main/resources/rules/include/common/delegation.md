@@ -51,6 +51,11 @@
 - Choose the split and the agent for every piece of delegated work, including work added to a delegate that is running
 	or has returned, from what its contract still leaves open, so that neither the importance of a subject nor a
 	delegate's earlier choice selects the agent.
+<!-- A project review found that a fix's design-level approach should be settled with the user before the fix's
+     implementation is delegated, and not left open for the delegate. -->
+- Put a fix's open design-level approach, what it does and how it decides, to the user in a few lines before the fix is
+	delegated, so that a delegate implements an approach the user has settled and no fix whose approach is open is
+	delegated.
 <!-- A parent spent most of a long assignment on readiness reviews, inventories, and approval stops between small
      already authorized steps, while the connected deliverable that its acceptance required stayed unbuilt. -->
 - Let a delegate carry an authorized assignment through implementation, focused verification, and routine repairs to
@@ -120,6 +125,15 @@ when those edits are too small to outweigh a subagent's fixed cost, whoever sett
 task to the least costly available agent whose result a build, a test or a check of its diff can accept, and keep with
 the higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's implementer
 agents runs a delegated task, lazy load `delegation/implementer-agents.md`.
+
+Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
+decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a
+product-policy or material architecture/design choice remains open. Put the approach to the user first, in a few lines:
+the approach you propose, each alternative whose consequences differ, and your recommendation, and delegate the fix
+after the user answers. Continue independent work meanwhile. Settle a choice that the contract already determines, and
+an internal design with no material consequences, yourself, as the paragraph above directs, without asking the user.
+When another agent delegated the work to you, report the open approach to that agent instead of asking the user or
+choosing.
 
 Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
 task needs, naming the missing tool when you do. Send online research to the CAT agents whose names start with
