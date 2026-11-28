@@ -128,6 +128,7 @@ public final class CodexLoginService implements AutoCloseable
 	private final Map<CodexLoginPlan.Command, CachedToken> tokens = new ConcurrentHashMap<>();
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 	private final Thread acceptor;
+	private final Thread shutdownHook;
 	private final ReentrantLock forwarderLock = new ReentrantLock();
 	private CodexHeaderForwarder forwarder;
 	private volatile boolean closed;
@@ -188,6 +189,8 @@ public final class CodexLoginService implements AutoCloseable
 		this.clock = clock;
 		this.key = newSecret();
 		this.acceptor = Thread.ofVirtual().name("codex-login-service").unstarted(this::accept);
+		// A process that ends without unwinding its stack, such as one that a signal stops, never closes the service
+		this.shutdownHook = new Thread(this::removeFolder, "codex-login-service-cleanup");
 	}
 
 	/**
@@ -266,6 +269,7 @@ public final class CodexLoginService implements AutoCloseable
 		CodexLoginService service = new CodexLoginService(folder, channel, topLevel, source, platform, environment,
 			clock);
 		service.acceptor.start();
+		Runtime.getRuntime().addShutdownHook(service.shutdownHook);
 		return service;
 	}
 
@@ -742,22 +746,52 @@ public final class CodexLoginService implements AutoCloseable
 	public void close() throws IOException
 	{
 		closed = true;
-		sessions.clear();
-		tokens.clear();
-		channel.close();
-		executor.shutdownNow();
-		forwarderLock.lock();
 		try
 		{
-			if (forwarder != null)
-				forwarder.close();
+			sessions.clear();
+			tokens.clear();
+			channel.close();
+			executor.shutdownNow();
+			forwarderLock.lock();
+			try
+			{
+				if (forwarder != null)
+					forwarder.close();
+			}
+			finally
+			{
+				forwarderLock.unlock();
+			}
 		}
 		finally
 		{
-			forwarderLock.unlock();
+			try
+			{
+				Runtime.getRuntime().removeShutdownHook(shutdownHook);
+			}
+			catch (IllegalStateException _)
+			{
+				// The process is already shutting down, and the hook is removing the folder
+			}
+			Files.deleteIfExists(socket);
+			Files.deleteIfExists(folder);
 		}
-		Files.deleteIfExists(socket);
-		Files.deleteIfExists(folder);
+	}
+
+	/**
+	 * Removes the socket and its folder, ignoring a failure because the process is ending.
+	 */
+	private void removeFolder()
+	{
+		try
+		{
+			Files.deleteIfExists(socket);
+			Files.deleteIfExists(folder);
+		}
+		catch (IOException _)
+		{
+			// Nothing more can be done as the process ends
+		}
 	}
 
 	@Override

@@ -4245,7 +4245,9 @@ request server serves it the current value:
 	more than 71 bytes, which leaves no room for the folder's longest name, the socket's name and their separators, the
 	folder is created in the temporary folder and then, off Windows, in `/tmp`, whichever first has room; when none has,
 	the server refuses to start, with a message that names each folder that it tried, the bytes of its path and the
-	100-byte limit. The socket's address travels from the server to its runner and from each runner to
+	100-byte limit. The server removes the socket and its folder when it ends, whether it ends by finishing, by exit or
+	by a signal that the process can handle; a process that is killed outright cannot. The socket's address travels from
+	the server to its runner and from each runner to
 	its child runner, as the source home does and never through a requesting session, so a session that a nested session
 	requests asks the same server. The command presents the per-session credential that the runner wrote into the
 	session's key file, which the server checks, and receives the bearer token and nothing else; no log, evidence or error

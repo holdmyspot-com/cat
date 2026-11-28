@@ -15,7 +15,9 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -30,6 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -245,6 +248,60 @@ public final class CodexLoginServiceTest
 				requireThat(LoginFixtures.ownerOnly(service.folder()), "ownerOnly").isTrue();
 				CodexLoginClient.Opened opened = open(service, source.stored(CodexLoginPlan.Store.FILE));
 				requireThat(CodexLoginClient.token(service.socket(), opened.credential()), "token").isEqualTo(key);
+			}
+		}
+	}
+
+	/**
+	 * Returns how a server's process ends without closing its login service.
+	 *
+	 * @return the ways, each as an argument of the fixture process and whether the test stops the process
+	 */
+	@DataProvider(name = "unclosedEnds")
+	public Object[][] unclosedEnds()
+	{
+		return new Object[][]
+			{
+				{"exit", false},
+				{"wait", true}
+			};
+	}
+
+	/**
+	 * Verifies that a server's process that ends without closing its login service, because the process exits or is
+	 * stopped by a signal, leaves neither the service's socket nor its folder behind.
+	 *
+	 * @param argument whether the process exits by itself, or waits
+	 * @param stop     whether the test stops the process
+	 * @throws IOException          if the fixture cannot be created or the process cannot start
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "unclosedEnds", timeOut = 120_000)
+	public void removesFolderWhenProcessEndsUnclosed(String argument, boolean stop)
+		throws IOException, InterruptedException
+	{
+		// Requirement: R-I15
+		if (Platform.current().isWindows() && stop)
+			throw new SkipException("A stopped process on Windows runs no shutdown hooks");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path server = cleanup.add(Files.createTempDirectory("login-server-"));
+			String executable = "java";
+			if (Platform.current().isWindows())
+				executable = "java.exe";
+			Path java = Path.of(System.getProperty("java.home"), "bin", executable);
+			String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
+			try (Process process = new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem", "-cp", classes,
+				UnclosedLoginServiceProcess.class.getName(), server.toString(), argument).
+				redirectError(ProcessBuilder.Redirect.INHERIT).start())
+			{
+				Path folder = Path.of(new BufferedReader(new InputStreamReader(process.getInputStream(), UTF_8)).
+					readLine());
+				requireThat(folder, "folder").isDirectory();
+				if (stop)
+					process.destroy();
+				process.waitFor();
+				requireThat(Files.exists(folder), "folderExists").isFalse();
 			}
 		}
 	}
