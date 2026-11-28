@@ -200,11 +200,12 @@ When writing a shell command that may need approval or a sandbox exception, or t
 judge before it runs, such as Claude Code's auto mode classifier or Codex's automatic approval reviewer, lazy load
 `../include/common/auto-approval.md`.
 
-When a recommendation, procedure, or workflow relies on an input, authority, handoff, or deferred action; before
-running a search across a directory tree, or a command that prints files or records whose size you have not
-established, such as generated, minified, or dependency data; when claiming that a tool, skill, subagent, command, test,
-or investigation has run or is unavailable outside the reader-facing status-update route above; and before drafting an
-answer to a user question whose relevant research, authoritative source, or supported probe remains inconclusive, lazy
-load `../include/common/check-assumptions.md`. Lazy load it also before directly operating on a named artifact whose
-exact target the task, a route or an inventory does not establish, and before accepting a stated cause or an actor's
-claim about its own limits, actions or status.
+When a recommendation, procedure, or workflow relies on an input, authority, handoff, or deferred action; before running
+a search across a directory tree, or a command that prints files or records whose size you have not established, such as
+generated, minified, or dependency data; when claiming that a tool, skill, subagent, command, test, or investigation has
+run or is unavailable outside the reader-facing status-update route above; before stating to the user as fact that a
+file exists or that an account, plan or product feature is available; and before drafting an answer to a user question
+whose relevant research, authoritative source, or supported probe remains inconclusive, lazy load
+`../include/common/check-assumptions.md`. Lazy load it also before directly operating on a named artifact whose exact
+target the task, a route or an inventory does not establish, and before accepting a stated cause or an actor's claim
+about its own limits, actions or status.

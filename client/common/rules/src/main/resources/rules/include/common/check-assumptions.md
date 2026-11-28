@@ -20,6 +20,11 @@
 	authorized action or observation that can establish it; classify matching evidence while retaining unresolved
 	conditions as unknown; and take only the transition or recovery that the evidence permits.
 - Let a user distinguish an established answer from an answer that remains unknown after the available research.
+<!-- A project review found that facts stated to the user, such as that a file exists or that a plan feature is available,
+     must be verified before they are stated. -->
+- Ensure a fact that an agent states to the user as established, such as that a file exists or that an account, plan or
+	product feature is available, was observed or taken from its authoritative source before it was stated, and is
+	otherwise labelled unverified.
 
 ## Guidance
 
@@ -47,6 +52,12 @@ Keep unsupported conditions unknown. Obtain the smallest safe, authorized observ
 possibilities, reconciling possible side effects before repeating work. When no such observation is available, retain
 the unresolved condition and continue any independent authorized work. Apply the owning workflow's transition rule
 only after its required evidence is established.
+
+Before you state to the user as fact that a file exists, or that a feature of an account, plan, subscription or product
+is available, observe it with the smallest check that can show it: list or open the file at its path, or read the
+provider's documentation or query the account or tool for the feature. Give the result with its source. When no such
+check is available or it is inconclusive, say that you have not verified the fact; do not state it from memory, from a
+similar name, from another account's or version's behavior, or from a message that only claims it.
 
 Before accepting a stated cause, or an actor's claim about its own limits, actions, or status, check it against the
 records of the same events. First establish what each record describes: a process's exit status, for example, reports
