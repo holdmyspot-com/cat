@@ -56,6 +56,10 @@
 - Put a fix's open design-level approach, what it does and how it decides, to the user in a few lines before the fix is
 	delegated, so that a delegate implements an approach the user has settled and no fix whose approach is open is
 	delegated.
+<!-- A project review found that agents editing the same numbered records in parallel need distinct IDs reserved in each
+     brief. -->
+- Give each concurrent delegate that adds records to one numbered series, such as decision, requirement, work-item or
+	question IDs, its own reserved IDs, so that their records neither collide nor need renumbering at integration.
 <!-- A parent spent most of a long assignment on readiness reviews, inventories, and approval stops between small
      already authorized steps, while the connected deliverable that its acceptance required stayed unbuilt. -->
 - Let a delegate carry an authorized assignment through implementation, focused verification, and routine repairs to
@@ -273,6 +277,12 @@ sets and verification dependencies; file-disjoint tasks are not independent when
 the other's changing output. If the actor responsible for workspace integration cannot create and later integrate
 isolated results, use one exclusive writer in the shared worktree instead of improvising temporary indexes, worktrees,
 commits, or merge commands in prompt prose.
+
+Treat the records of one numbered series, such as decision, requirement, work-item or question IDs, as a shared write set
+even when the delegates edit different files. Before launching two or more concurrent delegates that may add such
+records, reserve distinct IDs for each, as a list or range in its brief, and record the reservation where the parent
+integrates. A delegate uses only its reserved IDs, never the next free number that it finds, and reports when its
+reservation runs out instead of taking another.
 
 Use a readiness review only for upcoming clusters whose contracts still contain a genuine gap: a behavior, interface,
 responsible component, or verification that the plan has not decided. Never place one in front of a cluster whose
