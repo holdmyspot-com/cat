@@ -31,6 +31,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -98,11 +102,12 @@ public final class CheckProgramRequestTest
 	 * Verifies that a path that the request names as held out stays hidden from the program even when the session's
 	 * policy lets the session read it, and that the same program reads the path when the request names none.
 	 *
-	 * @throws IOException          if a file cannot be written or the program cannot run
-	 * @throws InterruptedException if the run is interrupted
+	 * @throws IOException          if a file cannot be written
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException   if a program cannot run
 	 */
 	@Test(timeOut = 120_000)
-	public void nestedRunnerHidesHeldOutPaths() throws IOException, InterruptedException
+	public void nestedRunnerHidesHeldOutPaths() throws IOException, InterruptedException, ExecutionException
 	{
 		// Requirement: R-L21
 		CheckProgramFixtures.requireBubblewrap();
@@ -118,10 +123,21 @@ public final class CheckProgramRequestTest
 			{
 				CheckProgramClient client = client(parent.requests());
 
-				CheckProgram.Result visible = CheckProgramFixtures.runDeniedRead(client, json,
-					Files.createDirectory(root.resolve("visible")), secretFile, List.of());
-				CheckProgram.Result hidden = CheckProgramFixtures.runDeniedRead(client, json,
-					Files.createDirectory(root.resolve("hidden")), secretFile, List.of(secret));
+				// The two runs are independent processes, so they start together and the test waits for one process's
+				// startup instead of two.
+				Path visibleDirectory = Files.createDirectory(root.resolve("visible"));
+				Path hiddenDirectory = Files.createDirectory(root.resolve("hidden"));
+				CheckProgram.Result visible;
+				CheckProgram.Result hidden;
+				try (ExecutorService runs = Executors.newVirtualThreadPerTaskExecutor())
+				{
+					Future<CheckProgram.Result> visibleRun = runs.submit(() -> CheckProgramFixtures.runDeniedRead(client,
+						json, visibleDirectory, secretFile, List.of()));
+					Future<CheckProgram.Result> hiddenRun = runs.submit(() -> CheckProgramFixtures.runDeniedRead(client,
+						json, hiddenDirectory, secretFile, List.of(secret)));
+					visible = visibleRun.get();
+					hidden = hiddenRun.get();
+				}
 
 				requireThat(visible.outcome(), "visible.outcome").withContext(visible.observed(), "observed").
 					isEqualTo(CheckProgram.Outcome.FAIL);
