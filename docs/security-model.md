@@ -380,7 +380,7 @@ credentials above, a `/login` login alone included, a CAT credential file that i
 "<token>"}` with a token that starts with `sk-ant-api` or `sk-ant-oat`, a relative or missing `--home`, a gateway
 without `--gateway-login-class`, a source `env` that selects another provider or profile (`CLAUDE_CODE_USE_BEDROCK`,
 `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE`), and a secret file that fails the checks
-above. Its message names the file, the option or the setting, and never quotes a secret. The session's `session.json`,
+above. Its message names the file, the option or the setting, and never quotes a secret. The session's `control/session.json`,
 its receipt and each response record the source home, the names of the parts that the session received and the login
 class, never their values.
 
@@ -670,20 +670,36 @@ runner with `CreateProcessWithLogonW`
 	`codex sandbox` started Codex's managed network proxy there is not established.
 - On the hosted runner, every command of a session that CAT started failed with `CreateProcessWithLogonW failed: 267`,
 	Windows' "The directory name is invalid"
-	([system error codes](https://learn.microsoft.com/windows/win32/debug/system-error-codes--0-499-)). It is an open
-	issue, not a refusal by CAT. It happens when the session that starts the new one has used a folder that holds the new
-	session's folder, such as the project that holds `.cat\sessions\<uuid>\slots\<slot>`, and the new session's
-	policy denies reading an ancestor of its working folder. Codex then gave its sandbox group `CodexSandboxUsers` an
-	inheriting write permission on the first folder and an inheriting denial of reads on the ancestor. It skips its own
-	write permission on the new session's project, because the inherited one counts, so the nearer inherited denial
-	keeps the sandbox user out of the working folder that Codex passes to `CreateProcessWithLogonW`
+	([system error codes](https://learn.microsoft.com/windows/win32/debug/system-error-codes--0-499-)). It happens when
+	the session that starts the new one has used a folder that holds the new session's folder, such as the project that
+	holds `.cat\sessions\<uuid>\slots\<slot>`, and the new session's policy denies reading an ancestor of its working
+	folder. Codex then gave its sandbox group `CodexSandboxUsers` an inheriting write permission on the first folder and
+	an inheriting denial of reads on the ancestor. It skips its own write permission on the new session's project,
+	because the inherited one counts, so the nearer inherited denial keeps the sandbox user out of the working folder
+	that Codex passes to `CreateProcessWithLogonW`
 	([Codex's source](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/windows-sandbox-rs/src/acl.rs)).
 	The commands ran without the first permission, without the denial of the ancestor, with only the entries beside the
 	chain denied, and with the project outside the denied folder. Commands under `mxc` and `unelevated` and on Linux and
-	macOS do not fail this way. CAT keeps every denial, because denying only the entries beside the chain would leave
-	files that CAT creates later in the denied folder readable, so a session that starts under that condition fails
-	until `mxc` is used or the choice of a fix is made. Because of it, the reading of denied files, the network and the
-	nested launches of such a session's own commands are untested.
+	macOS do not fail this way.
+
+	CAT no longer fails this way for the session that it starts in a fixed slot. Under `elevated` it denies the results
+	folder entry by entry instead of as one folder, so no ancestor of the session's working folder is denied. Each entry
+	that Codex denies is one that exists when the session starts: Codex denies through the entries that exist, so a file
+	that CAT created in the chain's folders later would be readable. CAT therefore writes the files that it replaces
+	while a session runs, such as the nested session's manifest and turn checkpoint, in the nested session's `control`
+	folder, which exists, and is denied, before the session starts. What the session's commands can and cannot read
+	under `elevated` is then:
+
+	- Denied: the other entries of the results folder, the harness folders and nested sessions beside the session's, the
+		session's own `control`, `artifacts` and lock entries, and every file and folder that CAT denies elsewhere.
+	- Readable: the session's own project and home, the read-only evidence that CAT grants it, and the names of the
+		folders on the chain to its working folder, which the session can list. A file that something other than CAT
+		creates directly in one of those folders after the session starts is readable too.
+	- Not covered: a session started with a generated slot rather than a fixed slot, and a folder that the caller denies
+		other than the results folder, keep the denial of the whole folder, and so can still fail with the error when the
+		folder holds the working folder. The reading of denied files, the network and the nested launches of such a
+		session's own commands are untested.
+
 - Two sessions that ran their first `elevated` command at the same time failed in Codex's setup with
 	`orchestrator_helper_incomplete`.
 
