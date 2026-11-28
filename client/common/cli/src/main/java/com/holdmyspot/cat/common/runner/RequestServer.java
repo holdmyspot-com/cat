@@ -183,8 +183,8 @@ public final class RequestServer
 			requireThat(environment, "environment").isNotNull();
 			Map<String, String> copy = Map.copyOf(environment);
 			Platform platform = Platform.current();
-			return (parent, topLevel) -> CodexLoginService.start(parent, topLevel,
-				CodexLoginSource.system(platform, copy), platform, copy, Clock.systemUTC());
+			return (parent, topLevel) -> CodexLoginService.start(CodexLoginService.candidateFolders(parent, platform),
+				topLevel, CodexLoginSource.system(platform, copy), platform, copy, Clock.systemUTC());
 		}
 
 		/**

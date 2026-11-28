@@ -88,6 +88,23 @@ public final class CodexLoginServiceTest
 	}
 
 	/**
+	 * Creates a folder whose path is short enough to hold a login service's socket, in the place that a short folder
+	 * exists on the platform. A test that starts a service below a deep folder passes it as the fallback, so that the
+	 * service reads and sweeps no folder that the machine's user owns.
+	 *
+	 * @param cleanup deletes the folder
+	 * @return the folder
+	 * @throws IOException if it cannot be created
+	 */
+	private static Path shortFolder(TemporaryDirectories cleanup) throws IOException
+	{
+		Path base = Path.of(System.getProperty("java.io.tmpdir"));
+		if (!Platform.current().isWindows())
+			base = Path.of("/tmp");
+		return cleanup.add(Files.createTempDirectory(base, "login-short-"));
+	}
+
+	/**
 	 * Starts a service in a folder of a fixture.
 	 *
 	 * @param cleanup  deletes the fixture
@@ -101,7 +118,8 @@ public final class CodexLoginServiceTest
 		CodexLoginSource source, InstantSource clock) throws IOException
 	{
 		Path server = cleanup.add(Files.createTempDirectory("login-server-"));
-		return CodexLoginService.start(server, topLevel, source, Platform.current(), Map.of(), clock);
+		return CodexLoginService.start(List.of(server, shortFolder(cleanup)), topLevel, source, Platform.current(),
+			Map.of(), clock);
 	}
 
 	/**
@@ -240,8 +258,9 @@ public final class CodexLoginServiceTest
 			Path parent = cleanup.add(Files.createTempDirectory("login-server-"));
 			while (parent.toAbsolutePath().toString().getBytes(UTF_8).length <= 120)
 				parent = Files.createDirectory(parent.resolve("a-folder-of-a-project"));
-			try (CodexLoginService service = CodexLoginService.start(parent, () -> ParentPolicy.UNSANDBOXED,
-				new CodexLoginSource(new LoginFixtures.Keyring(null)), Platform.current(), Map.of(), () -> NOW))
+			try (CodexLoginService service = CodexLoginService.start(List.of(parent, shortFolder(cleanup)),
+				() -> ParentPolicy.UNSANDBOXED, new CodexLoginSource(new LoginFixtures.Keyring(null)),
+				Platform.current(), Map.of(), () -> NOW))
 			{
 				requireThat(service.socket().toString().getBytes(UTF_8).length, "socketPathBytes").
 					isLessThanOrEqualTo(100);
@@ -318,10 +337,12 @@ public final class CodexLoginServiceTest
 			Path parent = folderOfPathBytes(cleanup, 72);
 			// A folder's name has up to 20 digits, and about half of the names have fewer, so many starts meet the
 			// longest name
+			Path fallback = shortFolder(cleanup);
 			for (int attempt = 0; attempt < 40; ++attempt)
 			{
-				try (CodexLoginService service = CodexLoginService.start(parent, () -> ParentPolicy.UNSANDBOXED,
-					new CodexLoginSource(new LoginFixtures.Keyring(null)), Platform.current(), Map.of(), () -> NOW))
+				try (CodexLoginService service = CodexLoginService.start(List.of(parent, fallback),
+					() -> ParentPolicy.UNSANDBOXED, new CodexLoginSource(new LoginFixtures.Keyring(null)),
+					Platform.current(), Map.of(), () -> NOW))
 				{
 					requireThat(service.socket().toString().getBytes(UTF_8).length, "socketPathBytes").
 						isLessThanOrEqualTo(100);
@@ -352,9 +373,9 @@ public final class CodexLoginServiceTest
 				temporary = Files.createDirectory(temporary.resolve("a-temporary-folder"));
 			Path longParent = parent;
 			Path longTemporary = temporary;
-			IOException refusal = expectThrows(IOException.class, () -> CodexLoginService.start(longParent,
-				longTemporary, () -> ParentPolicy.UNSANDBOXED, new CodexLoginSource(new LoginFixtures.Keyring(null)),
-				Platform.WINDOWS_X64, Map.of(), () -> NOW));
+			IOException refusal = expectThrows(IOException.class, () -> CodexLoginService.start(
+				List.of(longParent, longTemporary), () -> ParentPolicy.UNSANDBOXED,
+				new CodexLoginSource(new LoginFixtures.Keyring(null)), Platform.WINDOWS_X64, Map.of(), () -> NOW));
 			requireThat(refusal.getMessage(), "refusal").contains(longParent.toString()).
 				contains(longTemporary.toString()).contains("100 bytes");
 			try (Stream<Path> entries = Files.list(longParent))

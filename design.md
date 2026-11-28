@@ -4265,8 +4265,9 @@ request server serves it the current value:
 	releases the lock when the process ends however it ends. The sweep covers the folders named `login-` and digits in the
 	server's directory, the temporary folder and, off Windows, `/tmp`, except the server's own, and decides each from what
 	it can verify, never from the socket alone, because a connection is also refused while a live server has created its
-	folder and not yet bound the socket. It never follows a link, and it removes nothing but the socket, the lock file and
-	the folder. The outcomes stay distinct:
+	folder and not yet bound the socket. The service sweeps only the folders that its caller names, and the server names
+	those three, so a test names its own folders and a test run sweeps no folder of the machine's user. It never follows
+	a link, and it removes nothing but the socket, the lock file and the folder. The outcomes stay distinct:
 	- a link, or a file, with such a name is not a folder and is left alone;
 	- a folder that another user owns is not the user's and is left alone;
 	- a folder whose access, lock file or entries the sweep cannot read, or whose parts it cannot remove, is unreadable

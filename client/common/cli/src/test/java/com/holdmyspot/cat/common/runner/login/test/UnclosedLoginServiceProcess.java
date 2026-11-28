@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 
@@ -59,7 +60,7 @@ public final class UnclosedLoginServiceProcess
 	@SuppressWarnings("PMD.CloseResource")
 	public static void main(String[] args) throws IOException, InterruptedException
 	{
-		CodexLoginService service = CodexLoginService.start(Path.of(args[0]), () -> ParentPolicy.UNSANDBOXED,
+		CodexLoginService service = CodexLoginService.start(List.of(Path.of(args[0])), () -> ParentPolicy.UNSANDBOXED,
 			CodexLoginSource.system(Platform.current(), Map.of()), Platform.current(), Map.of(), Instant::now);
 		System.out.println(service.folder());
 		System.out.flush();

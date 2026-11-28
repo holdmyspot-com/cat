@@ -202,60 +202,60 @@ public final class CodexLoginService implements AutoCloseable
 	}
 
 	/**
-	 * Starts a service whose socket is in an owner-only folder that it creates in a server's folder, or, when that path
-	 * would be longer than a socket's address holds, in the first of the temporary folder and, on platforms other than
-	 * Windows, {@code /tmp} whose path is short enough.
+	 * Returns the folders in which a server's service creates its folder and which it sweeps, in the order of
+	 * preference: the server's folder, the temporary folder of the process and, on platforms other than Windows,
+	 * {@code /tmp}. A session directory, and a temporary folder that a session chose, can be too deep, while
+	 * {@code /tmp} exists on every such platform with a short path.
 	 *
-	 * @param parent      the server's folder
+	 * @param parent   the server's folder
+	 * @param platform the platform that the server runs on
+	 * @return the folders
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static List<Path> candidateFolders(Path parent, Platform platform)
+	{
+		requireThat(parent, "parent").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		List<Path> candidates = new ArrayList<>(List.of(parent, Path.of(System.getProperty("java.io.tmpdir"))));
+		if (!platform.isWindows())
+			candidates.add(Path.of("/tmp"));
+		return candidates;
+	}
+
+	/**
+	 * Starts a service whose socket is in an owner-only folder that it creates in the first of the candidate folders
+	 * whose path leaves room for the socket within the length that a socket's address holds. Once the service runs, it
+	 * removes the folders that earlier servers of the same user left in any of the candidate folders, as
+	 * {@link LoginFolderSweep} decides, and keeps what it found in {@link #swept()}. It reads no folder other than the
+	 * candidates, so a caller that must not touch the machine's temporary folders names only its own.
+	 *
+	 * @param candidates  the folders that may hold the service's folder, in the order of preference, which are also the
+	 *                    folders that the service sweeps; {@link #candidateFolders(Path, Platform)} returns the server's
 	 * @param topLevel    reads the top-level session's policy
 	 * @param source      reads the source home's stored login
 	 * @param platform    the platform that the server runs on
 	 * @param environment the server's environment, which a source command and the keyring check receive
 	 * @param clock       the clock that ages a command's output and a sign-in's expiry
 	 * @return the service
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the folder or the socket cannot be created
-	 */
-	public static CodexLoginService start(Path parent, TopLevelPolicy topLevel, CodexLoginSource source,
-		Platform platform, Map<String, String> environment, InstantSource clock) throws IOException
-	{
-		return start(parent, Path.of(System.getProperty("java.io.tmpdir")), topLevel, source, platform, environment,
-			clock);
-	}
-
-	/**
-	 * Starts a service as {@link #start(Path, TopLevelPolicy, CodexLoginSource, Platform, Map, InstantSource)} does,
-	 * with the temporary folder that it falls back to given instead of read from the process. Once the service runs, it
-	 * removes the folders that earlier servers of the same user left in the server's folder, the temporary folder and,
-	 * off Windows, {@code /tmp}, as {@link LoginFolderSweep} decides, and keeps what it found in {@link #swept()}.
-	 *
-	 * @param parent          the server's folder
-	 * @param temporaryFolder the temporary folder
-	 * @param topLevel        reads the top-level session's policy
-	 * @param source          reads the source home's stored login
-	 * @param platform        the platform that the server runs on
-	 * @param environment     the server's environment, which a source command and the keyring check receive
-	 * @param clock           the clock that ages a command's output and a sign-in's expiry
-	 * @return the service
-	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the folder or the socket cannot be created, or no folder's path leaves room for
-	 *                              the socket within the 100 bytes that every platform's socket address holds
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code candidates} is empty
+	 * @throws IOException              if the folder or the socket cannot be created, or no candidate's path leaves
+	 *                                  room for the socket within the 100 bytes that every platform's socket address
+	 *                                  holds
 	 */
 	// The service's close() closes the channel
 	@SuppressWarnings("PMD.CloseResource")
-	public static CodexLoginService start(Path parent, Path temporaryFolder, TopLevelPolicy topLevel,
-		CodexLoginSource source, Platform platform, Map<String, String> environment, InstantSource clock)
-		throws IOException
+	public static CodexLoginService start(List<Path> candidates, TopLevelPolicy topLevel, CodexLoginSource source,
+		Platform platform, Map<String, String> environment, InstantSource clock) throws IOException
 	{
-		requireThat(parent, "parent").isNotNull();
-		requireThat(temporaryFolder, "temporaryFolder").isNotNull();
+		requireThat(candidates, "candidates").isNotEmpty();
 		requireThat(topLevel, "topLevel").isNotNull();
 		requireThat(source, "source").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(clock, "clock").isNotNull();
-		List<Path> candidates = socketParents(parent.toAbsolutePath(), temporaryFolder.toAbsolutePath(), platform);
-		Path folderParent = socketParent(candidates);
+		List<Path> absolute = candidates.stream().map(Path::toAbsolutePath).toList();
+		Path folderParent = socketParent(absolute);
 		Path folder = Files.createTempDirectory(folderParent, FOLDER_PREFIX, SecretFile.ownerOnlyFolder(folderParent));
 		Path socket = folder.resolve(SOCKET_NAME);
 		int socketBytes = socket.toString().getBytes(UTF_8).length;
@@ -289,7 +289,7 @@ public final class CodexLoginService implements AutoCloseable
 			Files.deleteIfExists(folder);
 			throw e;
 		}
-		List<LoginFolderSweep.Result> swept = sweepEarlierFolders(candidates, folder, clock);
+		List<LoginFolderSweep.Result> swept = sweepEarlierFolders(absolute, folder, clock);
 		CodexLoginService service = new CodexLoginService(folder, lock, swept, channel, topLevel, source, platform,
 			environment, clock);
 		service.acceptor.start();
@@ -319,25 +319,6 @@ public final class CodexLoginService implements AutoCloseable
 			return List.of(new LoginFolderSweep.Result(own, LoginFolderSweep.Outcome.UNREADABLE,
 				"Cannot read who owns the service's folder, so no earlier folder is swept: " + e));
 		}
-	}
-
-	/**
-	 * Returns the folders in which the service may create its own folder, in the order of preference: the server's
-	 * folder, the temporary folder and, on platforms other than Windows, {@code /tmp}. A session directory, and a
-	 * temporary folder that a session chose, can be too deep, while {@code /tmp} exists on every such platform with a
-	 * short path. The sweep of the folders that earlier servers left covers the same folders.
-	 *
-	 * @param parent          the server's folder, as an absolute path
-	 * @param temporaryFolder the temporary folder, as an absolute path
-	 * @param platform        the platform that the server runs on
-	 * @return the folders
-	 */
-	private static List<Path> socketParents(Path parent, Path temporaryFolder, Platform platform)
-	{
-		List<Path> candidates = new ArrayList<>(List.of(parent, temporaryFolder));
-		if (!platform.isWindows())
-			candidates.add(Path.of("/tmp"));
-		return candidates;
 	}
 
 	/**

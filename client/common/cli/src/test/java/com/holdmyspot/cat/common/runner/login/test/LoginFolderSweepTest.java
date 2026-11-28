@@ -395,12 +395,12 @@ public final class LoginFolderSweepTest
 			{
 				requireThat(Files.exists(deadInServer), "deadInServerExists").isFalse();
 				requireThat(Files.exists(deadInTemporary), "deadInTemporaryExists").isFalse();
-				requireThat(outcomes(first, server, temporary), "firstSwept").
+				requireThat(outcomes(first), "firstSwept").
 					isEqualTo(List.of(REMOVED_ENDED, REMOVED_ENDED));
 				try (CodexLoginService second = start(server, temporary))
 				{
 					requireThat(first.folder(), "firstFolder").isDirectory();
-					requireThat(outcomes(second, server, temporary), "secondSwept").isEqualTo(List.of(LIVE));
+					requireThat(outcomes(second), "secondSwept").isEqualTo(List.of(LIVE));
 					requireThat(first.folder().resolve("lock"), "lock").exists();
 				}
 				requireThat(first.folder(), "firstFolder").isDirectory();
@@ -409,22 +409,44 @@ public final class LoginFolderSweepTest
 	}
 
 	/**
-	 * Returns the outcomes of what a service's start swept in some folders. The service also sweeps {@code /tmp}, which
-	 * holds whatever else runs on the machine, so the test reads only the folders that it made.
+	 * Verifies that a service started with its own candidate folders leaves a login folder that an earlier server left
+	 * in a folder that is not a candidate alone, such as the process's temporary folder, so that a test run does not
+	 * delete the folders of the machine's user.
 	 *
-	 * @param service the service
-	 * @param parents the folders to read
-	 * @return the outcomes, in the order that the sweep examined the folders
+	 * @throws IOException if the fixture cannot be created
 	 */
-	private static List<LoginFolderSweep.Outcome> outcomes(CodexLoginService service, Path... parents)
+	@Test
+	public void startKeepsFoldersOfOtherParents() throws IOException
 	{
-		Set<Path> folders = Set.of(parents);
-		return service.swept().stream().filter(result -> folders.contains(result.folder().getParent())).
-			map(LoginFolderSweep.Result::outcome).toList();
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path server = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			Path unrelated = Path.of(System.getProperty("java.io.tmpdir"));
+			Path unrelatedFolder = leftBehind(unrelated, "login-" + System.nanoTime(), LONG_AGO);
+			cleanup.add(unrelatedFolder);
+			Path temporary = cleanup.add(Files.createTempDirectory("login-sweep-"));
+			try (CodexLoginService service = start(server, temporary))
+			{
+				requireThat(Files.exists(unrelatedFolder), "unrelatedFolderExists").isTrue();
+				requireThat(service.swept(), "swept").isEmpty();
+			}
+		}
 	}
 
 	/**
-	 * Starts a service.
+	 * Returns the outcomes of what a service's start swept.
+	 *
+	 * @param service the service
+	 * @return the outcomes, in the order that the sweep examined the folders
+	 */
+	private static List<LoginFolderSweep.Outcome> outcomes(CodexLoginService service)
+	{
+		return service.swept().stream().map(LoginFolderSweep.Result::outcome).toList();
+	}
+
+	/**
+	 * Starts a service that sweeps the given folders and no others.
 	 *
 	 * @param server    the server's folder
 	 * @param temporary the temporary folder
@@ -433,7 +455,7 @@ public final class LoginFolderSweepTest
 	 */
 	private static CodexLoginService start(Path server, Path temporary) throws IOException
 	{
-		return CodexLoginService.start(server, temporary, () -> ParentPolicy.UNSANDBOXED,
+		return CodexLoginService.start(List.of(server, temporary), () -> ParentPolicy.UNSANDBOXED,
 			new CodexLoginSource(new LoginFixtures.Keyring(null)), Platform.current(), Map.of(), Instant::now);
 	}
 }

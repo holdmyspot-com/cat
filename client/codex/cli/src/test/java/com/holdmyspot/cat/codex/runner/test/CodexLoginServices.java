@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -113,8 +114,26 @@ public final class CodexLoginServices
 		throws IOException
 	{
 		Path server = cleanup.add(Files.createTempDirectory("login-server-"));
-		return CodexLoginService.start(server, () -> topLevel, new CodexLoginSource(keyring), Platform.current(),
+		return CodexLoginService.start(List.of(server, shortFolder(cleanup)), () -> topLevel,
+			new CodexLoginSource(keyring), Platform.current(),
 			Map.of("PATH", Objects.requireNonNullElse(System.getenv("PATH"), "")), Clock.systemUTC());
+	}
+
+	/**
+	 * Creates a folder whose path is short enough to hold a login service's socket, in the place that a short folder
+	 * exists on the platform. A test that starts a service below a deep folder passes it as the fallback, so that the
+	 * service reads and sweeps no folder that the machine's user owns.
+	 *
+	 * @param cleanup deletes the folder
+	 * @return the folder
+	 * @throws IOException if it cannot be created
+	 */
+	private static Path shortFolder(TemporaryDirectories cleanup) throws IOException
+	{
+		Path base = Path.of(System.getProperty("java.io.tmpdir"));
+		if (!Platform.current().isWindows())
+			base = Path.of("/tmp");
+		return cleanup.add(Files.createTempDirectory(base, "login-short-"));
 	}
 
 	/**

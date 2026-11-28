@@ -41,6 +41,7 @@ import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.launcher.test.FakeParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.test.FakeProcessTable;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
+import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -2197,6 +2198,26 @@ public final class RequestServerTest
 		}
 
 		/**
+		 * Creates a folder whose path is short enough to hold a login service's socket, which the service falls back to
+		 * when the session's directory is too deep, so that the server reads and sweeps no folder of the machine's user.
+		 *
+		 * @return the folder
+		 * @throws IOException if it cannot be created
+		 */
+		private Path shortFolder() throws IOException
+		{
+			Path base = Path.of(System.getProperty("java.io.tmpdir"));
+			if (!Platform.current().isWindows())
+				base = Path.of("/tmp");
+			Path folder = Files.createTempDirectory(base, "login-short-");
+			// The server's thread starts the service, while the test's thread may add folders to the same scope
+			synchronized (cleanup)
+			{
+				return cleanup.add(folder);
+			}
+		}
+
+		/**
 		 * Returns the session's CAT session directory.
 		 *
 		 * @return the directory
@@ -2236,7 +2257,9 @@ public final class RequestServerTest
 				GitProjects.IGNORING), (parent, topLevel) ->
 			{
 				topLevels.add(topLevel);
-				CodexLoginService service = RequestServer.LoginServices.system(Map.of()).start(parent, topLevel);
+				CodexLoginService service = CodexLoginService.start(List.of(parent, shortFolder()), topLevel,
+					CodexLoginSource.system(Platform.current(), Map.of()), Platform.current(), Map.of(),
+					Clock.systemUTC());
 				loginServices.add(service);
 				return service;
 			}, variables -> harness ->
