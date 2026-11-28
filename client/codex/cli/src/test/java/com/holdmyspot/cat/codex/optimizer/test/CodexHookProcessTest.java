@@ -257,6 +257,40 @@ public final class CodexHookProcessTest
 	}
 
 	/**
+	 * Verifies that a hook that Windows runs under {@code elevated}, whose denial of a folder its contents inherit, is
+	 * denied the entries of a denied folder that holds its working folder beside the chain to that folder, instead of
+	 * the whole folder, which would make its commands fail; a Linux hook keeps the whole folder denied.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test
+	public void elevatedDeniesBesideTheChain() throws IOException, PolicyRefusal
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path secret = Files.createDirectories(fixture.scratch.resolve("secret"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.scratch), List.of(),
+				List.of(fixture.scratch), List.of(fixture.workspace), HostAccess.NONE, false, List.of());
+
+			ProcessBuilder elevated = fixture.builder();
+			CodexHookProcess.prepare(elevated, fixture.scratch, Optional.empty(),
+				fixture.sandbox(Platform.WINDOWS_X64, Map.of("windows.sandbox", "elevated")), policy, JSON);
+			requireThat(deniedPaths(elevated), "elevated").isEqualTo(List.of(secret.toString()));
+
+			// The Linux launcher's search path exists only on a POSIX host
+			if (!Platform.current().isWindows())
+			{
+				ProcessBuilder linux = fixture.builder();
+				CodexHookProcess.prepare(linux, fixture.scratch, Optional.empty(),
+					fixture.sandbox(Platform.LINUX_X64, Map.of()), policy, JSON);
+				requireThat(deniedPaths(linux), "linux").isEqualTo(List.of(fixture.scratch.toString()));
+			}
+		}
+	}
+
+	/**
 	 * Verifies that on native Windows the hook is refused when the owner's commands could replace the helpers that
 	 * Codex takes from its executable's folder.
 	 *
@@ -383,6 +417,18 @@ public final class CodexHookProcessTest
 	private static List<String> accesses(ProcessBuilder builder)
 	{
 		return entries(builder).stream().map(entry -> entry.path("access").asString()).toList();
+	}
+
+	/**
+	 * Returns the paths that the hook's sandbox state denies reading.
+	 *
+	 * @param builder the prepared hook builder
+	 * @return the denied paths
+	 */
+	private static List<String> deniedPaths(ProcessBuilder builder)
+	{
+		return entries(builder).stream().filter(entry -> entry.path("access").asString().equals("deny")).
+			map(entry -> entry.path("path").path("path").asString()).toList();
 	}
 
 	/**
