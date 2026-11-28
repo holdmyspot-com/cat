@@ -1,5 +1,8 @@
 package com.holdmyspot.cat.codex.runner.test;
 
+import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
+import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
+import com.holdmyspot.cat.codex.runner.CodexHookConfinement;
 import com.holdmyspot.cat.codex.runner.CodexStartupHookComparison;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
@@ -25,6 +28,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
@@ -43,7 +48,7 @@ public final class CodexStartupHookComparisonTest
 	@Test
 	public void masksOwnerDenialsInNativeProcesses() throws IOException
 	{
-		try (Fixture fixture = new Fixture())
+		try (Fixture fixture = new Fixture(true))
 		{
 			Path deniedDirectory = Files.createDirectory(fixture.home.resolve("private"));
 			Path deniedFile = Files.writeString(fixture.root.resolve("denied.txt"), "dummy\n");
@@ -79,7 +84,7 @@ public final class CodexStartupHookComparisonTest
 	@Test
 	public void refusesUnrepresentableReadPolicy() throws IOException
 	{
-		try (Fixture fixture = new Fixture())
+		try (Fixture fixture = new Fixture(true))
 		{
 			Path deniedDirectory = Files.createDirectory(fixture.root.resolve("private"));
 			Path allowed = Files.writeString(deniedDirectory.resolve("allowed.txt"), "dummy\n");
@@ -100,13 +105,52 @@ public final class CodexStartupHookComparisonTest
 	@Test
 	public void refusesUnreadableSandboxLauncher() throws IOException
 	{
-		try (Fixture fixture = new Fixture())
+		try (Fixture fixture = new Fixture(true))
 		{
 			Path denied = fixture.bin.resolve("bwrap");
 			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(denied), List.of()));
 
 			requireThat(refused.getMessage(), "message").contains("cannot read").contains(denied.toString());
 			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
+		}
+	}
+
+	/**
+	 * Under Codex's own sandbox, as on macOS, the sandbox's Codex installs the frozen plugin with no network, writing
+	 * only the comparison's new home.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void installsUnderCodexSandbox() throws IOException
+	{
+		try (Fixture fixture = new Fixture(false))
+		{
+			Path codex = fixture.bin.resolve("codex");
+			CodexHookConfinement sandbox = new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(
+				Platform.MACOS_ARM64, codex, Map.of(), CodexSystemFolder.at(fixture.root)));
+			IOException stopped = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of(),
+				Optional.of(sandbox)));
+
+			requireThat(stopped.getMessage(), "message").isEqualTo("Reached the app-server launch");
+			requireThat(fixture.commands.size(), "launches").isEqualTo(3);
+			JsonMapper json = JsonMapper.builder().build();
+			for (List<String> command : fixture.commands.subList(0, 2))
+			{
+				requireThat(command.subList(0, 2), "sandboxCommand").isEqualTo(List.of(codex.toString(), "sandbox"));
+				int separator = command.indexOf("--");
+				requireThat(command.get(separator + 1), "installer").isEqualTo(codex.toString());
+				JsonNode profile = json.readTree(command.get(command.indexOf("--sandbox-state-json") + 1)).
+					path("permissionProfile");
+				requireThat(profile.path("network").asString(""), "network").isEqualTo("restricted");
+				List<String> writable = new ArrayList<>();
+				for (JsonNode entry : profile.path("file_system").path("entries"))
+				{
+					if ("write".equals(entry.path("access").asString("")))
+						writable.add(entry.path("path").path("path").asString());
+				}
+				requireThat(writable, "writable").isEqualTo(List.of(fixture.home.toString()));
+			}
 		}
 	}
 
@@ -127,12 +171,16 @@ public final class CodexStartupHookComparisonTest
 		/**
 		 * Prepares the fresh workspaces and inert executable paths.
 		 *
+		 * @param bubblewrap {@code true} if the comparison runs under bubblewrap, which runs only on Linux, or
+		 *                   {@code false} for Codex's own sandbox
 		 * @throws IOException if the fixture cannot be created
 		 */
-		private Fixture() throws IOException
+		private Fixture(boolean bubblewrap) throws IOException
 		{
-			if (!Platform.current().isLinux())
+			if (bubblewrap && !Platform.current().isLinux())
 				throw new SkipException("Native startup-hook inspection uses the Linux filesystem view");
+			if (!bubblewrap && Platform.current().isWindows())
+				throw new SkipException("The fixture spells its paths as POSIX paths");
 			try (TestJvmScope build = new TestJvmScope())
 			{
 				root = cleanup.add(Files.createTempDirectory(build.temporaryDirectory(), "hook-read-policy-")).toRealPath();
@@ -182,10 +230,25 @@ public final class CodexStartupHookComparisonTest
 		 */
 		private void resolve(List<Path> denied, List<Path> allowed) throws IOException, InterruptedException
 		{
-			ParentPolicy policy = new ParentPolicy(true, List.of(home), List.of(), denied, allowed, HostAccess.NONE,
-				false, List.of());
+			resolve(denied, allowed, Optional.empty());
+		}
+
+		/**
+		 * Runs the comparison under a sandbox until it tries to inspect native hook state.
+		 *
+		 * @param denied directories or files the owner cannot read
+		 * @param allowed explicit owner read exceptions
+		 * @param confinement the sandbox that confines Codex, or empty for bubblewrap from the search path
+		 * @throws IOException if the policy cannot be enforced or inspection reaches the recorded launch
+		 * @throws InterruptedException if setup is interrupted
+		 */
+		private void resolve(List<Path> denied, List<Path> allowed, Optional<CodexHookConfinement> confinement)
+			throws IOException, InterruptedException
+		{
+			ParentPolicy policy = new ParentPolicy(true, List.of(home.getParent()), List.of(), denied, allowed,
+				HostAccess.NONE, false, List.of());
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(trial,
-				root.resolve("host"), "codex", Map.of("PATH", bin.toString()), policy, scope);
+				root.resolve("host"), "codex", Map.of("PATH", bin.toString()), policy, scope, confinement);
 			CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(source, Optional.empty())), trial,
 				trial, home, "compare");
 		}

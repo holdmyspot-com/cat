@@ -1,5 +1,8 @@
 package com.holdmyspot.cat.codex.runner.test;
 
+import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
+import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
+import com.holdmyspot.cat.codex.runner.CodexHookConfinement;
 import com.holdmyspot.cat.codex.runner.CodexStartupHookComparison;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
@@ -12,6 +15,7 @@ import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
@@ -23,8 +27,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -51,22 +58,43 @@ public final class CodexProjectBuiltCatHooksTest
 	private static final String CAT_ID = "cat@cat";
 	private static final String INSTALLED_ARTIFACT = "sha256:" + "d".repeat(64);
 	private static final String BUILT_ARTIFACT = "sha256:" + "e".repeat(64);
+	private static final String CODEX_HOME = "CODEX_HOME";
+	private static final String SET_CODEX_HOME = "shell_environment_policy.set.CODEX_HOME=";
+	private static final String INSTALLED = "plugins/cache/cat/cat/1.0+installed";
 	private static final List<NativeHook> HOOKS = List.of(
 		new NativeHook("sessionStart", "session_start", "session-start.sh", "sha256:" + "a".repeat(64)),
 		new NativeHook("postToolUse", "post_tool_use", "post-tool-use.sh", "sha256:" + "b".repeat(64)),
 		new NativeHook("subagentStart", "subagent_start", "subagent-start.sh", "sha256:" + "c".repeat(64)));
 
 	/**
+	 * Returns the sandboxes that confine Codex while it installs the plugins and lists their hooks.
+	 *
+	 * @return bubblewrap on Linux, and Codex's own sandbox on macOS and on native Windows
+	 */
+	@DataProvider
+	public static Object[][] confinements()
+	{
+		return new Object[][]
+		{
+			{Confinement.BUBBLEWRAP},
+			{Confinement.MACOS},
+			{Confinement.WINDOWS}
+		};
+	}
+
+	/**
 	 * A CAT trial copy built from the project receives the user's approvals of the installed CAT's hooks, so trials
 	 * run its SessionStart hook and the startup comparison checks it, and no hook is reported as unapproved.
 	 *
+	 * @param confinement the sandbox that confines Codex
 	 * @throws IOException          if the fixture cannot be written or the comparison fails
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
-	@Test
-	public void carriesUserCatApprovalsToProjectBuiltCat() throws IOException, InterruptedException
+	@Test(dataProvider = "confinements")
+	public void carriesUserCatApprovalsToProjectBuiltCat(Confinement confinement) throws IOException,
+		InterruptedException
 	{
-		try (Fixture fixture = new Fixture(CAT_REPOSITORY))
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
 		{
 			HookInspection inspection = fixture.resolve();
 
@@ -87,16 +115,63 @@ public final class CodexProjectBuiltCatHooksTest
 	}
 
 	/**
-	 * A plugin that the project builds and that is not CAT inherits no approval, even under CAT's name and with the
-	 * same hook declarations, so every one of its hooks is reported as unapproved.
+	 * Under Codex's own sandbox, Codex lists the owner's hooks from a copy of the owner's home that holds no file the
+	 * owner is denied, every native launch has no network, the listing of the owner's hooks may write neither the
+	 * owner's home nor anything outside the comparison, and the owner's home is left as it was.
 	 *
+	 * @param confinement the sandbox that confines Codex
 	 * @throws IOException          if the fixture cannot be written or the comparison fails
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
-	@Test
-	public void leavesOtherBuiltPluginUnapproved() throws IOException, InterruptedException
+	@Test(dataProvider = "confinements")
+	public void listsOwnerHooksFromCopyOfOwnerHome(Confinement confinement) throws IOException, InterruptedException
 	{
-		try (Fixture fixture = new Fixture("https://example.com/other/cat"))
+		if (confinement == Confinement.BUBBLEWRAP)
+			throw new SkipException("Bubblewrap puts scratch copies over the owner's home instead");
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
+		{
+			Map<Path, String> before = fixture.snapshot(fixture.host);
+			fixture.resolve();
+
+			requireThat(fixture.snapshot(fixture.host), "ownerHome").isEqualTo(before);
+			List<Path> listed = fixture.listedHomes.stream().filter(home -> !home.equals(fixture.trialHome)).toList();
+			requireThat(listed.size(), "ownerListings").isEqualTo(1);
+			Path copy = listed.getFirst();
+			requireThat(copy.startsWith(fixture.comparison), "copyInsideComparison").isTrue();
+			requireThat(fixture.secretListed, "deniedFileCopied").isFalse();
+			requireThat(fixture.commands.isEmpty(), "launches").isFalse();
+			for (List<String> command : fixture.commands)
+			{
+				requireThat(command.get(1), "sandboxCommand").isEqualTo("sandbox");
+				JsonNode profile = fixture.json.readTree(command.get(command.indexOf("--sandbox-state-json") + 1)).
+					path("permissionProfile");
+				requireThat(profile.path("network").asString(""), "network").isEqualTo("restricted");
+				if (!copy.equals(Fixture.codexHome(command)))
+					continue;
+				for (JsonNode entry : profile.path("file_system").path("entries"))
+				{
+					if (!"write".equals(entry.path("access").asString("")))
+						continue;
+					Path writable = Path.of(entry.path("path").path("path").asString());
+					requireThat(writable.startsWith(fixture.comparison), "listingWritesInsideComparison").isTrue();
+					requireThat(writable.startsWith(fixture.host), "listingWritesOwnerHome").isFalse();
+				}
+			}
+		}
+	}
+
+	/**
+	 * A plugin that the project builds and that is not CAT inherits no approval, even under CAT's name and with the
+	 * same hook declarations, so every one of its hooks is reported as unapproved.
+	 *
+	 * @param confinement the sandbox that confines Codex
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "confinements")
+	public void leavesOtherBuiltPluginUnapproved(Confinement confinement) throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture("https://example.com/other/cat", confinement))
 		{
 			HookInspection inspection = fixture.resolve();
 
@@ -107,6 +182,25 @@ public final class CodexProjectBuiltCatHooksTest
 			requireThat(inspection.pairs(), "comparedStartupHooks").isEmpty();
 			requireThat(fixture.trialHookState().isEmpty(), "trialApprovals").isTrue();
 		}
+	}
+
+	/**
+	 * A sandbox that confines Codex while it installs the plugins and lists their hooks.
+	 */
+	public enum Confinement
+	{
+		/**
+		 * Bubblewrap on Linux.
+		 */
+		BUBBLEWRAP,
+		/**
+		 * Codex's own sandbox on macOS.
+		 */
+		MACOS,
+		/**
+		 * Codex's own sandbox on native Windows.
+		 */
+		WINDOWS
 	}
 
 	/**
@@ -139,9 +233,14 @@ public final class CodexProjectBuiltCatHooksTest
 	{
 		private final TemporaryDirectories cleanup = new TemporaryDirectories();
 		private final JsonMapper json = JsonMapper.builder().build();
+		private final List<List<String>> commands = new CopyOnWriteArrayList<>();
+		private final List<Path> listedHomes = new CopyOnWriteArrayList<>();
+		private final Confinement confinement;
 		private final Path root;
 		private final Path host;
 		private final Path hostRoot;
+		private final Path secret;
+		private final Path comparison;
 		private final Path project;
 		private final Path production;
 		private final Path trialHome;
@@ -151,16 +250,22 @@ public final class CodexProjectBuiltCatHooksTest
 		private final Path bin;
 		private final AbstractHarnessRunnerScope scope;
 
+		private volatile boolean secretListed;
+
 		/**
 		 * Creates the fixture.
 		 *
-		 * @param repository the {@code repository} in the project-built plugin's manifest
+		 * @param repository  the {@code repository} in the project-built plugin's manifest
+		 * @param confinement the sandbox that confines Codex
 		 * @throws IOException if the fixture cannot be written
 		 */
-		private Fixture(String repository) throws IOException
+		private Fixture(String repository, Confinement confinement) throws IOException
 		{
-			if (!Platform.current().isLinux())
-				throw new SkipException("Codex hook inspection uses the Linux filesystem view");
+			if (confinement == Confinement.BUBBLEWRAP && !Platform.current().isLinux())
+				throw new SkipException("Bubblewrap runs only on Linux");
+			if (confinement != Confinement.BUBBLEWRAP && Platform.current().isWindows())
+				throw new SkipException("The fixture spells its paths as POSIX paths");
+			this.confinement = confinement;
 			try (TestJvmScope build = new TestJvmScope())
 			{
 				root = cleanup.add(Files.createTempDirectory(build.temporaryDirectory(), "built-cat-hooks-")).
@@ -176,10 +281,12 @@ public final class CodexProjectBuiltCatHooksTest
 					append(hook.declaration()).append("\"\n");
 			}
 			Files.writeString(host.resolve("config.toml"), approvals);
-			hostRoot = plugin(host.resolve("plugins/cache/cat/cat/1.0+installed"), CAT_REPOSITORY);
+			hostRoot = plugin(host.resolve(INSTALLED), CAT_REPOSITORY);
+			secret = Files.writeString(hostRoot.resolve("secret.txt"), "dummy\n");
 			project = Files.createDirectory(root.resolve("project"));
 			production = Files.createDirectory(root.resolve("production"));
-			trialHome = Files.createDirectories(root.resolve("comparison/home"));
+			comparison = Files.createDirectory(root.resolve("comparison"));
+			trialHome = Files.createDirectories(comparison.resolve("home"));
 			trial = Files.createDirectory(root.resolve("comparison/project"));
 			// Codex registers and caches a plugin when it installs it; the fixture's installation commands do nothing
 			Files.writeString(trialHome.resolve("config.toml"), "[plugins.\"cat@cat\"]\nenabled = true\n");
@@ -195,9 +302,10 @@ public final class CodexProjectBuiltCatHooksTest
 			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {}, clock,
 				builder ->
 				{
-					List<String> command = builder.command();
+					List<String> command = builder.command().stream().map(Fixture::unquoted).toList();
+					commands.add(command);
 					if (command.contains("app-server"))
-						return appServer(Path.of(command.get(command.indexOf("CODEX_HOME") + 1)));
+						return appServer(codexHome(command));
 					return new ExitedProcess(builder, 0, "", "");
 				});
 			scope = new AbstractHarnessRunnerScope(new TestJvmScope(root, executables))
@@ -235,6 +343,59 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
+		 * Returns an argument as the program receives it, removing the quotes that CAT adds to an argument for a
+		 * Windows program.
+		 *
+		 * @param argument the argument as Java receives it
+		 * @return the argument as the program receives it
+		 */
+		private static String unquoted(String argument)
+		{
+			if (argument.length() < 2 || !argument.startsWith("\"") || !argument.endsWith("\""))
+				return argument;
+			return argument.substring(1, argument.length() - 1).replace("\\\"", "\"");
+		}
+
+		/**
+		 * Returns the Codex home that a native launch lists.
+		 *
+		 * @param command the launch's command, as the programs receive it
+		 * @return the {@code CODEX_HOME} of the launch
+		 */
+		private static Path codexHome(List<String> command)
+		{
+			int bubblewrap = command.indexOf(CODEX_HOME);
+			if (bubblewrap >= 0)
+				return Path.of(command.get(bubblewrap + 1));
+			String setting = command.stream().filter(argument -> argument.startsWith(SET_CODEX_HOME)).findFirst().
+				orElseThrow();
+			return Path.of(setting.substring(SET_CODEX_HOME.length() + 1, setting.length() - 1));
+		}
+
+		/**
+		 * Returns the files below a folder with their content.
+		 *
+		 * @param folder the folder
+		 * @return each file's content by its path
+		 * @throws IOException if a file cannot be read
+		 */
+		private Map<Path, String> snapshot(Path folder) throws IOException
+		{
+			Map<Path, String> files = new java.util.TreeMap<>();
+			try (Stream<Path> paths = Files.walk(folder))
+			{
+				for (Path path : paths.toList())
+				{
+					if (Files.isRegularFile(path))
+						files.put(path, Files.readString(path));
+					else
+						files.put(path, "");
+				}
+			}
+			return files;
+		}
+
+		/**
 		 * Starts an in-memory app-server for one Codex home.
 		 *
 		 * @param home the {@code CODEX_HOME} of the launch
@@ -242,6 +403,9 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private FakeHarnessCli appServer(Path home)
 		{
+			listedHomes.add(home);
+			if (Files.exists(home.resolve(INSTALLED).resolve(secret.getFileName())))
+				secretListed = true;
 			AtomicReference<FakeHarnessCli> server = new AtomicReference<>();
 			server.set(new FakeHarnessCli(line ->
 			{
@@ -275,9 +439,10 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			Path pluginRoot;
 			String artifact;
-			if (home.equals(host))
+			// Codex lists the owner's installation from the home that it is given, which may be a copy of it
+			if (Files.isDirectory(home.resolve(INSTALLED)))
 			{
-				pluginRoot = hostRoot;
+				pluginRoot = home.resolve(INSTALLED);
 				artifact = INSTALLED_ARTIFACT;
 			}
 			else
@@ -347,10 +512,32 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private HookInspection resolve() throws IOException, InterruptedException
 		{
+			ParentPolicy policy = new ParentPolicy(true, List.of(comparison), List.of(), List.of(secret), List.of(),
+				HostAccess.NONE, false, List.of());
+			Optional<CodexHookConfinement> sandbox = switch (confinement)
+			{
+				case BUBBLEWRAP -> Optional.empty();
+				case MACOS -> Optional.of(codexSandbox(Platform.MACOS_ARM64));
+				case WINDOWS -> Optional.of(codexSandbox(Platform.WINDOWS_X64));
+			};
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project, host,
-				"codex", Map.of("PATH", bin.toString()), ParentPolicy.UNSANDBOXED, scope);
+				"codex", Map.of("PATH", bin.toString()), policy, scope, sandbox);
 			return CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(built, Optional.empty())),
 				production, trial, trialHome, "compare");
+		}
+
+		/**
+		 * Returns Codex's own sandbox on a platform, started from the fixture's Codex.
+		 *
+		 * @param platform the platform that the hooks run on
+		 * @return the confinement
+		 * @throws IOException if the machine-wide folder cannot be created
+		 */
+		private CodexHookConfinement codexSandbox(Platform platform) throws IOException
+		{
+			Path system = Files.createDirectories(root.resolve("system"));
+			return new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(platform, bin.resolve("codex"),
+				Map.of(), CodexSystemFolder.at(system)));
 		}
 
 		@Override
