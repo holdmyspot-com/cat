@@ -7,6 +7,9 @@
 	recommendation with each question.
 - Do not substitute the agent's plausible interpretation for a user request whose materially different meanings would
 	require different work or produce different results.
+<!-- A project review found that questions to the user should be batched into one ask. -->
+- Put every question that is open at the time into one message, so that the user answers once and not once for each
+	question as it occurs to the agent.
 - When the user asks whether you have questions, settle every unresolved question eligible under Request Execution
 	before dependent work, so the work does not rest on a guess that the user could have settled.
 
@@ -29,6 +32,12 @@ recently mentioned term. Continue without asking only when every reasonable read
 action and report which reading that action covers. For example, a request to update “the workflow” may refer to the
 workflow being discussed or to the rule that governs it; ask which one when those changes would affect different
 readers. A request that explicitly names a file and change does not need this clarification.
+
+Ask the user once. Before asking, list every eligible question that the work has raised or that you can foresee from
+its known open decisions, and put them in one message, each with its alternatives, consequences and recommendation.
+Do not ask a question as soon as it arises when others are about to follow. When all other work waits for the answers,
+ask the questions you have without searching for more; otherwise continue independent work while the user answers.
+When the answers raise further eligible questions, ask those together in one reply as well.
 
 When the user asks whether you have any questions, apply Request Execution's question eligibility and ask every
 unresolved eligible question. An invitation to ask questions does not transfer implementation decisions to the user.
