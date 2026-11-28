@@ -29,6 +29,27 @@ public final class UnclosedLoginServiceProcess
 	}
 
 	/**
+	 * Starts the process in a separate JVM.
+	 *
+	 * @param server the absolute server folder
+	 * @param ending {@value #EXIT} if the process ends by itself, otherwise {@code wait}
+	 * @return the process, whose first output line is the service's folder
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the process cannot start
+	 */
+	public static Process launch(Path server, String ending) throws IOException
+	{
+		String executable = "java";
+		if (Platform.current().isWindows())
+			executable = "java.exe";
+		Path java = Path.of(System.getProperty("java.home"), "bin", executable);
+		String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
+		return new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem", "-cp", classes,
+			UnclosedLoginServiceProcess.class.getName(), server.toString(), ending).
+			redirectError(ProcessBuilder.Redirect.INHERIT).start();
+	}
+
+	/**
 	 * Starts a login service below a folder, prints the service's folder, and never closes the service.
 	 *
 	 * @param args the absolute server folder and {@code exit} if the process ends by itself, otherwise {@code wait}

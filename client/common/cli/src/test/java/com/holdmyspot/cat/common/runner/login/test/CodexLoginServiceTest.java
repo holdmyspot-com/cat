@@ -286,14 +286,7 @@ public final class CodexLoginServiceTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path server = cleanup.add(Files.createTempDirectory("login-server-"));
-			String executable = "java";
-			if (Platform.current().isWindows())
-				executable = "java.exe";
-			Path java = Path.of(System.getProperty("java.home"), "bin", executable);
-			String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
-			try (Process process = new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem", "-cp", classes,
-				UnclosedLoginServiceProcess.class.getName(), server.toString(), argument).
-				redirectError(ProcessBuilder.Redirect.INHERIT).start())
+			try (Process process = UnclosedLoginServiceProcess.launch(server, argument))
 			{
 				Path folder = Path.of(new BufferedReader(new InputStreamReader(process.getInputStream(), UTF_8)).
 					readLine());

@@ -17,6 +17,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -73,7 +74,7 @@ public final class CodexLoginService implements AutoCloseable
 	/**
 	 * The name of the service's socket in its folder.
 	 */
-	private static final String SOCKET_NAME = "s";
+	static final String SOCKET_NAME = "s";
 	/**
 	 * The longest socket path, in bytes, that every platform's socket address holds.
 	 */
@@ -82,7 +83,7 @@ public final class CodexLoginService implements AutoCloseable
 	 * The prefix of the name of the service's folder, to which the folder's creation adds up to
 	 * {@value #FOLDER_NAME_DIGITS} digits.
 	 */
-	private static final String FOLDER_PREFIX = "login-";
+	static final String FOLDER_PREFIX = "login-";
 	/**
 	 * The most digits that the folder's creation adds to its name: those of the largest unsigned 64-bit number.
 	 */
@@ -129,6 +130,8 @@ public final class CodexLoginService implements AutoCloseable
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 	private final Thread acceptor;
 	private final Thread shutdownHook;
+	private final LoginFolderLock lock;
+	private final List<LoginFolderSweep.Result> swept;
 	private final ReentrantLock forwarderLock = new ReentrantLock();
 	private CodexHeaderForwarder forwarder;
 	private volatile boolean closed;
@@ -169,6 +172,8 @@ public final class CodexLoginService implements AutoCloseable
 	 * Creates a service.
 	 *
 	 * @param folder      the socket's owner-only folder
+	 * @param lock        the lock that the service holds on its folder's lock file
+	 * @param swept       what the sweep of the folders that earlier servers left found
 	 * @param channel     the listening channel
 	 * @param topLevel    reads the top-level session's policy
 	 * @param source      reads the source home's stored login
@@ -176,10 +181,13 @@ public final class CodexLoginService implements AutoCloseable
 	 * @param environment the server's environment
 	 * @param clock       the clock that ages a command's output and a sign-in's expiry
 	 */
-	private CodexLoginService(Path folder, ServerSocketChannel channel, TopLevelPolicy topLevel,
-		CodexLoginSource source, Platform platform, Map<String, String> environment, InstantSource clock)
+	private CodexLoginService(Path folder, LoginFolderLock lock, List<LoginFolderSweep.Result> swept,
+		ServerSocketChannel channel, TopLevelPolicy topLevel, CodexLoginSource source, Platform platform,
+		Map<String, String> environment, InstantSource clock)
 	{
 		this.folder = folder;
+		this.lock = lock;
+		this.swept = swept;
 		this.socket = folder.resolve(SOCKET_NAME);
 		this.channel = channel;
 		this.topLevel = topLevel;
@@ -217,7 +225,9 @@ public final class CodexLoginService implements AutoCloseable
 
 	/**
 	 * Starts a service as {@link #start(Path, TopLevelPolicy, CodexLoginSource, Platform, Map, InstantSource)} does,
-	 * with the temporary folder that it falls back to given instead of read from the process.
+	 * with the temporary folder that it falls back to given instead of read from the process. Once the service runs, it
+	 * removes the folders that earlier servers of the same user left in the server's folder, the temporary folder and,
+	 * off Windows, {@code /tmp}, as {@link LoginFolderSweep} decides, and keeps what it found in {@link #swept()}.
 	 *
 	 * @param parent          the server's folder
 	 * @param temporaryFolder the temporary folder
@@ -244,7 +254,8 @@ public final class CodexLoginService implements AutoCloseable
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(clock, "clock").isNotNull();
-		Path folderParent = socketParent(parent.toAbsolutePath(), temporaryFolder.toAbsolutePath(), platform);
+		List<Path> candidates = socketParents(parent.toAbsolutePath(), temporaryFolder.toAbsolutePath(), platform);
+		Path folderParent = socketParent(candidates);
 		Path folder = Files.createTempDirectory(folderParent, FOLDER_PREFIX, SecretFile.ownerOnlyFolder(folderParent));
 		Path socket = folder.resolve(SOCKET_NAME);
 		int socketBytes = socket.toString().getBytes(UTF_8).length;
@@ -255,41 +266,90 @@ public final class CodexLoginService implements AutoCloseable
 				"longer than the " + MAXIMUM_SOCKET_PATH + " bytes that a socket's address holds on every " +
 				"platform. Run the session in a project, or with a temporary folder, whose path is shorter.");
 		}
+		LoginFolderLock lock;
+		try
+		{
+			lock = LoginFolderLock.acquire(folder);
+		}
+		catch (IOException | RuntimeException e)
+		{
+			Files.deleteIfExists(folder);
+			throw e;
+		}
 		ServerSocketChannel channel = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
 		try
 		{
 			channel.bind(UnixDomainSocketAddress.of(socket));
 		}
-		catch (IOException e)
+		catch (IOException | RuntimeException e)
 		{
 			channel.close();
+			lock.close();
+			Files.deleteIfExists(folder.resolve(LoginFolderLock.NAME));
 			Files.deleteIfExists(folder);
 			throw e;
 		}
-		CodexLoginService service = new CodexLoginService(folder, channel, topLevel, source, platform, environment,
-			clock);
+		List<LoginFolderSweep.Result> swept = sweepEarlierFolders(candidates, folder, clock);
+		CodexLoginService service = new CodexLoginService(folder, lock, swept, channel, topLevel, source, platform,
+			environment, clock);
 		service.acceptor.start();
 		Runtime.getRuntime().addShutdownHook(service.shutdownHook);
 		return service;
 	}
 
 	/**
-	 * Returns the folder in which the service creates its own folder: the first of the server's folder, the temporary
-	 * folder and, on platforms other than Windows, {@code /tmp}, whose path leaves room in a socket's address for the
-	 * service's folder and its socket. A session directory, and a temporary folder that a session chose, can be too
-	 * deep, while {@code /tmp} exists on every such platform with a short path.
+	 * Removes the folders that earlier servers left, as {@link LoginFolderSweep#sweep(List, UserPrincipal, Instant)}
+	 * does, for the user who owns the service's own folder. A failure to read that owner does not stop the service.
+	 *
+	 * @param candidates the folders that may hold login folders
+	 * @param own        the service's own folder, which the sweep leaves alone
+	 * @param clock      the clock that ages the folders
+	 * @return what the sweep found of each of the other folders
+	 */
+	private static List<LoginFolderSweep.Result> sweepEarlierFolders(List<Path> candidates, Path own,
+		InstantSource clock)
+	{
+		try
+		{
+			return LoginFolderSweep.sweep(candidates, Files.getOwner(own), clock.instant()).stream().
+				filter(result -> !result.folder().equals(own)).toList();
+		}
+		catch (IOException e)
+		{
+			return List.of(new LoginFolderSweep.Result(own, LoginFolderSweep.Outcome.UNREADABLE,
+				"Cannot read who owns the service's folder, so no earlier folder is swept: " + e));
+		}
+	}
+
+	/**
+	 * Returns the folders in which the service may create its own folder, in the order of preference: the server's
+	 * folder, the temporary folder and, on platforms other than Windows, {@code /tmp}. A session directory, and a
+	 * temporary folder that a session chose, can be too deep, while {@code /tmp} exists on every such platform with a
+	 * short path. The sweep of the folders that earlier servers left covers the same folders.
 	 *
 	 * @param parent          the server's folder, as an absolute path
 	 * @param temporaryFolder the temporary folder, as an absolute path
 	 * @param platform        the platform that the server runs on
-	 * @return the folder
-	 * @throws IOException if no folder's path is short enough
+	 * @return the folders
 	 */
-	private static Path socketParent(Path parent, Path temporaryFolder, Platform platform) throws IOException
+	private static List<Path> socketParents(Path parent, Path temporaryFolder, Platform platform)
 	{
 		List<Path> candidates = new ArrayList<>(List.of(parent, temporaryFolder));
 		if (!platform.isWindows())
 			candidates.add(Path.of("/tmp"));
+		return candidates;
+	}
+
+	/**
+	 * Returns the folder in which the service creates its own folder: the first of the candidates whose path leaves
+	 * room in a socket's address for the service's folder and its socket.
+	 *
+	 * @param candidates the folders in which the service may create its own folder, in the order of preference
+	 * @return the folder
+	 * @throws IOException if no folder's path is short enough
+	 */
+	private static Path socketParent(List<Path> candidates) throws IOException
+	{
 		for (Path candidate : candidates)
 		{
 			if (candidate.toString().getBytes(UTF_8).length <= MAXIMUM_SOCKET_PATH - MAXIMUM_ADDED_BYTES &&
@@ -746,8 +806,16 @@ public final class CodexLoginService implements AutoCloseable
 	public void close() throws IOException
 	{
 		closed = true;
-		try
+		try (lock)
 		{
+			try
+			{
+				Runtime.getRuntime().removeShutdownHook(shutdownHook);
+			}
+			catch (IllegalStateException _)
+			{
+				// The process is already shutting down, and the hook is removing the folder
+			}
 			sessions.clear();
 			tokens.clear();
 			channel.close();
@@ -765,15 +833,8 @@ public final class CodexLoginService implements AutoCloseable
 		}
 		finally
 		{
-			try
-			{
-				Runtime.getRuntime().removeShutdownHook(shutdownHook);
-			}
-			catch (IllegalStateException _)
-			{
-				// The process is already shutting down, and the hook is removing the folder
-			}
 			Files.deleteIfExists(socket);
+			Files.deleteIfExists(folder.resolve(LoginFolderLock.NAME));
 			Files.deleteIfExists(folder);
 		}
 	}
@@ -786,12 +847,23 @@ public final class CodexLoginService implements AutoCloseable
 		try
 		{
 			Files.deleteIfExists(socket);
+			Files.deleteIfExists(folder.resolve(LoginFolderLock.NAME));
 			Files.deleteIfExists(folder);
 		}
 		catch (IOException _)
 		{
 			// Nothing more can be done as the process ends
 		}
+	}
+
+	/**
+	 * Returns what the sweep at the service's start found of the folders that earlier servers left.
+	 *
+	 * @return what it found of each folder, in the order that it examined them
+	 */
+	public List<LoginFolderSweep.Result> swept()
+	{
+		return swept;
 	}
 
 	@Override

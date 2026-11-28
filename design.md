@@ -4247,8 +4247,27 @@ request server serves it the current value:
 	folder is created in the temporary folder and then, off Windows, in `/tmp`, whichever first has room; when none has,
 	the server refuses to start, with a message that names each folder that it tried, the bytes of its path and the
 	100-byte limit. The server removes the socket and its folder when it ends, whether it ends by finishing, by exit or
-	by a signal that the process can handle; a process that is killed outright cannot. The socket's address travels from
-	the server to its runner and from each runner to
+	by a signal that the process can handle; a process that is killed outright cannot, so a starting server also sweeps
+	the folders that earlier servers left (user ruling, 2026-11-28). Each server holds an exclusive file lock on a `lock`
+	file that it creates in its folder before it binds the socket, for as long as it runs, and the operating system
+	releases the lock when the process ends however it ends. The sweep covers the folders named `login-` and digits in the
+	server's directory, the temporary folder and, off Windows, `/tmp`, except the server's own, and decides each from what
+	it can verify, never from the socket alone, because a connection is also refused while a live server has created its
+	folder and not yet bound the socket. It never follows a link, and it removes nothing but the socket, the lock file and
+	the folder. The outcomes stay distinct:
+	- a link, or a file, with such a name is not a folder and is left alone;
+	- a folder that another user owns is not the user's and is left alone;
+	- a folder whose access, lock file or entries the sweep cannot read, or whose parts it cannot remove, is unreadable
+		and is kept;
+	- a folder whose lock is held, by another process or by this one, belongs to a live server and is kept;
+	- a folder whose lock the sweep acquires, and whose lock file is older than one minute, belongs to a server that has
+		ended: the sweep removes it while it holds the lock. A younger lock file is kept as too new, because its server may
+		be between creating the file and locking it;
+	- a folder with no lock file, which a server of an earlier version leaves or a server leaves while it creates its
+		folder, is too new when it is younger than one day. An older one is removed only if its socket does not exist or
+		refuses a connection; if the socket accepts one, the folder belongs to a live server and is kept.
+
+	The socket's address travels from the server to its runner and from each runner to
 	its child runner, as the source home does and never through a requesting session, so a session that a nested session
 	requests asks the same server. The command presents the per-session credential that the runner wrote into the
 	session's key file, which the server checks, and receives the bearer token and nothing else; no log, evidence or error
