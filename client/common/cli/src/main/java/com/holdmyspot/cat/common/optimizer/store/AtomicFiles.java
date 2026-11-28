@@ -5,7 +5,6 @@ import static java.nio.file.StandardOpenOption.TRUNCATE_EXISTING;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 import com.holdmyspot.cat.common.FileReplacer;
-import com.holdmyspot.cat.common.PortableFiles;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -56,7 +55,7 @@ final class AtomicFiles
 				while (buffer.hasRemaining())
 					channel.write(buffer);
 				afterStep.accept(WriteStep.WRITE_TEMPORARY);
-				channel.force(true);
+				replacer.force(channel);
 				afterStep.accept(WriteStep.SYNC_TEMPORARY);
 			}
 			replacer.replace(temporary, target);
@@ -74,7 +73,7 @@ final class AtomicFiles
 			throw e;
 		}
 		afterStep.accept(WriteStep.RENAME);
-		force(target.getParent());
+		replacer.forceDirectory(target.getParent());
 		afterStep.accept(WriteStep.SYNC_DIRECTORY);
 	}
 
@@ -83,6 +82,7 @@ final class AtomicFiles
 	 * written to a temporary file of its own and forced to the storage device, then linked to the target, which fails
 	 * if another writer created the target first.
 	 *
+	 * @param replacer forces the file and its directory to the storage device
 	 * @param target the file
 	 * @param content the file's content
 	 * @param afterStep receives each step after it completes; an exception that it throws stops the write at that
@@ -90,7 +90,8 @@ final class AtomicFiles
 	 * @return {@code true} if this call created the file, {@code false} if it existed
 	 * @throws IOException if the file cannot be written
 	 */
-	static boolean createOnce(Path target, byte[] content, Consumer<WriteStep> afterStep) throws IOException
+	static boolean createOnce(FileReplacer replacer, Path target, byte[] content, Consumer<WriteStep> afterStep)
+		throws IOException
 	{
 		Path temporary = Files.createTempFile(target.getParent(), target.getFileName() + ".", TEMPORARY_SUFFIX);
 		try
@@ -101,7 +102,7 @@ final class AtomicFiles
 				while (buffer.hasRemaining())
 					channel.write(buffer);
 				afterStep.accept(WriteStep.WRITE_TEMPORARY);
-				channel.force(true);
+				replacer.force(channel);
 				afterStep.accept(WriteStep.SYNC_TEMPORARY);
 			}
 			try
@@ -125,7 +126,7 @@ final class AtomicFiles
 				}
 			}
 			afterStep.accept(WriteStep.RENAME);
-			force(target.getParent());
+			replacer.forceDirectory(target.getParent());
 			afterStep.accept(WriteStep.SYNC_DIRECTORY);
 			return true;
 		}
@@ -138,27 +139,17 @@ final class AtomicFiles
 	/**
 	 * Creates a directory and its missing ancestors, forcing each new entry to the storage device.
 	 *
+	 * @param replacer forces each directory that gains an entry to the storage device
 	 * @param directory the directory
 	 * @throws IOException if a directory cannot be created or forced
 	 */
-	static void createDirectories(Path directory) throws IOException
+	static void createDirectories(FileReplacer replacer, Path directory) throws IOException
 	{
 		if (Files.isDirectory(directory))
 			return;
 		Path parent = directory.getParent();
-		createDirectories(parent);
+		createDirectories(replacer, parent);
 		Files.createDirectory(directory);
-		force(parent);
-	}
-
-	/**
-	 * Forces a directory's entries to the storage device.
-	 *
-	 * @param directory the directory
-	 * @throws IOException if the directory cannot be forced
-	 */
-	private static void force(Path directory) throws IOException
-	{
-		PortableFiles.forceDirectory(directory);
+		replacer.forceDirectory(parent);
 	}
 }

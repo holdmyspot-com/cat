@@ -15,7 +15,8 @@ import java.time.Clock;
 public final class Yielding
 {
 	/**
-	 * Returns a file replacer for the current platform.
+	 * Returns a file replacer for the current platform that does not force files to the storage device, because a test's
+	 * temporary directory need not survive a crash and forcing makes every store write wait for the disk.
 	 * <p>
 	 * On Windows, a replacement that another thread's reader blocks is retried until the reader closes the file.
 	 *
@@ -23,7 +24,7 @@ public final class Yielding
 	 */
 	public static FileReplacer fileReplacer()
 	{
-		return new FileReplacer(Platform.current(), Thread::yield, Clock.systemUTC());
+		return FileReplacer.withoutForcing(Platform.current(), Thread::yield, Clock.systemUTC());
 	}
 
 	/**

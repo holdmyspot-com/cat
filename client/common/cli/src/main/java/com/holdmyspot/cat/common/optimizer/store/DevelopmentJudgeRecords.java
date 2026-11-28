@@ -182,7 +182,7 @@ public final class DevelopmentJudgeRecords
 		}
 		if (tests.equals(before))
 			return;
-		AtomicFiles.createDirectories(file.get().getParent());
+		AtomicFiles.createDirectories(replacer, file.get().getParent());
 		JsonFiles.replace(json, replacer, file.get(), writeTests(campaign, tests), _ ->
 		{
 		});

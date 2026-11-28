@@ -371,7 +371,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	{
 		Path heldOut = heldOutDirectory(campaigns, campaign.header().id());
 		// Sessions that start before the first trial record is written must already be denied the records' directory.
-		AtomicFiles.createDirectories(heldOut.resolve(TRIALS));
+		AtomicFiles.createDirectories(replacer, heldOut.resolve(TRIALS));
 		JsonFiles.replace(json, replacer, heldOut.resolve(SNAPSHOT), codec.writeCampaign(campaign), afterStep);
 	}
 
@@ -396,7 +396,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	public void writeRecord(String campaignId, TrialRecord record) throws IOException
 	{
 		Path file = recordFile(campaignId, record.key());
-		AtomicFiles.createDirectories(file.getParent());
+		AtomicFiles.createDirectories(replacer, file.getParent());
 		JsonFiles.replace(json, replacer, file, codec.writeRecord(record, project), afterStep);
 	}
 
@@ -428,7 +428,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 				return;
 		}
 		TrialRecovery.requireSuccessor(previous, recovery);
-		AtomicFiles.createDirectories(file.getParent());
+		AtomicFiles.createDirectories(replacer, file.getParent());
 		JsonFiles.replace(json, replacer, file, codec.writeTrialRecovery(recovery), afterStep);
 	}
 
@@ -471,8 +471,9 @@ public final class FileCampaignStore extends AbstractCampaignStore
 		if (stored.isPresent())
 			return stored.get();
 		Path file = verdictFile(campaignId, key);
-		AtomicFiles.createDirectories(file.getParent());
-		if (AtomicFiles.createOnce(file, JsonFiles.write(json, VerdictRecordJson.write(json, verdict)), afterStep))
+		AtomicFiles.createDirectories(replacer, file.getParent());
+		if (AtomicFiles.createOnce(replacer, file, JsonFiles.write(json, VerdictRecordJson.write(json, verdict)),
+			afterStep))
 			return verdict;
 		return readVerdict(campaignId, key).orElseThrow(() -> new IOException("The verdict " + file +
 			" was created by another writer but cannot be found"));
@@ -503,8 +504,8 @@ public final class FileCampaignStore extends AbstractCampaignStore
 
 		Path file = assertionCheckFile(campaignId, key);
 		ObjectNode snapshot = record.deepCopy();
-		AtomicFiles.createDirectories(file.getParent());
-		if (AtomicFiles.createOnce(file, JsonFiles.write(json, snapshot), afterStep))
+		AtomicFiles.createDirectories(replacer, file.getParent());
+		if (AtomicFiles.createOnce(replacer, file, JsonFiles.write(json, snapshot), afterStep))
 			return snapshot;
 		return readAssertionCheck(campaignId, key).orElseThrow(() -> new IOException("The assertion check " + file +
 			" was created by another writer but cannot be found"));
@@ -569,7 +570,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	public void replaceJournal(String campaignId, DeliveryJournal journal) throws IOException
 	{
 		Path directory = directory(campaigns, campaignId);
-		AtomicFiles.createDirectories(directory);
+		AtomicFiles.createDirectories(replacer, directory);
 		JsonFiles.replace(json, replacer, directory.resolve(JOURNAL), journalCodec.write(journal), afterStep);
 	}
 

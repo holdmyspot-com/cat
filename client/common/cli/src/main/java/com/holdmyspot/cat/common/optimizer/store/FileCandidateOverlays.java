@@ -163,7 +163,7 @@ public final class FileCandidateOverlays implements CandidateOverlays
 		Path file = file(overlay.identity());
 		if (Files.exists(file))
 			return;
-		AtomicFiles.createDirectories(directory);
+		AtomicFiles.createDirectories(replacer, directory);
 		JsonFiles.replace(json, replacer, file, codec.write(overlay), afterStep);
 	}
 

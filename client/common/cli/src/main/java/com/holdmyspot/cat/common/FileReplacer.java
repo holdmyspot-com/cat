@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,10 @@ import java.time.Instant;
  * Windows refuses to replace a file while any process has it open, so a reader that polls the file, such as a session
  * that watches a run's manifest, can make a replacement fail. There, the replacer tries again until
  * {@link #RETRY_LIMIT} passes; a reader holds the file only while it reads it. Elsewhere, a refusal fails at once.
+ * <p>
+ * The replacer also forces the content that a caller writes around a replacement to the storage device, so that a crash
+ * after the replacement keeps it. A replacer from {@link #withoutForcing} skips that, for a caller whose data need not
+ * survive a crash, such as a test that writes to a temporary directory.
  * <p>
  * This class is thread-safe.
  */
@@ -33,6 +38,7 @@ public final class FileReplacer
 	private final Platform platform;
 	private final Pause pause;
 	private final Clock clock;
+	private final boolean forces;
 
 	/**
 	 * Returns a replacer for the current platform that waits 10 milliseconds between attempts and measures its limit
@@ -49,6 +55,23 @@ public final class FileReplacer
 	}
 
 	/**
+	 * Returns a replacer whose {@link #force(FileChannel)} and {@link #forceDirectory(Path)} do nothing, so that a
+	 * write completes without waiting for the storage device. Use it only where a crash cannot lose data that matters,
+	 * such as a test's temporary directory.
+	 *
+	 * @param platform the platform whose file system the replacer writes; only Windows refuses a replacement that a
+	 *                 later attempt can complete
+	 * @param pause    waits between attempts
+	 * @param clock    measures how long a replacement has been trying
+	 * @return the replacer
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static FileReplacer withoutForcing(Platform platform, Pause pause, Clock clock)
+	{
+		return new FileReplacer(platform, pause, clock, false);
+	}
+
+	/**
 	 * Creates a replacer.
 	 *
 	 * @param platform the platform whose file system the replacer writes; only Windows refuses a replacement that a
@@ -59,12 +82,59 @@ public final class FileReplacer
 	 */
 	public FileReplacer(Platform platform, Pause pause, Clock clock)
 	{
+		this(platform, pause, clock, true);
+	}
+
+	/**
+	 * Creates a replacer.
+	 *
+	 * @param platform the platform whose file system the replacer writes
+	 * @param pause    waits between attempts
+	 * @param clock    measures how long a replacement has been trying
+	 * @param forces   {@code true} if {@link #force(FileChannel)} and {@link #forceDirectory(Path)} force to the
+	 *                 storage device
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	private FileReplacer(Platform platform, Pause pause, Clock clock, boolean forces)
+	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(pause, "pause").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		this.platform = platform;
 		this.pause = pause;
 		this.clock = clock;
+		this.forces = forces;
+	}
+
+	/**
+	 * Forces a file's content and attributes to the storage device, so that a crash after this call keeps them. Does
+	 * nothing for a replacer from {@link #withoutForcing}.
+	 *
+	 * @param channel the open file
+	 * @throws NullPointerException if {@code channel} is null
+	 * @throws IOException          if the file cannot be forced
+	 */
+	public void force(FileChannel channel) throws IOException
+	{
+		requireThat(channel, "channel").isNotNull();
+		if (forces)
+			channel.force(true);
+	}
+
+	/**
+	 * Forces a directory's entries to the storage device, so that a crash after this call keeps a file that was
+	 * created, renamed or removed in it (see {@link PortableFiles#forceDirectory(Path)}). Does nothing for a replacer
+	 * from {@link #withoutForcing}.
+	 *
+	 * @param directory the directory
+	 * @throws NullPointerException if {@code directory} is null
+	 * @throws IOException          if the directory cannot be forced
+	 */
+	public void forceDirectory(Path directory) throws IOException
+	{
+		requireThat(directory, "directory").isNotNull();
+		if (forces)
+			PortableFiles.forceDirectory(directory);
 	}
 
 	/**
