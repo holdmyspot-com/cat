@@ -122,9 +122,9 @@ public final class DelegationTest
 	 * Preparation and candidate audit supply the authenticated replay inputs. Integration must verify the combined
 	 * disposable project, replay the source, and verify the parent to distinguish those verification inputs and retain
 	 * the original source alongside the successful journal and receipt.
-	 * Preparation, audit and replay snapshot and journal real files with durable forces, and each store-capability
-	 * query reads the kernel mount table. The test keeps that boundary because it asserts the retained journal and
-	 * preimage on disk.
+	 * Preparation, audit and replay snapshot and journal real files with durable forces, and the first
+	 * store-capability query for each directory reads the kernel mount table. The test keeps that boundary because it
+	 * asserts the retained journal and preimage on disk.
 	 *
 	 * @throws IOException if the nested session fixture cannot be created
 	 */
@@ -191,8 +191,8 @@ public final class DelegationTest
 	 * source and invalidate the work; a second audit and successful integration prove that session-local storage also
 	 * supports resumption after recovery.
 	 * Preparation, two audits, an interrupted replay, its recovery and the final integration snapshot and journal
-	 * real files, and each store-capability query reads the kernel mount table, which makes the case last seconds.
-	 * The test keeps that boundary because it asserts the restored source and retained journal on disk.
+	 * real files, and the first store-capability query for each directory reads the kernel mount table. The test
+	 * keeps that boundary because it asserts the restored source and retained journal on disk.
 	 *
 	 * @throws IOException if the nested recovery fixture cannot be created
 	 */
@@ -288,9 +288,9 @@ public final class DelegationTest
 	 * <p>
 	 * Two work items distinguish the selected work's outputs from the complete output set. Preparation and audit must
 	 * succeed before integration can reject storage beneath the other work's output without changing the parent.
-	 * Two work items are prepared, audited and integrated against the real filesystem, and each store-capability
-	 * query reads the kernel mount table, which makes the case last over a second. The test keeps that boundary
-	 * because it asserts that the parent stays unchanged on disk.
+	 * Two work items are prepared, audited and integrated against the real filesystem, and the first
+	 * store-capability query for each directory reads the kernel mount table. The test keeps that boundary because it
+	 * asserts that the parent stays unchanged on disk.
 	 *
 	 * @throws IOException if the nested output fixture cannot be created
 	 */
@@ -359,8 +359,8 @@ public final class DelegationTest
 	 * One preparation is reused across relocation, unreviewed-file and empty-directory refusals, candidate invalidation,
 	 * interrupted replay, and successful recovery. Each later audit observes a changed candidate or ownership state;
 	 * retaining those transitions proves that relocated dirty bytes and metadata remain protected through integration.
-	 * Several preparations, relocations and audits run against the real filesystem; each store-capability query reads
-	 * the kernel mount table, which makes the case last seconds. The test keeps that boundary because it asserts the
+	 * Several preparations, relocations and audits run against the real filesystem; the first store-capability query for
+	 * each directory reads the kernel mount table. The test keeps that boundary because it asserts the
 	 * recorded metadata capabilities and the relocated frozen bytes.
 	 *
 	 * @throws IOException if the isolated fixture cannot be created

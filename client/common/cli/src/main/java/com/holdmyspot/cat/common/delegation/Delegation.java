@@ -980,7 +980,7 @@ public final class Delegation
 				Path storePath = path.getParent();
 				if (storePath == null)
 					storePath = path;
-				FileStore store = Files.getFileStore(storePath);
+				FileStore store = DirectoryStores.of(storePath);
 				List<String> views = new ArrayList<>(List.of("basic"));
 				for (String view : List.of("owner", "posix", "acl", "dos", "user"))
 					if (store.supportsFileAttributeView(view) &&

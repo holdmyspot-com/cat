@@ -678,7 +678,7 @@ public final class SourceSnapshot
 	public static String metadataIdentity(Path path) throws IOException
 	{
 		Map<String, String> attributes = new TreeMap<>();
-		FileStore store = Files.getFileStore(path.getParent());
+		FileStore store = DirectoryStores.of(path.getParent());
 		boolean symbolicLink = Files.isSymbolicLink(path);
 		if (store.supportsFileAttributeView("owner"))
 		{
