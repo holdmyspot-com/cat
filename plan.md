@@ -9,6 +9,39 @@ disagree, fix `design.md` first, then this plan, before dependent work continues
 Continue on branch `v1.0` in this worktree. Preserve the existing local changes and session evidence.
 The status and evidence ledger is [§2](#2-status). The dated handoffs below record the state at their transfers.
 
+### Handoff (2026-11-28, session `d8e59880-c610-4245-8b3d-9f7d5c7fec85`)
+
+Resume on branch `v1.0` from the commit adding this handoff; its parent `05ae7f8ab` is pushed. `goal.md` is
+untracked and stays uncommitted. Paths starting with `S1/` are under `.cat/sessions/cb14029f-9a5f-4e8c-a631-f9fa7f7ec6ce/temp/`
+and `S2/` under `.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/`. Integrate a clone's branch with
+`git fetch <clone> <branch>:refs/cat-int/x`, `git cherry-pick <base>..refs/cat-int/x` (no `-q`), then re-author with
+`git rebase --exec 'git commit --amend --no-edit --reset-author --no-verify' <previous HEAD>`.
+
+1. **Release.** The published v1.0 release dates from 2026-11-28 02:12 UTC (tag `eed345920`). Build run 46198359942
+	on `05ae7f8ab` passed linux-x64, linux-arm64 and macos-arm64 and failed windows-x64 on
+	`WaitUntilTest.shellStarterRunsLiveProcessContract` ("alive" must be false), a race from `ee865a1da` running the
+	live-process cases concurrently. Its fix was delegated in the clone `S2/slowtests/b` (excerpt
+	`S2/win-waituntil.txt`). After it is integrated and Build is green on all 5 platforms, republish v1.0 and install
+	it in both harnesses.
+2. **Agents in flight at transfer** (each in its own clone; check the clone's branch and log before redoing work):
+	- Project directory from the harness's own records, one shared method for all Java code and hooks, replacing
+		`1d9df73c2`'s marker walk: `S1/projrec/clone`.
+	- macOS keychain probe for P32 (3) and P36 (2), hardened for GitHub runners: branch `probe/keyring-ci-p32`
+		(delete it afterwards).
+	- WaitUntilTest Windows race: `S2/slowtests/b`.
+	- Q39, ruled (a) on 2026-11-28: port the Claude Code optimizer's Codex hook comparison to native macOS and Windows,
+		reusing WI-183's `CodexHookConfinement`, reserved IDs D198, R-I54, WI-184: `S2/q39/clone`. Its agent reports a
+		product-level choice (locating `codex.exe`, the Windows sandbox type) before implementing it.
+3. **WI-168 live checks.** They need a new Claude Code session, because this session's sandbox settings predate the
+	fix to the `allowWrite` entries. Inputs, including the secrets paths and the P37 stand-in (kept by the user's
+	ruling of 2026-11-28; clause (2) stays unrun), are in `S1/wi168live/rerun-inputs.md`. Pass
+	`--gateway-login-class subscription` on these runs only; never encode that mapping in CAT.
+4. **Then** the failure-reporting runs in both harnesses, asking before delivering any rule change, and the
+	[§9 gates](#9-final-gates), none of which is yet recorded as passed on the final candidate.
+
+Rulings this session: check-program JVM options unchanged; the rule lessons and the runner-memory rule are delivered
+(`6d06d5723`..`987d752c9`, `38b569fa1`); Q38 ported to Windows and macOS together (WI-182, WI-183).
+
 ### Handoff for the next agent (session `01a20ece-991b-7fb0-8aae-6e90bbdb64c0`)
 
 Resume on branch `v1.0` in this worktree from the commit adding this handoff. Its parent is `822f51ce3`.
