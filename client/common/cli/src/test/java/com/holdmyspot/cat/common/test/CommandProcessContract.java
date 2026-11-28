@@ -26,6 +26,10 @@ public final class CommandProcessContract
 	 */
 	private static final Duration PROCESS_WAIT = Duration.ofSeconds(10);
 	private final Subject subject;
+	/**
+	 * The maximum time that a process whose exit future completed may keep reporting that it is alive.
+	 */
+	private final Duration terminationWait;
 
 	/**
 	 * Creates live-process checks that obtain a separate fixture for each case.
@@ -34,8 +38,22 @@ public final class CommandProcessContract
 	 */
 	public CommandProcessContract(Subject subject)
 	{
+		this(subject, PROCESS_WAIT);
+	}
+
+	/**
+	 * Creates live-process checks that obtain a separate fixture for each case.
+	 *
+	 * @param subject         creates a process fixture for each scenario
+	 * @param terminationWait the maximum time that a process whose exit future completed may keep reporting that it
+	 *                        is alive
+	 */
+	public CommandProcessContract(Subject subject, Duration terminationWait)
+	{
 		requireThat(subject, "subject").isNotNull();
+		requireThat(terminationWait, "terminationWait").isNotNull();
 		this.subject = subject;
+		this.terminationWait = terminationWait;
 	}
 
 	/**
@@ -137,7 +155,7 @@ public final class CommandProcessContract
 			requireThat(await(exit), "exitedProcess").isEqualTo(process);
 
 			String output = new String(process.getInputStream().readAllBytes(), UTF_8);
-			requireThat(process.isAlive(), "alive").isFalse();
+			requireTerminated(process);
 			requireThat(process.waitFor(), "waitStatus").isEqualTo(scenario.status());
 			requireThat(process.exitValue(), "exitStatus").isEqualTo(scenario.status());
 			requireThat(output, "output").contains(scenario.stdout()).contains(scenario.stderr());
@@ -162,7 +180,7 @@ public final class CommandProcessContract
 			process.destroy();
 			requireThat(await(exit), "exitedProcess").isEqualTo(process);
 
-			requireThat(process.isAlive(), "alive").isFalse();
+			requireTerminated(process);
 			requireThat(process.waitFor(), "waitStatus").isEqualTo(process.exitValue());
 		}
 	}
@@ -183,7 +201,7 @@ public final class CommandProcessContract
 			await(fixture.process().onExit());
 			try (Process process = fixture.process())
 			{
-				requireThat(process.isAlive(), "alive").isFalse();
+				requireTerminated(process);
 			}
 			requireOutputEndpointClosed(output);
 		}
@@ -206,6 +224,23 @@ public final class CommandProcessContract
 		{
 			throw new AssertionError("The process did not exit within " + PROCESS_WAIT, e);
 		}
+	}
+
+	/**
+	 * Verifies that a process whose exit future completed stops being alive within the contract's bound.
+	 * <p>
+	 * The exit future's completion does not make {@link Process#isAlive()} false at once. On Windows with JDK 27, a
+	 * child that was destroyed while other children were starting reported itself alive for about 15 ms after its exit
+	 * future completed and its exit status was available. Waiting for the process ends that lag, and a process that is
+	 * still alive after the wait is rejected.
+	 *
+	 * @param process a process whose exit future completed
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	private void requireTerminated(Process process) throws InterruptedException
+	{
+		requireThat(process.waitFor(terminationWait.toMillis(), TimeUnit.MILLISECONDS), "terminated").isTrue();
+		requireThat(process.isAlive(), "alive").isFalse();
 	}
 
 	/**
