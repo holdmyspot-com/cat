@@ -4,9 +4,11 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
+import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -173,10 +175,10 @@ public final class CodexHookProcess
 			for (String directory : NATIVE_PATH.split(":"))
 				policy.requireTrustedTree(Path.of(directory));
 		}
-		// Codex's unelevated Windows implementation cannot deny a read and refuses a profile that denies one
-		boolean deniesReads = CodexSessionSandbox.readDenials(platform, sandbox.selection(), sandbox.system()) !=
-			CodexSessionSandbox.ReadDenials.NONE;
-		String state = state(json, workspace, writable, policy, deniesReads).toString();
+		// Codex's unelevated Windows implementation cannot deny a read and refuses a profile that denies one, and its
+		// elevated implementation fails the hook's commands when a folder that holds their working folder is denied
+		ReadDenials denials = CodexSessionSandbox.readDenials(platform, sandbox.selection(), sandbox.system());
+		String state = state(json, workspace, writable, policy, denials).toString();
 
 		String projectTrust = "projects={\"" + TomlStrings.escape(workspace.toString()) +
 			"\"={trust_level=\"untrusted\"}}";
@@ -262,12 +264,12 @@ public final class CodexHookProcess
 	 * @param workspace the hook's working directory
 	 * @param writable the comparison paths permitted to accept writes
 	 * @param policy the owner's command policy
-	 * @param deniesReads {@code false} to leave out the owner's denied reads
+	 * @param denials how Codex denies the hook reads
 	 * @return the native sandbox state
 	 * @throws IOException if the native sandbox cannot express the required permissions
 	 */
 	private static ObjectNode state(JsonMapper json, Path workspace, List<Path> writable, ParentPolicy policy,
-		boolean deniesReads) throws IOException
+		ReadDenials denials) throws IOException
 	{
 		ObjectNode state = json.createObjectNode();
 		ObjectNode profile = state.putObject("permissionProfile");
@@ -279,7 +281,7 @@ public final class CodexHookProcess
 		ObjectNode root = entries.addObject();
 		root.putObject("path").put("type", "special").putObject("value").put("kind", "root");
 		root.put("access", "read");
-		for (Map.Entry<Path, String> permission : filesystem(writable, policy, deniesReads).entrySet())
+		for (Map.Entry<Path, String> permission : filesystem(writable, policy, denials).entrySet())
 		{
 			ObjectNode entry = entries.addObject();
 			entry.putObject("path").put("type", "path").put("path", permission.getKey().toString());
@@ -295,17 +297,19 @@ public final class CodexHookProcess
 	 *
 	 * @param writable the comparison paths permitted to accept writes
 	 * @param policy the owner's command policy
-	 * @param deniesReads {@code false} to leave out the owner's denied reads and the exceptions inside them
+	 * @param readDenials how Codex denies the hook reads: {@link ReadDenials#NONE} leaves out the owner's denied reads
+	 *                    and the exceptions inside them, and {@link ReadDenials#BESIDE_THE_CHAIN} denies a denied
+	 *                    folder that holds a path the hook reads or writes entry by entry, beside the chain to it
 	 * @return the ordered paths and their access modes
 	 * @throws IOException if a policy path cannot be resolved
 	 */
-	private static Map<Path, String> filesystem(List<Path> writable, ParentPolicy policy, boolean deniesReads)
+	private static Map<Path, String> filesystem(List<Path> writable, ParentPolicy policy, ReadDenials readDenials)
 		throws IOException
 	{
 		Map<Path, String> entries = new LinkedHashMap<>();
 		List<Path> denials = List.of();
 		List<Path> reallowances = List.of();
-		if (deniesReads)
+		if (readDenials != ReadDenials.NONE)
 		{
 			denials = RealPaths.resolveAll(policy.readDenials());
 			reallowances = RealPaths.resolveAll(policy.readReallowances());
@@ -324,9 +328,24 @@ public final class CodexHookProcess
 			if (readable(path, denials, reallowances) && writable.stream().anyMatch(path::startsWith))
 				entries.put(path, "read");
 		}
+		List<Path> accessible = new ArrayList<>(reallowances);
+		for (Path path : writable)
+		{
+			if (readable(path, denials, reallowances))
+				accessible.add(path);
+		}
 		for (Path denial : denials)
 		{
-			if (reallowances.stream().noneMatch(denial::startsWith))
+			if (reallowances.stream().anyMatch(denial::startsWith))
+				continue;
+			if (readDenials == ReadDenials.BESIDE_THE_CHAIN && NestedSessionManager.containsAny(denial, accessible))
+			{
+				// Windows denies through an entry that the folder's contents inherit, which would make the working
+				// folder's ancestors unreachable to the hook's commands, so the folder's other entries are denied instead
+				for (Path entry : NestedSessionManager.deniedReads(denial, accessible))
+					entries.put(entry, "deny");
+			}
+			else
 				entries.put(denial, "deny");
 		}
 		return entries;
