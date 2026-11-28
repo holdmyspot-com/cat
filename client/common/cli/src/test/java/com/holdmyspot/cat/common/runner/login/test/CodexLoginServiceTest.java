@@ -21,12 +21,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
@@ -244,6 +247,96 @@ public final class CodexLoginServiceTest
 				requireThat(CodexLoginClient.token(service.socket(), opened.credential()), "token").isEqualTo(key);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a service whose folder's parent has the longest path that a server's folder may have, one byte
+	 * longer than the socket's address leaves room for when the service's folder name has the most digits that it can,
+	 * starts and serves each time, whatever digits the folder's name takes.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void startsBelowParentAtTheLimit() throws IOException
+	{
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Source source = source(cleanup);
+			String key = "sk-fixture-limit-parent";
+			LoginFixtures.writeReadOnly(source.codex().resolve(CodexLoginSource.LOGIN_FILE), LoginFixtures.apiKey(key));
+			Path parent = folderOfPathBytes(cleanup, 72);
+			// A folder's name has up to 20 digits, and about half of the names have fewer, so many starts meet the
+			// longest name
+			for (int attempt = 0; attempt < 40; ++attempt)
+			{
+				try (CodexLoginService service = CodexLoginService.start(parent, () -> ParentPolicy.UNSANDBOXED,
+					new CodexLoginSource(new LoginFixtures.Keyring(null)), Platform.current(), Map.of(), () -> NOW))
+				{
+					requireThat(service.socket().toString().getBytes(UTF_8).length, "socketPathBytes").
+						isLessThanOrEqualTo(100);
+					CodexLoginClient.Opened opened = open(service, source.stored(CodexLoginPlan.Store.FILE));
+					requireThat(CodexLoginClient.token(service.socket(), opened.credential()), "token").isEqualTo(key);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a service that no folder's path leaves room for refuses before it creates anything, naming each
+	 * path that it tried and the number of bytes that a socket's address holds.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesWhenNoFolderLeavesRoom() throws IOException
+	{
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path parent = cleanup.add(Files.createTempDirectory("login-server-"));
+			Path temporary = cleanup.add(Files.createTempDirectory("login-temporary-"));
+			while (parent.toAbsolutePath().toString().getBytes(UTF_8).length <= 120)
+				parent = Files.createDirectory(parent.resolve("a-folder-of-a-project"));
+			while (temporary.toAbsolutePath().toString().getBytes(UTF_8).length <= 120)
+				temporary = Files.createDirectory(temporary.resolve("a-temporary-folder"));
+			Path longParent = parent;
+			Path longTemporary = temporary;
+			IOException refusal = expectThrows(IOException.class, () -> CodexLoginService.start(longParent,
+				longTemporary, () -> ParentPolicy.UNSANDBOXED, new CodexLoginSource(new LoginFixtures.Keyring(null)),
+				Platform.WINDOWS_X64, Map.of(), () -> NOW));
+			requireThat(refusal.getMessage(), "refusal").contains(longParent.toString()).
+				contains(longTemporary.toString()).contains("100 bytes");
+			try (Stream<Path> entries = Files.list(longParent))
+			{
+				requireThat(entries.count(), "entriesCreated").isEqualTo(0L);
+			}
+		}
+	}
+
+	/**
+	 * Creates a folder whose absolute path has a number of bytes, in the first of the temporary folder and, on
+	 * platforms other than Windows, {@code /tmp} whose path leaves room for it.
+	 *
+	 * @param cleanup deletes the folder
+	 * @param bytes   the number of bytes of the folder's path
+	 * @return the folder
+	 * @throws IOException   if the folder cannot be created
+	 * @throws SkipException if no such root has a path short enough
+	 */
+	private static Path folderOfPathBytes(TemporaryDirectories cleanup, int bytes) throws IOException
+	{
+		List<Path> roots = new ArrayList<>(List.of(Path.of(System.getProperty("java.io.tmpdir")).
+			toAbsolutePath()));
+		if (!Platform.current().isWindows())
+			roots.add(Path.of("/tmp"));
+		for (Path root : roots)
+		{
+			int rootBytes = root.toString().getBytes(UTF_8).length;
+			if (rootBytes < bytes - 1 && Files.isDirectory(root))
+				return cleanup.add(Files.createDirectory(root.resolve("p".repeat(bytes - rootBytes - 1))));
+		}
+		throw new SkipException("No temporary folder has a path short enough to hold a folder of " + bytes + " bytes");
 	}
 
 	/**

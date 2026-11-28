@@ -78,6 +78,21 @@ public final class CodexLoginService implements AutoCloseable
 	 * The longest socket path, in bytes, that every platform's socket address holds.
 	 */
 	private static final int MAXIMUM_SOCKET_PATH = 100;
+	/**
+	 * The prefix of the name of the service's folder, to which the folder's creation adds up to
+	 * {@value #FOLDER_NAME_DIGITS} digits.
+	 */
+	private static final String FOLDER_PREFIX = "login-";
+	/**
+	 * The most digits that the folder's creation adds to its name: those of the largest unsigned 64-bit number.
+	 */
+	private static final int FOLDER_NAME_DIGITS = 20;
+	/**
+	 * The most bytes that the service's folder and its socket add to the path of the folder that holds them: the
+	 * separators before and between them, the folder's longest name and the socket's name.
+	 */
+	private static final int MAXIMUM_ADDED_BYTES = 1 + FOLDER_PREFIX.length() + FOLDER_NAME_DIGITS + 1 +
+		SOCKET_NAME.length();
 	private static final int CREDENTIAL_BYTES = 32;
 	/**
 	 * The most bytes of a token command's output that the service reads.
@@ -190,25 +205,52 @@ public final class CodexLoginService implements AutoCloseable
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the folder or the socket cannot be created
 	 */
-	// The service's close() closes the channel
-	@SuppressWarnings("PMD.CloseResource")
 	public static CodexLoginService start(Path parent, TopLevelPolicy topLevel, CodexLoginSource source,
 		Platform platform, Map<String, String> environment, InstantSource clock) throws IOException
 	{
+		return start(parent, Path.of(System.getProperty("java.io.tmpdir")), topLevel, source, platform, environment,
+			clock);
+	}
+
+	/**
+	 * Starts a service as {@link #start(Path, TopLevelPolicy, CodexLoginSource, Platform, Map, InstantSource)} does,
+	 * with the temporary folder that it falls back to given instead of read from the process.
+	 *
+	 * @param parent          the server's folder
+	 * @param temporaryFolder the temporary folder
+	 * @param topLevel        reads the top-level session's policy
+	 * @param source          reads the source home's stored login
+	 * @param platform        the platform that the server runs on
+	 * @param environment     the server's environment, which a source command and the keyring check receive
+	 * @param clock           the clock that ages a command's output and a sign-in's expiry
+	 * @return the service
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the folder or the socket cannot be created, or no folder's path leaves room for
+	 *                              the socket within the 100 bytes that every platform's socket address holds
+	 */
+	// The service's close() closes the channel
+	@SuppressWarnings("PMD.CloseResource")
+	public static CodexLoginService start(Path parent, Path temporaryFolder, TopLevelPolicy topLevel,
+		CodexLoginSource source, Platform platform, Map<String, String> environment, InstantSource clock)
+		throws IOException
+	{
 		requireThat(parent, "parent").isNotNull();
+		requireThat(temporaryFolder, "temporaryFolder").isNotNull();
 		requireThat(topLevel, "topLevel").isNotNull();
 		requireThat(source, "source").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(clock, "clock").isNotNull();
-		Path folderParent = socketParent(parent.toAbsolutePath(), platform);
-		Path folder = Files.createTempDirectory(folderParent, "login-", SecretFile.ownerOnlyFolder(folderParent));
+		Path folderParent = socketParent(parent.toAbsolutePath(), temporaryFolder.toAbsolutePath(), platform);
+		Path folder = Files.createTempDirectory(folderParent, FOLDER_PREFIX, SecretFile.ownerOnlyFolder(folderParent));
 		Path socket = folder.resolve(SOCKET_NAME);
-		if (socket.toString().getBytes(UTF_8).length > MAXIMUM_SOCKET_PATH)
+		int socketBytes = socket.toString().getBytes(UTF_8).length;
+		if (socketBytes > MAXIMUM_SOCKET_PATH)
 		{
 			Files.delete(folder);
-			throw new IOException("The login service's socket " + socket + " is longer than a socket's address " +
-				"holds. Run the session in a project, or with a temporary folder, whose path is shorter.");
+			throw new IOException("The login service's socket " + socket + " is " + socketBytes + " bytes long, " +
+				"longer than the " + MAXIMUM_SOCKET_PATH + " bytes that a socket's address holds on every " +
+				"platform. Run the session in a project, or with a temporary folder, whose path is shorter.");
 		}
 		ServerSocketChannel channel = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
 		try
@@ -233,29 +275,37 @@ public final class CodexLoginService implements AutoCloseable
 	 * service's folder and its socket. A session directory, and a temporary folder that a session chose, can be too
 	 * deep, while {@code /tmp} exists on every such platform with a short path.
 	 *
-	 * @param parent   the server's folder, as an absolute path
-	 * @param platform the platform that the server runs on
+	 * @param parent          the server's folder, as an absolute path
+	 * @param temporaryFolder the temporary folder, as an absolute path
+	 * @param platform        the platform that the server runs on
 	 * @return the folder
 	 * @throws IOException if no folder's path is short enough
 	 */
-	private static Path socketParent(Path parent, Platform platform) throws IOException
+	private static Path socketParent(Path parent, Path temporaryFolder, Platform platform) throws IOException
 	{
-		List<Path> candidates = new ArrayList<>(List.of(parent,
-			Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath()));
+		List<Path> candidates = new ArrayList<>(List.of(parent, temporaryFolder));
 		if (!platform.isWindows())
 			candidates.add(Path.of("/tmp"));
 		for (Path candidate : candidates)
 		{
-			// The service's folder adds a separator and up to 25 bytes of name, and the socket two more
-			if (candidate.toString().getBytes(UTF_8).length <= MAXIMUM_SOCKET_PATH - 28 &&
+			if (candidate.toString().getBytes(UTF_8).length <= MAXIMUM_SOCKET_PATH - MAXIMUM_ADDED_BYTES &&
 				Files.isDirectory(candidate))
 			{
 				return candidate;
 			}
 		}
-		throw new IOException("The login service cannot create its socket: the paths of " + candidates + " are " +
-			"all longer than a socket's address holds. Run the session in a project, or with a temporary folder, " +
-			"whose path is shorter.");
+		StringBuilder tried = new StringBuilder();
+		for (Path candidate : candidates)
+		{
+			if (!tried.isEmpty())
+				tried.append(", ");
+			tried.append(candidate).append(" (").append(candidate.toString().getBytes(UTF_8).length).append(" bytes)");
+		}
+		throw new IOException("The login service cannot create its socket: a folder that holds it may have at most " +
+			(MAXIMUM_SOCKET_PATH - MAXIMUM_ADDED_BYTES) + " bytes in its path, so that the socket's path stays within " +
+			"the " + MAXIMUM_SOCKET_PATH + " bytes that a socket's address holds on every platform, and no folder " +
+			"that it tried is one: " + tried + ". Run the session in a project, or with a temporary folder, whose " +
+			"path is shorter.");
 	}
 
 	/**

@@ -4239,8 +4239,13 @@ request server serves it the current value:
 	`web_search` setting (`cached` when the source sets none), so the hosted web search tool, which Codex gives every
 	custom provider, searches in a nested session as in the top instance (user ruling, 2026-11-25; P35).
 - **The login service.** The request server that serves the top-level session, which runs outside every session's
-	sandbox as the user, holds the source home's login and answers the token command over an owner-only local socket in
-	the server's own directory (P34). The socket's address travels from the server to its runner and from each runner to
+	sandbox as the user, holds the source home's login and answers the token command over a local socket in an owner-only
+	folder that it creates in the server's own directory (P34). CAT keeps the socket's path within 100 bytes, which fits
+	the 104 bytes of macOS and the 108 bytes of Linux with their terminating zero byte. When the server's directory has
+	more than 71 bytes, which leaves no room for the folder's longest name, the socket's name and their separators, the
+	folder is created in the temporary folder and then, off Windows, in `/tmp`, whichever first has room; when none has,
+	the server refuses to start, with a message that names each folder that it tried, the bytes of its path and the
+	100-byte limit. The socket's address travels from the server to its runner and from each runner to
 	its child runner, as the source home does and never through a requesting session, so a session that a nested session
 	requests asks the same server. The command presents the per-session credential that the runner wrote into the
 	session's key file, which the server checks, and receives the bearer token and nothing else; no log, evidence or error
@@ -4951,7 +4956,7 @@ refused and names the plugin to use. On native Windows the launchers of both har
 session there runs without a sandbox, because its parent has none, and a Codex session runs in the Windows sandbox
 implementation that its parent's selection gives, each of which counts as a sandbox (D192); a Codex session whose
 configuration selects no implementation and lists none is refused, because Codex then runs it read-only and rejects
-every command (D189). A launcher whose launch fails after it starts, for example because Codex refuses the session's thread or the login service's socket path is too long, prints the reason without a stack trace and exits with status 1.
+every command (D189). A launcher whose launch fails after it starts, for example because Codex refuses the session's thread or the login service's socket path is too long (the reason then names each folder that the service tried and the limit), prints the reason without a stack trace and exits with status 1.
 
 Another session whose sandbox lets it write this session's CAT session directory can put a request there, and the
 server serves it within this session's bound, not its own: it reaches no further than that session already does by
