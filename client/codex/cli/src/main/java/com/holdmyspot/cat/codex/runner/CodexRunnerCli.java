@@ -202,7 +202,7 @@ public final class CodexRunnerCli
 			HookComparisonRequest request = HookComparisonRequest.read(json, launch.inputs());
 			Path trialHome = Files.createDirectory(request.trial().resolveSibling("home"));
 			ParentPolicy policy = launch.policy();
-			// Only a Linux owner brokers the comparison, so no Windows implementation is selected
+			// Only a Linux or macOS owner brokers the comparison, so no Windows implementation is selected
 			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(Platform.current(), launch.executable(),
 				Map.of(), CodexSystemFolder.ofThisMachine());
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(launch.project(),

@@ -32,18 +32,37 @@ public sealed interface CodexHookConfinement
 	Path codex(String program, Map<String, String> environment) throws IOException;
 
 	/**
-	 * Returns the confinement of a comparison that a request server brokers to the Codex runner.
+	 * Returns the confinement of a comparison that a request server brokers to the Codex runner: bubblewrap on Linux,
+	 * and on macOS Codex's own sandbox, which the hooks run in too.
 	 *
 	 * @param hooks    the sandbox that starts the comparison's hooks, from the Codex executable that the request
 	 *                 server chose
-	 * @param launcher the program that the request server chose to start the sandbox
+	 * @param launcher the program that the request server chose to start the sandbox: bubblewrap on Linux, and
+	 *                 elsewhere the Codex executable itself
 	 * @return the confinement
 	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the launch names another program than the Codex executable to start the sandbox
+	 *                              off Linux, or the hooks run on native Windows, where the request server selects
+	 *                              no Windows implementation of the sandbox
 	 */
-	static CodexHookConfinement ofBrokeredLaunch(CodexHookProcess.Sandbox hooks, Path launcher)
+	static CodexHookConfinement ofBrokeredLaunch(CodexHookProcess.Sandbox hooks, Path launcher) throws IOException
 	{
 		requireThat(hooks, "hooks").isNotNull();
-		return new Bubblewrap(launcher);
+		requireThat(launcher, "launcher").isNotNull();
+		Platform platform = hooks.platform();
+		if (platform.isLinux())
+			return new Bubblewrap(launcher);
+		if (platform.isWindows())
+		{
+			throw new IOException("A request server brokers no startup-hook comparison to the Codex runner on " +
+				"native Windows, where it selects no Windows implementation of Codex's sandbox.");
+		}
+		if (!launcher.equals(hooks.executable()))
+		{
+			throw new IOException("Off Linux the brokered startup-hook comparison must start Codex's sandbox from " +
+				"its Codex executable " + hooks.executable() + ", not " + launcher + ".");
+		}
+		return new CodexSandbox(hooks);
 	}
 
 	/**

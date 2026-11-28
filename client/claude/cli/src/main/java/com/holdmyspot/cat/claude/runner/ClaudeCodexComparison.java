@@ -20,18 +20,25 @@ import java.util.Map;
 final class ClaudeCodexComparison
 {
 	/**
-	 * Supplies the comparison service using the same host environment as the selected runner.
+	 * Supplies the comparison service using the same host environment as the selected runner. The comparison's Codex
+	 * is {@code codex} on the server's {@code PATH}; on Linux bubblewrap on that {@code PATH} confines it, and on macOS
+	 * Codex's own sandbox, started from the same executable.
 	 *
 	 * @param environment the request server's environment
+	 * @param platform    the platform that runs the server, Linux or macOS
 	 * @return the service factory for the authenticated Claude Code owner
 	 */
-	static ComparisonHost host(Map<String, String> environment)
+	static ComparisonHost host(Map<String, String> environment, Platform platform)
 	{
 		return (owner, bound, runners) -> (request, scratch) ->
 		{
 			Path nativeHome = CodexInstallation.resolveHome(environment);
 			Path executable = executable("codex", environment);
-			Path sandbox = executable("bwrap", environment);
+			Path sandbox;
+			if (platform.isLinux())
+				sandbox = executable("bwrap", environment);
+			else
+				sandbox = executable;
 			List<Path> sources = sources(request, new CodexInstallation(nativeHome), executable, sandbox);
 			Selection selected = runners.select("codex");
 			ParentPolicy policy = bound.parentPolicy(owner.askingThread(), readings ->
@@ -73,13 +80,15 @@ final class ClaudeCodexComparison
 	 * @param request the captured trial plugin inputs
 	 * @param installation the native home resolved by the broker
 	 * @param executable the native Codex executable
-	 * @param sandbox the native sandbox executable
+	 * @param sandbox the program that starts the sandbox, which is {@code executable} off Linux
 	 * @return sources to authenticate before the runner starts
 	 */
 	private static List<Path> sources(HookComparisonRequest request, CodexInstallation installation, Path executable,
 		Path sandbox)
 	{
-		List<Path> result = new ArrayList<>(List.of(executable, sandbox));
+		List<Path> result = new ArrayList<>(List.of(executable));
+		if (!sandbox.equals(executable))
+			result.add(sandbox);
 		for (TrialPluginInput plugin : request.plugins())
 		{
 			if (plugin.installedId().isEmpty())

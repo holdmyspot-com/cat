@@ -222,7 +222,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	final Optional<HookCheck.PeerComparator> peerHookComparison(Harness evaluator)
 	{
 		ensureOpen();
-		if (harness != Harness.CLAUDE || evaluator != Harness.CODEX || !Platform.current().isLinux())
+		if (harness != Harness.CLAUDE || evaluator != Harness.CODEX || Platform.current().isWindows())
 			return Optional.empty();
 		return Optional.of(request ->
 		{

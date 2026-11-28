@@ -116,7 +116,7 @@ public final class ClaudeRequestServerCli
 	 *
 	 * @param platform    the platform that runs the server
 	 * @param environment the server's environment, whose {@code PATH} names the native programs
-	 * @return the comparison's host, or empty if the server offers no comparison on {@code platform}
+	 * @return the comparison's host, or empty on native Windows, where the server offers no comparison
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static Optional<RequestServer.ComparisonHost> comparisonHost(Platform platform,
@@ -124,9 +124,10 @@ public final class ClaudeRequestServerCli
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		if (platform.isLinux())
-			return Optional.of(ClaudeCodexComparison.host(environment));
-		return Optional.empty();
+		// A Claude Code session on native Windows has no sandbox, so its optimizer starts no comparison
+		if (platform.isWindows())
+			return Optional.empty();
+		return Optional.of(ClaudeCodexComparison.host(environment, platform));
 	}
 
 	/**

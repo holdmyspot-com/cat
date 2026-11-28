@@ -24,7 +24,8 @@ import tools.jackson.databind.node.ObjectNode;
  * @param inputs the broker's extracted copy of the comparison archive
  * @param nativeHome the owner-approved Codex configuration directory selected by the broker
  * @param executable the protected Codex executable selected by the broker
- * @param sandbox the protected sandbox executable selected by the broker
+ * @param sandbox the protected program that starts the sandbox, selected by the broker: bubblewrap on Linux, and
+ *   elsewhere {@code executable}, which starts Codex's own sandbox
  * @param policy the policy authenticated by the broker
  */
 public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, Path executable, Path sandbox,
@@ -46,7 +47,7 @@ public record HookComparisonLaunch(Path project, Path inputs, Path nativeHome, P
 	 * @param inputs the absolute extracted inputs directory
 	 * @param nativeHome the absolute native configuration directory
 	 * @param executable the absolute native executable
-	 * @param sandbox the absolute sandbox executable
+	 * @param sandbox the absolute program that starts the sandbox
 	 * @param policy the authenticated owner policy
 	 * @throws NullPointerException if an argument is null
 	 * @throws IllegalArgumentException if a path is relative
