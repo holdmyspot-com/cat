@@ -70,7 +70,8 @@ public final class CodexProjectBuiltCatHooksTest
 	/**
 	 * Returns the sandboxes that confine Codex while it installs the plugins and lists their hooks.
 	 *
-	 * @return bubblewrap on Linux, and Codex's own sandbox on macOS and on native Windows
+	 * @return bubblewrap on Linux, Codex's own sandbox on macOS and on native Windows, and the sandbox that the Codex
+	 *   runner chooses for a comparison that the Claude Code request server brokers to it on macOS
 	 */
 	@DataProvider
 	public static Object[][] confinements()
@@ -79,7 +80,8 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			{Confinement.BUBBLEWRAP},
 			{Confinement.MACOS},
-			{Confinement.WINDOWS}
+			{Confinement.WINDOWS},
+			{Confinement.BROKERED_MACOS}
 		};
 	}
 
@@ -201,7 +203,13 @@ public final class CodexProjectBuiltCatHooksTest
 		/**
 		 * Codex's own sandbox on native Windows.
 		 */
-		WINDOWS
+		WINDOWS,
+		/**
+		 * The sandbox that the Codex runner chooses on macOS for a comparison that the Claude Code request server
+		 * brokers to it, whose launch names {@code codex} on the server's {@code PATH} as the Codex executable and as
+		 * the program that starts the sandbox.
+		 */
+		BROKERED_MACOS
 	}
 
 	/**
@@ -516,11 +524,14 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			ParentPolicy policy = new ParentPolicy(true, List.of(comparison), List.of(), List.of(secret), List.of(),
 				HostAccess.NONE, false, List.of());
+			Path codex = bin.resolve("codex");
 			Optional<CodexHookConfinement> sandbox = switch (confinement)
 			{
 				case BUBBLEWRAP -> Optional.empty();
 				case MACOS -> Optional.of(codexSandbox(Platform.MACOS_ARM64));
 				case WINDOWS -> Optional.of(codexSandbox(Platform.WINDOWS_X64));
+				case BROKERED_MACOS -> Optional.of(CodexHookConfinement.ofBrokeredLaunch(new CodexHookProcess.Sandbox(
+					Platform.MACOS_ARM64, codex, Map.of(), system()), codex));
 			};
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project, host,
 				"codex", Map.of("PATH", bin.toString()), policy, scope, sandbox);
@@ -537,9 +548,19 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private CodexHookConfinement codexSandbox(Platform platform) throws IOException
 		{
-			Path system = Files.createDirectories(root.resolve("system"));
 			return new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(platform, bin.resolve("codex"),
-				Map.of(), CodexSystemFolder.at(system)));
+				Map.of(), system()));
+		}
+
+		/**
+		 * Returns Codex's machine-wide folder, which holds no layer.
+		 *
+		 * @return the folder
+		 * @throws IOException if the folder cannot be created
+		 */
+		private CodexSystemFolder system() throws IOException
+		{
+			return CodexSystemFolder.at(Files.createDirectories(root.resolve("system")));
 		}
 
 		@Override
