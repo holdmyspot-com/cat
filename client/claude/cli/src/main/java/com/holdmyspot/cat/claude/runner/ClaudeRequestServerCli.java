@@ -103,15 +103,30 @@ public final class ClaudeRequestServerCli
 				variables -> starter(scope, plugin, environment, variables),
 				new ProcessHandleTable(HarnessProcesses.system()),
 				Pause.sleeping(POLL), Platform.current());
-			Optional<RequestServer.ComparisonHost> comparison;
-			if (Platform.current().isLinux())
-				comparison = Optional.of(ClaudeCodexComparison.host(environment));
-			else
-				comparison = Optional.empty();
+			Optional<RequestServer.ComparisonHost> comparison = comparisonHost(Platform.current(), environment);
 			status = HarnessRunnerOptions.reportingFailures(() -> RequestServer.serve(args, host, errors(), comparison),
 				errors());
 		}
 		System.exit(status);
+	}
+
+	/**
+	 * Returns what serves a Claude Code optimizer's comparison of a Codex evaluator's startup hooks, which the server
+	 * brokers to the Codex runner.
+	 *
+	 * @param platform    the platform that runs the server
+	 * @param environment the server's environment, whose {@code PATH} names the native programs
+	 * @return the comparison's host, or empty if the server offers no comparison on {@code platform}
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Optional<RequestServer.ComparisonHost> comparisonHost(Platform platform,
+		Map<String, String> environment)
+	{
+		requireThat(platform, "platform").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		if (platform.isLinux())
+			return Optional.of(ClaudeCodexComparison.host(environment));
+		return Optional.empty();
 	}
 
 	/**

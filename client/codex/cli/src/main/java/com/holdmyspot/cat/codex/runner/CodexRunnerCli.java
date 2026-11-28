@@ -202,18 +202,18 @@ public final class CodexRunnerCli
 			HookComparisonRequest request = HookComparisonRequest.read(json, launch.inputs());
 			Path trialHome = Files.createDirectory(request.trial().resolveSibling("home"));
 			ParentPolicy policy = launch.policy();
+			// Only a Linux owner brokers the comparison, so no Windows implementation is selected
+			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(Platform.current(), launch.executable(),
+				Map.of(), CodexSystemFolder.ofThisMachine());
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(launch.project(),
 				launch.nativeHome(), launch.executable().toString(), environment, policy, scope,
-				Optional.of(new CodexHookConfinement.Bubblewrap(launch.sandbox())));
+				Optional.of(CodexHookConfinement.ofBrokeredLaunch(sandbox, launch.sandbox())));
 			HookInspection inspection = CodexStartupHookComparison.resolve(context, request.plugins(), request.production(),
 				request.trial(), trialHome, HookCheck.PROMPT);
 			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, scratch, isolatedHome) ->
 			{
 				try
 				{
-					// Only a Linux owner brokers the comparison, so no Windows implementation is selected
-					CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(Platform.current(),
-						launch.executable(), Map.of(), CodexSystemFolder.ofThisMachine());
 					CodexHookProcess.prepare(builder, scratch, isolatedHome, sandbox, policy, json);
 					return scope.executableFiles().run(builder);
 				}

@@ -32,6 +32,21 @@ public sealed interface CodexHookConfinement
 	Path codex(String program, Map<String, String> environment) throws IOException;
 
 	/**
+	 * Returns the confinement of a comparison that a request server brokers to the Codex runner.
+	 *
+	 * @param hooks    the sandbox that starts the comparison's hooks, from the Codex executable that the request
+	 *                 server chose
+	 * @param launcher the program that the request server chose to start the sandbox
+	 * @return the confinement
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	static CodexHookConfinement ofBrokeredLaunch(CodexHookProcess.Sandbox hooks, Path launcher)
+	{
+		requireThat(hooks, "hooks").isNotNull();
+		return new Bubblewrap(launcher);
+	}
+
+	/**
 	 * Bubblewrap, which puts scratch copies over the files that Codex writes in the owner's home.
 	 *
 	 * @param executable the bubblewrap executable
