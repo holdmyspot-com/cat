@@ -11,10 +11,14 @@ or a remote build or test host, whatever the task is called, such as fixing fail
 that waits for a required check, lazy load `../ci-debugging.md` before retrying the run, changing code to fix it or
 delegating its fix. Do
 not load it for a production incident, or for an infrastructure failure, which the project's commands did not cause: no
-runner assigned or the runner lost, a service or network outage, a quota or rate-limit refusal, or the platform
-cancelling the job or timing it out before the project's commands ran. A flaky test or a timeout inside the project's
-own steps is a project failure. When the cause is unclear, such as a job killed abruptly or a runner lost, rerun the job
-once without loading it, and lazy load it if the same failure occurs again.
+runner assigned, a service or network outage, a quota or rate-limit refusal, or the platform cancelling the job or
+timing it out before the project's commands ran. A flaky test or a timeout inside the project's own steps is a project
+failure. When the cause is unclear, such as a job killed abruptly or a runner lost, first lazy load
+`../runner-memory.md`. Then rerun the job once, as that rule directs, without loading `../ci-debugging.md`, and lazy
+load it if the same failure occurs again.
+
+When writing or changing a CI job, workflow step or build script that compiles, links or tests on a runner or other
+machine with limited memory, lazy load `../runner-memory.md`.
 
 After you read the log of a job that failed on another machine, and before you choose a fix, lazy load
 `../upstream-fallbacks.md` when the log shows a download from an upstream server that failed because the server could
