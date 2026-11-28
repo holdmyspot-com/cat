@@ -291,7 +291,8 @@ public interface SessionPort
 	/**
 	 * Lists the directories that hold the nested sessions that this port starts, for the run of every campaign of the
 	 * project. The results folder holds the sessions of the development part and the held-out results folder holds the
-	 * sessions of the held-out part. Each nested session is recorded as {@code <directory>/<harness>/<id>/session.json}.
+	 * sessions of the held-out part. Each nested session is recorded as
+	 * {@code <directory>/<harness>/<id>/control/session.json}.
 	 *
 	 * @return the absolute directories, which may not exist yet
 	 */

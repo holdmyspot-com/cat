@@ -523,7 +523,7 @@ public final class ReconciliationTest
 	 */
 	private static void writeManifest(Path sessionFolder, String manifest) throws IOException
 	{
-		Files.createDirectories(sessionFolder);
-		Files.writeString(sessionFolder.resolve("session.json"), manifest);
+		Files.createDirectories(sessionFolder.resolve("control"));
+		Files.writeString(sessionFolder.resolve("control/session.json"), manifest);
 	}
 }

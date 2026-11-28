@@ -47,10 +47,12 @@ public final class ResultsCopy
 	 * The manifest of a nested session, which {@link #copy(Path, Path, String, Path)} writes after the rest of the nested
 	 * session.
 	 */
-	private static final Path MANIFEST = Path.of("session.json");
+	private static final Path MANIFEST = Path.of(NestedSessionManager.CONTROL_DIRECTORY,
+		NestedSessionManager.MANIFEST_FILE);
 	private static final String SESSION_ARTIFACTS = "artifacts";
 	private static final String SESSION_TRANSCRIPTS = "session-transcripts";
-	private static final Path CHECKPOINT = Path.of(NestedSessionManager.TURN_CHECKPOINT_FILE);
+	private static final Path CHECKPOINT = Path.of(NestedSessionManager.CONTROL_DIRECTORY,
+		NestedSessionManager.TURN_CHECKPOINT_FILE);
 	private static final Path BRIDGE_TRANSCRIPT = Path.of(NestedSessionReceipt.BRIDGE_TRANSCRIPT);
 	private static final Set<Path> IMMUTABLE_METADATA = Set.of(Path.of(".lock"), Path.of(NestedSessionLaunch.FILE_NAME));
 	private static final Pattern TURN_EVIDENCE =

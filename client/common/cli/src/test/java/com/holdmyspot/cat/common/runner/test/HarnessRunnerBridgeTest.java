@@ -135,7 +135,7 @@ public final class HarnessRunnerBridgeTest
 			NestedSessionManager manager = new NestedSessionManager(fileLocks, root, Clock.systemUTC(),
 				Yielding.fileReplacer()).withFixedSlotId("s-1");
 			NestedSession nestedSession = manager.create("harness");
-			Path checkpoint = nestedSession.directory().resolve("turn-checkpoint.json");
+			Path checkpoint = nestedSession.directory().resolve("control/turn-checkpoint.json");
 			Path reply = nestedSession.directory().resolve("artifacts/turn-1.reply.json");
 			Turn turn = Turn.replies(List.of("interim", "final")).withCheckpoint(_ ->
 			{
@@ -208,7 +208,7 @@ public final class HarnessRunnerBridgeTest
 			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer()).withFixedSlotId("s-1");
 			NestedSession nestedSession = manager.create("harness");
-			Path checkpoint = nestedSession.directory().resolve("turn-checkpoint.json");
+			Path checkpoint = nestedSession.directory().resolve("control/turn-checkpoint.json");
 			try
 			{
 				HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, process,
@@ -245,7 +245,7 @@ public final class HarnessRunnerBridgeTest
 			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer()).withFixedSlotId("s-1");
 			NestedSession nestedSession = manager.create("harness");
-			Path checkpoint = nestedSession.directory().resolve("turn-checkpoint.json");
+			Path checkpoint = nestedSession.directory().resolve("control/turn-checkpoint.json");
 
 			HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, process,
 				new TestHarnessRunnerScope()), manager, input, new StringWriter());
@@ -254,7 +254,7 @@ public final class HarnessRunnerBridgeTest
 			requireThat(saved.path("turn_number").asInt(), "turnNumber").isEqualTo(1);
 			requireThat(saved.path("state").asString(), "state").isEqualTo("turn_in_progress");
 			JsonNode manifest = JsonMapper.builder().build().readTree(Files.readString(
-				nestedSession.directory().resolve("session.json")));
+				nestedSession.directory().resolve("control/session.json")));
 			requireThat(manifest.path("turn_number").asInt(), "lastEndedTurn").isEqualTo(1);
 		}
 	}
@@ -280,7 +280,7 @@ public final class HarnessRunnerBridgeTest
 			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer()).withFixedSlotId("s-1");
 			NestedSession nestedSession = manager.create("harness");
-			Path checkpoint = nestedSession.directory().resolve("turn-checkpoint.json");
+			Path checkpoint = nestedSession.directory().resolve("control/turn-checkpoint.json");
 			Path reply = nestedSession.directory().resolve("artifacts/turn-1.reply.json");
 			StringWriter output = new StringWriter();
 
@@ -292,7 +292,7 @@ public final class HarnessRunnerBridgeTest
 			requireThat(saved.path("state").asString(), "state").isEqualTo("turn_in_progress");
 			requireThat(Files.exists(reply), "reply").isFalse();
 			JsonNode manifest = JsonMapper.builder().build().readTree(Files.readString(
-				nestedSession.directory().resolve("session.json")));
+				nestedSession.directory().resolve("control/session.json")));
 			requireThat(manifest.path("turn_number").asInt(), "lastEndedTurn").isEqualTo(1);
 			requireThat(output.toString(), "output").contains("\"type\":\"interrupted\"").
 				contains("\"type\":\"turn_completed\"").doesNotContain("\"type\":\"turn_failed\"");
@@ -382,7 +382,7 @@ public final class HarnessRunnerBridgeTest
 				manager, input, new StringWriter());
 
 			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isTrue();
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"completed\"");
 		}
 	}
@@ -678,7 +678,7 @@ public final class HarnessRunnerBridgeTest
 				requireThat(e.getMessage(), "diagnostic").contains(named).
 					contains("The session changed read-only copies of symbolic link targets outside the project");
 			}
-			requireThat(Files.readString(fixture.nestedSession().directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(fixture.nestedSession().directory().resolve("control/session.json")), "manifest").
 				contains("\"failed\"").contains(named);
 			requireThat(Files.exists(fixture.receipt()), "receipt").isFalse();
 		}
@@ -796,7 +796,7 @@ public final class HarnessRunnerBridgeTest
 			{
 				requireThat(e.getMessage(), "diagnostic").contains(changed).contains("exit status 143");
 			}
-			requireThat(Files.readString(fixture.nestedSession().directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(fixture.nestedSession().directory().resolve("control/session.json")), "manifest").
 				contains("\"failed\"").contains(changed);
 			requireThat(Files.exists(fixture.receipt()), "receipt").isFalse();
 		}
@@ -833,7 +833,7 @@ public final class HarnessRunnerBridgeTest
 			}
 			requireThat(Files.readString(fixture.project().resolve("shared/guide.md")), "guide").
 				isEqualTo("edited through the link");
-			requireThat(Files.readString(fixture.nestedSession().directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(fixture.nestedSession().directory().resolve("control/session.json")), "manifest").
 				contains("\"completed\"");
 			requireThat(Files.exists(fixture.receipt()), "receipt").isTrue();
 		}
@@ -1586,7 +1586,7 @@ public final class HarnessRunnerBridgeTest
 				requireThat(failure.getMessage(), "failure").contains("without a complete message");
 			}
 
-			String manifest = Files.readString(nestedSession.directory().resolve("session.json"));
+			String manifest = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			requireThat(manifest, "manifest").contains("\"state\": \"running\"").
 				contains("\"harness_session_id\": \"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90\"");
 			requireThat(nestedSession.directory().resolve("home"), "home").isDirectory();
@@ -1658,9 +1658,9 @@ public final class HarnessRunnerBridgeTest
 					JsonMapper.builder().build(), Yielding.fileReplacer(), input, new StringWriter()));
 			}
 			JsonMapper json = JsonMapper.builder().build();
-			JsonNode manifest = json.readTree(Files.readString(nestedSession.directory().resolve("session.json")));
+			JsonNode manifest = json.readTree(Files.readString(nestedSession.directory().resolve("control/session.json")));
 			JsonNode checkpoint = json.readTree(Files.readString(
-				nestedSession.directory().resolve("turn-checkpoint.json")));
+				nestedSession.directory().resolve("control/turn-checkpoint.json")));
 			requireThat(manifest.path("phase").asString(), "phase").isEqualTo("working");
 			requireThat(manifest.path("turn_number").asInt(), "lastEndedTurn").isEqualTo(2);
 			requireThat(checkpoint.path("turn_number").asInt(), "activeTurn").isEqualTo(3);
@@ -1713,7 +1713,7 @@ public final class HarnessRunnerBridgeTest
 			requireThat(started.path("type").asString(), "type").isEqualTo("started");
 			requireThat(started.path("resumed").asBoolean(), "resumed").isTrue();
 			requireThat(manager.turnNumber(nestedSession), "turnNumber").isEqualTo(2);
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"completed\"");
 		}
 	}
@@ -1752,7 +1752,7 @@ public final class HarnessRunnerBridgeTest
 					Yielding.fileReplacer(), input, new StringWriter()));
 			}
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"running\"").contains(RESUMED_SESSION);
 		}
 	}
@@ -1824,7 +1824,7 @@ public final class HarnessRunnerBridgeTest
 			}
 
 			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isTrue();
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")),
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")),
 				"manifest").contains("\"failed\"");
 		}
 	}
@@ -1859,7 +1859,7 @@ public final class HarnessRunnerBridgeTest
 				requireThat(e.getMessage(), "message").contains("exit status 143");
 			}
 
-			String manifest = Files.readString(nestedSession.directory().resolve("session.json"));
+			String manifest = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			requireThat(manifest, "manifest").contains("\"state\": \"failed\"").
 				contains("\"exit_code\": 143").contains("exit status 143");
 		}
@@ -1955,7 +1955,7 @@ public final class HarnessRunnerBridgeTest
 				requireThat(e.getMessage(), "message").contains("before completing the requested turn");
 			}
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"failed\"");
 		}
 	}

@@ -46,7 +46,7 @@ public final class NestedSessionReceipt
 
 	/**
 	 * Writes one portable receipt after verifying that its referenced artifacts are retained in the nested session. The
-	 * receipt also records the authentication that the nested session's harness used, as its {@code session.json}
+	 * receipt also records the authentication that the nested session's harness used, as its {@code control/session.json}
 	 * records it.
 	 *
 	 * @param json the operation-owned JSON mapper
@@ -109,7 +109,7 @@ public final class NestedSessionReceipt
 		receipt.put(RETAINED_PROJECT, PortablePaths.text(base.relativize(result.retainedProject())));
 		receipt.put(RAW_RESULT, relative(base, result.rawResult(), RAW_RESULT));
 		// The receipt names the credential that the session used, as session.json records it, never a value
-		Path manifest = base.resolve("session.json");
+		Path manifest = NestedSessionManager.manifestFile(base);
 		if (Files.isRegularFile(manifest))
 		{
 			JsonNode authentication = json.readTree(BoundedInput.readUtf8(manifest, MAXIMUM_MANIFEST_BYTES,

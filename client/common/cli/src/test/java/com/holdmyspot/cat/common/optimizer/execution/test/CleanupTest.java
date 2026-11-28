@@ -609,7 +609,8 @@ public final class CleanupTest
 			for (Path resultsFolder : fixture.resultsFolders())
 			{
 				Path malformed = Files.createDirectories(resultsFolder.resolve("claude/session-malformed"));
-				Files.writeString(malformed.resolve("session.json"), "{ not json", UTF_8);
+				Files.createDirectories(malformed.resolve("control"));
+				Files.writeString(malformed.resolve("control/session.json"), "{ not json", UTF_8);
 			}
 			return fixture;
 		}
@@ -661,7 +662,8 @@ public final class CleanupTest
 			for (Path resultsFolder : resultsFolders)
 			{
 				Path sessionFolder = Files.createDirectories(resultsFolder.resolve("claude/session-" + id));
-				Files.writeString(sessionFolder.resolve("session.json"), JSON.writeValueAsString(Map.of(
+				Files.createDirectories(sessionFolder.resolve("control"));
+				Files.writeString(sessionFolder.resolve("control/session.json"), JSON.writeValueAsString(Map.of(
 					"project_path", directory.resolve("staged/project").toString(), "state", "completed")), UTF_8);
 				Files.createDirectories(sessionFolder.resolve("project"));
 				Files.writeString(sessionFolder.resolve("project/CLAUDE.md"), "prompt v1\n", UTF_8);
@@ -771,7 +773,7 @@ public final class CleanupTest
 				withContext(context, "context").isRegularFile();
 			for (Path resultsFolder : resultsFolders)
 			{
-				requireThat(resultsFolder.resolve("claude/session-" + CAMPAIGN + "/session.json"), "session").
+				requireThat(resultsFolder.resolve("claude/session-" + CAMPAIGN + "/control/session.json"), "session").
 					withContext(context, "context").withContext(resultsFolder, "resultsFolder").isRegularFile();
 			}
 			requireOtherKept(context);
@@ -792,9 +794,9 @@ public final class CleanupTest
 			requireThat(forks.exists(directory(OTHER)), "otherWorktreeExists").withContext(context, "context").isTrue();
 			for (Path resultsFolder : resultsFolders)
 			{
-				requireThat(resultsFolder.resolve("claude/session-" + OTHER + "/session.json"), "otherSession").
+				requireThat(resultsFolder.resolve("claude/session-" + OTHER + "/control/session.json"), "otherSession").
 					withContext(context, "context").withContext(resultsFolder, "resultsFolder").isRegularFile();
-				requireThat(resultsFolder.resolve("claude/session-malformed/session.json"), "malformedSession").
+				requireThat(resultsFolder.resolve("claude/session-malformed/control/session.json"), "malformedSession").
 					withContext(context, "context").withContext(resultsFolder, "resultsFolder").isRegularFile();
 			}
 		}

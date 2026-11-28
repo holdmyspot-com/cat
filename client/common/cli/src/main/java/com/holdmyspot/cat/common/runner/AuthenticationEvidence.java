@@ -16,8 +16,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Records which credential a nested session's harness uses: the source home, the name of each setting or file that the
  * runner copied from it into the session or shared with the session, and the class of the login that the harness
- * selects among them. It never holds a value of a setting or file. {@code session.json}, the receipt and the response
- * to a session request write it as the JSON object of the field {@value #FIELD}:
+ * selects among them. It never holds a value of a setting or file. {@code control/session.json}, the receipt and the
+ * response to a session request write it as the JSON object of the field {@value #FIELD}:
  * {@code {"home": "<source home>", "parts": ["<name>", ...], "login_class": "<subscription|api_key|unknown>"}}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.

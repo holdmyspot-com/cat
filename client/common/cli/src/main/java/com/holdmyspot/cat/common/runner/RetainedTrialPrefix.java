@@ -40,7 +40,7 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public final class RetainedTrialPrefix
 {
-	private static final Path CHECKPOINT = Path.of("turn-checkpoint.json");
+	private static final Path CHECKPOINT = Path.of(NestedSessionManager.CONTROL_DIRECTORY, "turn-checkpoint.json");
 	private static final Path SNAPSHOT_DIRECTORY = Path.of("retained-turn");
 	private static final String SNAPSHOT_STAGING_PREFIX = ".retained-turn-";
 	private static final Path RESPONSE_DIRECTORY = Path.of("retained-prefix");
@@ -630,6 +630,7 @@ public final class RetainedTrialPrefix
 	{
 		if (!Files.isRegularFile(source, NOFOLLOW_LINKS))
 			throw new IOException("The retained trial prefix is missing " + source.getFileName());
+		Files.createDirectories(destination.getParent());
 		try (InputStream bytes = Files.newInputStream(source, NOFOLLOW_LINKS))
 		{
 			Files.copy(bytes, destination);

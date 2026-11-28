@@ -193,7 +193,7 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			Files.createDirectories(directory.resolve("home/.claude"));
 			Files.createDirectories(directory.resolve("claude"));
 			Files.createDirectories(directory.resolve("project"));
-			deniedRecords.addAll(List.of(directory.resolve("artifacts"), directory.resolve("session.json"),
+			deniedRecords.addAll(List.of(directory.resolve("artifacts"), directory.resolve("control"),
 				directory.resolve("initial-project")));
 			if (mayRequest)
 			{

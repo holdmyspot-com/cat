@@ -19,7 +19,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  */
 public final class RetainedTrialPrefixTest
 {
-	private static final String CHECKPOINT = "turn-checkpoint.json";
+	private static final String CHECKPOINT = "control/turn-checkpoint.json";
 	private static final String PROJECT_FILE = "project/observed.txt";
 	private static final String INITIAL_FILE = "initial-project/original.txt";
 	private static final String NATIVE_ROOT = "thread.jsonl";
@@ -222,6 +222,7 @@ public final class RetainedTrialPrefixTest
 	 */
 	private static void writeCheckpoint(Path session, int turn, String state) throws IOException
 	{
+		Files.createDirectories(session.resolve(CHECKPOINT).getParent());
 		Files.writeString(session.resolve(CHECKPOINT), """
 			{"format_version":1,"turn_number":%d,"state":"%s"}
 			""".formatted(turn, state));

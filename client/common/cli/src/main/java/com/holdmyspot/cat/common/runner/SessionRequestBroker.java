@@ -167,11 +167,11 @@ public final class SessionRequestBroker implements Closeable
 	 * session's home, whose launchers the request's prompt may name.
 	 * <p>
 	 * Codex's sandbox helper hides each denied file by mounting over it, and the mount fails when the requesting
-	 * session's runner replaces the file, such as the session's {@code session.json}, while the session starts. Where
-	 * the requested session is a Codex session on Linux and the {@code PATH} has bubblewrap, the session is therefore
-	 * denied the results folder as one path, and the plugin is its read-only evidence, which the bubblewrap around
-	 * the session's app-server reopens inside the hidden folder. Every other requested session, and a Codex session on
-	 * Linux that has no bubblewrap, is denied the listing that {@link #resultsDenials(Path, Path)} returns.
+	 * session's runner replaces the file, such as the session's {@code control/session.json}, while the session starts.
+	 * Where the requested session is a Codex session on Linux and the {@code PATH} has bubblewrap, the session is
+	 * therefore denied the results folder as one path, and the plugin is its read-only evidence, which the bubblewrap
+	 * around the session's app-server reopens inside the hidden folder. Every other requested session, and a Codex
+	 * session on Linux that has no bubblewrap, is denied the listing that {@link #resultsDenials(Path, Path)} returns.
 	 *
 	 * @param results     the results folder
 	 * @param catPlugin   the directory of the CAT plugin that the requesting session's commands run, or {@code null} if

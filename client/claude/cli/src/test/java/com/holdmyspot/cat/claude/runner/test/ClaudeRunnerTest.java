@@ -824,9 +824,9 @@ public final class ClaudeRunnerTest
 				List.of(heldOut), Map.of());
 
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(heldOut,
-				directory.resolve("artifacts"), directory.resolve("session.json"), directory.resolve(".lock"),
+				directory.resolve("artifacts"), directory.resolve("control"), directory.resolve(".lock"),
 				directory.resolve("initial-project"), other.directory(), evidence.directory().resolve("project"),
-				evidence.directory().resolve("home"), evidence.directory().resolve("session.json"),
+				evidence.directory().resolve("home"), evidence.directory().resolve("control"),
 				evidence.directory().resolve(".lock"), workspaces, directory.resolve("home/.claude/settings.json"),
 				directory.resolve("home/.claude/cat-api-key"), directory.resolve("home/.claude/.credentials.json")));
 		}
@@ -870,10 +870,10 @@ public final class ClaudeRunnerTest
 
 			requireThat(deniedReads.size(), "deniedReads.size()").isEqualTo(Set.copyOf(deniedReads).size());
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(instructions, documents,
-				otherSession, campaigns, heldOutRoot, directory.resolve("artifacts"), directory.resolve("session.json"),
+				otherSession, campaigns, heldOutRoot, directory.resolve("artifacts"), directory.resolve("control"),
 				directory.resolve(".lock"), directory.resolve("initial-project"),
 				evidence.directory().resolve("project"), evidence.directory().resolve("home"),
-				evidence.directory().resolve("session.json"), evidence.directory().resolve(".lock"),
+				evidence.directory().resolve("control"), evidence.directory().resolve(".lock"),
 				directory.resolve("home/.claude/settings.json"), directory.resolve("home/.claude/cat-api-key")));
 		}
 	}
@@ -1971,7 +1971,7 @@ public final class ClaudeRunnerTest
 			manager.initialize(nestedSession, root.resolve("artifact"), project, "claude_stream_json", command,
 				authentication.evidence());
 
-			JsonNode manifest = JSON.readTree(Files.readString(nestedSession.directory().resolve("session.json")));
+			JsonNode manifest = JSON.readTree(Files.readString(nestedSession.directory().resolve("control/session.json")));
 			JsonNode recorded = manifest.path("authentication");
 			requireThat(recorded.path("home").asString(""), "home").isEqualTo(source.toString());
 			List<String> parts = new ArrayList<>();

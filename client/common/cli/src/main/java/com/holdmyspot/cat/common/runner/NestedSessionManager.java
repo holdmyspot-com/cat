@@ -83,6 +83,13 @@ public final class NestedSessionManager
 	public static final Duration DEFAULT_RETENTION = Duration.ofDays(7);
 	static final int MAXIMUM_MANIFEST_BYTES = 1_048_576;
 	static final String ARTIFACTS_DIRECTORY = "artifacts";
+	/**
+	 * The folder of a nested session that holds the files that its manager replaces while a harness runs. It exists
+	 * before any file does, so that a sandbox that denies the entries beside the harness's own folders, which can name
+	 * only the entries that exist when it starts, covers those files too.
+	 */
+	static final String CONTROL_DIRECTORY = "control";
+	static final String MANIFEST_FILE = "session.json";
 	static final String TURN_CHECKPOINT_FILE = "turn-checkpoint.json";
 	static final String TURN_CHECKPOINT_READY = "ready";
 	private static final String TURN_CHECKPOINT_IN_PROGRESS = "turn_in_progress";
@@ -465,19 +472,19 @@ public final class NestedSessionManager
 	private static void writeCopyManifest(Path source, Path directory, String id, UnaryOperator<String> project)
 		throws IOException
 	{
-		Path manifest = source.resolve("session.json");
+		Path manifest = manifestFile(source);
 		if (!Files.isRegularFile(manifest, NOFOLLOW_LINKS))
 			return;
 		String content = Files.readString(manifest);
 		Matcher matcher = MANIFEST.matcher(content);
 		if (!matcher.matches())
 			throw new IOException("Session manifest is malformed or unsupported: " + manifest);
-		Files.createDirectories(directory);
-		Path replacement = Files.createTempFile(directory, "session-", ".json");
+		Path control = Files.createDirectories(directory.resolve(CONTROL_DIRECTORY));
+		Path replacement = Files.createTempFile(control, "session-", ".json");
 		Files.writeString(replacement, content.substring(0, matcher.start("id")) + id +
 			content.substring(matcher.end("id"), matcher.start("projectPath")) +
 			project.apply(matcher.group("projectPath")) + content.substring(matcher.end("projectPath")));
-		Files.move(replacement, directory.resolve("session.json"), REPLACE_EXISTING);
+		Files.move(replacement, manifestFile(directory), REPLACE_EXISTING);
 	}
 
 	/**
@@ -493,7 +500,8 @@ public final class NestedSessionManager
 	public static void deleteSessionFolder(Path directory) throws IOException
 	{
 		requireThat(directory, "directory").isNotNull();
-		Path manifest = directory.resolve("session.json");
+		Path control = directory.resolve(CONTROL_DIRECTORY);
+		Path manifest = manifestFile(directory);
 		List<Path> entries;
 		try
 		{
@@ -502,7 +510,7 @@ public final class NestedSessionManager
 				PortableFiles.clearReadOnly(directory);
 			try (Stream<Path> listed = Files.list(directory))
 			{
-				entries = listed.filter(entry -> !entry.equals(manifest)).toList();
+				entries = listed.filter(entry -> !entry.equals(control)).toList();
 			}
 		}
 		catch (NoSuchFileException _)
@@ -512,8 +520,38 @@ public final class NestedSessionManager
 		}
 		for (Path entry : entries)
 			delete(entry);
+		List<Path> controlEntries = List.of();
+		try
+		{
+			if (PortableFiles.isReadOnly(control))
+				PortableFiles.clearReadOnly(control);
+			try (Stream<Path> listed = Files.list(control))
+			{
+				controlEntries = listed.filter(entry -> !entry.equals(manifest)).toList();
+			}
+		}
+		catch (NoSuchFileException _)
+		{
+			// A nested session that never recorded a manifest has no control folder, or a concurrent cleanup removed it
+		}
+		for (Path entry : controlEntries)
+			delete(entry);
 		delete(manifest);
+		delete(control);
 		delete(directory);
+	}
+
+	/**
+	 * Returns the manifest of a nested session.
+	 *
+	 * @param directory the nested session's directory
+	 * @return the path of the nested session's {@code session.json}, in its {@code control} folder
+	 * @throws NullPointerException if {@code directory} is null
+	 */
+	public static Path manifestFile(Path directory)
+	{
+		requireThat(directory, "directory").isNotNull();
+		return directory.resolve(CONTROL_DIRECTORY).resolve(MANIFEST_FILE);
 	}
 
 	/**
@@ -570,6 +608,8 @@ public final class NestedSessionManager
 			else
 				Files.createDirectories(directory);
 			setOwnerOnlyDirectoryPermissions(directory);
+			Path control = Files.createDirectories(directory.resolve(CONTROL_DIRECTORY));
+			setOwnerOnlyDirectoryPermissions(control);
 			Files.createDirectories(directory.resolve("project"));
 			Files.createDirectories(directory.resolve("home"));
 			Files.createDirectories(directory.resolve("artifacts"));
@@ -767,7 +807,7 @@ public final class NestedSessionManager
 			throw new IllegalStateException("Only the nested session of a slot can be resumed");
 		NestedSession nestedSession = new NestedSession(harness, fixedSlotId,
 			root.resolve(harness).resolve(fixedSlotId).normalize());
-		if (Files.isRegularFile(nestedSession.directory().resolve("session.json")))
+		if (Files.isRegularFile(manifestFile(nestedSession.directory())))
 		{
 			String recorded = readManifest(nestedSession).harnessSessionId();
 			if (!harnessSessionId.equals(recorded))
@@ -857,7 +897,7 @@ public final class NestedSessionManager
 	public static Optional<String> harnessSessionId(Path directory) throws IOException
 	{
 		requireThat(directory, "directory").isNotNull();
-		Path manifest = directory.resolve("session.json");
+		Path manifest = manifestFile(directory);
 		if (!Files.isRegularFile(manifest, NOFOLLOW_LINKS))
 			return Optional.empty();
 		return Optional.ofNullable(readManifest(manifest).harnessSessionId());
@@ -1222,6 +1262,18 @@ public final class NestedSessionManager
 	 */
 	boolean tracksTurnCheckpoints()
 	{
+		return hasFixedSlot();
+	}
+
+	/**
+	 * Indicates whether every nested session that this manager creates has one identifier, the identifier of a broker
+	 * slot, so that the folders on the way to its working folder hold only what the runner and the broker of that slot
+	 * write.
+	 *
+	 * @return whether the manager has a fixed slot
+	 */
+	public boolean hasFixedSlot()
+	{
 		return fixedSlotId != null;
 	}
 
@@ -1281,7 +1333,7 @@ public final class NestedSessionManager
 		assert state != null;
 		String checkpoint = "{\"format_version\":1,\"turn_number\":" + turnNumber + ",\"state\":\"" + state +
 			"\"}";
-		writeAtomically(nestedSession.directory().resolve(TURN_CHECKPOINT_FILE), checkpoint);
+		writeAtomically(nestedSession.directory().resolve(CONTROL_DIRECTORY).resolve(TURN_CHECKPOINT_FILE), checkpoint);
 	}
 
 	/**
@@ -1720,7 +1772,7 @@ public final class NestedSessionManager
 		Path harnessDirectory = root.resolve(nestedSession.harness()).normalize();
 		if (!directory.getParent().equals(harnessDirectory) || !directory.startsWith(root) ||
 			Files.isSymbolicLink(harnessDirectory) || Files.isSymbolicLink(directory) ||
-			!Files.isRegularFile(directory.resolve("session.json"), NOFOLLOW_LINKS))
+			!Files.isRegularFile(manifestFile(directory), NOFOLLOW_LINKS))
 		{
 			throw new IOException("Nested session is not owned by this manager");
 		}
@@ -1856,7 +1908,7 @@ public final class NestedSessionManager
 				{
 					for (Path sessionFolder : sessionFolders.filter(path -> Files.isDirectory(path, NOFOLLOW_LINKS)).toList())
 					{
-						Path manifest = sessionFolder.resolve("session.json");
+						Path manifest = manifestFile(sessionFolder);
 						if (!Files.isRegularFile(manifest, NOFOLLOW_LINKS))
 							continue;
 						Manifest parsed = readManifest(manifest);
@@ -2060,7 +2112,7 @@ public final class NestedSessionManager
 			",\n  \"exit_code\": " + nullableNumber(manifest.exitCode()) + ",\n  \"finished_at\": " +
 			nullableString(manifest.finishedAt()) + ",\n  \"diagnostic\": \"" +
 			escape(manifest.diagnostic()) + "\"" + authenticationField(manifest.authentication()) + "\n}\n";
-		writeAtomically(directory.resolve("session.json"), content);
+		writeAtomically(manifestFile(directory), content);
 		if (!manifest.state().equals("running"))
 			HarnessCredentials.removeLoginCopies(directory);
 	}
@@ -2089,7 +2141,7 @@ public final class NestedSessionManager
 	private static Manifest readManifest(NestedSession nestedSession) throws IOException
 	{
 		assert nestedSession != null;
-		Manifest manifest = readManifest(nestedSession.directory().resolve("session.json"));
+		Manifest manifest = readManifest(manifestFile(nestedSession.directory()));
 		if (!manifest.harness().equals(nestedSession.harness()) || !manifest.id().equals(nestedSession.id()))
 			throw new IOException("Session manifest does not identify the owned nested session");
 		return manifest;

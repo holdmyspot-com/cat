@@ -441,7 +441,7 @@ public final class SessionRequestForwarderTest
 			}
 			requireThat(resultsCopies,
 				"resultsCopies").isEqualTo(List.of(resultsFolder.resolve("harnessa").resolve(SESSION_ID)));
-			JsonNode manifest = json.readTree(resultsCopies.getFirst().resolve("session.json").toFile());
+			JsonNode manifest = json.readTree(resultsCopies.getFirst().resolve("control/session.json").toFile());
 			requireThat(manifest.path("id").asString(), "id").isEqualTo(SESSION_ID);
 			requireThat(manifest.path("project_path").asString(), "projectPath").isEqualTo(project.toString());
 		}
@@ -757,7 +757,8 @@ public final class SessionRequestForwarderTest
 				{
 					Path prefix = Files.createDirectories(response.resolve("retained-prefix"));
 					writeTurnSnapshot(prefix, 1);
-					Files.writeString(prefix.resolve("turn-checkpoint.json"),
+					Files.createDirectories(prefix.resolve("control"));
+					Files.writeString(prefix.resolve("control/turn-checkpoint.json"),
 						"{\"format_version\":1,\"turn_number\":1,\"state\":\"ready\"}\n");
 					Path artifacts = Files.createDirectory(prefix.resolve("artifacts"));
 					Files.writeString(artifacts.resolve("turn-1.events"), "previous event\n");

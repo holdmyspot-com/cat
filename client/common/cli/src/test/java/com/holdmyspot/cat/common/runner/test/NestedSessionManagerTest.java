@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongFunction;
+import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -137,6 +138,100 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a nested session's folder holds the files that its manager replaces while a harness runs, its
+	 * manifest and its turn checkpoint, in a {@code control} folder that exists with the folders that the harness uses,
+	 * so that a sandbox which denies the folders beside the harness's own covers them, and that no regular file but the
+	 * lock lies beside them.
+	 *
+	 * @param fixedSlot {@code true} if the manager has a fixed slot, whose nested session records turn checkpoints
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "fixedSlotOrNot")
+	public void keepsReplacedFilesInControlFolder(boolean fixedSlot) throws IOException
+	{
+		// Requirement: R-I50
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			if (fixedSlot)
+				manager = manager.withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("harness");
+			manager.markHarnessStarting(nestedSession);
+			manager.recordHarnessSession(nestedSession, "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+			manager.recordTurnEnded(nestedSession, 1);
+
+			Path directory = nestedSession.directory();
+			requireThat(directory.resolve("control"), "control").isDirectory();
+			requireThat(directory.resolve("control/session.json"), "manifest").isRegularFile();
+			if (fixedSlot)
+				requireThat(directory.resolve("control/turn-checkpoint.json"), "checkpoint").isRegularFile();
+			List<String> files = new ArrayList<>();
+			List<String> folders = new ArrayList<>();
+			try (Stream<Path> entries = Files.list(directory))
+			{
+				for (Path entry : entries.toList())
+				{
+					if (Files.isDirectory(entry))
+						folders.add(entry.getFileName().toString());
+					else
+						files.add(entry.getFileName().toString());
+				}
+			}
+			requireThat(files.stream().sorted().toList(), "files").isEqualTo(List.of(".lock"));
+			requireThat(folders.stream().sorted().toList(), "folders").
+				isEqualTo(List.of("artifacts", "control", "home", "project"));
+			if (directory.getFileSystem().supportedFileAttributeViews().contains("posix"))
+			{
+				requireThat(Files.getPosixFilePermissions(directory.resolve("control")), "permissions").isEqualTo(
+					Set.of(OWNER_READ, OWNER_WRITE, OWNER_EXECUTE));
+			}
+		}
+	}
+
+	/**
+	 * Returns whether the manager that a test uses has a fixed slot.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider(name = "fixedSlotOrNot")
+	public Object[][] fixedSlotOrNot()
+	{
+		return new Object[][]
+			{
+				{true},
+				{false}
+			};
+	}
+
+	/**
+	 * Verifies that a nested session whose folder has the earlier shape, with its manifest beside the project instead of
+	 * in {@code control}, is not a session that a manager can reopen.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void doesNotReopenSessionOfEarlierShape() throws IOException
+	{
+		// Requirement: R-I50
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			Path directory = nestedSession.directory();
+			Files.move(directory.resolve("control/session.json"), directory.resolve("session.json"));
+			Files.delete(directory.resolve("control"));
+
+			expectThrows(IOException.class, () -> manager.reopen("harness", nestedSession.id()));
+		}
+	}
+
+	/**
 	 * Verifies that a manager with a fixed slot ID creates each nested session at the same path, once the directory of
 	 * the nested session before it is gone, so that the paths of the nested session's home and project repeat.
 	 *
@@ -206,7 +301,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager.copyManifest(nestedSession.directory(), kept, sessionId, root.resolve("project"));
 
 			manager.markCompleted(new NestedSession("harness", sessionId, kept));
-			requireThat(Files.readString(kept.resolve("session.json")), "manifest").
+			requireThat(Files.readString(kept.resolve("control/session.json")), "manifest").
 				contains("\"id\": \"" + sessionId + "\"");
 		}
 	}
@@ -360,8 +455,8 @@ public final class NestedSessionManagerTest
 
 			manager.fail(nestedSession, "harness failed");
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").contains("failed").
-				contains("harness failed");
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
+				contains("failed").contains("harness failed");
 		}
 	}
 
@@ -388,7 +483,7 @@ public final class NestedSessionManagerTest
 
 			requireThat(Files.exists(codexLogin), "codexLogin").isFalse();
 			requireThat(Files.exists(claudeLogin), "claudeLogin").isFalse();
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("harness did not start");
 		}
 	}
@@ -443,7 +538,7 @@ public final class NestedSessionManagerTest
 			manager.fail(nestedSession, "harness failed");
 
 			requireThat(Files.readString(hostLogin), "hostLogin").isEqualTo("host login");
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")),
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")),
 				"manifest").contains("harness failed");
 		}
 	}
@@ -478,7 +573,7 @@ public final class NestedSessionManagerTest
 			Path receipt = root.resolve("receipt.json");
 			NestedSessionReceipt.write(json, Yielding.fileReplacer(), receipt, nestedSession, transcript, List.of());
 
-			JsonNode manifest = json.readTree(Files.readString(nestedSession.directory().resolve("session.json")));
+			JsonNode manifest = json.readTree(Files.readString(nestedSession.directory().resolve("control/session.json")));
 			requireThat(AuthenticationEvidence.fromJson(manifest.path(AuthenticationEvidence.FIELD)), "manifest").
 				isEqualTo(evidence);
 			JsonNode receiptDocument = json.readTree(Files.readString(receipt));
@@ -530,9 +625,9 @@ public final class NestedSessionManagerTest
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			manager.fail(nestedSession, "test cleanup");
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			IOException failure = null;
-			try (UndeletableDirectory _ = UndeletableDirectory.after(nestedSession.directory(), "session.json"))
+			try (UndeletableDirectory _ = UndeletableDirectory.after(nestedSession.directory(), "control"))
 			{
 				manager.deleteSession(nestedSession);
 			}
@@ -563,7 +658,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
-			Files.writeString(nestedSession.directory().resolve("session.json"), "{}");
+			Files.writeString(nestedSession.directory().resolve("control/session.json"), "{}");
 
 			manager.deleteSession(nestedSession);
 		}
@@ -589,7 +684,7 @@ public final class NestedSessionManagerTest
 			NestedSession nestedSession = manager.create("harness");
 			int maximumManifestBytes = NestedSessionManagerSecrets.getNestedSessionManagerAccess().maximumManifestBytes();
 			int tooLarge = maximumManifestBytes + 1;
-			Path manifest = Files.write(nestedSession.directory().resolve("session.json"), new byte[tooLarge]);
+			Path manifest = Files.write(nestedSession.directory().resolve("control/session.json"), new byte[tooLarge]);
 
 			try
 			{
@@ -700,7 +795,7 @@ public final class NestedSessionManagerTest
 
 			manager.markCompleted(nestedSession);
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")),
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")),
 				"manifest").contains("completed");
 		}
 	}
@@ -726,7 +821,7 @@ public final class NestedSessionManagerTest
 			manager.markHarnessStarting(nestedSession);
 			manager.recordHarnessProcess(nestedSession, 12_345, "0f1e2d3c4b5a69788796a5b4c3d2e1f0t9000");
 
-			String manifest = Files.readString(nestedSession.directory().resolve("session.json"));
+			String manifest = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			requireThat(manifest, "manifest").contains("\"harness_pid\": 12345").
 				contains("\"harness_started_at\": \"0f1e2d3c4b5a69788796a5b4c3d2e1f0t9000\"");
 		}
@@ -761,7 +856,7 @@ public final class NestedSessionManagerTest
 				List.of("harness", "--label", "line\r\nbreak", "--api-key", credential));
 			manager.markCompleted(nestedSession);
 
-			String manifest = Files.readString(nestedSession.directory().resolve("session.json"));
+			String manifest = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			JsonNode fields = JsonMapper.builder().build().readTree(manifest);
 			requireThat(fields.get("artifact_path").asString(), "artifactPath").isEqualTo(artifact.toString());
 			requireThat(fields.get("project_path").asString(), "projectPath").isEqualTo(project.toString());
@@ -844,16 +939,16 @@ public final class NestedSessionManagerTest
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 
-			String initialManifest = Files.readString(nestedSession.directory().resolve("session.json"));
+			String initialManifest = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			requireThat(initialManifest, "initialManifest").contains("\"schema_version\": 6");
 			requireThat(initialManifest, "initialManifest").contains("\"harness_process_state\": \"absent\"");
 			requireThat(initialManifest, "initialManifest").
 				contains("\"phase\": \"initializing\"");
 			manager.markIdle(nestedSession);
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "idleManifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "idleManifest").
 				contains("\"phase\": \"idle\"");
 			manager.markWorking(nestedSession);
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "workingManifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "workingManifest").
 				contains("\"phase\": \"working\"");
 		}
 	}
@@ -1581,9 +1676,9 @@ public final class NestedSessionManagerTest
 
 			// Creating a nested session writes its home directory, its manifest and its lock
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(artifacts,
-				nestedSession.directory().resolve("session.json"), nestedSession.directory().resolve(".lock"),
+				nestedSession.directory().resolve("control"), nestedSession.directory().resolve(".lock"),
 				other.directory(), evidenceProject,
-				evidence.directory().resolve("home"), evidence.directory().resolve("session.json"),
+				evidence.directory().resolve("home"), evidence.directory().resolve("control"),
 				evidence.directory().resolve(".lock"),
 				otherHarness, workspaces));
 		}
@@ -1640,9 +1735,9 @@ public final class NestedSessionManagerTest
 			Clock currentClock = Clock.fixed(Instant.parse("2026-07-29T00:00:00Z"), UTC);
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, currentClock,
 				Yielding.fileReplacer());
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			IOException failure = null;
-			try (UndeletableDirectory _ = UndeletableDirectory.after(nestedSession.directory(), "session.json"))
+			try (UndeletableDirectory _ = UndeletableDirectory.after(nestedSession.directory(), "control"))
 			{
 				manager.deleteStaleSessions(Duration.ofDays(7));
 			}
@@ -1702,7 +1797,7 @@ public final class NestedSessionManagerTest
 			// No process is alive, so the orchestrator that owns the nested session has ended
 			Clock oldClock = Clock.fixed(Instant.parse("2026-07-20T00:00:00Z"), UTC);
 			NestedSession nestedSession = manager(jvm, root, oldClock).create("harness");
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			Clock currentClock = Clock.fixed(Instant.parse("2026-07-20T00:00:01Z"), UTC);
 			NestedSessionManager manager = manager(jvm, root, currentClock);
 
@@ -1737,7 +1832,7 @@ public final class NestedSessionManagerTest
 
 			manager(jvm, root, currentClock).deleteStaleSessions(Duration.ofDays(7));
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"failed\"");
 			requireThat(Files.exists(login), "login").isFalse();
 		}
@@ -1771,7 +1866,7 @@ public final class NestedSessionManagerTest
 			manager.deleteStaleSessions(Duration.ofDays(7));
 
 			requireThat(harness.stopRequested(), "terminationRequested").isTrue();
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").contains(
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").contains(
 				"\"state\": \"failed\"");
 		}
 	}
@@ -1800,7 +1895,7 @@ public final class NestedSessionManagerTest
 
 			manager.deleteStaleSessions(Duration.ofDays(7));
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"running\"");
 			requireThat(owner.stopRequested(), "ownerStopRequested").isFalse();
 		}
@@ -1833,7 +1928,7 @@ public final class NestedSessionManagerTest
 
 			manager.deleteStaleSessions(Duration.ofDays(7));
 
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"running\"");
 		}
 	}
@@ -1875,7 +1970,7 @@ public final class NestedSessionManagerTest
 			manager.deleteStaleSessions(Duration.ofDays(7));
 
 			requireThat(harness.stopRequested(), "terminationRequested").isTrue();
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"state\": \"failed\"");
 		}
 	}
@@ -1896,7 +1991,7 @@ public final class NestedSessionManagerTest
 			FakeProcessHandle harness = new FakeProcessHandle(12_345, "0f1e2d3c4b5a69788796a5b4c3d2e1f0t5125", true);
 			NestedSessionManager manager = manager(jvm, root, Clock.systemUTC(), harness);
 			NestedSession nestedSession = manager.create("harness");
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			Files.writeString(manifest, Files.readString(manifest).
 				replaceFirst("\"owner_started_at\": (null|\"[^\"]+\")",
 					"\"owner_started_at\": \"2026-07-20T00:00:00Z\"").
@@ -1969,7 +2064,7 @@ public final class NestedSessionManagerTest
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			requireThat(manager.harnessSessionId(nestedSession), "before").isEmpty();
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "unreported").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "unreported").
 				contains("\"harness_session_id\": null");
 
 			manager.recordHarnessSession(nestedSession, "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
@@ -1978,7 +2073,7 @@ public final class NestedSessionManagerTest
 
 			requireThat(manager.harnessSessionId(nestedSession), "recorded").
 				isEqualTo(Optional.of("5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90"));
-			requireThat(Files.readString(nestedSession.directory().resolve("session.json")), "manifest").
+			requireThat(Files.readString(nestedSession.directory().resolve("control/session.json")), "manifest").
 				contains("\"harness_session_id\": \"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90\"");
 			IOException other = expectThrows(IOException.class, () -> manager.recordHarnessSession(nestedSession,
 				"019a7c3e-8d21-7f40-b6a2-5c9e1d3f8a07"));
@@ -2005,7 +2100,7 @@ public final class NestedSessionManagerTest
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			Files.writeString(manifest, Files.readString(manifest).
 				replace("\"schema_version\": 6", "\"schema_version\": 4").
 				replace("\n  \"harness_session_id\": null,", "").
@@ -2156,7 +2251,7 @@ public final class NestedSessionManagerTest
 			// No process is alive, so the runner that owned the nested session has ended, along with its harness
 			NestedSessionManager first = manager(jvm, root, Clock.fixed(Instant.parse("2026-07-01T00:00:00Z"), UTC));
 			NestedSession nestedSession = first.create("harness");
-			Path checkpoint = nestedSession.directory().resolve("turn-checkpoint.json");
+			Path checkpoint = nestedSession.directory().resolve("control/turn-checkpoint.json");
 			String priorCheckpoint = "{\"format_version\":1,\"turn_number\":4,\"state\":\"turn_in_progress\"}";
 			Files.writeString(checkpoint, priorCheckpoint);
 			first.markHarnessStarting(nestedSession);
@@ -2171,7 +2266,7 @@ public final class NestedSessionManagerTest
 			NestedSession reopened = later.reopen("harness", nestedSession.id());
 
 			requireThat(reopened.directory(), "directory").isEqualTo(nestedSession.directory());
-			String manifest = Files.readString(nestedSession.directory().resolve("session.json"));
+			String manifest = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			requireThat(manifest, "manifest").contains("\"state\": \"running\"").
 				contains("\"owner_pid\": " + ProcessHandle.current().pid() + ",").
 				contains("\"harness_process_state\": \"absent\"").
@@ -2250,7 +2345,7 @@ public final class NestedSessionManagerTest
 			ended.markCompleted(completed);
 			IOException finished = expectThrows(IOException.class, () -> ended.reopen("harness", completed.id()));
 			requireThat(finished.getMessage(), "finished").contains("ended");
-			requireThat(Files.readString(completed.directory().resolve("session.json")), "completedManifest").
+			requireThat(Files.readString(completed.directory().resolve("control/session.json")), "completedManifest").
 				contains("\"state\": \"completed\"");
 		}
 	}
@@ -2311,7 +2406,7 @@ public final class NestedSessionManagerTest
 				if (harness.isPresent())
 					harness.get().onExit().join();
 
-				requireThat(Files.readString(sessionFolder.resolve("session.json")), "manifest").
+				requireThat(Files.readString(sessionFolder.resolve("control/session.json")), "manifest").
 					contains("\"state\": \"running\"").
 					contains("\"harness_session_id\": \"" + InterruptedRunnerProcess.HARNESS_SESSION_ID + "\"");
 				requireThat(sessionFolder.resolve("home"), "home").isDirectory();
@@ -2364,7 +2459,7 @@ public final class NestedSessionManagerTest
 	 */
 	private static void recordOwner(NestedSession nestedSession, long pid, String start) throws IOException
 	{
-		Path manifest = nestedSession.directory().resolve("session.json");
+		Path manifest = nestedSession.directory().resolve("control/session.json");
 		Files.writeString(manifest, Files.readString(manifest).
 			replaceFirst("\"owner_pid\": [0-9]+", "\"owner_pid\": " + pid).
 			replaceFirst("\"owner_started_at\": (null|\"[^\"]+\")", "\"owner_started_at\": \"" + start + "\""));

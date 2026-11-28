@@ -269,7 +269,8 @@ public final class SessionSlotsTest
 				new Liveness());
 			SessionSlots.Slot first = slots.acquire(false);
 			Path sessionFolder = Files.createDirectories(first.root().resolve("claude").resolve(first.slotId()));
-			Path manifest = sessionFolder.resolve("session.json");
+			Path manifest = sessionFolder.resolve("control/session.json");
+			Files.createDirectories(manifest.getParent());
 			Path sentinel = sessionFolder.resolve("evidence");
 			Files.writeString(manifest, "{not json");
 			Files.writeString(sentinel, "keep");
@@ -333,7 +334,8 @@ public final class SessionSlotsTest
 			SessionSlots.Slot first = slots.acquire(false);
 			slots.release(first);
 			Path sessionFolder = Files.createDirectories(first.root().resolve("claude").resolve(first.slotId()));
-			Path manifest = sessionFolder.resolve("session.json");
+			Path manifest = sessionFolder.resolve("control/session.json");
+			Files.createDirectories(manifest.getParent());
 			Files.writeString(manifest, "{not json");
 			IOException failure = null;
 			try
@@ -370,9 +372,9 @@ public final class SessionSlotsTest
 			SessionSlots.Slot slot = slots.acquire(false);
 			NestedSession nestedSession = new NestedSessionManager(new FileLocks(), slot.root(), Clock.systemUTC(),
 				Yielding.fileReplacer()).withFixedSlotId(slot.slotId()).create("claude");
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			IOException failure = null;
-			try (UndeletableDirectory _ = UndeletableDirectory.after(nestedSession.directory(), "session.json"))
+			try (UndeletableDirectory _ = UndeletableDirectory.after(nestedSession.directory(), "control"))
 			{
 				slots.release(slot);
 			}
@@ -536,7 +538,7 @@ public final class SessionSlotsTest
 			requireThat(inUse.getMessage(), "inUse").contains("resuming");
 			slots.retain(resumed);
 
-			Path manifest = nestedSession.directory().resolve("session.json");
+			Path manifest = nestedSession.directory().resolve("control/session.json");
 			Files.writeString(manifest, Files.readString(manifest).replace("\"schema_version\": 6", "\"schema_version\": 9"));
 			expectThrows(IOException.class, () -> slots.acquireRetained(SESSION_ID, "claude"));
 			requireThat(Files.isDirectory(nestedSession.directory().resolve("home")), "kept").isTrue();
@@ -720,14 +722,14 @@ public final class SessionSlotsTest
 			requireThat(slots.acquireRetained(original, differentSession, 0), "differentSession").
 				isEqualTo(Optional.empty());
 
-			Path checkpoint = nested.directory().resolve("turn-checkpoint.json");
+			Path checkpoint = nested.directory().resolve("control/turn-checkpoint.json");
 			String readyCheckpoint = Files.readString(checkpoint);
 			Files.writeString(checkpoint, readyCheckpoint.replace("\"ready\"", "\"turn_in_progress\"").
 				replace("\"turn_number\":0", "\"turn_number\":1"));
 			requireThat(slots.inspectTrial(original).status(), "interruptedTurn").isEqualTo(Status.UNSAFE);
 			requireThat(slots.acquireRetained(original, observed, 0), "unreadyCheckpoint").
 				isEqualTo(Optional.empty());
-			Path manifest = nested.directory().resolve("session.json");
+			Path manifest = nested.directory().resolve("control/session.json");
 			String initialManifest = Files.readString(manifest);
 			Files.writeString(manifest, initialManifest.replace("\"turn_number\": 0", "\"turn_number\": 1"));
 			Files.writeString(checkpoint, readyCheckpoint.replace("\"turn_number\":0", "\"turn_number\":1"));
@@ -915,7 +917,7 @@ public final class SessionSlotsTest
 			String brokerStart = HarnessProcesses.system().find(brokerPid).flatMap(ProcessDescription::start).
 				orElseThrow();
 			String runnerStart = "r1";
-			Path manifest = nested.directory().resolve("session.json");
+			Path manifest = nested.directory().resolve("control/session.json");
 			Files.writeString(manifest, Files.readString(manifest).
 				replace("\"owner_pid\": " + brokerPid, "\"owner_pid\": " + runnerPid).
 				replace("\"owner_started_at\": \"" + brokerStart + "\"", "\"owner_started_at\": \"r1\""));
@@ -993,7 +995,7 @@ public final class SessionSlotsTest
 
 			slots.release(first);
 
-			requireThat(nested.directory().resolve("session.json"), "manifest").isRegularFile();
+			requireThat(nested.directory().resolve("control/session.json"), "manifest").isRegularFile();
 			requireThat(sentinel, "sentinel").isRegularFile();
 			SessionSlots.Slot second = slots.acquire(false);
 			requireThat(second.number(), "number").isEqualTo(2);
@@ -1037,7 +1039,7 @@ public final class SessionSlotsTest
 			IOException failure = expectThrows(IOException.class, () -> slots.release(first));
 
 			requireThat(failure.getMessage(), "failure").contains("Harness launch state is unknown");
-			requireThat(nested.directory().resolve("session.json"), "manifest").isRegularFile();
+			requireThat(nested.directory().resolve("control/session.json"), "manifest").isRegularFile();
 		}
 	}
 
@@ -1076,7 +1078,7 @@ public final class SessionSlotsTest
 			requireThat(discard.status(), "discard").isEqualTo(Status.STUCK);
 			requireThat(discard.stuckSlot(), "discardSlot").isEqualTo(Optional.of(slot.root()));
 
-			requireThat(nested.directory().resolve("session.json"), "manifest").isRegularFile();
+			requireThat(nested.directory().resolve("control/session.json"), "manifest").isRegularFile();
 			requireThat(sentinel, "sentinel").isRegularFile();
 			requireThat(liveness.terminations(), "terminations").isEqualTo(0);
 			requireThat(slots.acquire(false).number(), "nextSlot").isEqualTo(2);
@@ -1138,7 +1140,7 @@ public final class SessionSlotsTest
 		{
 			long current = ProcessHandle.current().pid();
 			String currentStart = HarnessProcesses.system().find(current).flatMap(ProcessDescription::start).orElseThrow();
-			Path manifest = nested.directory().resolve("session.json");
+			Path manifest = nested.directory().resolve("control/session.json");
 			Files.writeString(manifest, Files.readString(manifest).
 				replace("\"owner_pid\": " + current, "\"owner_pid\": " + (current + 1)).
 				replace("\"owner_started_at\": \"" + currentStart + "\"", "\"owner_started_at\": \"gone\""));
@@ -1173,7 +1175,7 @@ public final class SessionSlotsTest
 		boolean manualResume) throws IOException
 	{
 		JsonNode manifest = JsonMapper.builder().build().readTree(
-			Files.readString(nested.directory().resolve("session.json")));
+			Files.readString(nested.directory().resolve("control/session.json")));
 		ObjectNode claimed = startupGeneration(generation, "claimed").put("manual_resume", manualResume).
 			put("runner_pid", manifest.path("owner_pid").longValue()).
 			put("runner_started_at", manifest.path("owner_started_at").asString());

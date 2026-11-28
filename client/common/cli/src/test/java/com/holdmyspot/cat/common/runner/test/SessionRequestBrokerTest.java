@@ -1339,7 +1339,7 @@ public final class SessionRequestBrokerTest
 				broker.scan();
 				Path slot = Path.of(option(starts.getFirst(), "--results"));
 				Path manifest = slot.resolve("claude").resolve(option(starts.getFirst(), "--slot-id")).
-					resolve("session.json");
+					resolve("control/session.json");
 				// The slot's nested session is removed only after the stopped runner has ended
 				for (int check = 0; check < 1_000_000 && child.get().isAlive(); ++check)
 					Thread.yield();
@@ -1577,7 +1577,7 @@ public final class SessionRequestBrokerTest
 				requireThat(status, "status").withContext(errors, "errors").isEqualTo(1);
 				requireThat(errors.toString(), "errors").contains("unresumable");
 				Path manifest = Path.of(option(starts.getFirst(), "--results")).resolve("claude").
-					resolve(option(starts.getFirst(), "--slot-id")).resolve("session.json");
+					resolve(option(starts.getFirst(), "--slot-id")).resolve("control/session.json");
 				// The slot is given back once the resumed session's response is published
 				for (int check = 0; check < 1_000_000 && child.get().isAlive(); ++check)
 					Thread.yield();
@@ -2126,9 +2126,10 @@ public final class SessionRequestBrokerTest
 			String transcript = Files.readString(parsed.output());
 			requireThat(transcript, "transcript").contains("\"type\":\"turn_completed\"").
 				contains("\"type\":\"suspended\",\"completed_turns\":1").doesNotContain("\"type\":\"completed\"");
-			JsonNode manifest = fixture.json.readTree(Files.readString(nested.directory().resolve("session.json")));
+			JsonNode manifest = fixture.json.readTree(Files.readString(nested.directory().resolve("control/session.json")));
 			requireThat(manifest.path("phase").asString(), "phase").isEqualTo("idle");
-			JsonNode checkpoint = fixture.json.readTree(Files.readString(nested.directory().resolve("turn-checkpoint.json")));
+			JsonNode checkpoint = fixture.json.readTree(
+				Files.readString(nested.directory().resolve("control/turn-checkpoint.json")));
 			requireThat(checkpoint.path("turn_number").asInt(), "turnNumber").isEqualTo(1);
 			requireThat(checkpoint.path("state").asString(), "state").isEqualTo("ready");
 			Path declaration = parsed.turnCopy().resolve("project-link-declarations/draft/kept");
@@ -2227,11 +2228,11 @@ public final class SessionRequestBrokerTest
 			 "assistant_messages":["retained reply"]}
 			""");
 		RetainedTrialPrefix.capture(directory, 1, Optional.empty());
-		Files.writeString(directory.resolve("turn-checkpoint.json"),
+		Files.writeString(directory.resolve("control/turn-checkpoint.json"),
 			"{\"format_version\":1,\"turn_number\":1,\"state\":\"ready\"}");
 
 		// Keep the PID but give the old runner a different start identity to represent an ended process.
-		Path manifestFile = directory.resolve("session.json");
+		Path manifestFile = directory.resolve("control/session.json");
 		String rawManifest = Files.readString(manifestFile);
 		JsonNode manifest = fixture.json.readTree(rawManifest);
 		String currentStart = manifest.path("owner_started_at").asString();
@@ -2842,7 +2843,7 @@ public final class SessionRequestBrokerTest
 					fixture.json.writeValueAsString(replacementBinding));
 				allowChild.countDown();
 				requireThat(childPrepared.await(10, TimeUnit.SECONDS), "childPrepared").isTrue();
-				Path manifest = resultsFolder.get().resolve("claude").resolve("s-1").resolve("session.json");
+				Path manifest = resultsFolder.get().resolve("claude").resolve("s-1").resolve("control/session.json");
 				try
 				{
 					requireThat(Files.exists(manifest), "delayedChildManifest").isFalse();
@@ -4009,7 +4010,8 @@ public final class SessionRequestBrokerTest
 			Path results = Files.createDirectories(root.resolve("results"));
 			Path plugin = Files.createDirectories(results.resolve("codex/session-1/home/plugin"));
 			Path sibling = Files.createDirectories(results.resolve("codex/session-2"));
-			Path manifest = Files.writeString(results.resolve("codex/session-1/session.json"), "{}");
+			Path control = Files.createDirectories(results.resolve("codex/session-1/control"));
+			Files.writeString(control.resolve("session.json"), "{}");
 			Path bin = Files.createDirectories(root.resolve("bin"));
 			if (bwrap)
 			{
@@ -4028,7 +4030,7 @@ public final class SessionRequestBrokerTest
 			}
 			else
 			{
-				requireThat(access.deniedReads(), "deniedReads").contains(sibling).contains(manifest).
+				requireThat(access.deniedReads(), "deniedReads").contains(sibling).contains(control).
 					doesNotContain(results);
 				requireThat(access.deniedReads().stream().anyMatch(plugin::startsWith), "pluginDenied").isFalse();
 				requireThat(access.readOnlyEvidence(), "readOnlyEvidence").isEmpty();

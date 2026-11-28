@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.runner.HarnessProcessLiveness;
+import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.ProcessHandleLiveness;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.secrets.LeftoverNestedSessionsSecrets;
@@ -24,12 +25,12 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Finds the harness processes of runner runs that an earlier {@link Driver} left running.
  * <p>
- * The runner records each nested session in {@code <resultsFolder>/<harness>/<id>/session.json}, including the nested
- * session's owner process ({@code owner_pid}, {@code owner_started_at}) and its harness process ({@code harness_pid},
- * {@code harness_started_at}). The session port declares the results folders, which hold the nested sessions of every
- * campaign of the project. A nested session is left over only when it is still marked {@code running} and its owner
- * process no longer exists: a nested session whose owner is alive belongs to a running driver, of this or another
- * campaign.
+ * The runner records each nested session in {@code <resultsFolder>/<harness>/<id>/control/session.json}, including the
+ * nested session's owner process ({@code owner_pid}, {@code owner_started_at}) and its harness process
+ * ({@code harness_pid}, {@code harness_started_at}). The session port declares the results folders, which hold the
+ * nested sessions of every campaign of the project. A nested session is left over only when it is still marked
+ * {@code running} and its owner process no longer exists: a nested session whose owner is alive belongs to a running
+ * driver, of this or another campaign.
  * <p>
  * A manifest that cannot be parsed, or that lacks a process's {@link ProcessDescription#start() start} or holds
  * another form of it, identifies no process: without the start, a reused process identifier cannot be told apart
@@ -98,7 +99,7 @@ public final class LeftoverNestedSessions
 			{
 				for (Path sessionFolder : list(harness))
 				{
-					Path manifest = sessionFolder.resolve("session.json");
+					Path manifest = NestedSessionManager.manifestFile(sessionFolder);
 					if (Files.isRegularFile(manifest, LinkOption.NOFOLLOW_LINKS))
 						parse(Files.readAllBytes(manifest)).ifPresent(processes::add);
 				}

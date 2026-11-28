@@ -35,8 +35,8 @@ jq -cn --rawfile prompt code-request.txt '{type:"turn", $prompt}, {type:"complet
 ```
 
 Pass absolute paths in `records`, `base_transcript` and `cat_transcript`. Use the `session_id` record in each
-transcript to locate its project and `session.json` under `<results>/<harness>/<session ID>`. Extract native events with
-`jq -r 'select(.type == "harness_event") | .event'` from its transcript. Verify the Base plugin inventory is empty
+transcript to locate its project and `control/session.json` under `<results>/<harness>/<session ID>`. Extract native
+events with `jq -r 'select(.type == "harness_event") | .event'` from its transcript. Verify the Base plugin inventory is empty
 before accepting the capture. Retain the requests, manifests, native events and selected generated files as capture
 evidence.
 

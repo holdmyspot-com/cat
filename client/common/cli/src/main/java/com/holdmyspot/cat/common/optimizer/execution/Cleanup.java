@@ -57,7 +57,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class Cleanup
 {
-	private static final String MANIFEST = "session.json";
 	private final FileLocks fileLocks;
 	private final Path base;
 	private final Path campaigns;
@@ -415,7 +414,7 @@ public final class Cleanup
 	/**
 	 * Deletes the nested sessions of a campaign below one results folder.
 	 *
-	 * @param resultsFolder the results folder, which holds {@code <harness>/<id>/session.json}
+	 * @param resultsFolder the results folder, which holds {@code <harness>/<id>/control/session.json}
 	 * @param owners the campaign directory's paths that a nested session's project path may start with
 	 * @throws IOException if a directory cannot be listed or a nested session cannot be deleted
 	 */
@@ -427,7 +426,7 @@ public final class Cleanup
 		{
 			for (Path sessionFolder : LeftoverNestedSessions.list(harness))
 			{
-				Optional<Path> project = projectPath(sessionFolder.resolve(MANIFEST));
+				Optional<Path> project = projectPath(NestedSessionManager.manifestFile(sessionFolder));
 				if (project.isPresent() && owners.stream().anyMatch(project.get()::startsWith))
 					NestedSessionManager.deleteSessionFolder(sessionFolder);
 			}

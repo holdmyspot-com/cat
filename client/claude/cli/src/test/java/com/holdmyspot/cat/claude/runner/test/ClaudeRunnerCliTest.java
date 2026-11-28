@@ -177,7 +177,7 @@ public final class ClaudeRunnerCliTest
 	{
 		NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), resultsFolder, Clock.systemUTC(),
 			Yielding.fileReplacer());
-		return manager.create("claude").directory().resolve("session.json");
+		return manager.create("claude").directory().resolve("control/session.json");
 	}
 
 	/**

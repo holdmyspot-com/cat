@@ -1190,7 +1190,7 @@ public final class SessionSlots
 	private static void removeSlot(Slot slot, List<RecordedNestedSession> records) throws IOException
 	{
 		for (RecordedNestedSession record : records)
-			NestedSessionManager.deleteSessionFolder(record.manifest().getParent());
+			NestedSessionManager.deleteSessionFolder(record.directory());
 		TemporaryDirectories.deleteRecursively(slot.root());
 	}
 
@@ -1268,8 +1268,9 @@ public final class SessionSlots
 	}
 
 	/**
-	 * Returns the manifests of the nested sessions below a slot, which are at {@code <harness>/<id>/session.json}. A
-	 * session folder without a manifest records no process and is left out.
+	 * Returns the manifests of the nested sessions below a slot, which are at
+	 * {@code <harness>/<id>/control/session.json}. A session folder without a manifest records no process and is left
+	 * out.
 	 *
 	 * @param root the slot's directory
 	 * @return the manifests
@@ -1293,7 +1294,7 @@ public final class SessionSlots
 						if (!Files.isDirectory(sessionFolder, LinkOption.NOFOLLOW_LINKS) ||
 							!sessionFolder.getFileName().toString().startsWith(SLOT_ID))
 							continue;
-						Path manifest = sessionFolder.resolve("session.json");
+						Path manifest = NestedSessionManager.manifestFile(sessionFolder);
 						// A session folder without a manifest records no process; emptying the slot removes it
 						if (!Files.exists(manifest, LinkOption.NOFOLLOW_LINKS))
 							continue;
@@ -1327,6 +1328,15 @@ public final class SessionSlots
 	 */
 	private record RecordedNestedSession(String harness, String slotId, Path manifest)
 	{
+		/**
+		 * Returns the session folder that holds the manifest.
+		 *
+		 * @return the session folder
+		 */
+		Path directory()
+		{
+			return manifest.getParent().getParent();
+		}
 	}
 
 	/**
@@ -1387,7 +1397,7 @@ public final class SessionSlots
 				return OptionalInt.empty();
 			TrialSession trial = session.get();
 			int completedTurns = trial.manifest().turnNumber();
-			if (!isRetained(trial.manifest()) || !RetainedTrialPrefix.validates(trial.record().manifest().getParent(),
+			if (!isRetained(trial.manifest()) || !RetainedTrialPrefix.validates(trial.record().directory(),
 				completedTurns))
 				return OptionalInt.empty();
 			return OptionalInt.of(completedTurns);

@@ -857,7 +857,7 @@ public final class RequestServerTest
 						return false;
 					try (Stream<Path> kept = Files.list(claude))
 					{
-						return kept.anyMatch(copy -> Files.isRegularFile(copy.resolve("session.json")) &&
+						return kept.anyMatch(copy -> Files.isRegularFile(copy.resolve("control/session.json")) &&
 							Files.isRegularFile(copy.resolve(lastFile)));
 					}
 				});
@@ -1164,7 +1164,7 @@ public final class RequestServerTest
 					"first").isEqualTo(String.valueOf(served.indexOf(first) + 1));
 				requireThat(Files.readString(resultsFolder.resolve("claude").resolve(secondId).resolve("result.txt")),
 					"second").isEqualTo(String.valueOf(served.size()));
-				requireThat(Files.readString(resultsFolder.resolve("claude").resolve(firstId).resolve("session.json")),
+				requireThat(Files.readString(resultsFolder.resolve("claude").resolve(firstId).resolve("control/session.json")),
 					"manifest").contains("\"id\": \"" + firstId + "\"");
 			}
 		}

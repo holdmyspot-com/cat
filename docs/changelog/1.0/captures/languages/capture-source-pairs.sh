@@ -137,7 +137,7 @@ capture_one()
 	fi
 
 	session_copy="${results}/${harness}/${session_id}"
-	manifest="${session_copy}/${session_manifest_name}"
+	manifest="${session_copy}/control/${session_manifest_name}"
 	result="${session_copy}/project/${filename}"
 	[ -f "${result}" ] || {
 		echo "No generated ${filename} was retained for ${harness}/${language}/${example}/${mode}" >&2
