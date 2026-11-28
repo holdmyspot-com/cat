@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -116,8 +117,8 @@ public final class CodexProjectBuiltCatHooksTest
 
 	/**
 	 * Under Codex's own sandbox, Codex lists the owner's hooks from a copy of the owner's home that holds no file the
-	 * owner is denied, every native launch has no network, the listing of the owner's hooks may write neither the
-	 * owner's home nor anything outside the comparison, and the owner's home is left as it was.
+	 * owner is denied, such as the owner's login, every native launch has no network, the listing of the owner's hooks
+	 * may write neither the owner's home nor anything outside the comparison, and the owner's home is left as it was.
 	 *
 	 * @param confinement the sandbox that confines Codex
 	 * @throws IOException          if the fixture cannot be written or the comparison fails
@@ -282,7 +283,8 @@ public final class CodexProjectBuiltCatHooksTest
 			}
 			Files.writeString(host.resolve("config.toml"), approvals);
 			hostRoot = plugin(host.resolve(INSTALLED), CAT_REPOSITORY);
-			secret = Files.writeString(hostRoot.resolve("secret.txt"), "dummy\n");
+			// The owner's login, which the owner is denied and which no hook listing needs
+			secret = Files.writeString(host.resolve("auth.json"), "{}\n");
 			project = Files.createDirectory(root.resolve("project"));
 			production = Files.createDirectory(root.resolve("production"));
 			comparison = Files.createDirectory(root.resolve("comparison"));
@@ -381,7 +383,7 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private Map<Path, String> snapshot(Path folder) throws IOException
 		{
-			Map<Path, String> files = new java.util.TreeMap<>();
+			Map<Path, String> files = new TreeMap<>();
 			try (Stream<Path> paths = Files.walk(folder))
 			{
 				for (Path path : paths.toList())
@@ -404,7 +406,7 @@ public final class CodexProjectBuiltCatHooksTest
 		private FakeHarnessCli appServer(Path home)
 		{
 			listedHomes.add(home);
-			if (Files.exists(home.resolve(INSTALLED).resolve(secret.getFileName())))
+			if (Files.exists(home.resolve(host.relativize(secret).toString())))
 				secretListed = true;
 			AtomicReference<FakeHarnessCli> server = new AtomicReference<>();
 			server.set(new FakeHarnessCli(line ->

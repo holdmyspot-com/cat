@@ -30,6 +30,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeAccess;
 import com.holdmyspot.cat.codex.CodexSessionHarness;
 import com.holdmyspot.cat.codex.runner.CodexConnectionConfiguration;
+import com.holdmyspot.cat.codex.runner.CodexHookConfinement;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.runner.CodexStartupHookComparison;
@@ -161,14 +162,24 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	@Override
 	protected Optional<HookPairResolver> nativeHookComparison(Harness evaluator, Path project, String prompt)
 	{
-		if (evaluator != Harness.CODEX || !Platform.current().isLinux() || CodexRunner.bubblewrap(environment).isEmpty())
+		Platform platform = Platform.current();
+		if (evaluator != Harness.CODEX || (platform.isLinux() && CodexRunner.bubblewrap(environment).isEmpty()))
 			return Optional.empty();
 		return Optional.of((production, trial, trialHome, inputs) ->
 		{
 			try (MainHarnessRunnerScope runner = new MainHarnessRunnerScope(environment, waiting()))
 			{
+				CodexOptimizerBoundary.HookOwner owner = boundary.hookOwner();
+				// Linux keeps bubblewrap, which puts scratch copies over the files that Codex writes in the owner's
+				// home; elsewhere the hooks' own Codex sandbox confines the check
+				Optional<CodexHookConfinement> confinement = Optional.empty();
+				if (!platform.isLinux())
+				{
+					confinement = Optional.of(new CodexHookConfinement.CodexSandbox(CodexHookProcess.ownerSandbox(
+						platform, environment, owner.policy(), owner.sandboxSelection(), owner.harness())));
+				}
 				CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(project,
-					configurationDirectory, EXECUTABLE, environment, boundary.hookPolicy(), runner);
+					configurationDirectory, EXECUTABLE, environment, owner.policy(), runner, confinement);
 				return CodexStartupHookComparison.resolve(context, inputs, production, trial, trialHome, prompt);
 			}
 			catch (PolicyRefusal e)

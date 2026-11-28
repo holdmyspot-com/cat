@@ -1,12 +1,14 @@
 package com.holdmyspot.cat.codex.runner;
 
 import com.holdmyspot.cat.codex.CommandShell;
+import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
+import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.JvmScope;
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookPair;
+import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.PluginManifest;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
@@ -40,6 +42,7 @@ public final class CodexStartupHookComparison
 	private static final String SESSION_START = "SessionStart";
 	private static final String PROMPT_SUBMIT = "UserPromptSubmit";
 	private static final Duration SETUP_TIMEOUT = Duration.ofSeconds(20);
+	private static final String TEMPORARY = "TMPDIR";
 
 	/**
 	 * Installs the frozen plugin copies without network access, verifies their exact native approvals, and returns only
@@ -65,10 +68,11 @@ public final class CodexStartupHookComparison
 		Path scratch = home.getParent();
 		if (!project.getParent().equals(scratch) || !context.policy().mayWrite(home))
 			throw new IOException("The Codex comparison installation must be inside the writable trial directory");
-		Path sandbox = context.sandbox().or(() -> CodexRunner.bubblewrap(context.environment())).orElseThrow(() ->
-			new IOException("Codex startup-hook inspection needs bubblewrap")).toRealPath();
-		Path executable = Path.of(Platform.current().findProgram(context.executable(), context.environment())).
-			toRealPath();
+		CodexHookConfinement confinement = context.confinement().or(() ->
+			CodexRunner.bubblewrap(context.environment()).map(CodexHookConfinement.Bubblewrap::new)).orElseThrow(() ->
+			new IOException("Codex startup-hook inspection needs bubblewrap"));
+		Path sandbox = confinement.launcher();
+		Path executable = confinement.codex(context.executable(), context.environment());
 		CodexHookInspection.requireReadableExecutables(context.policy(), sandbox, executable);
 		try
 		{
@@ -88,17 +92,17 @@ public final class CodexStartupHookComparison
 			pluginNames.put(name + "@" + name, input.installedId().orElse(name));
 			Path marketplace = CodexMarketplace.create(input.path(), name, name, home);
 			for (List<String> command : CodexRunner.pluginSetupCommands(executable.toString(), marketplace, name))
-				install(context.scope(), sandbox, home, project, command, context.policy());
+				install(context, confinement, home, project, command);
 		}
 		CodexRunner.TrialHookEvidence evidence = CodexRunner.inspectTrialHooks(inputs, context.home(), home,
 			context.project(), project, scratch, context.executable(), context.policy(), context.environment(),
-			Optional.of(sandbox), context.scope());
+			Optional.of(confinement), context.scope());
 		Map<String, String> expected = new LinkedHashMap<>();
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			expected.put(binding.trialKey(), binding.hash());
 		CodexConnectionConfiguration.copyBoundHooks(home.resolve("config.toml"), expected);
-		Map<String, JsonNode> accepted = CodexHookInspection.readTrial(home, project, scratch, sandbox, executable,
-			context.policy(), CodexRunner.featureFlags(true), context.scope());
+		Map<String, JsonNode> accepted = CodexHookInspection.readTrial(home, project, scratch, confinement, executable,
+			context.policy(), CodexRunner.featureFlags(true), context.environment(), context.scope());
 		CodexPluginHooks.requireTrusted(accepted, expected);
 		List<HookPair> pairs = new ArrayList<>();
 		List<CodexPluginHooks.Binding> ordered = new ArrayList<>(evidence.bindings());
@@ -137,36 +141,51 @@ public final class CodexStartupHookComparison
 	/**
 	 * Runs a local native installation step with only the new home writable and without networking.
 	 *
-	 * @param scope process services
-	 * @param sandbox the protected bubblewrap executable
+	 * @param context the owner's process services, environment and filesystem policy
+	 * @param confinement the sandbox that confines Codex
 	 * @param home the new native home
 	 * @param project the comparison project that Codex uses as its working directory
 	 * @param command the native installation command
-	 * @param policy the authenticated owner's filesystem policy
 	 * @throws IOException if installation fails or times out
 	 * @throws InterruptedException if installation is interrupted
 	 */
-	private static void install(JvmScope scope, Path sandbox, Path home, Path project, List<String> command,
-		ParentPolicy policy) throws IOException, InterruptedException
+	private static void install(Context context, CodexHookConfinement confinement, Path home, Path project,
+		List<String> command) throws IOException, InterruptedException
 	{
+		JvmScope scope = context.scope();
+		ParentPolicy policy = context.policy();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path scratch = cleanup.add(Files.createTempDirectory(home, ".hook-install-")).toRealPath();
-			List<String> confined = BubblewrapReadView.readOnlyView(sandbox);
-			confined.addAll(List.of("--bind", home.toString(), home.toString()));
-			BubblewrapReadView.applyReadDenials(confined, policy, scratch, "Codex", "hook inspection");
-			confined.addAll(List.of("--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME",
-				home.toString(), "--setenv", CODEX_HOME, home.toString(), "--setenv", "TMPDIR", home.toString(), "--chdir",
-				project.toString(), "--"));
-			confined.addAll(command);
-			ProcessBuilder builder = new ProcessBuilder(confined).directory(project.toFile());
-			builder.environment().clear();
+			ProcessBuilder builder;
+			Duration deadline;
+			switch (confinement)
+			{
+				case CodexHookConfinement.Bubblewrap bubblewrap ->
+				{
+					List<String> confined = BubblewrapReadView.readOnlyView(bubblewrap.launcher());
+					confined.addAll(List.of("--bind", home.toString(), home.toString()));
+					BubblewrapReadView.applyReadDenials(confined, policy, scratch, "Codex", "hook inspection");
+					confined.addAll(List.of("--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME",
+						home.toString(), "--setenv", CODEX_HOME, home.toString(), "--setenv", TEMPORARY, home.toString(),
+						"--chdir", project.toString(), "--"));
+					confined.addAll(command);
+					builder = new ProcessBuilder(confined).directory(project.toFile());
+					builder.environment().clear();
+					deadline = SETUP_TIMEOUT;
+				}
+				case CodexHookConfinement.CodexSandbox codexSandbox ->
+				{
+					builder = underCodexSandbox(codexSandbox.sandbox(), home, project, scratch, command, context);
+					deadline = CodexHookInspection.SANDBOX_TIMEOUT;
+				}
+			}
 			builder.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
 			try (Process process = scope.executableFiles().run(builder))
 			{
 				try
 				{
-					if (!process.waitFor(SETUP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS) || process.exitValue() != 0)
+					if (!process.waitFor(deadline.toMillis(), TimeUnit.MILLISECONDS) || process.exitValue() != 0)
 						throw new IOException("Codex could not install the frozen plugin for startup-hook comparison");
 				}
 				finally
@@ -176,6 +195,54 @@ public final class CodexStartupHookComparison
 				}
 			}
 		}
+	}
+
+	/**
+	 * Returns an installation step that runs under Codex's own sandbox, writing only the new home.
+	 *
+	 * @param sandbox the native Codex executable and the settings that choose its Windows implementation
+	 * @param home the new native home, which also becomes the step's home and temporary folder
+	 * @param project the comparison project that Codex uses as its working directory
+	 * @param scratch a folder inside the new home for the sandbox's own Codex home
+	 * @param command the native installation command
+	 * @param context the owner's process services, environment and filesystem policy
+	 * @return the confined step
+	 * @throws IOException if the sandbox cannot confine the step
+	 */
+	private static ProcessBuilder underCodexSandbox(CodexHookProcess.Sandbox sandbox, Path home, Path project,
+		Path scratch, List<String> command, Context context) throws IOException
+	{
+		List<String> arguments = new ArrayList<>(command);
+		// Codex receives an argument's double quotes on Windows only when the argument is quoted for it
+		if (sandbox.platform().isWindows())
+			arguments.replaceAll(CommandLineArguments::quote);
+		ProcessBuilder builder = new ProcessBuilder(arguments).directory(project.toFile());
+		Map<String, String> variables = builder.environment();
+		variables.clear();
+		variables.putAll(HarnessEnvironment.scrub(context.environment()));
+		List<String> passed = new ArrayList<>(List.of("HOME", CODEX_HOME, TEMPORARY));
+		if (sandbox.platform().isWindows())
+			passed.addAll(List.of("TEMP", "TMP"));
+		else
+		{
+			variables.put("PATH", "/usr/bin:/bin");
+			passed.add("PATH");
+		}
+		for (String name : passed)
+		{
+			if (!name.equals("PATH"))
+				variables.put(name, home.toString());
+		}
+		try
+		{
+			CodexHookProcess.confine(builder, List.of(home), passed, scratch, sandbox, context.policy(),
+				context.scope().json());
+		}
+		catch (PolicyRefusal e)
+		{
+			throw new IOException(e.messageFor("Codex"), e);
+		}
+		return builder;
 	}
 
 	/**
@@ -256,10 +323,11 @@ public final class CodexStartupHookComparison
 	 * @param environment the owner's launcher environment
 	 * @param policy the authenticated owner's tool policy
 	 * @param scope native process services
-	 * @param sandbox bubblewrap selected by the broker, or empty to find it in the owner's environment
+	 * @param confinement the sandbox that confines Codex while it installs the plugins and lists their hooks, or
+	 *   empty to find bubblewrap in the owner's environment
 	 */
 	public record Context(Path project, Path home, String executable, Map<String, String> environment,
-		ParentPolicy policy, HarnessRunnerScope scope, Optional<Path> sandbox)
+		ParentPolicy policy, HarnessRunnerScope scope, Optional<CodexHookConfinement> confinement)
 	{
 		/**
 		 * Creates a local comparison context that finds bubblewrap in the owner's environment.

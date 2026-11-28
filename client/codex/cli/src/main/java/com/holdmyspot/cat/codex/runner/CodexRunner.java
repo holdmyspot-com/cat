@@ -1571,14 +1571,16 @@ public final class CodexRunner
 	 * @param executable the native Codex executable name
 	 * @param policy the authenticated parent policy
 	 * @param environment the launcher environment
-	 * @param sandboxExecutable bubblewrap selected by the caller, or empty to find it in the launcher environment
+	 * @param confinement the sandbox selected by the caller, or empty for bubblewrap from the launcher environment on
+	 *   Linux
 	 * @param scope services for the native process
 	 * @return the exact bound pairs, with their native records
 	 * @throws IOException if a protected source or native observation cannot be verified
 	 */
 	static TrialHookEvidence inspectTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
 		Path isolatedHome, Path project, Path worktree, Path scratch, String executable, ParentPolicy policy,
-		Map<String, String> environment, Optional<Path> sandboxExecutable, HarnessRunnerScope scope) throws IOException
+		Map<String, String> environment, Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope)
+		throws IOException
 	{
 		List<ApprovalSource> approvable = new ArrayList<>();
 		for (TrialPluginInput input : inputs)
@@ -1588,9 +1590,9 @@ public final class CodexRunner
 			else if (PluginInfo.isCatRepository(PluginManifest.repository(input.path(), MANIFEST).orElse(null)))
 				approvable.add(new ApprovalSource(input, CAT_PLUGIN_ID, false));
 		}
-		if (approvable.isEmpty() || !Platform.current().isLinux())
+		if (approvable.isEmpty())
 			return TrialHookEvidence.EMPTY;
-		Optional<Path> sandbox = sandboxExecutable.or(() -> bubblewrap(environment));
+		Optional<CodexHookConfinement> sandbox = confinement.or(() -> linuxBubblewrap(environment));
 		if (sandbox.isEmpty())
 			return TrialHookEvidence.EMPTY;
 		Path configuration = configuration(hostHome);
@@ -1612,14 +1614,15 @@ public final class CodexRunner
 			key -> key.startsWith(source.originalId() + ":"))).toList();
 		if (eligible.isEmpty())
 			return TrialHookEvidence.EMPTY;
-		Path nativeExecutable = Path.of(Platform.current().findProgram(executable, environment)).toRealPath();
-		Path bubblewrap = sandbox.orElseThrow().toRealPath();
-		CodexHookInspection.requireReadableExecutables(policy, bubblewrap, nativeExecutable);
+		Path nativeExecutable = sandbox.orElseThrow().codex(executable, environment);
+		Path launcher = sandbox.orElseThrow().launcher();
+		CodexHookInspection.requireReadableExecutables(policy, launcher, nativeExecutable);
 		try
 		{
 			policy.requireTrusted(nativeExecutable);
-			policy.requireTrusted(bubblewrap);
+			policy.requireTrusted(launcher);
 			Map<String, List<Path>> sourceRoots = new LinkedHashMap<>();
+			List<Path> copied = new ArrayList<>();
 			for (ApprovalSource source : eligible)
 			{
 				String id = source.originalId();
@@ -1631,11 +1634,12 @@ public final class CodexRunner
 					policy.requireTrustedTree(root);
 				}
 				sourceRoots.put(id, roots);
+				copied.addAll(roots);
 			}
 			Map<String, JsonNode> sourceRecords = CodexHookInspection.read(hostHome, project.toRealPath(), scratch,
-				bubblewrap, nativeExecutable, policy, List.of(), scope);
+				sandbox.orElseThrow(), nativeExecutable, policy, List.of(), copied, environment, scope);
 			Map<String, JsonNode> trialRecords = CodexHookInspection.readTrial(isolatedHome, worktree.toRealPath(),
-				scratch, bubblewrap, nativeExecutable, policy, featureFlags(true), scope);
+				scratch, sandbox.orElseThrow(), nativeExecutable, policy, featureFlags(true), environment, scope);
 			List<CodexPluginHooks.Binding> matched = new ArrayList<>();
 			for (ApprovalSource source : eligible)
 			{
@@ -1662,6 +1666,19 @@ public final class CodexRunner
 		{
 			throw new IOException("Codex could not verify a protected source for trial hook approval", e);
 		}
+	}
+
+	/**
+	 * Returns the bubblewrap that confines Codex's hook listing on Linux.
+	 *
+	 * @param environment the launcher environment, whose {@code PATH} names bubblewrap
+	 * @return bubblewrap, or empty off Linux or if the {@code PATH} has none
+	 */
+	private static Optional<CodexHookConfinement> linuxBubblewrap(Map<String, String> environment)
+	{
+		if (!Platform.current().isLinux())
+			return Optional.empty();
+		return bubblewrap(environment).map(CodexHookConfinement.Bubblewrap::new);
 	}
 
 	/**

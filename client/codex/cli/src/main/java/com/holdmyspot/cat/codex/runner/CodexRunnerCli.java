@@ -204,7 +204,7 @@ public final class CodexRunnerCli
 			ParentPolicy policy = launch.policy();
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(launch.project(),
 				launch.nativeHome(), launch.executable().toString(), environment, policy, scope,
-				Optional.of(launch.sandbox()));
+				Optional.of(new CodexHookConfinement.Bubblewrap(launch.sandbox())));
 			HookInspection inspection = CodexStartupHookComparison.resolve(context, request.plugins(), request.production(),
 				request.trial(), trialHome, HookCheck.PROMPT);
 			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, scratch, isolatedHome) ->

@@ -149,8 +149,6 @@ public final class CodexHookProcess
 	public static void prepare(ProcessBuilder builder, Path scratch, Optional<Path> trialHome, Sandbox sandbox,
 		ParentPolicy policy, JsonMapper json) throws IOException, PolicyRefusal
 	{
-		Platform platform = sandbox.platform();
-
 		Path workspace = builder.directory().toPath().toRealPath();
 		Path comparison = scratch.toRealPath();
 		List<Path> writable = new ArrayList<>();
@@ -162,6 +160,37 @@ public final class CodexHookProcess
 			if (!path.startsWith(comparison) || !policy.mayWrite(path))
 				throw new IOException("The Codex startup-hook comparison path must be writable by the owner and inside " +
 					"the comparison directory: " + path);
+		}
+		confine(builder, writable, HOOK_VARIABLES, comparison, sandbox, policy, json);
+	}
+
+	/**
+	 * Configures a builder to start its command under the native sandbox, which lets the command write only the given
+	 * paths, gives it the owner's network permission, and leaves the builder's stream redirects intact. On native
+	 * Windows the command's own arguments reach it as Java would pass them to it, so a caller whose arguments hold
+	 * double quotes passes each through {@link CommandLineArguments#quote}.
+	 *
+	 * @param builder         the command, its environment and its working directory
+	 * @param writable        the real paths that the command may write
+	 * @param variables       the names of the builder's variables that the command receives: each is set to the
+	 *                        builder's value where the builder has it, and removed where it does not
+	 * @param sandboxesParent the folder that receives the sandbox's own Codex home
+	 * @param sandbox         the native Codex executable and the settings that choose its Windows implementation
+	 * @param policy          the authenticated owner's command policy
+	 * @param json            the sandbox state mapper
+	 * @throws IOException   if the owner cannot write a path, or the paths or network permissions cannot be confined
+	 *                       by the native sandbox
+	 * @throws PolicyRefusal if the owner could replace a native executable or the helpers that it starts
+	 */
+	public static void confine(ProcessBuilder builder, List<Path> writable, List<String> variables,
+		Path sandboxesParent, Sandbox sandbox, ParentPolicy policy, JsonMapper json) throws IOException, PolicyRefusal
+	{
+		Platform platform = sandbox.platform();
+		Path workspace = builder.directory().toPath().toRealPath();
+		for (Path path : writable)
+		{
+			if (!policy.mayWrite(path))
+				throw new IOException("The owner cannot write a path of the Codex startup-hook comparison: " + path);
 		}
 		Path nativeCodex = sandbox.executable().toRealPath();
 		policy.requireTrusted(nativeCodex);
@@ -193,7 +222,7 @@ public final class CodexHookProcess
 		}
 		Map<String, String> environment = builder.environment();
 		List<String> absent = new ArrayList<>();
-		for (String key : HOOK_VARIABLES)
+		for (String key : variables)
 		{
 			if (environment.containsKey(key))
 			{
@@ -212,7 +241,7 @@ public final class CodexHookProcess
 			command.replaceAll(CommandLineArguments::quote);
 		command.set(0, nativeCodex.toString());
 		command.addAll(builder.command());
-		Path sandboxHome = Files.createTempDirectory(comparison, SANDBOX_HOME_PREFIX);
+		Path sandboxHome = Files.createTempDirectory(sandboxesParent, SANDBOX_HOME_PREFIX);
 		for (String key : HOME_VARIABLES)
 			environment.put(key, sandboxHome.toString());
 		// The native launcher resolves Linux sandbox helpers before enforcing the permission profile
