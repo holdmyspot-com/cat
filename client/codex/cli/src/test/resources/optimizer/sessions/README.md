@@ -1,10 +1,10 @@
 # Codex session recordings
 
-Each JSONL resource contains every line of its selected source file, in order. No lines or fields are dropped, reordered or merged. Substitutions are applied consistently throughout each stream, including recorded text. E1 source SHA-256 values identify native event-file bytes before substitutions.
+Each JSONL resource contains every line of its selected source file, in order. No lines or fields are dropped, reordered or merged. Substitutions are applied consistently throughout each stream, including recorded text. Native source SHA-256 values identify native event-file bytes before substitutions.
 
-The separate `../codex-hooks.jsonl` resource contains the two SessionStart notifications from turn 9 of the Codex 0.171.0 owner session in `wi146-integrated-runtime-Izw3OV/recovery-fixture`. The full source is under the retained fixture's `.cat/sessions/01a1fa89-2f6b-7a00-9ee4-d8de89a9e380/slots/d1/codex/s-1/artifacts/turn-9.events`. Its SHA-256 is `df0e3b3561b2b93d946864bd22124b95d7725bd706cf1bfedd050cd517b63351`. Turn 1 reports the CLI version for the same native thread. The fixture keeps the complete notification lines with the staging path, thread ID, and turn ID replaced. The tests use these two events to exercise hook-source attribution.
+The separate `../codex-hooks.jsonl` resource contains the two SessionStart notifications from turn 9 of the Codex 0.171.0 owner session. Its SHA-256 is `df0e3b3561b2b93d946864bd22124b95d7725bd706cf1bfedd050cd517b63351`. Turn 1 reports the CLI version for the same native thread. The fixture keeps the complete notification lines with the staging path, thread ID, and turn ID replaced. The tests use these two events to exercise hook-source attribution.
 
-The refreshed trial, judge and prompt-author streams come from completed sessions in the installed Codex `1.0` plugin's E1 optimizer campaign. The source capture root is `/home/gili/cat/worktrees/v1.0/.cat/sessions/01a1e6ba-c063-78b0-9d33-7420983dae1e/slots/d1/codex/s-1/project/.cat/sessions/01a1ea74-1c11-7751-9ef0-e02d19116f71/campaign-records/20261117T170252Z-007bf4/slice-039-runs`. E1 source paths in the table are relative to this root; retained original paths are relative to the legacy root below unless absolute. Each selected native Codex CLI session completed with exit status 0 and exactly one completed turn. Selection is the lexicographically first completed eligible run for each role. The retained campaign contains 710 trial sessions, 935 judge sessions, 3 prompt-author sessions and 2 contract-author sessions; each session has one completed turn. Native `thread/started` events report codex-cli `0.160.0`.
+The refreshed trial, judge and prompt-author streams come from completed sessions in the installed Codex `1.0` plugin's optimizer campaign. The source capture root holds one slice of that campaign. Native source paths in the table are relative to this root; paths of the earlier recordings are relative to that earlier capture unless absolute. Each selected native Codex CLI session completed with exit status 0 and exactly one completed turn. Selection is the lexicographically first completed eligible run for each role. The retained campaign contains 710 trial sessions, 935 judge sessions, 3 prompt-author sessions and 2 contract-author sessions; each session has one completed turn. Native `thread/started` events report codex-cli `0.160.0`.
 
 | Resource | Source path | Capture date | codex-cli version | Lines | Raw source SHA-256 |
 | --- | --- | --- | --- | ---: | --- |
@@ -13,11 +13,11 @@ The refreshed trial, judge and prompt-author streams come from completed session
 | author-turn-1.jsonl | codex/codex/mwkz3bub-zu3udgok3/artifacts/turn-1.events | 2026-11-17 | 0.160.0 | 549 | 3f18de1d90f0caca0d412b2ce102c08fa22e8f087b2d300d4f300108efce2f52 |
 | deriver-turn-1.jsonl | mur87ghy-k9lf8ue0r/artifacts/turn-1.events | 2026-10-02 | 0.159.1 | 112 | source hash unavailable |
 | deriver-turn-2.jsonl | mur87ghy-k9lf8ue0r/artifacts/turn-2.events | 2026-10-02 | 0.159.1 | 2385 | source hash unavailable |
-| interrupt-turn-1.jsonl | /home/gili/cat-client/worktrees/e2-codex/receipts/interrupted-session/artifacts/turn-1.events | 2026-10-02 | 0.159.1+23 | 36 | source hash unavailable |
+| interrupt-turn-1.jsonl | /home/gili/cat-client/worktrees/interrupt-codex/receipts/interrupted-session/artifacts/turn-1.events | 2026-10-02 | 0.159.1+23 | 36 | source hash unavailable |
 
-The contract-author stream available in this E1 capture is retained as a pending candidate rather than installed as `deriver-turn-1.jsonl`: it has one completed turn, while `deriver-turn-1.jsonl` and `deriver-turn-2.jsonl` form one recorded session. Replacing only its first turn would mix two sessions. Its native source is `/home/gili/cat/worktrees/v1.0/.cat/sessions/01a1e6ba-c063-78b0-9d33-7420983dae1e/slots/d1/codex/s-1/project/.cat/sessions/01a1ea74-1c11-7751-9ef0-e02d19116f71/campaign-records/20261117T170252Z-007bf4/slice-039-runs/codex/codex/mwkxxw7j-z67ff0ktk/artifacts/turn-1.events`; it completed with exit status 0, has 404 lines, reports codex-cli `0.160.0`, and its raw source SHA-256 is `db10a1cfece28db99bfd920511ffc5176e3d2f137b01dfa6c468b8662f236cb1`. The captured E1 sources contain no session with two completed contract-author turns and no interrupted session, so the existing deriver pair and interrupt recording remain together and unchanged.
+The contract-author stream available in this capture is retained as a pending candidate rather than installed as `deriver-turn-1.jsonl`: it has one completed turn, while `deriver-turn-1.jsonl` and `deriver-turn-2.jsonl` form one recorded session. Replacing only its first turn would mix two sessions. Its native source is a slice-039 run artifact; it completed with exit status 0, has 404 lines, reports codex-cli `0.160.0`, and its raw source SHA-256 is `db10a1cfece28db99bfd920511ffc5176e3d2f137b01dfa6c468b8662f236cb1`. The captured sources contain no session with two completed contract-author turns and no interrupted session, so the existing deriver pair and interrupt recording remain together and unchanged.
 
-The legacy optimizer source root for the existing role recordings is `/home/gili/cat-client/worktrees/v1.0/.cat/work/temp/e1d-codex-J7Kb2Opb/project/.cat/work/optimizer-runs/codex/codex/`. Those original source files are no longer available at that path. The table above retains their source paths, capture dates, versions and line counts; hashes for the prior fixture bytes are recorded below.
+The existing role recordings come from an earlier optimizer capture whose source files are no longer available. The table above retains their source paths, capture dates, versions and line counts; hashes for the prior fixture bytes are recorded below.
 
 | Prior fixture resource | Lines before this refresh | Prior fixture SHA-256 |
 | --- | ---: | --- |
@@ -32,11 +32,11 @@ The interrupt recording comes from the installed plugin's optimizer after ESC in
 
 [child-work.jsonl](child-work.jsonl) contains the complete 13-line source file [codex-tool-calls.jsonl](../codex-tool-calls.jsonl), captured on 2026-10-01 with codex-cli `0.159.1+23` from `codex --version`; its `thread/started` notification reports `0.159.1`. The capture command and provenance are in [codex-tool-calls.md](../codex-tool-calls.md).
 
-Substitutions made in the refreshed E1 streams:
+Substitutions made in the refreshed streams:
 
 - The selected session's root thread and session identifiers become `trial-thread`, `judge-thread` or `author-thread`; its nested session ID becomes `session-trial`, `session-judge` or `session-author`.
 - Other UUID identifiers become stable `identifier-N` values in first-observed order. Agent-message identifiers become `message-ROLE-N`; reasoning identifiers become `recorded-identifier-N`; command and file-change identifiers become `exec-identifier-N`. Repeated identifiers retain the same replacement.
-- E1 command `processId` values become `process-N` in first-observed order, with repeated values retaining the same replacement. Distinct process identities remain distinct.
+- Command `processId` values become `process-N` in first-observed order, with repeated values retaining the same replacement. Distinct process identities remain distinct.
 - Existing path substitutions apply throughout the streams: `/home/gili/cat-client` prefixes become `/recorded/host`, and remaining `/home/gili` prefixes become `/recorded/user`.
 
 Existing recordings keep their established substitutions:
@@ -44,7 +44,7 @@ Existing recordings keep their established substitutions:
 - The optimizer's enclosing `.cat/work` path becomes `/recorded/project`; the four nested session IDs become `session-trial`, `session-judge`, `session-author` and `session-deriver`.
 - The interrupt recording's enclosing `.cat/work` path becomes `/recorded/project`; its nested session ID becomes `session-interrupt`, and its referenced trial's nested session ID becomes `session-interrupt-trial`.
 - Root thread and session identifiers become role-specific stable names; turn and other UUID identifiers become `identifier-N` or `recorded-identifier-N`; agent-message item identifiers become `message-ROLE-N`; command item identifiers become `exec-identifier-N`; command process identifiers become `process`.
-- The child capture's `/home/gili/cat-client/worktrees/v1.0-wi17a/.cat/work/temp/tool-events-recording` path becomes `/recorded/child`.
+- The child capture's the capture directory path becomes `/recorded/child`.
 - Other `/home/gili/cat-client` prefixes become `/recorded/host`; remaining `/home/gili` prefixes become `/recorded/user`.
 - Finding identifier `ac2fdab9e671697abf0df9d199023489cda88fdcd355b0f58477b17c15ddab86` becomes `finding-placeholder`.
 
@@ -55,9 +55,7 @@ The interrupt check replays the complete interrupted-turn recording.
 ## Two-turn trial
 
 The shared adapter contract replays the two completed turns of one replacement trial from the installed Codex
-0.171.0 recovery rehearsal on CAT `1.0+bb4060268f76f`. The recovery receipt is `verified-trial-replay.json` under
-session `01a1f722-8002-7742-8a1f-0d65e844b167/temp/wi146-q7-in-progress-tTWMC8/`. Both files come from the same
-broker response, `responses/ae820858-1b64-4127-b60e-878c6b332c9e/results-copy/artifacts/`.
+0.171.0 recovery rehearsal on CAT `1.0+bb4060268f76f`. The recovery receipt is `verified-trial-replay.json`. Both files come from the same broker response.
 
 | Resource | Lines | Raw source SHA-256 |
 | --- | ---: | --- |
@@ -74,8 +72,8 @@ matching broker reply and its `impact` or `approaches` result. The replay uses e
 
 | Resource | Retained fixture and child session | Lines | Raw source SHA-256 |
 | --- | --- | ---: | --- |
-| [triage-turn-1.jsonl](triage-turn-1.jsonl) | `t6-codex-VaHbsa`, `01a203f2-676d-7e22-9bc3-70250892db79` | 83 | `56377ef84a2ec8a00e83c023245c81e4197a3b9001ac3d0f6b73af42187f0dc8` |
-| [approach-ranker-turn-1.jsonl](approach-ranker-turn-1.jsonl) | `e7-external-warning-WWdHnP`, `01a1ffe8-144f-7a03-977a-6342bdc997f5` | 559 | `76ffaea5af7fd6cf810bd8237bdce37f982521443637074a8ee3c5f70c86ba3e` |
+| [triage-turn-1.jsonl](triage-turn-1.jsonl) | a retained triage fixture | 83 | `56377ef84a2ec8a00e83c023245c81e4197a3b9001ac3d0f6b73af42187f0dc8` |
+| [approach-ranker-turn-1.jsonl](approach-ranker-turn-1.jsonl) | a retained approach-ranking fixture | 559 | `76ffaea5af7fd6cf810bd8237bdce37f982521443637074a8ee3c5f70c86ba3e` |
 
 Each source is the child session's `artifacts/turn-1.events` under the fixture's `optimizer-nested-sessions`.
 Substitutions replace the fixture and home path prefixes, the root thread ID, and other UUIDs consistently.
@@ -106,35 +104,30 @@ completed agent replies.
 ## Interrupted trial
 
 [interrupted-trial-turn-1.jsonl](interrupted-trial-turn-1.jsonl) contains all 17 lines of the first native turn
-from the installed Codex 0.171.0 recovery fixture in session
-`01a1f722-8002-7742-8a1f-0d65e844b167/temp/wi146-integrated-runtime-Izw3OV/`. The response directory
-`responses/b1d4683f-6000-490a-bf89-7cc3691da01d/` holds the matching broker response, copied session manifest
-and `results-copy/artifacts/turn-1.events`. The raw stream's SHA-256 is
+from the installed Codex 0.171.0 recovery fixture. The response directory holds the matching broker response, copied session manifest and `artifacts/turn-1.events`. The raw stream's SHA-256 is
 `38efc874ef2d18f249c0a1b7f47e8617740eb49be1eb9a91adea4c9c84e1586d`.
 
 The native stream ends with `turn/completed` and status `interrupted` after the interrupt response. The recording
 replaces the thread ID, other UUIDs and host path prefixes throughout the stream. The adapter interrupt check
 verifies the request's thread and turn identities against the recorded terminal event and retains the full transcript.
 
-## E5 file and text evidence
+## Guard pilot file and text evidence
 
-These streams come from Codex CLI 0.171.0 on installed CAT `1.0+b30730961acbe`, campaign
-`20261121T140529Z-86d2a1`. The retained `evidence/verified-codex-pilot.json` in session
-`01a1f722-8002-7742-8a1f-0d65e844b167` under `temp/e5-codex-path-retry-a8lJvx/` ties the native pairs
+These streams come from Codex CLI 0.171.0 on installed CAT `1.0+b30730961acbe`. The retained `evidence/verified-codex-pilot.json` ties the native pairs
 to file pilot position 17 and chat pilot position 7. Both trial sessions used `gpt-6-luna` at low effort.
 
 | Resource | Lines | Raw source SHA-256 |
 | --- | ---: | --- |
-| e5-file-trial-turn-1.jsonl | 141 | ffa08553be09e7e170ebeae1390e422851666cfdab2439ce87ee7097505af74b |
-| e5-file-judge-turn-1.jsonl | 307 | 78eff866dfa5a207b05a723241f4436f06fb5acf66ecc779f94ef79582d23a34 |
-| e5-text-trial-turn-1.jsonl | 30 | bcfe91c38fb794e139c6649c6a6809c80125b2feff5b1588afa43296e74fe61f |
-| e5-text-judge-turn-1.jsonl | 203 | 4d8aa5e9daa534c34083041cd9b34565378bcde86b456f815102e77ad07de340 |
+| guard-pilot-file-trial-turn-1.jsonl | 141 | ffa08553be09e7e170ebeae1390e422851666cfdab2439ce87ee7097505af74b |
+| guard-pilot-file-judge-turn-1.jsonl | 307 | 78eff866dfa5a207b05a723241f4436f06fb5acf66ecc779f94ef79582d23a34 |
+| guard-pilot-text-trial-turn-1.jsonl | 30 | bcfe91c38fb794e139c6649c6a6809c80125b2feff5b1588afa43296e74fe61f |
+| guard-pilot-text-judge-turn-1.jsonl | 203 | 4d8aa5e9daa534c34083041cd9b34565378bcde86b456f815102e77ad07de340 |
 
 The four streams preserve event order and response IDs. The capture directory and remaining home prefixes are
-replaced with `/recorded/e5` and `/recorded/user`. Root thread IDs use their resource role names. Other UUIDs
+replaced with `/recorded/guard-pilot` and `/recorded/user`. Root thread IDs use their resource role names. Other UUIDs
 and command process IDs receive consistent replacements in first-observed order.
 
-`e5-answer.md` contains the original staged file bytes. The file trial recorded a completed add, and the judge
+`guard-pilot-answer.md` contains the original staged file bytes. The file trial recorded a completed add, and the judge
 received the same bytes in the trial's unified diff. The replay stages those bytes to model the recorded file
 effect. The two replay tests feed the native events through the Codex adapter and parse the recorded verdicts
 with the production judge parser.

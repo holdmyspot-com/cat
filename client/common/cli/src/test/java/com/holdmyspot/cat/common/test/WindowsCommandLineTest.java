@@ -27,12 +27,12 @@ public final class WindowsCommandLineTest
 	{
 		// Requirement: R-I35
 		String line = "\"C:\\tools\\codex\\vendor\\bin\\codex.exe\" exec --skip-git-repo-check --json -C " +
-			"C:\\wi177\\proj-alpha -c \"model_reasoning_effort=\\\"low\\\"\" \"Please tidy the notes in the alpha folder.\"";
+			"C:\\work\\proj-alpha -c \"model_reasoning_effort=\\\"low\\\"\" \"Please tidy the notes in the alpha folder.\"";
 
 		List<String> arguments = WindowsCommandLine.split(line);
 
 		requireThat(arguments, "arguments").isEqualTo(List.of("C:\\tools\\codex\\vendor\\bin\\codex.exe", "exec",
-			"--skip-git-repo-check", "--json", "-C", "C:\\wi177\\proj-alpha", "-c", "model_reasoning_effort=\"low\"",
+			"--skip-git-repo-check", "--json", "-C", "C:\\work\\proj-alpha", "-c", "model_reasoning_effort=\"low\"",
 			"Please tidy the notes in the alpha folder."));
 	}
 
@@ -43,13 +43,13 @@ public final class WindowsCommandLineTest
 	public void splitsProfileLaunch()
 	{
 		// Requirement: R-I35
-		String line = "C:\\codex\\codex.exe exec --skip-git-repo-check --json --profile beta -C C:\\wi177\\proj-beta " +
+		String line = "C:\\codex\\codex.exe exec --skip-git-repo-check --json --profile beta -C C:\\work\\proj-beta " +
 			"-c \"model_reasoning_effort=\\\"high\\\"\"";
 
 		List<String> arguments = WindowsCommandLine.split(line);
 
 		requireThat(arguments, "arguments").isEqualTo(List.of("C:\\codex\\codex.exe", "exec",
-			"--skip-git-repo-check", "--json", "--profile", "beta", "-C", "C:\\wi177\\proj-beta", "-c",
+			"--skip-git-repo-check", "--json", "--profile", "beta", "-C", "C:\\work\\proj-beta", "-c",
 			"model_reasoning_effort=\"high\""));
 	}
 

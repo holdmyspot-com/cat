@@ -170,7 +170,8 @@ public final class ClaudeSessionsContractTest
 		// Requirement: R-E6
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
-			contract(jvm, List.of(recorded("r-i1-trial-turn-1.jsonl"), recorded("r-i1-trial-turn-2.jsonl"))).
+			contract(jvm, List.of(recorded("native-two-turn-trial-turn-1.jsonl"),
+				recorded("native-two-turn-trial-turn-2.jsonl"))).
 				completesWithEvidenceOfEveryTurn();
 		}
 	}
@@ -192,8 +193,8 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Replays the native E5 file trial and judge, supplies the captured file as read-only evidence, and applies the
-	 * production judge parser to the recorded assertion set.
+	 * Replays the native guard pilot file trial and judge, supplies the captured file as read-only
+	 * evidence, and applies the production judge parser to the recorded assertion set.
 	 *
 	 * @throws IOException          if a recording or test-owned file cannot be read or written
 	 * @throws InterruptedException if the test thread is interrupted
@@ -201,18 +202,18 @@ public final class ClaudeSessionsContractTest
 	 * @throws TimeoutException     if the recorded turn does not complete
 	 */
 	@Test(timeOut = 60_000)
-	public void replaysE5FileTrialAndJudge()
+	public void replaysGuardPilotFileTrialAndJudge()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-e5-file-replay-"));
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-guard-pilot-file-replay-"));
 				AtomicReference<List<String>> trialArguments = new AtomicReference<>();
 				AtomicReference<String> trialInput = new AtomicReference<>();
-				SessionResult.Completed trial = replay(jvm, root, SessionRole.TRIAL, "e5-file-trial-turn-1.jsonl",
-					List.of(), "Replay the recorded E5 file trial.", trialArguments, trialInput);
+				SessionResult.Completed trial = replay(jvm, root, SessionRole.TRIAL, "guard-pilot-file-trial-turn-1.jsonl",
+					List.of(), "Replay the recorded guard pilot file trial.", trialArguments, trialInput);
 				byte[] answer = e5Answer();
 				String trialReply = trialText(trial);
 				requireThat(trialReply, "trialReply").isNotBlank();
@@ -225,7 +226,7 @@ public final class ClaudeSessionsContractTest
 				byte[] evidenceBeforeJudge = Files.readAllBytes(answerFile);
 				AtomicReference<List<String>> judgeArguments = new AtomicReference<>();
 				AtomicReference<String> judgeInput = new AtomicReference<>();
-				SessionResult.Completed judge = replay(jvm, root, SessionRole.JUDGE, "e5-file-judge-turn-1.jsonl",
+				SessionResult.Completed judge = replay(jvm, root, SessionRole.JUDGE, "guard-pilot-file-judge-turn-1.jsonl",
 					List.of(answerFile), trialReply, judgeArguments, judgeInput);
 
 				requireThat(judgeArguments.get(), "judgeArguments").contains("--read-only-evidence").contains(
@@ -244,7 +245,8 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Replays the native E5 text trial and judge, then applies the production judge parser to the recorded assertion set.
+	 * Replays the native guard pilot text trial and judge, then applies the production judge parser to the
+	 * recorded assertion set.
 	 *
 	 * @throws IOException          if a recording cannot be read
 	 * @throws InterruptedException if the test thread is interrupted
@@ -252,23 +254,23 @@ public final class ClaudeSessionsContractTest
 	 * @throws TimeoutException     if the recorded turn does not complete
 	 */
 	@Test(timeOut = 60_000)
-	public void replaysE5TextTrialAndJudge()
+	public void replaysGuardPilotTextTrialAndJudge()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-e5-text-replay-"));
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-guard-pilot-text-replay-"));
 				AtomicReference<List<String>> trialArguments = new AtomicReference<>();
 				AtomicReference<String> trialInput = new AtomicReference<>();
-				SessionResult.Completed trial = replay(jvm, root, SessionRole.TRIAL, "e5-text-trial-turn-1.jsonl",
-					List.of(), "Replay the recorded E5 text trial.", trialArguments, trialInput);
+				SessionResult.Completed trial = replay(jvm, root, SessionRole.TRIAL, "guard-pilot-text-trial-turn-1.jsonl",
+					List.of(), "Replay the recorded guard pilot text trial.", trialArguments, trialInput);
 				String trialReply = trialText(trial);
 				requireThat(trialReply, "trialReply").isNotBlank();
 				AtomicReference<List<String>> judgeArguments = new AtomicReference<>();
 				AtomicReference<String> judgeInput = new AtomicReference<>();
-				SessionResult.Completed judge = replay(jvm, root, SessionRole.JUDGE, "e5-text-judge-turn-1.jsonl",
+				SessionResult.Completed judge = replay(jvm, root, SessionRole.JUDGE, "guard-pilot-text-judge-turn-1.jsonl",
 					List.of(), trialReply, judgeArguments, judgeInput);
 
 				requireThat(inputContains(judgeInput.get(), trialReply), "judgeReceivesTrialReply").isTrue();
@@ -860,7 +862,7 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Returns the E5 answer file stored with the Claude session recordings.
+	 * Returns the guard pilot answer file stored with the Claude session recordings.
 	 *
 	 * @return the exact captured file bytes
 	 * @throws IOException if the resource cannot be read
@@ -868,7 +870,7 @@ public final class ClaudeSessionsContractTest
 	private static byte[] e5Answer() throws IOException
 	{
 		try (InputStream stream = ClaudeSessionsContractTest.class.getResourceAsStream(
-			"/optimizer/sessions/e5-answer.md"))
+			"/optimizer/sessions/guard-pilot-answer.md"))
 		{
 			requireThat(stream, "answerResource").isNotNull();
 			return stream.readAllBytes();
@@ -920,7 +922,7 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Returns the E5 file trial's exact recorded assertion IDs and accepted failure behaviors.
+	 * Returns the guard pilot file trial's exact recorded assertion IDs and accepted failure behaviors.
 	 *
 	 * @return the assertions the recorded judge decided
 	 */
@@ -934,7 +936,7 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Returns the E5 text trial's exact recorded assertion IDs and accepted failure behaviors.
+	 * Returns the guard pilot text trial's exact recorded assertion IDs and accepted failure behaviors.
 	 *
 	 * @return the assertions the recorded judge decided
 	 */
@@ -956,7 +958,7 @@ public final class ClaudeSessionsContractTest
 	 */
 	private static JudgedAssertion judged(String id, AssertionKind kind, String behavior)
 	{
-		Assertion assertion = new Assertion(id, kind, null, OnToolFailure.FAIL, "The recorded E5 assertion is satisfied.");
+		Assertion assertion = new Assertion(id, kind, null, OnToolFailure.FAIL, "The recorded assertion is satisfied.");
 		Requirement requirement = new Requirement(id, assertion.statement(), Requirement.GOAL, null, List.of(behavior));
 		return new JudgedAssertion(assertion, requirement);
 	}

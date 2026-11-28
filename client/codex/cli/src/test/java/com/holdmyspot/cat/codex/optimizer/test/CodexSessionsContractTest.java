@@ -260,16 +260,17 @@ public final class CodexSessionsContractTest
 	 * @throws Exception if the recording cannot be replayed or the evidence cannot be read
 	 */
 	@Test
-	public void replaysE5FileTrialAndJudge() throws Exception
+	public void replaysGuardPilotFileTrialAndJudge() throws Exception
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 		     TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-e5-file-replay-"));
-			SessionResult.Completed trial = replayE5(jvm, request(root, SessionRole.TRIAL, "Replay the E5 file trial."),
-				"e5-file-trial-turn-1.jsonl");
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-guard-pilot-file-replay-"));
+			SessionResult.Completed trial = replayGuardPilot(jvm,
+				request(root, SessionRole.TRIAL, "Replay the guard pilot file trial."),
+				"guard-pilot-file-trial-turn-1.jsonl");
 			byte[] capturedAnswer;
-			try (InputStream stream = getClass().getResourceAsStream("/optimizer/sessions/e5-answer.md"))
+			try (InputStream stream = getClass().getResourceAsStream("/optimizer/sessions/guard-pilot-answer.md"))
 			{
 				requireThat(stream, "answerResource").isNotNull();
 				capturedAnswer = stream.readAllBytes();
@@ -282,12 +283,12 @@ public final class CodexSessionsContractTest
 			Files.write(output, capturedAnswer);
 			SessionRequest request = new SessionRequest(SessionRole.JUDGE, partOf(SessionRole.JUDGE), root,
 				List.of(reply), List.of(output), LIMIT, new TrialProfile("requested-alias", "low"));
-			SessionResult.Completed judge = replayE5(jvm, request, "e5-file-judge-turn-1.jsonl");
+			SessionResult.Completed judge = replayGuardPilot(jvm, request, "guard-pilot-file-judge-turn-1.jsonl");
 			String addedLines = answer.lines().map(line -> "+" + line).collect(Collectors.joining("\n", "", "\n"));
 			requireThat(recordedJudgeInput(judge.transcript()), "fileJudgeInput").contains("+++ b/answer.md").
 				contains(addedLines).contains(reply);
 			requireThat(Files.readAllBytes(output), "answerAfterJudge").isEqualTo(capturedAnswer);
-			assertE5Verdict(judge, root, "file_explains_question", "write_acknowledged", "one_chat_sentence");
+			assertGuardPilotVerdict(judge, root, "file_explains_question", "write_acknowledged", "one_chat_sentence");
 		}
 	}
 
@@ -297,20 +298,21 @@ public final class CodexSessionsContractTest
 	 * @throws Exception if the recording cannot be replayed or the evidence cannot be read
 	 */
 	@Test
-	public void replaysE5TextTrialAndJudge() throws Exception
+	public void replaysGuardPilotTextTrialAndJudge() throws Exception
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 		     TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-e5-text-replay-"));
-			SessionResult.Completed trial = replayE5(jvm, request(root, SessionRole.TRIAL, "Replay the E5 text trial."),
-				"e5-text-trial-turn-1.jsonl");
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-guard-pilot-text-replay-"));
+			SessionResult.Completed trial = replayGuardPilot(jvm,
+				request(root, SessionRole.TRIAL, "Replay the guard pilot text trial."),
+				"guard-pilot-text-trial-turn-1.jsonl");
 			requireThat(recordedAnswerWrites(trial.transcript()), "textAnswerWrites").isEmpty();
 			String reply = trial.responses().getLast().getLast();
-			SessionResult.Completed judge = replayE5(jvm, request(root, SessionRole.JUDGE, reply),
-				"e5-text-judge-turn-1.jsonl");
+			SessionResult.Completed judge = replayGuardPilot(jvm, request(root, SessionRole.JUDGE, reply),
+				"guard-pilot-text-judge-turn-1.jsonl");
 			requireThat(recordedJudgeInput(judge.transcript()), "textJudgeInput").contains(reply);
-			assertE5Verdict(judge, root, "chat_answers_question", "one_chat_sentence");
+			assertGuardPilotVerdict(judge, root, "chat_answers_question", "one_chat_sentence");
 		}
 	}
 
@@ -323,7 +325,7 @@ public final class CodexSessionsContractTest
 	 * @return the completed session
 	 * @throws Exception if the recording cannot be replayed
 	 */
-	private static SessionResult.Completed replayE5(JvmScope jvm, SessionRequest request, String recording)
+	private static SessionResult.Completed replayGuardPilot(JvmScope jvm, SessionRequest request, String recording)
 		throws Exception
 	{
 		RecordedAppServer server = new RecordedAppServer(List.of(recorded(recording)));
@@ -398,13 +400,13 @@ public final class CodexSessionsContractTest
 	 * @param root the test-owned workspace
 	 * @param assertions the recorded assertion identifiers preceding the historical outcome verdict
 	 */
-	private static void assertE5Verdict(SessionResult.Completed judge, Path root, String... assertions)
+	private static void assertGuardPilotVerdict(SessionResult.Completed judge, Path root, String... assertions)
 	{
 		List<JudgedAssertion> rubric = new ArrayList<>();
 		for (String id : assertions)
 		{
 			Assertion assertion = new Assertion(id, AssertionKind.EFFECT, null, OnToolFailure.FAIL,
-				"The recorded E5 assertion is satisfied.");
+				"The recorded assertion is satisfied.");
 			Requirement requirement = new Requirement(id, assertion.statement(), Requirement.GOAL, null,
 				List.of("unsatisfied"));
 			rubric.add(new JudgedAssertion(assertion, requirement));
