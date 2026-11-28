@@ -16,6 +16,10 @@
 	refused permission costs a minute and not the run.
 - An expensive run is started with the inputs that its question needs, and a wrong input is found when the run starts
 	instead of when it ends.
+<!-- Finished work was pushed only after the remaining items were done, so a hosted job that waits long for a scarce
+     runner started late and the whole task waited on it. -->
+- Integrated work whose verification needs a slow or queued hosted job is pushed as soon as it has passed the local
+	checks and nothing decided will replace it, so that job runs while other work continues and not after all of it.
 - Spend a slow or scarce target's run only when it is likely to answer for the revision that ships: after the other
 	targets pass while the workflow is being changed or repaired, and without waiting for them once the round is
 	expected to pass.
@@ -125,6 +129,13 @@ only when no running or finished run already provides the evidence you need; whe
 result. Record each run you start, with its revision, its question and its identity, where the other agents read it.
 When several agents work at once and no shared record states which runs exist, the agent that coordinates the work
 decides which runs are dispatched, and the others ask it instead of dispatching their own.
+
+When integrated work needs a hosted run that can be slow or queue for capacity, such as a job on a scarce hosted runner,
+push the integrated revision as soon as it passes the local checks and no change that you have decided to make will
+replace it, then continue other work while the run proceeds. Do not hold finished work back until the remaining items
+are done, or batch it behind the slowest step; push later work as its own revision, and handle a push that lands while a
+run is in progress as the sections on a change that lands during a run direct. Push only where you are authorized to: a
+delegate told not to push leaves the push to its parent.
 
 When a newer run supersedes one that you started, such as a rerun after a fix, cancel the earlier run once nothing needs
 its result, neither the current diagnosis nor other work. Cancel only a superseded run that you started. A run that
