@@ -9,6 +9,11 @@
 	wait for an in-progress run that already answers the question.
 - Before committing resources to an expensive run, confirm its prerequisites and any claimed comparability between
 	targets with the earliest inexpensive observations the workflow supports.
+<!-- A long live check was handed to an agent before anyone had launched it once; it failed on a missing file or a
+     permission that a minute of trial would have shown. -->
+- A long live check or end-to-end run, started by the agent or handed to another agent, starts only after a minute-long
+	preflight has shown that it launches and can read and write what it needs, so a missing file, an unreadable input or a
+	refused permission costs a minute and not the run.
 - An expensive run is started with the inputs that its question needs, and a wrong input is found when the run starts
 	instead of when it ends.
 - Spend a slow or scarce target's run only when it is likely to answer for the revision that ships: after the other
@@ -74,6 +79,20 @@ contract. Before running a pilot or the full suite, confirm what each target wil
 materializes something only during execution, check it at the first supported point it can be observed. Resolve any
 mismatch before collecting comparable results. Verify any boundary the inexpensive check cannot exercise in the required
 run. Report a target whose required observation is unavailable as unverified.
+
+Before you start a long live check or end-to-end run, or hand one to an agent, spend about a minute on a preflight in the
+environment that will run it, under its user, sandbox and working directory:
+
+- Launch the run's real command once as a single trial with the smallest input that gets past startup, and read its
+	first output.
+- Open every input file the run reads, and confirm that every file the run or its brief names exists at the path given.
+- Confirm that the permissions and the sandbox allow each operation the run performs, such as the writes, processes and
+	network hosts that it needs.
+
+Fix a failure before starting the run or handing it over. Run the preflight yourself before the handoff, not as the
+agent's first act, and tell the agent what it showed. When the agent's environment differs from the one that you checked
+in a way that matters, such as another sandbox or user, say so in the brief and have the agent repeat the trial launch
+first.
 
 Before you dispatch a long or expensive run, check each input you pass against what the run is meant to show, such as a
 dry-run flag, the target ref and the platform selection. After it starts, read the inputs back from the run's recorded

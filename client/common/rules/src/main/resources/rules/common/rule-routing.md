@@ -125,11 +125,11 @@ Before changing testable production behavior or selecting or reporting a command
 passes, and when creating, designing, changing, reviewing, or debugging tests, a build script, pipeline, or multi-step
 build, or a CI or hosted workflow; when the project's build, tests or scripts fail on a machine other than the local
 one, whatever the task is called, including a release step; when running a build or test suite; before preparing,
-starting, dispatching or requesting a build, test suite, workflow run or probe whose setup or execution takes many
-minutes or draws on shared capacity, or before starting a run that publishes;
-selecting, configuring, or reusing a build or workflow cache, building a dependency once for a workflow's jobs to share,
-or running such a workflow on a remote runner; or when introducing or repairing an expensive many-unit workflow, lazy
-load `../include/common/rule-routing/testing-and-builds.md`.
+starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live check, end-to-end
+run or probe whose setup or execution takes many minutes or draws on shared capacity, or before starting a run that
+publishes; selecting, configuring, or reusing a build or workflow cache, building a dependency once for a workflow's
+jobs to share, or running such a workflow on a remote runner; or when introducing or repairing an expensive many-unit
+workflow, lazy load `../include/common/rule-routing/testing-and-builds.md`.
 
 Before counting a conclusion drawn from two or more separate runs, such as a resumed run compared with the run it
 resumed, timings before and after a change, or the results of two prompt or configuration variants, including an
