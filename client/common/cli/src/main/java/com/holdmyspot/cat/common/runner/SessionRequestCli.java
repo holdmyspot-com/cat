@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -54,65 +55,108 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  */
 public final class SessionRequestCli
 {
+	private static final String REQUEST_ID_PATTERN = "[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}";
+
 	/**
 	 * Runs the request launcher using the directories supplied by the owning runner, or outside a nested session, those
-	 * of the harness session's request server.
+	 * of the harness session's request server, and ends the process with the status that {@link #run} returns.
 	 *
 	 * @param args submission options or {@code --await <id>}, with optional {@code --wait <seconds>}
-	 * @throws IOException if the request or response cannot be read or written
 	 */
-	public static void main(String[] args) throws IOException
+	public static void main(String[] args)
 	{
-		args = CommandLineArguments.recover(args);
+		int status = run(CommandLineArguments.recover(args), System.getenv(),
+			PluginDirectory.of(SessionRequestCli.class), Pause::sleeping,
+			new PrintWriter(System.out, true, StandardCharsets.UTF_8),
+			new PrintWriter(System.err, true, StandardCharsets.UTF_8));
+		System.exit(status);
+	}
+
+	/**
+	 * Runs the request launcher. An error that the user causes, such as options that are wrong or a session that cannot
+	 * take requests, prints one line without a stack trace and ends with the status that every refusal or failure of a
+	 * launcher has. An internal error propagates.
+	 *
+	 * @param args        submission options or {@code --await <id>}, with optional {@code --wait <seconds>}
+	 * @param environment the process's environment
+	 * @param plugin      the folder of the plugin that holds the command
+	 * @param waiting     how the command waits for a response and between the attempts of a retried operation
+	 * @param output      receives the command's output
+	 * @param errors      receives the reason for a refusal or a failure
+	 * @return {@code 0} if the command completes, {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if its options
+	 *         are invalid or it is refused, {@value HarnessRunnerOptions#FAILED_LAUNCH_STATUS} if a file or the session
+	 *         cannot be used, or the status that {@link #execute} returns
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static int run(String[] args, Map<String, String> environment, Path plugin, Waiting waiting,
+		PrintWriter output, PrintWriter errors)
+	{
+		requireThat(args, "args").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
+		requireThat(output, "output").isNotNull();
+		requireThat(errors, "errors").isNotNull();
+		return HarnessRunnerOptions.reportingFailures(() -> dispatch(args, environment, plugin, waiting, output, errors),
+			errors);
+	}
+
+	/**
+	 * Runs the request launcher's command that the options and the environment select.
+	 *
+	 * @param args        the command's options
+	 * @param environment the process's environment
+	 * @param plugin      the folder of the plugin that holds the command
+	 * @param waiting     how the command waits
+	 * @param output      receives the command's output
+	 * @param errors      receives the reason for a refusal
+	 * @return the command's exit status
+	 * @throws InvalidArgumentsException if the options are invalid
+	 * @throws IOException               if the request or response cannot be read or written
+	 */
+	private static int dispatch(String[] args, Map<String, String> environment, Path plugin, Waiting waiting,
+		PrintWriter output, PrintWriter errors) throws IOException
+	{
 		if (Arrays.equals(args, new String[]{"--help"}))
 		{
-			System.out.println("Usage: request-session --harness <name> --project <dir> " +
+			output.println("Usage: request-session --harness <name> --project <dir> " +
 				"(--prompt <file> [--prompt <file>]... [--wait <seconds>] | --conversation <folder>) " +
 				"[--plugin <dir>]... --model <name> --effort <level> " +
 				"[--install-cat] [--session-transcripts] [--extra-permissions <file>] " +
 				"[--home <dir>] [--gateway-login-class <subscription|api_key>] | " +
 				"--await <id> [--wait <seconds>] | --reply <folder> --turn <n> [--status-only]");
-			return;
+			return 0;
 		}
 		if (args.length > 0 && args[0].equals("--reply"))
 		{
-			int status;
 			try
 			{
-				status = reply(args, new PrintWriter(System.out, true, StandardCharsets.UTF_8));
+				return HarnessRunnerOptions.refusingInvalidArguments(() -> reply(args, output), errors);
 			}
 			catch (IOException e)
 			{
 				// A conversation that cannot be read is not a turn that failed, so a wait on it must not end as failed
-				System.err.println("Cannot read the conversation: " + e);
-				status = 2;
+				errors.println("Cannot read the conversation: " + e);
+				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
-			System.exit(status);
 		}
-		String directory = System.getenv(SessionRequestAccess.REQUESTS_VARIABLE);
+		String directory = environment.get(SessionRequestAccess.REQUESTS_VARIABLE);
 		if (directory == null || directory.isBlank())
 		{
-			Map<String, String> environment = Platform.current().environment(System.getenv());
-			int status;
-			try (JvmScope scope = new MainJvmScope(environment, Pause::sleeping))
+			Map<String, String> platformEnvironment = Platform.current().environment(environment);
+			try (JvmScope scope = new MainJvmScope(platformEnvironment, waiting))
 			{
-				status = executeServed(args, PluginDirectory.of(SessionRequestCli.class),
-					SessionHarness.installedCopies(environment),
-					() -> ToolScope.forSession(Path.of(""), environment, SessionHarness.installed(), scope.waiting()),
-					Clock.systemUTC(), Pause.sleeping(Duration.ofMillis(100)),
-					new PrintWriter(System.out, true, StandardCharsets.UTF_8),
-					new PrintWriter(System.err, true, StandardCharsets.UTF_8));
+				return executeServed(args, plugin,
+					SessionHarness.installedCopies(platformEnvironment),
+					() -> ToolScope.forSession(Path.of(""), platformEnvironment, SessionHarness.installed(),
+						scope.waiting()),
+					Clock.systemUTC(), waiting.every(Duration.ofMillis(100)), output, errors);
 			}
-			System.exit(status);
 		}
 		SessionRequestAccess.Shell shell = SessionRequestAccess.Shell.valueOf(
-			System.getenv(SessionRequestAccess.SHELL_VARIABLE));
-		String[] requestArgs = args;
-		int status = HarnessRunnerOptions.refusingInvalidArguments(() -> execute(requestArgs, Path.of(directory), shell,
-			Clock.systemUTC(), Pause.sleeping(Duration.ofMillis(100)),
-			new PrintWriter(System.out, true, StandardCharsets.UTF_8)),
-			new PrintWriter(System.err, true, StandardCharsets.UTF_8));
-		System.exit(status);
+			environment.get(SessionRequestAccess.SHELL_VARIABLE));
+		return HarnessRunnerOptions.refusingInvalidArguments(() -> execute(args, Path.of(directory), shell,
+			Clock.systemUTC(), waiting.every(Duration.ofMillis(100)), output), errors);
 	}
 
 	/**
@@ -141,7 +185,7 @@ public final class SessionRequestCli
 				continue;
 			}
 			if (index + 1 == args.length)
-				throw new IllegalArgumentException("Missing value for " + option);
+				throw new InvalidArgumentsException("Missing value for " + option);
 			String value = args[index + 1];
 			index += 1;
 			switch (option)
@@ -149,27 +193,27 @@ public final class SessionRequestCli
 				case "--reply" ->
 				{
 					if (folder != null)
-						throw new IllegalArgumentException("Repeated option: " + option);
+						throw new InvalidArgumentsException("Repeated option: " + option);
 					folder = Path.of(value);
 				}
 				case "--turn" ->
 				{
 					if (turn != null)
-						throw new IllegalArgumentException("Repeated option: " + option);
+						throw new InvalidArgumentsException("Repeated option: " + option);
 					try
 					{
 						turn = Integer.parseInt(value);
 					}
 					catch (NumberFormatException _)
 					{
-						throw new IllegalArgumentException("--turn needs a turn number, not " + value);
+						throw new InvalidArgumentsException("--turn needs a turn number, not " + value);
 					}
 				}
-				default -> throw new IllegalArgumentException("Unsupported option: " + option);
+				default -> throw new InvalidArgumentsException("Unsupported option: " + option);
 			}
 		}
 		if (folder == null || turn == null)
-			throw new IllegalArgumentException("--reply requires a folder and --turn");
+			throw new InvalidArgumentsException("--reply requires a folder and --turn");
 		return ConversationReply.print(folder, turn, statusOnly, output);
 	}
 
@@ -368,7 +412,7 @@ public final class SessionRequestCli
 				continue;
 			}
 			if (index + 1 == args.length)
-				throw new IllegalArgumentException("Missing value for " + option);
+				throw new InvalidArgumentsException("Missing value for " + option);
 			String value = args[index + 1];
 			index += 1;
 			if (option.equals("--prompt") || option.equals("--plugin"))
@@ -380,14 +424,16 @@ public final class SessionRequestCli
 				continue;
 			}
 			if (!scalars.add(option))
-				throw new IllegalArgumentException("Repeated option: " + option);
+				throw new InvalidArgumentsException("Repeated option: " + option);
 			switch (option)
 			{
 				case "--await" -> id = value;
 				case "--wait" ->
 				{
-					wait = Duration.ofSeconds(Long.parseLong(value));
-					requireThat(wait, "wait").isGreaterThan(Duration.ZERO);
+					long seconds = HarnessRunnerOptions.parseLong(option, value);
+					if (seconds <= 0)
+						throw new InvalidArgumentsException(option + " requires a positive number of seconds: " + value);
+					wait = Duration.ofSeconds(seconds);
 				}
 				case "--project" -> request.put("project", Path.of(value).toAbsolutePath().toString());
 				case "--harness", "--model", "--effort" -> request.put(option.substring(2), value);
@@ -415,18 +461,18 @@ public final class SessionRequestCli
 					if (!extra.isEmpty())
 						request.set(RequestArchive.EXTRA_PERMISSIONS, extra.toDocument(json));
 				}
-				default -> throw new IllegalArgumentException("Unsupported option: " + option);
+				default -> throw new InvalidArgumentsException("Unsupported option: " + option);
 			}
 		}
 		if (conversation != null)
 		{
 			if (!id.isEmpty() || scalars.contains("--wait") || !request.path("prompts").isEmpty())
 			{
-				throw new IllegalArgumentException(Conversation.OPTION + " cannot be used with --prompt, --wait or " +
+				throw new InvalidArgumentsException(Conversation.OPTION + " cannot be used with --prompt, --wait or " +
 					"--await");
 			}
 			if (!request.hasNonNull("project") || !request.hasNonNull("harness"))
-				throw new IllegalArgumentException("A request requires --harness and --project");
+				throw new InvalidArgumentsException("A request requires --harness and --project");
 			HarnessRunnerOptions.requireProfile(request.path("harness").asString(), request.path("model").asString(""),
 				request.path("effort").asString(""));
 			id = UUID.randomUUID().toString();
@@ -440,7 +486,7 @@ public final class SessionRequestCli
 		if (id.isEmpty())
 		{
 			if (!request.hasNonNull("project") || !request.hasNonNull("harness") || request.path("prompts").isEmpty())
-				throw new IllegalArgumentException("A request requires --harness, --project and at least one --prompt");
+				throw new InvalidArgumentsException("A request requires --harness, --project and at least one --prompt");
 			HarnessRunnerOptions.requireProfile(request.path("harness").asString(), request.path("model").asString(""),
 				request.path("effort").asString(""));
 			id = UUID.randomUUID().toString();
@@ -456,7 +502,12 @@ public final class SessionRequestCli
 			if (!Set.of("--await", "--wait").containsAll(scalars) || !request.path("prompts").isEmpty() ||
 				!request.path("plugins").isEmpty() || request.has("session_transcripts") || request.has("install_cat") ||
 				request.has(RequestArchive.EXTRA_PERMISSIONS))
-				throw new IllegalArgumentException("--await accepts only --wait");
+				throw new InvalidArgumentsException("--await accepts only --wait");
+			if (!id.matches(REQUEST_ID_PATTERN))
+			{
+				throw new InvalidArgumentsException("--await requires the identifier that a request printed, made of " +
+					"letters, digits, '_' and '-': " + id);
+			}
 			validateId(id);
 		}
 		Path response = responseFile(requests, id);
@@ -530,7 +581,7 @@ public final class SessionRequestCli
 	 */
 	static void validateId(String id)
 	{
-		requireThat(id, "id").matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}");
+		requireThat(id, "id").matches(REQUEST_ID_PATTERN);
 	}
 
 	/**

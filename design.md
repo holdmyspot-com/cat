@@ -4959,7 +4959,8 @@ refused and names the plugin to use. On native Windows the launchers of both har
 session there runs without a sandbox, because its parent has none, and a Codex session runs in the Windows sandbox
 implementation that its parent's selection gives, each of which counts as a sandbox (D192); a Codex session whose
 configuration selects no implementation and lists none is refused, because Codex then runs it read-only and rejects
-every command (D189). A launcher whose launch fails after it starts, for example because Codex refuses the session's thread or the login service's socket path is too long (the reason then names each folder that the service tried and the limit), prints the reason without a stack trace and exits with status 1.
+every command (D189). A launcher whose launch fails after it starts, for example because Codex refuses the session's thread or the login service's socket path is too long (the reason then names each folder that the service tried and the limit), prints the reason without a stack trace and exits with status 1. The `request-session` launcher reports its user's errors the same way, as one line: options that it refuses end with
+status 2, and a file or a session that it cannot use ends with status 1. A stack trace is left for an internal error.
 
 Another session whose sandbox lets it write this session's CAT session directory can put a request there, and the
 server serves it within this session's bound, not its own: it reaches no further than that session already does by
