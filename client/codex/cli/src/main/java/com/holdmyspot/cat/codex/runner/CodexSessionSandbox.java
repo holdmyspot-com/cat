@@ -36,6 +36,10 @@ public final class CodexSessionSandbox
 	 * The Windows implementation that cannot deny a read.
 	 */
 	private static final String UNELEVATED = "unelevated";
+	/**
+	 * The Windows implementation that denies a folder through an entry that its descendants inherit.
+	 */
+	private static final String ELEVATED = "elevated";
 
 	/**
 	 * Refuses a Codex session on native Windows whose effective configuration selects no Windows sandbox
@@ -82,10 +86,12 @@ public final class CodexSessionSandbox
 	}
 
 	/**
-	 * Returns whether the configuration of a session may deny its commands reads. Codex's {@code unelevated} Windows
-	 * implementation cannot deny a read and refuses a configuration that denies one, so a session that Codex runs in
-	 * it is denied none. A session in another implementation, one whose implementation CAT cannot tell, and every
-	 * session off native Windows keep their denied reads.
+	 * Returns how the configuration of a session denies its commands reads. Codex's {@code unelevated} Windows
+	 * implementation cannot deny a read and refuses a configuration that denies one, so a session that Codex runs in it
+	 * is denied none. Its {@code elevated} implementation denies a folder through an entry that the folder's descendants
+	 * inherit, and a denied ancestor of a session's working folder makes the commands fail with error 267, so a session
+	 * in it is denied the entries beside the chain to its working folder. A session in another implementation, one whose
+	 * implementation CAT cannot tell, and every session off native Windows are denied their folders whole.
 	 * <p>
 	 * The implementation is the one that {@link CodexWindowsSandbox#implementation} reads from the session's selection,
 	 * which the session's configuration carries as its own settings, under the machine-wide configuration, managed
@@ -94,16 +100,16 @@ public final class CodexSessionSandbox
 	 * @param platform  the platform that the session runs on
 	 * @param selection the parent's settings that select the Windows sandbox implementation, by dotted setting name
 	 * @param system    the machine-wide folder
-	 * @return {@code false} if Codex runs the session in its {@code unelevated} implementation
+	 * @return how the session is denied reads
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static boolean deniesReads(Platform platform, Map<String, String> selection, CodexSystemFolder system)
+	public static ReadDenials readDenials(Platform platform, Map<String, String> selection, CodexSystemFolder system)
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(selection, "selection").isNotNull();
 		requireThat(system, "system").isNotNull();
 		if (!platform.isWindows() || system.fallbackCause().isPresent())
-			return true;
+			return ReadDenials.WHOLE_FOLDERS;
 		List<String> overrides = new ArrayList<>();
 		for (Map.Entry<String, String> setting : selection.entrySet())
 			overrides.add(setting.getKey() + "=" + setting.getValue());
@@ -111,7 +117,31 @@ public final class CodexSessionSandbox
 		CodexWriteGrants.Launch launch = new CodexWriteGrants.Launch(overrides, Optional.empty(), Optional.empty(),
 			false, List.of(), true);
 		Optional<String> implementation = CodexWindowsSandbox.implementation(system, system.config(), launch);
-		return !implementation.equals(Optional.of(UNELEVATED));
+		if (implementation.equals(Optional.of(UNELEVATED)))
+			return ReadDenials.NONE;
+		if (implementation.equals(Optional.of(ELEVATED)))
+			return ReadDenials.BESIDE_THE_CHAIN;
+		return ReadDenials.WHOLE_FOLDERS;
+	}
+
+	/**
+	 * How the configuration of a session denies its commands reads.
+	 */
+	public enum ReadDenials
+	{
+		/**
+		 * The session is denied no read.
+		 */
+		NONE,
+		/**
+		 * The session is denied the existing entries beside the chain from a results folder to its working folder, and
+		 * not the folders that hold the chain.
+		 */
+		BESIDE_THE_CHAIN,
+		/**
+		 * The session is denied each folder that its caller denies, and the results folder, as one path.
+		 */
+		WHOLE_FOLDERS
 	}
 
 	/**

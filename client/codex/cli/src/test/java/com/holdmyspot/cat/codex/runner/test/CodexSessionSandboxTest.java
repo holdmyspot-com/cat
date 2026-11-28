@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
+import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -162,9 +163,9 @@ public final class CodexSessionSandboxTest
 			CodexSystemFolder system = machineLayers(root, machine, managed, requirements);
 			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.WINDOWS_ARM64))
 			{
-				boolean deniesReads = CodexSessionSandbox.deniesReads(platform, selection, system);
+				ReadDenials denials = CodexSessionSandbox.readDenials(platform, selection, system);
 
-				requireThat(deniesReads, "deniesReads").withContext(platform, "platform").isFalse();
+				requireThat(denials, "denials").withContext(platform, "platform").isEqualTo(ReadDenials.NONE);
 			}
 		}
 	}
@@ -182,51 +183,56 @@ public final class CodexSessionSandboxTest
 		String unelevated = "[windows]\nsandbox = \"unelevated\"\n";
 		return new Object[][]
 			{
-				{Map.of("windows.sandbox", "elevated"), "", "", ""},
-				{Map.of("windows.sandbox", "mxc"), "", "", ""},
-				{Map.of("windows.sandbox", "elevated"), unelevated, "", ""},
+				{Map.of("windows.sandbox", "elevated"), "", "", "", ReadDenials.BESIDE_THE_CHAIN},
+				{Map.of("windows.sandbox", "mxc"), "", "", "", ReadDenials.WHOLE_FOLDERS},
+				{Map.of("windows.sandbox", "elevated"), unelevated, "", "", ReadDenials.BESIDE_THE_CHAIN},
 				// No layer selects an implementation
-				{Map.of(), "", "", ""},
+				{Map.of(), "", "", "", ReadDenials.WHOLE_FOLDERS},
 				// The managed configuration or the requirements select another implementation
-				{Map.of("windows.sandbox", "unelevated"), "", elevated, ""},
-				{Map.of("windows.sandbox", "unelevated"), "", "", "[windows]\nrequire_mxc = true\n"},
+				{Map.of("windows.sandbox", "unelevated"), "", elevated, "", ReadDenials.BESIDE_THE_CHAIN},
+				{Map.of("windows.sandbox", "unelevated"), "", "", "[windows]\nrequire_mxc = true\n",
+					ReadDenials.WHOLE_FOLDERS},
 				// CAT cannot tell which implementation Codex chooses
-				{Map.of("windows.sandbox", "unelevated", "features.prefer_mxc", "true"), "", "", ""},
-				{Map.of("windows.sandbox", "unelevated", "windows.allow_mxc", "false"), "", "", ""},
-				{Map.of("windows.sandbox", "unelevated"), "", "",
-					"[windows]\nallowed_sandbox_implementations = [\"unelevated\"]\n"},
-				{Map.of("windows.sandbox", "unelevated"), "[windows\n", "", ""}
+				{Map.of("windows.sandbox", "elevated", "features.prefer_mxc", "true"), "", "", "",
+					ReadDenials.WHOLE_FOLDERS},
+				{Map.of("windows.sandbox", "unelevated", "windows.allow_mxc", "false"), "", "", "",
+					ReadDenials.WHOLE_FOLDERS},
+				{Map.of("windows.sandbox", "elevated"), "", "",
+					"[windows]\nallowed_sandbox_implementations = [\"elevated\"]\n", ReadDenials.WHOLE_FOLDERS},
+				{Map.of("windows.sandbox", "elevated"), "[windows\n", "", "", ReadDenials.WHOLE_FOLDERS}
 			};
 	}
 
 	/**
-	 * Verifies that a child that Codex runs in another Windows implementation than {@code unelevated}, or in one
-	 * that CAT cannot tell, keeps its denied reads.
+	 * Verifies that a child that Codex runs in its {@code elevated} implementation is denied the entries beside the
+	 * chain to its working folder, whose denial of an ancestor makes Codex's commands fail with error 267, and that a
+	 * child in {@code mxc}, or in an implementation that CAT cannot tell, is denied the folders whole.
 	 *
 	 * @param selection    the parent's Windows selection, by dotted setting name
 	 * @param machine      the machine-wide configuration
 	 * @param managed      the machine-wide managed configuration
 	 * @param requirements the machine-wide requirements
+	 * @param expected     how the child is denied reads
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(dataProvider = "deniedChildren")
-	public void keepsDeniedReadsOtherwise(Map<String, String> selection, String machine, String managed,
-		String requirements) throws IOException
+	public void deniesBesideTheChainUnderElevatedOnly(Map<String, String> selection, String machine, String managed,
+		String requirements, ReadDenials expected) throws IOException
 	{
-		// Requirement: R-I49
+		// Requirement: R-I49, R-I50
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));
 			CodexSystemFolder system = machineLayers(root, machine, managed, requirements);
 
-			boolean deniesReads = CodexSessionSandbox.deniesReads(Platform.WINDOWS_X64, selection, system);
+			ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, selection, system);
 
-			requireThat(deniesReads, "deniesReads").isTrue();
+			requireThat(denials, "denials").isEqualTo(expected);
 		}
 	}
 
 	/**
-	 * Verifies that a child off native Windows keeps its denied reads whatever its Windows selection names.
+	 * Verifies that a child off native Windows keeps its folders denied whole whatever its Windows selection names.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -237,14 +243,14 @@ public final class CodexSessionSandboxTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));
-			CodexSystemFolder system = machineLayers(root, "[windows]\nsandbox = \"unelevated\"\n", "", "");
+			CodexSystemFolder system = machineLayers(root, "[windows]\nsandbox = \"elevated\"\n", "", "");
 			for (Platform platform : List.of(Platform.LINUX_X64, Platform.LINUX_ARM64, Platform.MACOS_X64,
 				Platform.MACOS_ARM64))
 			{
-				boolean deniesReads = CodexSessionSandbox.deniesReads(platform, Map.of("windows.sandbox", "unelevated"),
+				ReadDenials denials = CodexSessionSandbox.readDenials(platform, Map.of("windows.sandbox", "elevated"),
 					system);
 
-				requireThat(deniesReads, "deniesReads").withContext(platform, "platform").isTrue();
+				requireThat(denials, "denials").withContext(platform, "platform").isEqualTo(ReadDenials.WHOLE_FOLDERS);
 			}
 		}
 	}

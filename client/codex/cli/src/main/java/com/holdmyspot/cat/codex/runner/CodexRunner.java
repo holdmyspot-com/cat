@@ -9,6 +9,7 @@ import com.holdmyspot.cat.codex.installer.CodexIntegration;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.optimizer.InstalledPlugins;
+import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileReplacer;
@@ -256,12 +257,14 @@ public final class CodexRunner
 				policy = policy.withSandboxSelection(bound.sandboxSelection());
 			else
 				policy = policy.unsandboxed();
-			// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one
+			// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and
+			// its elevated implementation fails the session's commands when a folder that holds their working folder is
+			// denied
 			CodexSystemFolder system = CodexSystemFolder.ofThisMachine();
-			boolean deniesReads = true;
+			ReadDenials denials = ReadDenials.WHOLE_FOLDERS;
 			if (policy.sandboxed())
-				deniesReads = CodexSessionSandbox.deniesReads(Platform.current(), policy.sandboxSelection(), system);
-			if (!deniesReads)
+				denials = CodexSessionSandbox.readDenials(Platform.current(), policy.sandboxSelection(), system);
+			if (denials == ReadDenials.NONE)
 				policy = policy.withoutReadDenials();
 			boolean pluginsInstalled = installCat || !trialPlugins.isEmpty();
 			List<String> appServer = appServerCommand(executable, pluginsInstalled);
@@ -285,7 +288,7 @@ public final class CodexRunner
 						CodexSessionSandbox.requireSelectedImplementation(stagedConfiguration, system);
 					policyListener.accept(policy);
 					sandbox = sessionSandbox(stagedConfiguration, manager, nestedSession, readOnlyEvidence, deniedReads,
-						Platform.current(), environment, requestAccess, appServer, policy, deniesReads);
+						Platform.current(), environment, requestAccess, appServer, policy, denials);
 				}
 				else
 				{
@@ -1035,7 +1038,7 @@ public final class CodexRunner
 		SessionRequestAccess requestAccess, List<String> appServer, ChildPolicy policy) throws IOException
 	{
 		return sessionSandbox(configuration, manager, nestedSession, readOnlyEvidence, deniedReads, platform,
-			environment, requestAccess, appServer, policy, true);
+			environment, requestAccess, appServer, policy, ReadDenials.WHOLE_FOLDERS);
 	}
 
 	/**
@@ -1054,29 +1057,32 @@ public final class CodexRunner
 	 * @param appServer        the command that starts the app-server
 	 * @param policy           the policy used to generate the runner profile, or {@code null} to use that profile as
 	 *                         written
-	 * @param deniesReads      {@code false} if Codex runs the session in an implementation that refuses a
-	 *                         configuration that denies a read, in which case the thread's profile denies none, neither
-	 *                         the caller's {@code deniedReads} nor the runner's own
+	 * @param denials          how Codex denies reads in the session. {@link ReadDenials#NONE} if Codex runs the session
+	 *                         in an implementation that refuses a configuration that denies a read, in which case the
+	 *                         thread's profile denies none, neither the caller's {@code deniedReads} nor the runner's
+	 *                         own; {@link ReadDenials#BESIDE_THE_CHAIN} if a denied folder that holds the session's
+	 *                         working folder makes its commands fail, in which case a manager with a fixed slot has its
+	 *                         results folder denied entry by entry, beside the chain
 	 * @return the sandbox command and its matching thread profile
 	 * @throws IOException if the sandbox cannot be prepared
 	 */
 	public static SessionSandbox sessionSandbox(Path configuration, NestedSessionManager manager,
 		NestedSession nestedSession, List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform,
 		Map<String, String> environment, SessionRequestAccess requestAccess, List<String> appServer,
-		ChildPolicy policy, boolean deniesReads) throws IOException
+		ChildPolicy policy, ReadDenials denials) throws IOException
 	{
 		requireThat(appServer, "appServer").isNotEmpty();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		List<Path> callerDenials = deniedReads;
-		if (!deniesReads)
+		if (denials == ReadDenials.NONE)
 			callerDenials = List.of();
 		requireBubblewrapForEvidence(manager, readOnlyEvidence, callerDenials, platform, environment);
 		List<Path> readOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess);
 		List<Path> denied = List.of();
-		if (deniesReads)
+		if (denials != ReadDenials.NONE)
 		{
 			denied = sessionDeniedReads(manager, nestedSession, readOnly, deniedReads, platform, environment,
-				requestAccess);
+				requestAccess, denials);
 		}
 		Optional<Path> bubblewrap = bubblewrap(environment);
 		if (bubblewrap.isEmpty())
@@ -1261,6 +1267,33 @@ public final class CodexRunner
 		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
 		SessionRequestAccess requestAccess) throws IOException
 	{
+		return sessionDeniedReads(manager, nestedSession, readOnlyEvidence, deniedReads, platform, environment,
+			requestAccess, ReadDenials.WHOLE_FOLDERS);
+	}
+
+	/**
+	 * Returns the files and directories that a session of a nested session must not read, as
+	 * {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map, SessionRequestAccess)}
+	 * does, except that a session that Codex runs in its {@code elevated} implementation is denied the nested session's
+	 * results folder entry by entry, beside the chain to its working folder, when the manager has a fixed slot.
+	 *
+	 * @param manager the nested-session manager
+	 * @param nestedSession the session's nested session
+	 * @param readOnlyEvidence the completed evidence directories and files that the session reads
+	 * @param deniedReads the files and directories that the caller denies the session reading
+	 * @param platform the platform that the session runs on
+	 * @param environment the caller's environment, which names the user's home and harness directories
+	 * @param requestAccess the session's access to requested sessions, or {@code null} if it may request none
+	 * @param denials how Codex denies reads in the session, which is not {@link ReadDenials#NONE}
+	 * @return the paths to deny, each once
+	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
+	 * @throws IOException if a denied directory cannot be listed or the session log directory cannot be created
+	 */
+	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
+		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
+		SessionRequestAccess requestAccess, ReadDenials denials) throws IOException
+	{
+		requireThat(denials, "denials").isNotNull();
 		requireThat(manager, "manager").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
@@ -1281,6 +1314,15 @@ public final class CodexRunner
 				continue;
 			if (platform.isLinux() && NestedSessionManager.containsAny(directory, readOnlyEvidence))
 				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
+			else if (denials == ReadDenials.BESIDE_THE_CHAIN && manager.hasFixedSlot() &&
+				directory.equals(manager.root().toAbsolutePath().normalize()) &&
+				NestedSessionManager.containsAny(directory, accessible))
+			{
+				// Windows denies through an entry that already exists, and denying the whole folder makes the working
+				// folder's ancestors unreachable to the child that Codex starts. The folder's other entries are denied
+				// instead, and the control folder holds every file that CAT replaces later
+				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
+			}
 			else
 			{
 				// Codex lists every denied path in the model's instructions and omits the rest of a long list, and the

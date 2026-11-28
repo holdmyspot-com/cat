@@ -16,6 +16,7 @@ import com.holdmyspot.cat.codex.runner.CodexRunner.SessionSandbox;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
+import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.codex.runner.CodexTokenCommand;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
@@ -840,7 +841,7 @@ public final class CodexRunnerTest
 			requireThat(authentication.evidence().parts(), "parts").isEqualTo(List.of("model_provider",
 				"openai_base_url", "forced_login_method", "model_providers.gateway", "model_providers.gateway.auth"));
 			requireThat(authentication.evidence().loginClass(), "loginClass").isEqualTo(HostLogin.API_KEY);
-			String recorded = Files.readString(nestedSession.directory().resolve("session.json"));
+			String recorded = Files.readString(nestedSession.directory().resolve("control/session.json"));
 			requireThat(recorded, "recorded").contains("model_providers.gateway").
 				doesNotContain(CodexSourceHomes.SECRET);
 			requireThat(authentication.toString(), "description").doesNotContain(CodexSourceHomes.SECRET);
@@ -1112,18 +1113,18 @@ public final class CodexRunnerTest
 			Path temporaryDirectory = Files.createDirectories(nestedSession.directory().resolve("home/tmp"));
 			List<String> appServer = CodexRunner.appServerCommand("codex", false);
 
-			boolean deniesReads = CodexSessionSandbox.deniesReads(Platform.WINDOWS_X64, bound.sandboxSelection(),
+			ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, bound.sandboxSelection(),
 				system);
 			ChildPolicy policy = bound;
-			if (!deniesReads)
+			if (denials == ReadDenials.NONE)
 				policy = bound.withoutReadDenials();
 			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
 				nestedSession.directory().resolve("project"), HarnessDependencyCaches.NONE, temporaryDirectory, 0, null,
 				Platform.WINDOWS_X64, CodexParentMultiAgentState.NONE, policy);
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
-				List.of(heldOut), Platform.WINDOWS_X64, Map.of(), null, appServer, policy, deniesReads);
+				List.of(heldOut), Platform.WINDOWS_X64, Map.of(), null, appServer, policy, denials);
 
-			requireThat(deniesReads, "deniesReads").isEqualTo(keepsDenials);
+			requireThat(denials != ReadDenials.NONE, "deniesReads").isEqualTo(keepsDenials);
 			requireThat(policy.readDenials().isEmpty(), "noReadDenials").isEqualTo(!keepsDenials);
 			JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
 				path("permissions");
@@ -1184,10 +1185,10 @@ public final class CodexRunnerTest
 				Path home = nestedSession.directory().resolve("home");
 				Path configuration = home.resolve(".codex/config.toml");
 				Map<String, String> selection = Map.of("windows.sandbox", implementation);
-				boolean deniesReads = CodexSessionSandbox.deniesReads(Platform.WINDOWS_X64, selection, system);
+				ReadDenials denials = CodexSessionSandbox.readDenials(Platform.WINDOWS_X64, selection, system);
 				ChildPolicy policy = CodexRunner.sessionPolicy(parent, new ChildNeeds(nestedSession.directory(),
 					List.of(), List.of(), Set.of()), null).withSandboxSelection(selection);
-				if (!deniesReads)
+				if (denials == ReadDenials.NONE)
 					policy = policy.withoutReadDenials();
 
 				CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
@@ -1195,7 +1196,7 @@ public final class CodexRunnerTest
 					Files.createDirectories(home.resolve("tmp")), 0, null, Platform.WINDOWS_X64,
 					CodexParentMultiAgentState.NONE, policy, ExtraPermissions.NONE, null);
 				SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
-					List.of(heldOut), Platform.WINDOWS_X64, Map.of(), null, appServer, policy, deniesReads);
+					List.of(heldOut), Platform.WINDOWS_X64, Map.of(), null, appServer, policy, denials);
 
 				JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
 					path("permissions");
@@ -1222,6 +1223,98 @@ public final class CodexRunnerTest
 				}
 				requireThat(policy.readDenials(), "policy.readDenials()").contains(parentDenial.toRealPath());
 				requireThat(denied.toString(), "denied").contains(parentDenial.toRealPath().toString());
+			}
+		}
+	}
+
+	/**
+	 * Returns how each sandbox type denies the results folder of a session: the platform, how Codex denies reads, whether
+	 * the nested session's manager has a fixed slot, and whether the results folder is denied beside the chain.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider(name = "resultsDenials")
+	public Object[][] resultsDenials()
+	{
+		return new Object[][]
+			{
+				// elevated, whose denial of an ancestor makes Codex's commands fail with error 267
+				{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, true, true},
+				{Platform.WINDOWS_ARM64, ReadDenials.BESIDE_THE_CHAIN, true, true},
+				// a root that other nested sessions share keeps its denial, as a later session cannot be listed
+				{Platform.WINDOWS_X64, ReadDenials.BESIDE_THE_CHAIN, false, false},
+				// mxc, bubblewrap and Seatbelt deny by path or mask the folder, so entries that appear later are denied
+				{Platform.WINDOWS_X64, ReadDenials.WHOLE_FOLDERS, true, false},
+				{Platform.LINUX_X64, ReadDenials.WHOLE_FOLDERS, true, false},
+				{Platform.MACOS_ARM64, ReadDenials.WHOLE_FOLDERS, true, false}
+			};
+	}
+
+	/**
+	 * Verifies that a session under Codex's {@code elevated} implementation whose nested session has a fixed slot is
+	 * denied each existing entry beside the chain from the slot's root to its working folder, home and requests, and not
+	 * the root or the harness folder, including the {@code control} folder that holds the files that the runner replaces
+	 * later, and that every other sandbox type keeps its denial of the root.
+	 *
+	 * @param platform       the platform that the session runs on
+	 * @param denials        how Codex denies reads in the session
+	 * @param fixedSlot      {@code true} if the manager has a fixed slot
+	 * @param besideTheChain {@code true} if the results folder is denied beside the chain
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "resultsDenials")
+	public void deniesResultsBesideTheChain(Platform platform, ReadDenials denials,
+		boolean fixedSlot, boolean besideTheChain) throws IOException
+	{
+		// Requirement: R-I50
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = jvm.temporaryDirectory();
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			if (fixedSlot)
+				manager = manager.withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("codex");
+			Path directory = nestedSession.directory().toRealPath();
+			Path launchRequest = Files.writeString(root.resolve("launch-request.json"), "{}");
+			Path otherHarness = Files.createDirectories(root.resolve("claude"));
+			Path otherSession = Files.createDirectories(root.resolve("codex/other"));
+			Path configuration = directory.resolve("home/.codex/config.toml");
+			CodexConnectionConfiguration.copy(directory.resolve("missing.toml"), configuration,
+				directory.resolve("project"));
+			ChildPolicy policy = ChildPolicy.intersect(new ParentPolicy(true, List.of(root), List.of(), List.of(),
+				List.of(), HostAccess.ALL, false, List.of()),
+				new ChildNeeds(directory, List.of(), List.of(root), Set.of()));
+
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
+				List.of(), platform, Map.of(), null, CodexRunner.appServerCommand("codex", false), policy, denials);
+
+			JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
+				path("permissions");
+			Set<String> denied = new HashSet<>();
+			for (Map.Entry<String, JsonNode> entry : permissions.path(sandbox.profile()).path("filesystem").properties())
+			{
+				if (entry.getValue().asString("").equals("deny"))
+					denied.add(entry.getKey());
+			}
+			Set<String> beside = Set.of(launchRequest.toString(), otherHarness.toString(), otherSession.toString(),
+				directory.resolve("control").toString(), directory.resolve("artifacts").toString(),
+				directory.resolve(".lock").toString());
+			Set<String> chain = Set.of(root.toString(), root.resolve("codex").toString(), directory.toString(),
+				directory.resolve("project").toString(), directory.resolve("home").toString());
+			if (besideTheChain)
+			{
+				requireThat(denied, "denied").containsAll(beside);
+				for (String path : chain)
+					requireThat(denied.contains(path), "denies(" + path + ")").isFalse();
+			}
+			else
+			{
+				requireThat(denied, "denied").contains(root.toString());
+				for (String path : beside)
+					requireThat(denied.contains(path), "denies(" + path + ")").isFalse();
 			}
 		}
 	}
@@ -1874,10 +1967,10 @@ public final class CodexRunnerTest
 				List.of(heldOut), Platform.LINUX_X64, Map.of());
 
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(heldOut,
-				directory.resolve("artifacts"), directory.resolve("session.json"), directory.resolve(".lock"),
+				directory.resolve("artifacts"), directory.resolve("control"), directory.resolve(".lock"),
 				directory.resolve("initial-project"), directory.resolve("home/.codex/sessions"),
 				directory.resolve("home/.codex/auth.json"), other.directory(), evidence.directory().resolve("project"),
-				evidence.directory().resolve("home"), evidence.directory().resolve("session.json"),
+				evidence.directory().resolve("home"), evidence.directory().resolve("control"),
 				evidence.directory().resolve(".lock"), workspaces));
 		}
 	}
@@ -1919,10 +2012,10 @@ public final class CodexRunnerTest
 
 			requireThat(deniedReads.size(), "deniedReads.size()").isEqualTo(Set.copyOf(deniedReads).size());
 			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(instructions, documents,
-				otherSession, campaigns, heldOutRoot, directory.resolve("artifacts"), directory.resolve("session.json"),
+				otherSession, campaigns, heldOutRoot, directory.resolve("artifacts"), directory.resolve("control"),
 				directory.resolve(".lock"), directory.resolve("initial-project"), directory.resolve("home/.codex/sessions"),
 				evidence.directory().resolve("project"), evidence.directory().resolve("home"),
-				evidence.directory().resolve("session.json"), evidence.directory().resolve(".lock")));
+				evidence.directory().resolve("control"), evidence.directory().resolve(".lock")));
 			for (Platform platform : List.of(Platform.MACOS_ARM64, Platform.WINDOWS_X64))
 			{
 				deniedReads = CodexRunner.sessionDeniedReads(manager, nestedSession, List.of(evidenceArtifacts),

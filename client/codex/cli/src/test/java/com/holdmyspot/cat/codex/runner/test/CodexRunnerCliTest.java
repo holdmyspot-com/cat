@@ -371,7 +371,7 @@ public final class CodexRunnerCliTest
 	{
 		NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), resultsFolder, Clock.systemUTC(),
 			Yielding.fileReplacer());
-		return manager.create("codex").directory().resolve("session.json");
+		return manager.create("codex").directory().resolve("control/session.json");
 	}
 
 	/**
