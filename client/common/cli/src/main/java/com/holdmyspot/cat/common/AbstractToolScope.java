@@ -12,12 +12,16 @@ import java.util.Optional;
 
 /**
  * Owns values and services shared while one CLI tool operation runs, including the CAT session directory of the session
- * whose tool shell runs the tool. The session is the one that a harness's session variable names, and its directory is
- * in the nearest enclosing CAT project. When that project is the user's home folder or contains it, which
- * {@link HomeProject} refuses as a CAT project, the scope refuses to open the session's directory.
+ * whose tool shell runs the tool. The session is the one that a harness's session variable names. Its directory is in
+ * the project that already holds it, the nearest folder, at or above the folder the tool runs in, that holds the
+ * session's marker, so a tool run in a folder below the project creates no CAT session directory there. When no folder
+ * holds the marker, the directory is in the nearest enclosing CAT project. When that project is the user's home folder
+ * or contains it, which {@link HomeProject} refuses as a CAT project, the scope refuses to open the session's
+ * directory.
  */
 public abstract class AbstractToolScope extends AbstractJvmScope implements ToolScope
 {
+	private final Path workingDirectory;
 	private final Path projectRoot;
 	private final boolean inProject;
 	private final Map<String, String> environment;
@@ -90,6 +94,7 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		for (Path candidate = current; candidate != null && root == null; candidate = candidate.getParent())
 			if (Files.isDirectory(candidate.resolve(".cat")))
 				root = candidate;
+		this.workingDirectory = current;
 		this.inProject = root != null;
 		if (root == null)
 			root = current;
@@ -116,10 +121,12 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 			String sessionId = environment.get(harness.sessionVariable());
 			if (sessionId == null || sessionId.isBlank())
 				continue;
-			requireUsableProject();
+			Optional<Path> holder = SessionDirectory.projectOf(workingDirectory, sessionId.strip());
+			if (holder.isEmpty())
+				requireUsableProject();
 			Path configurationDirectory = harness.configurationDirectory(environment,
 				Platform.current().homeVariable());
-			sessionDirectory = SessionDirectory.open(projectRoot, sessionId.strip(), harness,
+			sessionDirectory = SessionDirectory.open(holder.orElse(projectRoot), sessionId.strip(), harness,
 				configurationDirectory, clock().instant(), json(), git);
 			return Optional.of(sessionDirectory);
 		}

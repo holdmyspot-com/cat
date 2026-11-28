@@ -194,6 +194,32 @@ public final class SessionDirectory
 	}
 
 	/**
+	 * Finds the project that holds a session's CAT session directory: the nearest directory, at or above a given one,
+	 * that holds the session's marker. A command's working directory follows each {@code cd}, and its environment names
+	 * no project, so a command that runs in a folder below the project, such as a build module or a clone, finds the
+	 * project from the marker that the session's {@code SessionStart} hook wrote there. This method creates nothing.
+	 *
+	 * @param directory the directory to start from, normally the working directory
+	 * @param sessionId the harness's session ID
+	 * @return the project, or empty if {@code sessionId} is not a UUID in canonical form or no directory at or above
+	 *   {@code directory} holds the session's marker
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static Optional<Path> projectOf(Path directory, String sessionId)
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(sessionId, "sessionId").isNotNull();
+		if (!isSessionId(sessionId))
+			return Optional.empty();
+		for (Path candidate = directory.toAbsolutePath().normalize(); candidate != null; candidate = candidate.getParent())
+		{
+			if (Files.isRegularFile(root(candidate).resolve(sessionId).resolve(MARKER)))
+				return Optional.of(candidate);
+		}
+		return Optional.empty();
+	}
+
+	/**
 	 * Returns the directory that holds the CAT session directories of a project.
 	 *
 	 * @param projectRoot the project

@@ -100,11 +100,13 @@ public interface HookScope extends JvmScope
 	String subagentType(JsonNode event);
 
 	/**
-	 * Resolves the harness hook's current working directory.
+	 * Resolves the project directory of a harness hook that the harness does not tell the project's folder: the
+	 * event's working directory, or else the hook process's, unless that directory is below the project that already
+	 * holds the event's session's CAT session directory, in which case that project.
 	 *
-	 * @param event the harness SessionStart event
+	 * @param event the harness hook event
 	 * @param workingDirectory the hook process's working directory
-	 * @return the normalized current working directory
+	 * @return the normalized project directory
 	 * @throws NullPointerException if {@code event} or {@code workingDirectory} are null
 	 * @throws IllegalStateException if this scope is closed
 	 * @throws IOException if the resolved project directory is not a directory

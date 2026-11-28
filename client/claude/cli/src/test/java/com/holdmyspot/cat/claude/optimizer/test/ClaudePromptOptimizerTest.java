@@ -216,6 +216,37 @@ public final class ClaudePromptOptimizerTest
 	}
 
 	/**
+	 * Verifies that {@code status}, run in a folder below the project that holds its own {@code .git} folder, such as a
+	 * clone, reads the campaign from the CAT session directory that the session's SessionStart hook created in the
+	 * project, and creates no CAT session directory in that folder.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void statusUsesProjectHoldingSession() throws IOException
+	{
+		// Requirement: R-I4
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Setup project = setup(scope);
+			Files.writeString(project.root().resolve(".cat/sessions").resolve(SESSION_ID).resolve("session.json"),
+				"{\"harness\":\"claude\",\"configuration_directory\":\"" + project.home().resolve("configuration") +
+					"\",\"created_at\":\"2026-11-12T00:00:00Z\",\"transcripts\":[]}");
+			Path clone = Files.createDirectories(project.root().resolve("work/clone"));
+			Files.createDirectory(clone.resolve(".git"));
+			StringBuilder output = new StringBuilder();
+
+			int exit = run(new Setup(clone, project.home()), Map.of("CLAUDE_CODE_SESSION_ID", SESSION_ID, "CLAUDECODE", "1"),
+				List.of("status", CAMPAIGN), output);
+
+			requireThat(exit, "exit").isEqualTo(0);
+			JsonNode json = JsonMapper.builder().build().readTree(output.toString());
+			requireThat(json.get("campaign").asString(), "campaign").isEqualTo(CAMPAIGN);
+			requireThat(Files.exists(clone.resolve(".cat")), "cloneHoldsCatFolder").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that polling for host interrupts fails with a clear message if the host session has no transcript.
 	 *
 	 * @throws IOException if a file cannot be written

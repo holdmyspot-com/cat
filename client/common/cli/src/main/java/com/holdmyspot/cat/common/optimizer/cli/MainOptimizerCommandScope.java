@@ -365,7 +365,8 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	protected final SessionDirectory resolveSessionDirectory(Path projectRoot)
 		throws CommandRefusedException, IOException
 	{
-		return SessionDirectory.resolve(projectRoot, hostSessionId(), json());
+		String sessionId = hostSessionId();
+		return SessionDirectory.resolve(holdingProject(projectRoot, sessionId), sessionId, json());
 	}
 
 	/**
@@ -380,8 +381,25 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	protected final SessionDirectory openSessionDirectory(Path projectRoot)
 		throws CommandRefusedException, IOException
 	{
-		return SessionDirectory.open(projectRoot, hostSessionId(), sessionHarness, configurationDirectory,
-			clock().instant(), json());
+		String sessionId = hostSessionId();
+		return SessionDirectory.open(holdingProject(projectRoot, sessionId), sessionId, sessionHarness,
+			configurationDirectory, clock().instant(), json());
+	}
+
+	/**
+	 * Returns the project that holds the host session's CAT session directory: the nearest folder, at or above the
+	 * working directory, that holds the session's marker, so a command run in a clone or a nested repository below the
+	 * project does not create a CAT session directory there.
+	 *
+	 * @param projectRoot the nearest folder that holds {@code .git}, which holds the directory when no folder holds
+	 *   the session's marker
+	 * @param sessionId the host session's ID
+	 * @return the project
+	 * @throws IOException if the working directory cannot be resolved
+	 */
+	private Path holdingProject(Path projectRoot, String sessionId) throws IOException
+	{
+		return SessionDirectory.projectOf(directory().toRealPath(), sessionId).orElse(projectRoot);
 	}
 
 	@Override

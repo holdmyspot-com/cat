@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 
 /**
@@ -77,6 +78,35 @@ public final class HookScopeTest
 					plugin);
 
 				requireThat(actual, "projectRoot").isEqualTo(harnessDirectory.toAbsolutePath().normalize());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that an event whose {@code cwd} is a folder below the project, as a SubagentStart or SessionEnd event is
+	 * after the agent changed folders, names the project that already holds the session's CAT session directory, not
+	 * the folder that the {@code cwd} names.
+	 */
+	@Test
+	public void laterEventNamesProjectHoldingSession() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path module = Files.createDirectories(project.resolve("client/common/cli"));
+			try (HookScope scope = scope(plugin, plugin))
+			{
+				String sessionId = "ff46b68a-55dd-4224-89aa-065d419b8827";
+				JsonNode started = scope.json().createObjectNode().put("cwd", project.toString()).
+					put("session_id", sessionId);
+				scope.sessionDirectory(scope.projectDir(started, plugin), started, "session_id");
+				JsonNode later = scope.json().createObjectNode().put("cwd", module.toString()).
+					put("session_id", sessionId);
+
+				requireThat(scope.projectDir(later, plugin), "projectDir").
+					isEqualTo(project.toAbsolutePath().normalize());
 			}
 		}
 	}

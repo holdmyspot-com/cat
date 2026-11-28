@@ -197,6 +197,9 @@ public abstract class AbstractHookScope extends AbstractJvmScope implements Hook
 		result = result.toAbsolutePath().normalize();
 		if (!Files.isDirectory(result))
 			throw new IOException("Project directory is not a directory");
+		JsonNode sessionId = event.path("session_id");
+		if (sessionId.isString())
+			return SessionDirectory.projectOf(result, sessionId.stringValue()).orElse(result);
 		return result;
 	}
 

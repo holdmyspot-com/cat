@@ -4,11 +4,13 @@ import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_B;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.HookScope;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
+import com.holdmyspot.cat.common.fakes.test.TestHookScope;
 import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import java.io.IOException;
 import java.nio.file.FileSystem;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 
 /**
@@ -210,6 +213,86 @@ public final class ToolScopeTest
 					isEqualTo(project.resolve(".cat/sessions/" + SESSION_ID));
 			}
 			requireThat(Files.exists(home.resolve(".cat/sessions")), "homeSessionsRootExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a tool run in a folder below its project, such as a build module, opens the session's CAT session
+	 * directory in the project whose SessionStart hook created it, even when that folder holds its own {@code .cat}
+	 * folder, and writes nothing there.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void projectHoldingSessionBeatsNestedCat() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
+			Files.createDirectories(project.resolve(".cat"));
+			createdByHook(project, plugin, home);
+			Path module = Files.createDirectories(project.resolve("client/common/cli"));
+			// What a build whose property for the session's temporary directory stayed unresolved leaves in a module
+			Files.createDirectories(module.resolve(".cat/sessions/" + SESSION_ID + "/temp"));
+
+			try (ToolScope scope = ToolScope.forSession(module, environment(HARNESS_A, SESSION_ID, home),
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+			{
+				requireThat(scope.requireSessionDirectory().directory(), "directory").
+					isEqualTo(project.toAbsolutePath().normalize().resolve(".cat/sessions/" + SESSION_ID));
+			}
+			requireThat(Files.exists(module.resolve(".cat/sessions/" + SESSION_ID + "/session.json")), "strayMarkerExists").
+				isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a tool run in a folder whose own {@code .cat} folder holds another session's CAT session directory
+	 * still takes the nearest folder that holds {@code .cat}, since the project that holds its own session's directory
+	 * is not above it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void otherProjectsSessionKeepsNearestCat() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path other = cleanup.add(Files.createTempDirectory("cat-other-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
+			Files.createDirectories(project.resolve(".cat"));
+			createdByHook(other, plugin, home);
+			Path module = Files.createDirectories(project.resolve("module"));
+
+			try (ToolScope scope = ToolScope.forSession(module, environment(HARNESS_A, SESSION_ID, home),
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+			{
+				requireThat(scope.requireSessionDirectory().directory(), "directory").
+					isEqualTo(project.toAbsolutePath().normalize().resolve(".cat/sessions/" + SESSION_ID));
+			}
+		}
+	}
+
+	/**
+	 * Creates the CAT session directory of {@link #SESSION_ID} in a project, as the session's SessionStart hook does.
+	 *
+	 * @param project the project
+	 * @param plugin  the plugin installation directory
+	 * @param home    the user's home directory
+	 * @throws IOException if the directory cannot be created
+	 */
+	private static void createdByHook(Path project, Path plugin, Path home) throws IOException
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		try (HookScope hook = new TestHookScope(plugin, home, HARNESS_A, home.resolve("configuration")))
+		{
+			hook.sessionDirectory(project, json.readTree("{\"session_id\":\"" + SESSION_ID + "\"}"), "session_id");
 		}
 	}
 
