@@ -107,6 +107,11 @@ public final class ProcessElevationTest
 	 * ended, so that no process is left running. The fake {@code id} program starts a child that outlives the check's
 	 * limit, as a batch file does with the {@code ping} that it runs on Windows. The check still reports
 	 * administrative rights, because a program that does not end in time never counts as unprivileged.
+	 * <p>
+	 * The child's ID must be published before the limit passes, and the program publishes it within milliseconds on a
+	 * POSIX system but can take seconds on a Windows runner. The check therefore runs with a short limit first, and
+	 * again with the installer's longer one only when the program had not published the child by then, so that a slow
+	 * start never fails the test and a normal start does not wait for the long limit.
 	 *
 	 * @throws IOException if the fixture cannot be created or read
 	 */
@@ -118,18 +123,21 @@ public final class ProcessElevationTest
 			Path directory = cleanup.add(testDirectory("process-elevation-tree-"));
 			Path childIdFile = directory.resolve("child-id.txt");
 			Path published = directory.resolve("child-id.tmp");
-			// The child's ID is published before the check's limit passes (the limit is long enough for a slow runner
-			// to start the child), and moved into place so that the test never reads a partial file
+			// The child's ID is moved into place so that the test never reads a partial file
 			Path id = fakeId(directory, "sleep 60 &\necho $! > '" + published + "'\nmv '" + published + "' '" +
 				childIdFile + "'\nwait",
 				"@powershell -NoProfile -Command \"$p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' " +
 					"-PassThru -WindowStyle Hidden; Set-Content -Path '" + published + "' -Value $p.Id; " +
 					"Move-Item -Path '" + published + "' -Destination '" + childIdFile + "'; $p.WaitForExit()\"");
 
-			boolean elevated = ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id,
-				Duration.ofSeconds(5));
+			for (Duration limit : List.of(Duration.ofMillis(300), Duration.ofSeconds(5)))
+			{
+				boolean elevated = ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id, limit);
 
-			requireThat(elevated, "elevated").isTrue();
+				requireThat(elevated, "elevated").isTrue();
+				if (Files.exists(childIdFile))
+					break;
+			}
 			requireThat(Files.exists(childIdFile), "childIdPublished").isTrue();
 			long childId = Long.parseLong(Files.readString(childIdFile).strip());
 			boolean childRuns = ProcessHandle.of(childId).map(ProcessHandle::isAlive).orElse(false);
@@ -180,12 +188,13 @@ public final class ProcessElevationTest
 	/**
 	 * The check reports the unprivileged user ID that each completed fake {@code id} program prints while other
 	 * threads create programs and start checks. Four writers each write a new program and check it; four starters
-	 * repeatedly check an already completed program. A process that a starter starts while a writer writes its program
-	 * inherits the open file, so the writers' programs are the ones that Linux may briefly refuse to run.
+	 * repeatedly check an already completed program until every writer has finished. A process that a starter starts
+	 * while a writer writes its program inherits the open file, so the writers' programs are the ones that Linux may
+	 * briefly refuse to run.
 	 * <p>
-	 * This process integration deliberately exercises the concurrent writers and starters for two seconds and waits
-	 * for their current operations to finish. Real writers and elevation checks preserve the concurrent process
-	 * boundary and its zero-incorrect-results assertion, so the case exceeds the one-second unit-test target.
+	 * Each writer writes and checks a fixed number of programs, so the work does not depend on the speed of the
+	 * machine. Real writers and elevation checks preserve the concurrent process boundary and its
+	 * zero-incorrect-results assertion.
 	 *
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the test is interrupted
@@ -197,7 +206,7 @@ public final class ProcessElevationTest
 	{
 		int writers = 4;
 		int starters = 4;
-		Duration duration = Duration.ofSeconds(2);
+		int programsPerWriter = 25;
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(testDirectory("process-elevation-busy-"));
@@ -220,16 +229,13 @@ public final class ProcessElevationTest
 							return null;
 						}));
 					}
-					long end = System.nanoTime() + duration.toNanos();
 					for (int i = 0; i < writers; ++i)
 					{
 						Path own = directory.resolve("writer" + i);
 						done.add(threads.submit(() ->
 						{
-							int count = 0;
-							while (System.nanoTime() < end)
+							for (int count = 1; count <= programsPerWriter; ++count)
 							{
-								count += 1;
 								Path id = fakeId(Files.createDirectories(own.resolve(Integer.toString(count))),
 									"echo 1000", "@echo 1000");
 								countWrong(id, wrong, checks);

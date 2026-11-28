@@ -22,7 +22,6 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -500,7 +499,8 @@ public final class RecordingIntegration implements HarnessIntegration
 		if (Platform.current().isWindows())
 			name += ".exe";
 		Path program = Files.writeString(Files.createDirectories(directory).resolve(name), "#!/bin/sh\n");
-		if (Files.getFileStore(program).supportsFileAttributeView(PosixFileAttributeView.class))
+		// The file system's views stand for its stores' views here; asking the store would read the kernel's mount table
+		if (program.getFileSystem().supportedFileAttributeViews().contains("posix"))
 			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwx------"));
 		return program;
 	}

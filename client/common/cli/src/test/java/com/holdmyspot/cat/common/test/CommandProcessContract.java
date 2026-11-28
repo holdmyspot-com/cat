@@ -6,8 +6,13 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -45,6 +50,50 @@ public final class CommandProcessContract
 		completionDeliversStatusAndOutput();
 		terminationCompletesExitFuture();
 		closeReleasesOutputStream();
+	}
+
+	/**
+	 * Runs every live-process case at the same time, each with its own process fixture, so that the time spent on
+	 * starting the fixtures' processes is spent once instead of once per case. The cases share no state: each starts its
+	 * own process in its own folder.
+	 *
+	 * @throws IOException if a process stream cannot be read or closed
+	 * @throws InterruptedException if a process wait is interrupted
+	 */
+	public void verifyConcurrently() throws IOException, InterruptedException
+	{
+		List<Case> cases = List.of(this::processRemainsPendingUntilCompletion, this::completionDeliversStatusAndOutput,
+			this::terminationCompletesExitFuture, this::closeReleasesOutputStream);
+		try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor())
+		{
+			List<Future<?>> running = new ArrayList<>();
+			for (Case current : cases)
+			{
+				running.add(threads.submit(() ->
+				{
+					current.run();
+					return null;
+				}));
+			}
+			for (Future<?> future : running)
+			{
+				try
+				{
+					future.get();
+				}
+				catch (ExecutionException e)
+				{
+					switch (e.getCause())
+					{
+						case IOException cause -> throw cause;
+						case InterruptedException cause -> throw cause;
+						case RuntimeException cause -> throw cause;
+						case Error cause -> throw cause;
+						default -> throw new AssertionError("A live-process case failed", e.getCause());
+					}
+				}
+			}
+		}
 	}
 
 	/**
@@ -194,6 +243,21 @@ public final class CommandProcessContract
 			return;
 		}
 		throw new AssertionError("The process output endpoint remained open after close");
+	}
+
+	/**
+	 * One live-process case.
+	 */
+	@FunctionalInterface
+	private interface Case
+	{
+		/**
+		 * Runs the case.
+		 *
+		 * @throws IOException if a process stream cannot be read or closed
+		 * @throws InterruptedException if a process wait is interrupted
+		 */
+		void run() throws IOException, InterruptedException;
 	}
 
 	/**

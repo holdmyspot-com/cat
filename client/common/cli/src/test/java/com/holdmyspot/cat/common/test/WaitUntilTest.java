@@ -328,8 +328,9 @@ public final class WaitUntilTest
 	/**
 	 * Verifies that the shell starter's live child JVM remains pending, publishes completion and releases its output.
 	 * <p>
-	 * The case starts a real child JVM and waits for it to be ready and to complete, which takes seconds. The test
-	 * keeps it because the shell starter's live process is the boundary it checks.
+	 * The case starts a real child JVM for each of the contract's four checks and waits for each to be ready and to
+	 * complete. The checks run at the same time, so the JVM startups overlap. The test keeps the real child because the
+	 * shell starter's live process is the boundary it checks.
 	 *
 	 * @throws IOException if child setup, completion or cleanup fails
 	 * @throws InterruptedException if process startup or completion is interrupted
@@ -337,7 +338,7 @@ public final class WaitUntilTest
 	@Test
 	public void shellStarterRunsLiveProcessContract() throws IOException, InterruptedException
 	{
-		new CommandProcessContract(ShellProcessFixture::start).verify();
+		new CommandProcessContract(ShellProcessFixture::start).verifyConcurrently();
 	}
 
 	/**
@@ -437,7 +438,9 @@ public final class WaitUntilTest
 				String javaExecutable = ProcessHandle.current().info().command().orElseThrow();
 				String modulePath = System.getProperty("jdk.module.path");
 				requireThat(modulePath, "modulePath").isNotNull();
+				// The child only waits for a file, so the cheapest compiler and collector shorten its startup
 				List<String> command = List.of(javaExecutable, "-XX:+PerfDisableSharedMem",
+					"-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC",
 					"-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
 					"-Duser.home=", "--module-path", modulePath, "--module",
 					"com.holdmyspot.cat.common.cli.test/" + WaitUntilCommandProcess.class.getName(),
