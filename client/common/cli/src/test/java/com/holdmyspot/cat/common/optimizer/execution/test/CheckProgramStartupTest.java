@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Launch;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Outcome;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Result;
+import com.holdmyspot.cat.common.optimizer.execution.CheckProgramProblem;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgramStartFailure;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgramStartFailure.Reason;
 import com.holdmyspot.cat.common.optimizer.execution.StartupHistory;
@@ -96,7 +97,7 @@ public final class CheckProgramStartupTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-damaged-"));
 			Fixture fixture = CheckProgramTest.fixture(root, PRINTS_AND_EXITS);
-			Path java = runtime(root, "#!/nonexistent/interpreter\n");
+			Path java = CheckProgramTest.runtime(root, "#!/nonexistent/interpreter\n");
 			Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
 
 			CheckProgramStartFailure failure = expectThrows(CheckProgramStartFailure.class, () -> CheckProgram.run(launch,
@@ -126,7 +127,7 @@ public final class CheckProgramStartupTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-missing-"));
 			Fixture fixture = CheckProgramTest.fixture(root, PRINTS_AND_EXITS);
 			Path missingJava = root.resolve("absent runtime").resolve("bin").resolve("java");
-			Path noImage = runtime(root, "#!/nonexistent/interpreter\n");
+			Path noImage = CheckProgramTest.runtime(root, "#!/nonexistent/interpreter\n");
 			Files.delete(noImage.getParent().getParent().resolve("lib").resolve("modules"));
 			Path missingSandbox = root.resolve("absent-bwrap");
 
@@ -152,9 +153,10 @@ public final class CheckProgramStartupTest
 
 	/**
 	 * A time limit that ends before the launcher is ready is an infrastructure failure, and a report that follows a run
-	 * that reached ready draws on that run's time. The Java runtime of the sandbox is replaced by a program that keeps
-	 * the processor busy and never prints the ready line, so that the limit always ends first, whatever the speed of the
-	 * host. {@code StartupDiagnosisTest} verifies the rest of the wording.
+	 * that reached ready draws on that run's time. The Java runtime of the sandbox is replaced by a shell script that
+	 * keeps the processor busy and never prints the ready line, so that the limit always ends first, whatever the speed
+	 * of the host, and by a shell script that prints the ready line and exits, for the run that reaches ready.
+	 * {@code StartupDiagnosisTest} verifies the rest of the wording.
 	 *
 	 * @throws IOException          if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
@@ -171,23 +173,21 @@ public final class CheckProgramStartupTest
 			Fixture fixture = CheckProgramTest.fixture(root, PRINTS_AND_EXITS);
 			StartupHistory history = new StartupHistory();
 			// Stands for a Java runtime that is slow from load: it starts, then keeps working and never gets ready
-			String busy = "#!" + real.javaExecutable() + " --source " + Runtime.version().feature() + """
-
-				final class Busy
-				{
-					public static void main(String[] args)
-					{
-						long total = 0;
-						while (true)
-							++total;
-					}
-				}
-				""";
-			Path java = runtime(root, busy);
-			Launch slow = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), history);
-			Launch normal = new Launch(real.sandbox(), real.javaExecutable(), ParentPolicy.UNSANDBOXED, List.of(),
-				history);
-			Duration limit = Duration.ofSeconds(3);
+			Path busy = CheckProgramTest.runtime(root.resolve("busy"), """
+				#!/bin/sh
+				while :
+				do
+					:
+				done
+				""");
+			// Stands for a Java runtime whose launcher gets ready and runs its program to the end
+			Path ready = CheckProgramTest.runtime(root.resolve("ready"), """
+				#!/bin/sh
+				echo "%s" >&2
+				""".formatted(CheckProgramTest.READY_LINE));
+			Launch slow = new Launch(real.sandbox(), busy, ParentPolicy.UNSANDBOXED, List.of(), history);
+			Launch normal = new Launch(real.sandbox(), ready, ParentPolicy.UNSANDBOXED, List.of(), history);
+			Duration limit = Duration.ofMillis(300);
 
 			CheckProgramStartFailure withoutHistory = expectThrows(CheckProgramStartFailure.class, () -> run(slow,
 				fixture, limit));
@@ -209,12 +209,13 @@ public final class CheckProgramStartupTest
 
 	/**
 	 * A launcher that starts and then waits without using processor time is stalled. The Java runtime of the sandbox
-	 * is replaced by a program that does that, and the report names the stage that it stalled in.
+	 * is replaced by a shell script that does that, and the report names the stage that it stalled in.
 	 *
-	 * @throws IOException if a fixture cannot be prepared or inspected
+	 * @throws IOException          if a fixture cannot be prepared or inspected
+	 * @throws InterruptedException if a process wait is interrupted
 	 */
 	@Test
-	public void reportsLauncherThatStartsAndThenWaits() throws IOException
+	public void reportsLauncherThatStartsAndThenWaits() throws IOException, InterruptedException
 	{
 		// Requirement: R-L23
 		Launch real = CheckProgramTest.nativeLaunch();
@@ -223,25 +224,22 @@ public final class CheckProgramStartupTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-stalled-"));
 			Fixture fixture = CheckProgramTest.fixture(root, PRINTS_AND_EXITS);
 			// Stands for a Java runtime that hangs from a bug: it starts, then waits for something that never comes
-			String waits = "#!" + real.javaExecutable() + " --source " + Runtime.version().feature() + """
-
-				final class Waits
-				{
-					public static void main(String[] args) throws InterruptedException
-					{
-						Thread.sleep(600_000);
-					}
-				}
-				""";
-			Path java = runtime(root, waits);
+			Path java = CheckProgramTest.runtime(root, """
+				#!/bin/sh
+				/usr/bin/sleep 600
+				""");
 			Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
 
+			// The launcher must be seen in its stage for a sixth of the limit before the limit ends, which on a loaded host
+			// takes a multiple of the time that the sandbox needs to start it
+			Duration limit = CheckProgramTest.measureStart(real, root, fixture).multipliedBy(2).plusMillis(300);
+
 			CheckProgramStartFailure failure = expectThrows(CheckProgramStartFailure.class, () -> run(launch, fixture,
-				Duration.ofSeconds(10)));
+				limit));
 
 			requireThat(failure.reason(), "reason").isEqualTo(Reason.LAUNCHER_STALLED);
 			requireThat(failure.getMessage(), "message").contains("launcher is stalled").contains("launcher starting").
-				contains("time limit of 10 s");
+				contains("time limit of " + CheckProgramProblem.seconds(limit));
 			CheckProgramTest.requireScratchClean(fixture.scratchParent());
 		}
 	}
@@ -260,23 +258,5 @@ public final class CheckProgramStartupTest
 	{
 		return CheckProgram.run(launch, fixture.input(), fixture.scratchParent(), DECLARATION, Map.of(), limit,
 			CheckProgramTest.NORMAL_OUTPUT_LIMIT);
-	}
-
-	/**
-	 * Creates a Java runtime folder whose executable has the given content.
-	 *
-	 * @param root    a temporary directory owned by the test
-	 * @param content the executable's content
-	 * @return the path of the executable
-	 * @throws IOException if the runtime cannot be written
-	 */
-	private static Path runtime(Path root, String content) throws IOException
-	{
-		Path runtime = Files.createDirectories(root.resolve("fake runtime"));
-		Path java = Files.writeString(Files.createDirectories(runtime.resolve("bin")).resolve("java"), content);
-		if (!java.toFile().setExecutable(true))
-			throw new IOException("Cannot make " + java + " executable");
-		Files.writeString(Files.createDirectories(runtime.resolve("lib")).resolve("modules"), "modules");
-		return java;
 	}
 }

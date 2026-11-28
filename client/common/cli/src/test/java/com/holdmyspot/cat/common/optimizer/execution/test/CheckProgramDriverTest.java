@@ -42,6 +42,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Result;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgramEvaluation;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
+import com.holdmyspot.cat.common.optimizer.execution.StartupHistory;
 import com.holdmyspot.cat.common.optimizer.execution.TrialEvidence;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
@@ -52,6 +53,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -320,7 +322,9 @@ public final class CheckProgramDriverTest
 
 	/**
 	 * Runs each check program as many times as requested on one staged copy of the evidence, each run seeing the same
-	 * input, and leaves no staging behind.
+	 * input, and leaves no staging behind. The Java runtime of the sandbox is replaced by a shell script that reports
+	 * that its launcher is ready and prints what the program of the other tests prints, so that the test does not start
+	 * a Java launcher for each run; {@code evaluatesStagedProgram} runs the program with Java.
 	 *
 	 * @throws IOException          if the fixture cannot be staged or the sandbox cannot launch
 	 * @throws InterruptedException if the check is interrupted
@@ -329,10 +333,21 @@ public final class CheckProgramDriverTest
 	public void runsEachProgramRequestedTimes() throws IOException, InterruptedException
 	{
 		// Requirement: R-L22
-		Launch launch = CheckProgramTest.nativeLaunch();
+		Launch real = CheckProgramTest.nativeLaunch();
 		try (TestJvmScope scope = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "check-program-runs"));
+			Path java = CheckProgramTest.runtime(root, """
+				#!/bin/sh
+				echo "%s" >&2
+				for argument
+				do
+					tone=$argument
+				done
+				echo "$tone $(cat "$CAT_CHECK_INPUT/initial/service.txt") $(cat "$CAT_CHECK_INPUT/project/service.txt")"
+				exit 1
+				""".formatted(CheckProgramTest.READY_LINE));
+			Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path staging = Files.createDirectory(root.resolve("staging"));
 			Contract contract = contract(OnToolFailure.FAIL);

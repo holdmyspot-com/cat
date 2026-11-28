@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Launch;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Outcome;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Result;
+import com.holdmyspot.cat.common.optimizer.execution.StartupHistory;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -42,12 +43,8 @@ public final class CheckProgramTest
 	static final String PROGRAM = "checks/Check.java";
 	private static final String INPUT_FILE = "project/message.txt";
 	static final Duration NORMAL_TIMEOUT = Duration.ofSeconds(30);
-	/**
-	 * The shortened deadline of the timeout test. CAT starts the clock when it launches the sandbox, so the program must
-	 * start its Java launcher, compile its source and print before the deadline for the test to see its output. On a host
-	 * that other test threads load, that takes several seconds, so the deadline leaves several times that margin.
-	 */
-	private static final Duration SHORT_TIMEOUT = Duration.ofSeconds(20);
+	/** The line that the source launcher prints to standard error when it is ready to run a check program. */
+	static final String READY_LINE = "CAT check source ready";
 	static final int NORMAL_OUTPUT_LIMIT = 16 * 1024;
 	private static final String SOURCE_MARKER = "private check source marker";
 	private static final String DENIED_PATHS_HELD = "Denied paths held";
@@ -326,8 +323,12 @@ public final class CheckProgramTest
 	}
 
 	/**
-	 * Stops a sleeping program at the shortened deadline and retains the output emitted before it slept. The deadline
-	 * exceeds the start-up time of a loaded host, which decides whether the program prints before it.
+	 * Stops a sleeping program at a short time limit and retains the output emitted before it slept. The Java runtime of
+	 * the sandbox is replaced by a shell script that reports that its launcher is ready, prints and then waits in a
+	 * child process, so that the test neither starts a Java launcher nor waits for a time limit that is long enough for
+	 * one. The limit is a multiple of the time that the host takes to start such a script, because the clock starts when
+	 * the sandbox launches and the script must print before it ends. The waiting child is also what the time limit must
+	 * end: stopping only the process that the sandbox started would leave it holding the output streams open.
 	 *
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
@@ -337,22 +338,20 @@ public final class CheckProgramTest
 	{
 		// Requirement: R-L21
 		// Requirement: R-L22
-		Launch launch = nativeLaunch();
+		Launch real = nativeLaunch();
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-timeout-"));
-			Fixture fixture = fixture(root, """
-				final class Check
-				{
-					public static void main(String[] args) throws InterruptedException
-					{
-						System.out.println("before-sleep");
-						System.out.flush();
-						Thread.sleep(600_000);
-					}
-				}
-				""");
-			Duration timeout = SHORT_TIMEOUT;
+			Fixture fixture = fixture(root, "unused: the stand-in for the Java runtime does not compile it");
+			Path java = runtime(root, """
+				#!/bin/sh
+				echo "%s" >&2
+				echo before-sleep
+				/usr/bin/sleep 600
+				""".formatted(READY_LINE));
+			Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
+			// The program must start before the limit ends, which on a loaded host takes the time that a run measures
+			Duration timeout = measureStart(real, root, fixture).multipliedBy(2).plusMillis(100);
 
 			Result result = CheckProgram.run(launch, fixture.input(), fixture.scratchParent(),
 				new BuiltInTool.CheckProgram(PROGRAM, List.of()), Map.of(), timeout, NORMAL_OUTPUT_LIMIT);
@@ -717,6 +716,47 @@ public final class CheckProgramTest
 		{
 			requireThat(entries.count(), "scratchEntries").isEqualTo(0L);
 		}
+	}
+
+	/**
+	 * Measures how long the sandbox takes to start a stand-in for the Java runtime that reports ready and exits. A test
+	 * that needs a program to start before its time limit ends scales the limit by this time, so that the limit fits the
+	 * host however loaded it is.
+	 *
+	 * @param real the launch settings of the host
+	 * @param root a temporary directory owned by the test
+	 * @param fixture the staged input and scratch parent
+	 * @return the time from the sandbox's launch to the end of the run
+	 * @throws IOException if the run cannot start
+	 * @throws InterruptedException if a process wait is interrupted
+	 */
+	static Duration measureStart(Launch real, Path root, Fixture fixture) throws IOException, InterruptedException
+	{
+		Path java = runtime(root.resolve("measured start"), """
+			#!/bin/sh
+			echo "%s" >&2
+			""".formatted(READY_LINE));
+		Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
+		return CheckProgram.run(launch, fixture.input(), fixture.scratchParent(),
+			new BuiltInTool.CheckProgram(PROGRAM, List.of()), Map.of(), NORMAL_TIMEOUT, NORMAL_OUTPUT_LIMIT).elapsed();
+	}
+
+	/**
+	 * Creates a Java runtime folder whose executable has the given content, which the sandbox runs in place of Java.
+	 *
+	 * @param root a temporary directory owned by the test
+	 * @param content the executable's content, which starts with its interpreter line
+	 * @return the path of the executable
+	 * @throws IOException if the runtime cannot be written
+	 */
+	static Path runtime(Path root, String content) throws IOException
+	{
+		Path runtime = Files.createDirectories(root.resolve("fake runtime"));
+		Path java = Files.writeString(Files.createDirectories(runtime.resolve("bin")).resolve("java"), content);
+		if (!java.toFile().setExecutable(true))
+			throw new IOException("Cannot make " + java + " executable");
+		Files.writeString(Files.createDirectories(runtime.resolve("lib")).resolve("modules"), "modules");
+		return java;
 	}
 
 	/**
