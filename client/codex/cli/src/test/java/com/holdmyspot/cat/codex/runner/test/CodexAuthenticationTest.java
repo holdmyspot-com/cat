@@ -418,6 +418,70 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
+	 * Verifies that the login service keeps a provider's token for the provider's own {@code refresh_interval_ms}: a
+	 * provider that sets {@code 0} has its command run for each request, one that sets none has it run once for the
+	 * requests that follow at once, as Codex's default of five minutes does, and the same holds for the
+	 * {@code credential_export} command of a {@code gateway_oauth} provider.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test(timeOut = 60_000)
+	public void providerIntervalSetsTokenCaching() throws IOException
+	{
+		// Requirement: R-I19
+		requireThat(Platform.current().isWindows() && Files.notExists(Path.of("C:/Program Files/Git/bin/sh.exe")),
+			"windowsWithoutGitShell").isFalse();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-interval-")).toRealPath();
+			String command = """
+				command = "sh"
+				args = ["-c", "sh ~/count.sh"]
+				""";
+			String provider = """
+				model_provider = "gateway"
+				[model_providers.gateway]
+				base_url = "https://gateway.example/v1"
+				""";
+			Map<String, String> configurations = Map.of(
+				"everyRequest", provider + "[model_providers.gateway.auth]\n" + command + "refresh_interval_ms = 0\n",
+				"defaultInterval", provider + "[model_providers.gateway.auth]\n" + command,
+				"longInterval", provider + "[model_providers.gateway.auth]\n" + command +
+					"refresh_interval_ms = 3600000\n",
+				"exportEveryRequest", provider + "[model_providers.gateway.gateway_oauth]\n" +
+					"issuer = \"https://issuer.example\"\n" +
+					"[model_providers.gateway.gateway_oauth.credential_export]\n" + command +
+					"refresh_interval_ms = 0\n",
+				"exportDefaultInterval", provider + "[model_providers.gateway.gateway_oauth]\n" +
+					"issuer = \"https://issuer.example\"\n" +
+					"[model_providers.gateway.gateway_oauth.credential_export]\n" + command);
+			Map<String, Integer> expected = Map.of("everyRequest", 3, "defaultInterval", 1, "longInterval", 1,
+				"exportEveryRequest", 3, "exportDefaultInterval", 1);
+			for (Map.Entry<String, String> entry : configurations.entrySet())
+			{
+				Path source = CodexSourceHomes.create(root, entry.getKey());
+				CodexSourceHomes.ownerOnly(Files.writeString(source.resolve("count.sh"), """
+					printf x >> "$HOME/runs"
+					printf 'token-%s' "$(wc -c < "$HOME/runs" | tr -d ' ')"
+					"""));
+				CodexSourceHomes.configuration(source.resolve(".codex"), entry.getValue());
+				Launch launch = new Launch(source, CodexLoginServices.runnerEnvironment(service, Map.of()));
+				try (CodexSessionLogin login = open(launch, Optional.of(HostLogin.API_KEY)))
+				{
+					Path codexFolder = Files.createDirectories(root.resolve(entry.getKey() + "-served/.codex"));
+					login.writeKeyFile(codexFolder);
+					Path keyFile = CodexAuthentication.keyFile(codexFolder);
+					for (int request = 0; request < 3; ++request)
+						printedToken(keyFile);
+					requireThat(Files.readString(source.resolve("runs")).length(), entry.getKey()).
+						isEqualTo(expected.get(entry.getKey()));
+				}
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a provider whose {@code gateway_oauth} has a {@code credential_export} command is served like a
 	 * provider's own token command: the session's provider holds neither {@code gateway_oauth} nor the user's command,
 	 * and its token command prints what the export printed; and that one without {@code credential_export} is refused,

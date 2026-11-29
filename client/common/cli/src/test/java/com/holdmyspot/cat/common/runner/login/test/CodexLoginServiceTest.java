@@ -142,7 +142,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void servesSignInAccessToken() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Source source = source(cleanup);
@@ -180,7 +180,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void refusesWithoutCredential() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Source source = source(cleanup);
@@ -219,7 +219,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void socketFolderIsOwnerOnly() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path folder;
@@ -420,7 +420,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void refusesExpiredSignIn() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Source source = source(cleanup);
@@ -482,7 +482,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void commandRunsOncePerInterval() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Source source = source(cleanup);
@@ -524,7 +524,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void commandWithoutIntervalRunsPerRequest() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Source source = source(cleanup);
@@ -553,7 +553,7 @@ public final class CodexLoginServiceTest
 	@Test
 	public void commandFailureIsRefused() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Source source = source(cleanup);

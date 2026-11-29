@@ -58,6 +58,7 @@ public final class CodexRequestedSessionStarterTest extends RequestedSessionStar
 	@Test
 	public void runnersReachLoginService() throws IOException
 	{
+		// Requirement: R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
 		{

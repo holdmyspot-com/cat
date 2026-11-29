@@ -668,7 +668,7 @@ public final class CodexRunnerTest
 	@SuppressWarnings("PMD.CloseResource")
 	public void endsLoginWhenAppServerEnds() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories();
 			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
@@ -734,7 +734,7 @@ public final class CodexRunnerTest
 	@Test
 	public void refusesNestedLoginCommands() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-login-rules-")).toRealPath();
@@ -902,7 +902,7 @@ public final class CodexRunnerTest
 	@Test
 	public void deniesSourceSecretsAndLoginService() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories();
 			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))

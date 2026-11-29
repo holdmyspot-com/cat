@@ -136,7 +136,7 @@ public final class CodexHeaderForwarderTest
 	@Test
 	public void forwardsWithSecretHeaders() throws IOException, InterruptedException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (Provider provider = new Provider();
 			CodexHeaderForwarder forwarder = CodexHeaderForwarder.start();
 			HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build())
@@ -171,7 +171,7 @@ public final class CodexHeaderForwarderTest
 	@Test
 	public void refusesWithoutSessionToken() throws IOException, InterruptedException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (Provider provider = new Provider();
 			CodexHeaderForwarder forwarder = CodexHeaderForwarder.start();
 			HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build())

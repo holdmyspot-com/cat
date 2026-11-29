@@ -1538,7 +1538,7 @@ public final class CodexRunnerCliTest
 	@Test
 	public void refusesGatewaySignInWithoutExport() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("codex-source-home-")).toRealPath();
@@ -1603,7 +1603,7 @@ public final class CodexRunnerCliTest
 	@Test(dataProvider = "servedLogins", timeOut = 60_000)
 	public void startsLaunchWithServedLogin(String configuration, String login, String declared) throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			CodexLoginService service = CodexLoginServices.start(cleanup,
 				new CodexLoginServices.Keyring(CodexLoginServices.signIn())))
@@ -1646,7 +1646,7 @@ public final class CodexRunnerCliTest
 	@Test(timeOut = 60_000)
 	public void refusesServedLoginThatCannotOpen() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		ParentPolicy noLocalServices = new ParentPolicy(true, List.of(), List.of(), List.of(), List.of(),
 			HostAccess.ALL, false, false, List.of());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();

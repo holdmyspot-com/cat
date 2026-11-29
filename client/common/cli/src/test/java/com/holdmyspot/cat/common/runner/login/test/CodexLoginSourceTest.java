@@ -67,7 +67,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void accountHashesCanonicalHome()
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		// printf '%s' /home/user/.codex | sha256sum
 		requireThat(CodexLoginSource.account("/home/user/.codex"), "account").isEqualTo("cli|59448a44901f7128");
 		requireThat(LinuxSecretService.attributes("/home/user/.codex"), "attributes").
@@ -84,7 +84,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void canonicalHomeIsRealPath() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("login-canonical-"));
@@ -142,7 +142,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void linuxItemParses() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path codex = cleanup.add(Files.createTempDirectory("login-linux-"));
@@ -191,7 +191,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void ageMatchesVector() throws IOException, NoSuchAlgorithmException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		byte[] file = LoginFixtures.resource("cctv-scrypt.age");
 		byte[] plaintext = AgeFile.decrypt(file, "password".getBytes(UTF_8));
 		requireThat(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(plaintext)), "payload").
@@ -213,7 +213,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void windowsCredentialDecryptsAgeFile() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path codex = cleanup.add(Files.createTempDirectory("login-windows-"));
@@ -266,7 +266,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void autoPrefersItem() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("login-auto-"));
@@ -360,7 +360,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void macosAsksAppServer() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path codex = cleanup.add(Files.createTempDirectory("login-macos-"));
@@ -434,7 +434,7 @@ public final class CodexLoginSourceTest
 	@Test
 	public void signInExpiry() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		Instant now = Instant.parse("2026-11-26T12:00:00Z");
 		CodexStoredLogin expired = CodexStoredLogin.parse(LoginFixtures.signIn(LoginFixtures.accessToken("old",
 			now.minus(Duration.ofSeconds(1)))), "fixture");

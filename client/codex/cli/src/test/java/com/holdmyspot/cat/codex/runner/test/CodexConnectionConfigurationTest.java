@@ -972,7 +972,7 @@ public final class CodexConnectionConfigurationTest
 	@Test
 	public void copiesSessionProvider() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-source-provider-")).toRealPath();
@@ -1912,7 +1912,7 @@ public final class CodexConnectionConfigurationTest
 	@Test(dataProvider = "webSearch")
 	public void carriesSourceWebSearch(String line, String expected) throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-web-search-")).toRealPath();

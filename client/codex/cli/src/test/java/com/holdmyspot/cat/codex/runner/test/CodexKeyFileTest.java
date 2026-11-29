@@ -85,7 +85,7 @@ public final class CodexKeyFileTest
 	public void keyFileHoldsTokenBehindTokenCommand(String line, Map<String, String> variables)
 		throws IOException, InterruptedException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-key-file-")).toRealPath();
@@ -177,7 +177,7 @@ public final class CodexKeyFileTest
 	@Test
 	public void variableNeverReachesAppServer() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-key-file-")).toRealPath();
@@ -299,7 +299,7 @@ public final class CodexKeyFileTest
 	@Test
 	public void deniesKeyFile() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I15, R-I19
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
