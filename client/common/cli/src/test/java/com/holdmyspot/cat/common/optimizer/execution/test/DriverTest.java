@@ -7194,6 +7194,7 @@ public final class DriverTest
 	public void foregroundFailureAwaitsTheUser() throws IOException
 	{
 		// Requirement: R-D3
+		// Requirement: R-I17
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),

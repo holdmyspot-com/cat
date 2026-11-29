@@ -1170,6 +1170,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-E22
 		// Requirement: R-C15
+		// Requirement: R-I17
 		ProfileEvidence partial = new ProfileEvidence(ContractFixtures.TWO_PROFILES,
 			new CapabilityRanking(List.of("big"), "test ranking without small"), Map.of());
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, partial,

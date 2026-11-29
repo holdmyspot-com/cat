@@ -1322,6 +1322,7 @@ public final class CommandsTest
 	@Test(dataProvider = "helpRequests")
 	public void printsUsageOnRequest(List<String> args) throws IOException
 	{
+		// Requirement: R-I17
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Project project = Project.create(cleanup);
@@ -1431,6 +1432,7 @@ public final class CommandsTest
 	public void parsesContractTools() throws IOException
 	{
 		// Requirement: R-C27
+		// Requirement: R-I17
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Project project = Project.create(cleanup);

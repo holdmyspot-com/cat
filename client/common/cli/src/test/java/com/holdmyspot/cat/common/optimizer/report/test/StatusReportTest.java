@@ -576,6 +576,7 @@ public final class StatusReportTest
 	public void reportsAwaitedContractRevision()
 	{
 		// Requirement: R-L18
+		// Requirement: R-I17
 		Campaign deriving = new Builder().confirmed().revisionRequested().
 			pending(new PendingDecision.ContractRevision("Drop r2.", "")).build();
 		Campaign failed = new Builder().confirmed().revisionRequested().
