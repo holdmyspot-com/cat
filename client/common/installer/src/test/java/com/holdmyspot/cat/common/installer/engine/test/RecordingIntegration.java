@@ -684,7 +684,7 @@ public final class RecordingIntegration implements HarnessIntegration
 					LinkSafeDeletion.delete(folder, target.getParent(), NO_WAIT);
 			}
 		}
-		TreeCopy.copy(source, target);
+		TreeCopy.copy(source, target, replacer);
 		Files.writeString(registeredVersion(home), version + "\n");
 	}
 

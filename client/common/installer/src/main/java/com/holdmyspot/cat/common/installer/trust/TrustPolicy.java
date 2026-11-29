@@ -564,7 +564,7 @@ public final class TrustPolicy
 				ByteBuffer buffer = ByteBuffer.wrap(content);
 				while (buffer.hasRemaining())
 					channel.write(buffer);
-				channel.force(true);
+				replacer.force(channel);
 			}
 			replacer.replace(temporary, absolute);
 		}

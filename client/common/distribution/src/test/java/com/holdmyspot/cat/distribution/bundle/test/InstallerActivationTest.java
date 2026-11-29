@@ -195,7 +195,10 @@ public final class InstallerActivationTest
 			{
 				status = new Invocation(image, platform, Map.of("HOME", userHome.toString()), userHome,
 					null, List.of(provider(PluginActivation.class, harness)), List.of(integration), ProcessHarnessCli::new,
-					Clock.systemUTC(), waiting, FileReplacer.retrying(waiting),
+					Clock.systemUTC(), waiting,
+					FileReplacer.withoutForcing(platform, () ->
+					{
+					}, Clock.systemUTC()),
 					new ProcessTerminal(platform), new DetachedProcessStarter(), stdout, stderr).
 					run(arguments.toArray(String[]::new));
 			}
@@ -880,7 +883,7 @@ public final class InstallerActivationTest
 			try (PrintStream stdout = new PrintStream(output, false, UTF_8);
 				PrintStream stderr = new PrintStream(diagnostics, false, UTF_8))
 			{
-				FileReplacer replacer = new FileReplacer(platform, () ->
+				FileReplacer replacer = FileReplacer.withoutForcing(platform, () ->
 				{
 				}, Clock.systemUTC());
 				new Invocation(plugin, platform, environment, null, null,

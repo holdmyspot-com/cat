@@ -150,7 +150,7 @@ public final class PluginInstall
 		Path parent = Files.createDirectories(marketplace.getParent());
 		Path staged = parent.resolve("." + marketplace.getFileName() + "-staged");
 		LinkSafeDeletion.delete(staged, home, waiting);
-		TreeCopy.copy(plugin, staged);
+		TreeCopy.copy(plugin, staged, replacer);
 		if (!RuntimeBinding.selectsBundled(staged))
 			RuntimeBinding.write(staged, versionFolder.resolve(PluginDirectory.RUNTIME));
 		LinkSafeDeletion.delete(marketplace, home, waiting);

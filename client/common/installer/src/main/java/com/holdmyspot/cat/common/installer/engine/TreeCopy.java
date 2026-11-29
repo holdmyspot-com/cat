@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.installer.engine;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.PortableFiles;
 import java.io.IOException;
 import java.nio.channels.Channels;
@@ -34,26 +35,29 @@ public final class TreeCopy
 	/**
 	 * Copies a tree into a directory that does not exist yet.
 	 *
-	 * @param source the tree
-	 * @param target the new directory
+	 * @param source   the tree
+	 * @param target   the new directory
+	 * @param replacer forces the copied files and directories to the storage device
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the copy fails, a link leaves the tree, or the tree has too many entries
 	 */
-	public static void copy(Path source, Path target) throws IOException
+	public static void copy(Path source, Path target, FileReplacer replacer) throws IOException
 	{
 		requireThat(source, "source").isNotNull();
 		requireThat(target, "target").isNotNull();
-		copyTree(source, target);
+		requireThat(replacer, "replacer").isNotNull();
+		copyTree(source, target, replacer);
 	}
 
 	/**
 	 * Copies a validated tree without following its links and checks its complete entry count.
 	 *
-	 * @param source the validated source tree
-	 * @param target the fresh staging directory
+	 * @param source   the validated source tree
+	 * @param target   the fresh staging directory
+	 * @param replacer forces the copied files and directories to the storage device
 	 * @throws IOException if copying fails or a link escapes the source tree
 	 */
-	private static void copyTree(Path source, Path target) throws IOException
+	private static void copyTree(Path source, Path target, FileReplacer replacer) throws IOException
 	{
 		StateFiles.createDirectories(target);
 		long[] counts = new long[2];
@@ -86,7 +90,7 @@ public final class TreeCopy
 					Files.createSymbolicLink(output, output.getParent().relativize(corresponding));
 				}
 				else if (attributes.isRegularFile())
-					copyFile(file, output);
+					copyFile(file, output, replacer);
 				else
 					throw new IOException("The staged entry is neither a regular file nor an internal link: " + file);
 				return FileVisitResult.CONTINUE;
@@ -97,7 +101,7 @@ public final class TreeCopy
 			{
 				if (failure != null)
 					throw failure;
-				PortableFiles.forceDirectory(target.resolve(source.relativize(directory)));
+				replacer.forceDirectory(target.resolve(source.relativize(directory)));
 				return FileVisitResult.CONTINUE;
 			}
 		});
@@ -119,17 +123,18 @@ public final class TreeCopy
 		});
 		if (counts[0] != counts[1])
 			throw new IOException("The staged copy's entry count differs from the validated tree: " + target);
-		PortableFiles.forceDirectory(target);
+		replacer.forceDirectory(target);
 	}
 
 	/**
 	 * Copies and forces a regular file, preserving executable bits.
 	 *
-	 * @param source the source file
-	 * @param target the new file
+	 * @param source   the source file
+	 * @param target   the new file
+	 * @param replacer forces the file and its directory to the storage device
 	 * @throws IOException if copying or forcing fails
 	 */
-	private static void copyFile(Path source, Path target) throws IOException
+	private static void copyFile(Path source, Path target, FileReplacer replacer) throws IOException
 	{
 		StateFiles.createDirectories(target.getParent());
 		StateFiles.requireNoLinks(target);
@@ -137,8 +142,8 @@ public final class TreeCopy
 		{
 			Files.copy(source, Channels.newOutputStream(channel));
 			PortableFiles.setMode(target, PortableFiles.mode(source));
-			channel.force(true);
+			replacer.force(channel);
 		}
-		PortableFiles.forceDirectory(target.getParent());
+		replacer.forceDirectory(target.getParent());
 	}
 }
