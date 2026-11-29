@@ -1366,6 +1366,33 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that a SessionStart whose configuration gives a grant a value of the wrong type tells the user that the
+	 * folder on {@code PATH} may be writable and names the setting, instead of saying that it could not check.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void warnsOfPossibleFolderForWrongTypeGrant() throws IOException
+	{
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
+			Path bin = Files.createDirectories(session.folder("other/tools").resolve("bin"));
+			Path configuration = session.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = \"/some/folder\"\n");
+
+			HookResult result = invokeInSandbox(event(session.project()), session, plugin, bin);
+
+			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").contains(bin.toString()).
+				contains("may be writable").contains("sandbox_workspace_write.writable_roots").
+				contains(configuration.toString()).doesNotContain("could not check").doesNotContain("could not read");
+		}
+	}
+
+	/**
 	 * Verifies that a SessionStart whose configuration cannot be read tells the user, in {@code systemMessage}, which
 	 * file CAT could not read, and writes the same reason to its diagnostic output.
 	 *

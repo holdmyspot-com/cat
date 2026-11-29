@@ -594,23 +594,27 @@ public final class CodexWriteGrants
 		 */
 		private void addWritableRoots(Layer layer, JsonNode table, boolean certain, String prefix)
 		{
+			String name = prefix + WORKSPACE_TABLE + ".writable_roots";
+			if (!table.isMissingNode() && !table.isObject())
+			{
+				addAnyFolder(prefix + WORKSPACE_TABLE, layer);
+				return;
+			}
 			JsonNode roots = table.path("writable_roots");
 			if (roots.isMissingNode())
 				return;
-			String name = prefix + WORKSPACE_TABLE + ".writable_roots";
 			String setting = name + " in " + layer.source();
 			if (!roots.isArray())
 			{
-				problems.add(name + " in " + layer.source() + " is not a list of paths, so CAT cannot tell what it " +
-					"grants");
+				addAnyFolder(name, layer);
 				return;
 			}
+			boolean unreadable = false;
 			for (JsonNode root : roots)
 			{
 				if (!root.isString())
 				{
-					problems.add(name + " in " + layer.source() + " holds a value that is not a path, so CAT cannot " +
-						"tell what it grants");
+					unreadable = true;
 					continue;
 				}
 				for (Entry<Path, Boolean> candidate : candidates(root.stringValue(), layer.folder(), name,
@@ -622,6 +626,22 @@ public final class CodexWriteGrants
 						certainWorkspaceRoots.add(candidate.getKey());
 				}
 			}
+			if (unreadable)
+				addAnyFolder(name, layer);
+		}
+
+		/**
+		 * Adds every folder as a possible grant of a setting that CAT cannot read, because a value of a type that it does
+		 * not know may name any folder.
+		 *
+		 * @param name  the dotted name of the setting
+		 * @param layer the layer that holds the setting
+		 */
+		private void addAnyFolder(String name, Layer layer)
+		{
+			String setting = name + " in " + layer.source() + " (a value that CAT cannot read)";
+			for (Path root : FileSystems.getDefault().getRootDirectories())
+				add(root, setting, false);
 		}
 
 		/**
@@ -656,7 +676,10 @@ public final class CodexWriteGrants
 				String name = "permissions." + profile.getKey() + ".filesystem";
 				String setting = name + " in " + layer.source();
 				boolean usesWorkspaceRoots = false;
-				for (Entry<String, JsonNode> entry : profile.getValue().path("filesystem").properties())
+				JsonNode filesystem = profile.getValue().path("filesystem");
+				if (!filesystem.isMissingNode() && !filesystem.isObject())
+					addAnyFolder(name, layer);
+				for (Entry<String, JsonNode> entry : filesystem.properties())
 				{
 					List<Path> bases = bases(entry.getKey(), layer, name);
 					if (entry.getKey().equals(":workspace_roots") || entry.getKey().equals(":project_roots"))
@@ -681,18 +704,26 @@ public final class CodexWriteGrants
 				}
 				if (usesWorkspaceRoots)
 				{
-					for (JsonNode root : profile.getValue().path("workspace_roots"))
+					JsonNode workspaceRoots = profile.getValue().path("workspace_roots");
+					String rootsName = "permissions." + profile.getKey() + ".workspace_roots";
+					if (!workspaceRoots.isMissingNode() && !workspaceRoots.isArray())
+						addAnyFolder(rootsName, layer);
+					boolean unreadable = false;
+					for (JsonNode root : workspaceRoots)
 					{
-						if (root.isString())
+						if (!root.isString())
+							unreadable = true;
+						else
 						{
-							for (Path folder : candidates(root.stringValue(), layer.folder(), "permissions." +
-								profile.getKey() + ".workspace_roots", layer.source()).keySet())
+							for (Path folder : candidates(root.stringValue(), layer.folder(), rootsName,
+								layer.source()).keySet())
 							{
-								add(folder, "permissions." + profile.getKey() + ".workspace_roots in " + layer.source(),
-									false);
+								add(folder, rootsName + " in " + layer.source(), false);
 							}
 						}
 					}
+					if (unreadable)
+						addAnyFolder(rootsName, layer);
 				}
 			}
 		}

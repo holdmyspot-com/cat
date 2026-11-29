@@ -1823,6 +1823,38 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that a SessionStart whose sandbox settings give a grant a value of the wrong type tells the user that the
+	 * folder of {@code PATH} may be writable and names the setting, instead of saying that it could not check.
+	 *
+	 * @throws IOException if the test filesystem can not be used
+	 */
+	@Test
+	public void warnsOfPossibleFolderForWrongTypeGrant() throws IOException
+	{
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path tools = cleanup.add(Files.createTempDirectory("cat-tools-")).toRealPath();
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			copyBundledRules(plugin);
+			Path settings = project.resolve(".claude/settings.json");
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":5}}}");
+
+			Map<String, String> environment = sandboxEnvironment(project, plugin, cleanup, bin);
+			HookResult result = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+
+			requireThat(result.error(), "error").isEmpty();
+			String message = scope.json().readTree(result.output()).path("systemMessage").asString();
+			requireThat(message, "systemMessage").contains(bin.toString()).contains("may be writable").
+				contains("sandbox.filesystem.allowWrite").contains(settings.toString()).
+				doesNotContain("could not check").doesNotContain("could not read");
+		}
+	}
+
+	/**
 	 * Verifies that a SessionStart that cannot read the session's Claude Code process tells the user that it could not
 	 * check exactly, names what failed, and still reports the folder that the settings may make writable.
 	 *
@@ -1885,8 +1917,8 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
-	 * Verifies that a SessionStart whose settings give a write grant in a form that CAT cannot read tells the user,
-	 * naming the setting and the file, even when no folder on {@code PATH} is known to be writable.
+	 * Verifies that a SessionStart whose settings give a write denial in a form that CAT cannot read tells the user that
+	 * it could not check, naming the setting and the file, even when no folder on {@code PATH} is known to be writable.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -1903,15 +1935,15 @@ public final class ClaudeSessionStartHookTest
 			Path bin = Files.createDirectories(tools.resolve("bin"));
 			copyBundledRules(plugin);
 			Path settings = project.resolve(".claude/settings.json");
-			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true}," +
-				"\"permissions\":{\"additionalDirectories\":{\"a\":1}}}");
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"denyWrite\":{\"a\":1}}}}");
 
 			Map<String, String> environment = sandboxEnvironment(project, plugin, cleanup, bin);
 			HookResult result = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
 
 			String message = scope.json().readTree(result.output()).path("systemMessage").asString();
 			requireThat(message, "systemMessage").contains("could not check").
-				contains("permissions.additionalDirectories").contains(settings.toString()).
+				contains("sandbox.filesystem.denyWrite").contains(settings.toString()).
 				contains(WritablePathEntries.COVERAGE);
 			requireSessionContinues(scope.json().readTree(result.output()));
 		}

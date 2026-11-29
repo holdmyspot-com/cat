@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -227,30 +228,78 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
-	 * A grant whose value is a single string instead of a list is still a possible grant, and a value that is neither a
-	 * list nor a string is listed as a problem that names the setting and the file.
+	 * A grant whose value is a single string instead of a list is still a possible grant.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void handlesValuesOfTheWrongType() throws IOException
+	public void readsSingleStringAsPossibleGrant() throws IOException
 	{
 		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
 			Path tools = fixture.root.resolve("tools");
-			Path file = fixture.config.resolve("settings.json");
-			fixture.write(file, "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":" + Fixture.json(tools) +
-				"}},\"permissions\":{\"additionalDirectories\":{\"a\":1}}}");
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":" + Fixture.json(tools) + "}}}");
 
 			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
 
 			requireThat(fixture.grantAt(writes, tools).possible(), "possible").isTrue();
-			requireThat(writes.problems(), "problems").size().isEqualTo(1);
-			requireThat(writes.problems().getFirst(), "problem").contains("permissions.additionalDirectories").
-				contains(file.toString());
+			requireThat(writes.problems(), "problems").isEmpty();
 		}
+	}
+
+	/**
+	 * A setting that grants folders and holds a value of the wrong type, or a list with an element of the wrong type, may
+	 * grant any folder: every folder is a possible grant that names the setting and the file, and the setting is not
+	 * listed as something that CAT could not read.
+	 *
+	 * @param settings the content of the settings file
+	 * @param setting  the setting that holds the value of the wrong type
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "grantsOfTheWrongType")
+	public void reportsGrantOfTheWrongTypeAsPossible(String settings, String setting) throws IOException
+	{
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path file = fixture.config.resolve("settings.json");
+			fixture.write(file, settings);
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			WriteGrant grant = fixture.grantAt(writes, fixture.root.getRoot());
+			requireThat(grant.possible(), "possible").withContext(settings, "settings").isTrue();
+			requireThat(grant.setting(), "setting").withContext(settings, "settings").contains(setting).
+				contains(file.toString());
+			requireThat(String.join("\n", writes.problems()), "problems").withContext(settings, "settings").
+				doesNotContain(setting);
+		}
+	}
+
+	/**
+	 * Returns the settings that give a grant a value of the wrong type.
+	 *
+	 * @return each content of a settings file, and the setting that holds the value
+	 */
+	@DataProvider
+	public static Object[][] grantsOfTheWrongType()
+	{
+		String enabled = "\"sandbox\":{\"enabled\":true";
+		return new Object[][]
+			{
+				{"{" + enabled + ",\"filesystem\":{\"allowWrite\":5}}}", "sandbox.filesystem.allowWrite"},
+				{"{" + enabled + ",\"filesystem\":{\"allowWrite\":[\"/a\",{\"b\":1}]}}}",
+					"sandbox.filesystem.allowWrite"},
+				{"{" + enabled + ",\"filesystem\":\"all\"}}", "sandbox.filesystem.allowWrite"},
+				{"{" + enabled + "},\"permissions\":{\"additionalDirectories\":{\"a\":1}}}",
+					"permissions.additionalDirectories"},
+				{"{" + enabled + "},\"permissions\":{\"allow\":true}}", "permissions.allow"},
+				{"{" + enabled + ",\"filesystem\":{\"disabled\":\"yes\"}}}", "sandbox.filesystem.disabled"}
+			};
 	}
 
 	/**

@@ -652,17 +652,17 @@ public final class ClaudeWriteGrants
 			{
 				boolean ignoredProject = layer.scope() == Scope.PROJECT && projectRestricted;
 				boolean notManaged = managedRulesOnly && layer.scope() != Scope.MANAGED;
-				for (String entry : strings(layer, "sandbox", "filesystem", "allowWrite"))
+				for (String entry : grantStrings(layer, "sandbox", "filesystem", "allowWrite"))
 				{
 					addEntry(entry, Syntax.SANDBOX, layer, "sandbox.filesystem.allowWrite in " + layer.source(),
 						layer.certain() && !ignoredProject && isList(layer, "sandbox", "filesystem", "allowWrite"));
 				}
-				for (String entry : strings(layer, "permissions", "additionalDirectories"))
+				for (String entry : grantStrings(layer, "permissions", "additionalDirectories"))
 				{
 					addEntry(entry, Syntax.SANDBOX, layer, "permissions.additionalDirectories in " + layer.source(),
 						layer.certain() && !notManaged && isList(layer, "permissions", "additionalDirectories"));
 				}
-				for (String rule : strings(layer, "permissions", "allow"))
+				for (String rule : grantStrings(layer, "permissions", "allow"))
 				{
 					Optional<String> specifier = specifier(rule, "Edit");
 					if (specifier.isPresent())
@@ -671,7 +671,7 @@ public final class ClaudeWriteGrants
 							layer.certain() && !notManaged && !ignoredProject && isList(layer, "permissions", "allow"));
 					}
 				}
-				Optional<Boolean> lifted = bool(layer, "sandbox", "filesystem", "disabled");
+				Optional<Boolean> lifted = grantBool(layer, "sandbox", "filesystem", "disabled");
 				if (lifted.isPresent() && lifted.get())
 				{
 					filesystemDisabledTrue = true;
@@ -1062,6 +1062,98 @@ public final class ClaudeWriteGrants
 					wrongType(layer, keys, "a list of strings");
 			}
 			return strings;
+		}
+
+		/**
+		 * Returns a setting that grants folders, for a reading of the grants.
+		 *
+		 * @param layer the layer
+		 * @param keys  the keys that lead to the setting
+		 * @return the value, a missing node if the layer does not set it, or {@code null} if a level on the way is not an
+		 *   object, after granting every folder as a possible grant of the setting
+		 */
+		private JsonNode grantNode(Layer layer, String... keys)
+		{
+			JsonNode node = layer.settings();
+			for (int i = 0; i < keys.length; ++i)
+			{
+				node = node.path(keys[i]);
+				if (node.isMissingNode() || node.isNull())
+					return MAPPER.missingNode();
+				if (i < keys.length - 1 && !node.isObject())
+				{
+					grantAnyFolder(layer, keys);
+					return null;
+				}
+			}
+			return node;
+		}
+
+		/**
+		 * Returns the strings that a setting that grants folders lists. A single string counts as a list of one. A value
+		 * or an element of another type may name any folder, so it grants every folder as a possible grant of the setting.
+		 *
+		 * @param layer the layer
+		 * @param keys  the keys that lead to the setting
+		 * @return the strings
+		 */
+		private List<String> grantStrings(Layer layer, String... keys)
+		{
+			JsonNode node = grantNode(layer, keys);
+			if (node == null || node.isMissingNode())
+				return List.of();
+			if (node.isString())
+				return List.of(node.stringValue());
+			if (!node.isArray())
+			{
+				grantAnyFolder(layer, keys);
+				return List.of();
+			}
+			List<String> strings = new ArrayList<>();
+			boolean unreadable = false;
+			for (JsonNode element : node.values())
+			{
+				if (element.isString())
+					strings.add(element.stringValue());
+				else
+					unreadable = true;
+			}
+			if (unreadable)
+				grantAnyFolder(layer, keys);
+			return strings;
+		}
+
+		/**
+		 * Returns the value of a Boolean setting that lifts the sandbox's limit on folders. A value of another type may
+		 * lift it, so it grants every folder as a possible grant of the setting.
+		 *
+		 * @param layer the layer
+		 * @param keys  the keys that lead to the setting
+		 * @return the value, or empty if the layer does not set it or sets it to another type
+		 */
+		private Optional<Boolean> grantBool(Layer layer, String... keys)
+		{
+			JsonNode node = grantNode(layer, keys);
+			if (node == null || node.isMissingNode())
+				return Optional.empty();
+			if (node.isBoolean())
+				return Optional.of(node.booleanValue());
+			grantAnyFolder(layer, keys);
+			return Optional.empty();
+		}
+
+		/**
+		 * Grants every folder as a possible grant of a setting that CAT cannot read, because a value of a type that it
+		 * does not know may name any folder.
+		 *
+		 * @param layer the layer that holds the setting
+		 * @param keys  the keys that lead to the setting
+		 */
+		private void grantAnyFolder(Layer layer, String[] keys)
+		{
+			String setting = String.join(".", keys) + " in " + layer.source() + " (a value that CAT cannot read)";
+			for (Path root : FileSystems.getDefault().getRootDirectories())
+				grant(root, setting, true);
 		}
 
 		/**

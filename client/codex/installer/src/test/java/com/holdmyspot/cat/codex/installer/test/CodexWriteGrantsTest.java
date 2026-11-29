@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -490,8 +491,8 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * A file that is not valid TOML, a value of the wrong type and managed preferences that CAT cannot parse are
-	 * listed as problems that name the file or setting, and the grants that CAT can read are still reported.
+	 * A file that is not valid TOML and managed preferences that CAT cannot parse are listed as problems that name the
+	 * file, and the grants that CAT can read are still reported.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -504,7 +505,7 @@ public final class CodexWriteGrantsTest
 			Path tools = fixture.root.resolve("tools");
 			Path preferences = fixture.write(fixture.root.resolve("managed.plist"), "x");
 			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
-				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools) + ", 7]\n");
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools) + "]\n");
 			fixture.write(fixture.systemFolder.resolve("config.toml"), "this is = = not toml");
 			Session session = new Session(CodexSystemFolder.at(fixture.systemFolder), List.of(preferences), fixture.codexHome,
 				fixture.userHome, fixture.project, fixture.environment(), Optional.of(fixture.slashTmp),
@@ -515,8 +516,56 @@ public final class CodexWriteGrantsTest
 			requireThat(fixture.grantAt(writes, tools).setting(), "tools").contains("writable_roots");
 			String problems = String.join("\n", writes.problems());
 			requireThat(problems, "problems").contains(fixture.systemFolder.resolve("config.toml").toString()).
-				contains("writable_roots").contains(preferences.toString());
+				contains(preferences.toString());
 		}
+	}
+
+	/**
+	 * A setting that grants folders and holds a value of the wrong type, or a list with an element of the wrong type, may
+	 * grant any folder: the root of the file system is a possible grant that names the setting and the file, which
+	 * covers every folder, and the setting is not listed as something that CAT could not read.
+	 *
+	 * @param configuration the content of the configuration file
+	 * @param setting       the setting that holds the value of the wrong type
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "grantsOfTheWrongType")
+	public void reportsGrantOfTheWrongTypeAsPossible(String configuration, String setting) throws IOException
+	{
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path file = fixture.write(fixture.codexHome.resolve("config.toml"),
+				"sandbox_mode = \"workspace-write\"\n" + configuration);
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			WriteGrant grant = fixture.grantAt(writes, fixture.root.getRoot());
+			requireThat(grant.possible(), "possible").withContext(configuration, "configuration").isTrue();
+			requireThat(grant.setting(), "setting").withContext(configuration, "configuration").contains(setting).
+				contains(file.toString());
+			requireThat(String.join("\n", writes.problems()), "problems").withContext(configuration, "configuration").
+				doesNotContain(setting);
+		}
+	}
+
+	/**
+	 * Returns the configurations that give a grant a value of the wrong type.
+	 *
+	 * @return each content of a configuration file, and the setting that holds the value
+	 */
+	@DataProvider
+	public static Object[][] grantsOfTheWrongType()
+	{
+		return new Object[][]
+			{
+				{"[sandbox_workspace_write]\nwritable_roots = \"/a\"\n", "sandbox_workspace_write.writable_roots"},
+				{"[sandbox_workspace_write]\nwritable_roots = [\"/a\", 7]\n", "sandbox_workspace_write.writable_roots"},
+				{"[permissions.dev]\nfilesystem = \"write\"\n", "permissions.dev.filesystem"},
+				{"[permissions.dev]\nworkspace_roots = 5\n[permissions.dev.filesystem]\n\":workspace_roots\" = " +
+					"\"write\"\n", "permissions.dev.workspace_roots"}
+			};
 	}
 
 	/**
