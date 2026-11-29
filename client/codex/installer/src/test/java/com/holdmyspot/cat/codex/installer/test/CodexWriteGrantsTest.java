@@ -551,6 +551,51 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
+	 * A writable root that holds a pattern may name any folder that the pattern matches, so the folder that the pattern
+	 * spells out before its first wildcard is a possible grant, which names the setting and the file.
+	 *
+	 * @param glob the character of the pattern
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "globCharacters")
+	public void reportsWritableRootPatternAsPossible(String glob) throws IOException
+	{
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			Path file = fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools.resolve("b" + glob)) + "]\n" +
+				"[profiles.dev.sandbox_workspace_write]\nwritable_roots = [" +
+				Fixture.toml(fixture.root.resolve("other/" + glob + "/bin")) + "]\n");
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			List<WriteGrant> atTools = writes.grants().stream().filter(grant -> grant.path().equals(tools)).toList();
+			requireThat(atTools, "atTools").withContext(glob, "glob").size().isEqualTo(1);
+			requireThat(atTools.getFirst().possible(), "possible").withContext(glob, "glob").isTrue();
+			requireThat(atTools.getFirst().setting(), "setting").contains("sandbox_workspace_write.writable_roots").
+				contains(file.toString());
+			WriteGrant other = fixture.grantAt(writes, fixture.root.resolve("other"));
+			requireThat(other.possible(), "otherPossible").withContext(glob, "glob").isTrue();
+			requireThat(writes.grants().stream().anyMatch(grant -> grant.path().toString().contains(glob)),
+				"literalGrant").withContext(writes, "writes").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the characters that make a path a pattern.
+	 *
+	 * @return each character
+	 */
+	@DataProvider
+	public static Object[][] globCharacters()
+	{
+		return new Object[][]{{"*"}, {"?"}, {"["}, {"{"}};
+	}
+
+	/**
 	 * Returns the configurations that give a grant a value of the wrong type.
 	 *
 	 * @return each content of a configuration file, and the setting that holds the value

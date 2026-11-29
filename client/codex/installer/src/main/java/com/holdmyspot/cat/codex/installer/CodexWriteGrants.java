@@ -67,6 +67,10 @@ public final class CodexWriteGrants
 	 * The key of the table that configures the workspace-write mode.
 	 */
 	private static final String WORKSPACE_TABLE = "sandbox_workspace_write";
+	/**
+	 * The characters that make a path a pattern.
+	 */
+	private static final String GLOB_CHARACTERS = "*?[{";
 
 	/**
 	 * Prevents instantiation.
@@ -617,10 +621,13 @@ public final class CodexWriteGrants
 					unreadable = true;
 					continue;
 				}
-				for (Entry<Path, Boolean> candidate : candidates(root.stringValue(), layer.folder(), name,
-					layer.source()).entrySet())
+				String text = root.stringValue();
+				boolean pattern = isPattern(text);
+				if (pattern)
+					text = literalAncestor(text);
+				for (Entry<Path, Boolean> candidate : candidates(text, layer.folder(), name, layer.source()).entrySet())
 				{
-					boolean sure = certain && candidate.getValue();
+					boolean sure = certain && candidate.getValue() && !pattern;
 					add(candidate.getKey(), setting, sure && certainMode);
 					if (sure && certainMode)
 						certainWorkspaceRoots.add(candidate.getKey());
@@ -628,6 +635,46 @@ public final class CodexWriteGrants
 			}
 			if (unreadable)
 				addAnyFolder(name, layer);
+		}
+
+		/**
+		 * Indicates whether a path holds a pattern.
+		 *
+		 * @param path the path
+		 * @return {@code true} if it does
+		 */
+		private static boolean isPattern(String path)
+		{
+			for (int i = 0; i < path.length(); ++i)
+			{
+				if (GLOB_CHARACTERS.indexOf(path.charAt(i)) >= 0)
+					return true;
+			}
+			return false;
+		}
+
+		/**
+		 * Returns the longest folder that a pattern spells out before its first wildcard.
+		 *
+		 * @param pattern the pattern
+		 * @return the folder, which is the working directory's own spelling {@code .} if the pattern is relative and
+		 *   starts with a wildcard
+		 */
+		private static String literalAncestor(String pattern)
+		{
+			int firstGlob = pattern.length();
+			for (int i = 0; i < pattern.length(); ++i)
+			{
+				if (GLOB_CHARACTERS.indexOf(pattern.charAt(i)) >= 0)
+				{
+					firstGlob = i;
+					break;
+				}
+			}
+			int separator = Math.max(pattern.lastIndexOf('/', firstGlob), pattern.lastIndexOf('\\', firstGlob));
+			if (separator < 0)
+				return ".";
+			return pattern.substring(0, separator + 1);
 		}
 
 		/**
