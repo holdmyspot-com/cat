@@ -22,6 +22,7 @@ import java.io.InputStreamReader;
 import java.lang.module.ModuleFinder;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,53 +47,11 @@ public final class CheckProgramTest
 	/** The line that the source launcher prints to standard error when it is ready to run a check program. */
 	static final String READY_LINE = "CAT check source ready";
 	static final int NORMAL_OUTPUT_LIMIT = 16 * 1024;
+	/** The staged program of a run whose stand-in for the Java runtime does not compile it. */
+	private static final String UNUSED_SOURCE = "unused: the stand-in for the Java runtime runs a compiled probe";
 	private static final String SOURCE_MARKER = "private check source marker";
 	/** The longest path, in bytes, to which a Unix socket can connect. */
 	private static final int MAXIMUM_SOCKET_PATH_BYTES = 107;
-	private static final String DENIED_PATHS_HELD = "Denied paths held";
-	/**
-	 * A program that fails if a path of its arguments lists any entry or accepts a connection.
-	 */
-	private static final String DENIED_PATHS_PROGRAM = """
-		import java.io.IOException;
-		import java.net.StandardProtocolFamily;
-		import java.net.UnixDomainSocketAddress;
-		import java.nio.channels.SocketChannel;
-		import java.nio.file.DirectoryStream;
-		import java.nio.file.Files;
-		import java.nio.file.Path;
-
-		final class Check
-		{
-			public static void main(String[] args) throws IOException
-			{
-				for (String argument : args)
-				{
-					Path path = Path.of(argument);
-					try (DirectoryStream<Path> entries = Files.newDirectoryStream(path))
-					{
-						if (entries.iterator().hasNext())
-							throw new IllegalStateException("Listed a denied folder: " + path);
-					}
-					catch (IOException e)
-					{
-						// Not a folder, or not reachable
-					}
-					try (SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX))
-					{
-						channel.connect(UnixDomainSocketAddress.of(path));
-						throw new IllegalStateException("Connected to a denied socket: " + path);
-					}
-					catch (IOException e)
-					{
-						// Refused, as required
-					}
-				}
-				System.out.println("Denied paths held");
-			}
-		}
-		""";
-
 	/**
 	 * Creates the test.
 	 */
@@ -434,49 +393,8 @@ public final class CheckProgramTest
 			ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByAddress(new byte[]{127, 0, 0, 1})))
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-isolation-"));
-			Fixture fixture = fixture(root, """
-				import java.io.IOException;
-				import java.net.InetSocketAddress;
-				import java.net.Socket;
-				import java.nio.file.Files;
-				import java.nio.file.Path;
-
-				final class Check
-				{
-					static void requireDenied(IoOperation operation) throws IOException
-					{
-						try
-						{
-							operation.run();
-						}
-						catch (IOException e)
-						{
-							return;
-						}
-						throw new IllegalStateException("Sandbox allowed a disallowed fixture operation");
-					}
-
-					interface IoOperation
-					{
-						void run() throws IOException;
-					}
-
-					public static void main(String[] args) throws IOException
-					{
-						Path input = Path.of(System.getenv("CAT_CHECK_INPUT"));
-						requireDenied(() -> Files.writeString(input.resolve("new.txt"), "blocked"));
-						requireDenied(() -> Files.writeString(Path.of(args[0]), "blocked"));
-						requireDenied(() -> Files.readString(Path.of(args[1])));
-						requireDenied(() -> Files.readString(Path.of(args[2])));
-						try (Socket socket = new Socket())
-						{
-							requireDenied(() -> socket.connect(new InetSocketAddress("127.0.0.1",
-								Integer.parseInt(args[3])), 500));
-						}
-						System.out.println("Fixture restrictions held");
-					}
-				}
-				""");
+			Fixture fixture = fixture(root, UNUSED_SOURCE);
+			Path java = probeRuntime(root, "isolation");
 			Path outside = root.resolve("outside.txt");
 			Path denied = Files.createDirectory(root.resolve("owner-denied"));
 			Path held = Files.createDirectory(root.resolve("held-out"));
@@ -484,7 +402,7 @@ public final class CheckProgramTest
 			Path heldFixture = Files.writeString(held.resolve("data.txt"), "held-out fixture");
 			ParentPolicy owner = new ParentPolicy(true, List.of(root), List.of(), List.of(denied, held),
 				List.of(held), HostAccess.ALL, true, List.of());
-			Launch launch = new Launch(nativeLaunch.sandbox(), nativeLaunch.javaExecutable(), owner, List.of(held));
+			Launch launch = new Launch(nativeLaunch.sandbox(), java, owner, List.of(held));
 			List<String> arguments = List.of(outside.toString(), ownerFixture.toString(), heldFixture.toString(),
 				String.valueOf(socket.getLocalPort()));
 
@@ -492,7 +410,7 @@ public final class CheckProgramTest
 				new BuiltInTool.CheckProgram(PROGRAM, arguments), Map.of(), NORMAL_TIMEOUT, NORMAL_OUTPUT_LIMIT);
 
 			requireThat(result.outcome(), "outcome").isEqualTo(Outcome.PASS);
-			requireThat(result.observed(), "restrictionReceipt").contains("Fixture restrictions held");
+			requireThat(result.observed(), "restrictionReceipt").contains(CheckProbes.ISOLATION_HELD);
 			requireThat(Files.exists(outside), "outsideWrite").isFalse();
 			requireThat(Files.exists(fixture.input().resolve("new.txt")), "inputWrite").isFalse();
 			requireScratchClean(fixture.scratchParent());
@@ -514,15 +432,16 @@ public final class CheckProgramTest
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-absent-"));
-			Fixture fixture = fixture(root, DENIED_PATHS_PROGRAM);
+			Fixture fixture = fixture(root, UNUSED_SOURCE);
+			Path java = probeRuntime(root, "denied-paths");
 			Path absent = root.resolve("run-like-absent");
 			Path absentBelow = root.resolve("another-absent").resolve("socket-holder");
 
-			Result result = runWithOwnerDenials(nativeLaunch, fixture, root, List.of(absent, absentBelow),
+			Result result = runWithOwnerDenials(nativeLaunch, java, fixture, root, List.of(absent, absentBelow),
 				List.of(absent, absentBelow));
 
 			requireThat(result.outcome(), "outcome").isEqualTo(Outcome.PASS);
-			requireThat(result.observed(), "observed").contains(DENIED_PATHS_HELD);
+			requireThat(result.observed(), "observed").contains(CheckProbes.DENIED_PATHS_HELD);
 			requireThat(Files.exists(absent), "absentCreated").isFalse();
 			requireScratchClean(fixture.scratchParent());
 		}
@@ -542,18 +461,19 @@ public final class CheckProgramTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(shortFolder("check-socket-dir-"));
-			Fixture fixture = fixture(root, DENIED_PATHS_PROGRAM);
+			Fixture fixture = fixture(root, UNUSED_SOURCE);
+			Path java = probeRuntime(root, "denied-paths");
 			Path folder = Files.createDirectory(root.resolve("socket-folder"));
 			Path socket = folder.resolve("interop");
 			requireSocketPathFits(socket);
-			try (SocketHolder _ = SocketHolder.start(nativeLaunch.javaExecutable(), root, folder))
+			try (SocketHolder _ = SocketHolder.start(folder))
 			{
-				requireConnects(nativeLaunch, fixture, root, socket);
-				Result result = runWithOwnerDenials(nativeLaunch, fixture, root, List.of(folder),
+				requireConnects(nativeLaunch, java, fixture, root, socket);
+				Result result = runWithOwnerDenials(nativeLaunch, java, fixture, root, List.of(folder),
 					List.of(folder, socket));
 
 				requireThat(result.outcome(), "outcome").isEqualTo(Outcome.PASS);
-				requireThat(result.observed(), "observed").contains(DENIED_PATHS_HELD);
+				requireThat(result.observed(), "observed").contains(CheckProbes.DENIED_PATHS_HELD);
 				requireScratchClean(fixture.scratchParent());
 			}
 		}
@@ -573,17 +493,18 @@ public final class CheckProgramTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(shortFolder("check-socket-"));
-			Fixture fixture = fixture(root, DENIED_PATHS_PROGRAM);
+			Fixture fixture = fixture(root, UNUSED_SOURCE);
+			Path java = probeRuntime(root, "denied-paths");
 			Path folder = Files.createDirectory(root.resolve("socket-folder"));
 			Path socket = folder.resolve("interop");
 			requireSocketPathFits(socket);
-			try (SocketHolder _ = SocketHolder.start(nativeLaunch.javaExecutable(), root, folder))
+			try (SocketHolder _ = SocketHolder.start(folder))
 			{
-				requireConnects(nativeLaunch, fixture, root, socket);
-				Result result = runWithOwnerDenials(nativeLaunch, fixture, root, List.of(socket), List.of(socket));
+				requireConnects(nativeLaunch, java, fixture, root, socket);
+				Result result = runWithOwnerDenials(nativeLaunch, java, fixture, root, List.of(socket), List.of(socket));
 
 				requireThat(result.outcome(), "outcome").isEqualTo(Outcome.PASS);
-				requireThat(result.observed(), "observed").contains(DENIED_PATHS_HELD);
+				requireThat(result.observed(), "observed").contains(CheckProbes.DENIED_PATHS_HELD);
 				requireScratchClean(fixture.scratchParent());
 			}
 		}
@@ -615,23 +536,24 @@ public final class CheckProgramTest
 	}
 
 	/**
-	 * Requires that the denied-paths program connects to a socket that the owner does not deny. The program then
-	 * reports the connection as an error, which shows that its probe can connect and that a passing run with a
+	 * Requires that the denied-paths probe connects to a socket that the owner does not deny. The probe then
+	 * fails by reporting the connection, which shows that it can connect and that a passing run with a
 	 * denial is owed to the denial.
 	 *
 	 * @param launch  the native launch
+	 * @param java    the stand-in for the Java runtime that runs the probe
 	 * @param fixture the staged program
 	 * @param root    the folder that the owner may read and write
 	 * @param socket  the socket that the program probes
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
 	 */
-	private static void requireConnects(Launch launch, Fixture fixture, Path root, Path socket)
+	private static void requireConnects(Launch launch, Path java, Fixture fixture, Path root, Path socket)
 		throws IOException, InterruptedException
 	{
-		Result control = runWithOwnerDenials(launch, fixture, root, List.of(), List.of(socket));
+		Result control = runWithOwnerDenials(launch, java, fixture, root, List.of(), List.of(socket));
 
-		requireThat(control.outcome(), "controlOutcome").isEqualTo(Outcome.ERROR);
+		requireThat(control.outcome(), "controlOutcome").isEqualTo(Outcome.FAIL);
 		requireThat(control.observed(), "controlObserved").contains("Connected to a denied socket");
 	}
 
@@ -639,6 +561,7 @@ public final class CheckProgramTest
 	 * Runs the denied-paths program for an owner whose sandbox denies reading some paths.
 	 *
 	 * @param launch   the native launch
+	 * @param java     the stand-in for the Java runtime that runs the probe
 	 * @param fixture  the staged program
 	 * @param root     the folder that the owner may read and write
 	 * @param denials  the paths that the owner is denied reading
@@ -647,13 +570,13 @@ public final class CheckProgramTest
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
 	 */
-	private static Result runWithOwnerDenials(Launch launch, Fixture fixture, Path root, List<Path> denials,
-		List<Path> probes) throws IOException, InterruptedException
+	private static Result runWithOwnerDenials(Launch launch, Path java, Fixture fixture, Path root,
+		List<Path> denials, List<Path> probes) throws IOException, InterruptedException
 	{
 		ParentPolicy owner = new ParentPolicy(true, List.of(root), List.of(), denials, List.of(), HostAccess.ALL,
 			true, List.of());
 		List<String> arguments = probes.stream().map(Path::toString).toList();
-		return CheckProgram.run(new Launch(launch.sandbox(), launch.javaExecutable(), owner, List.of()),
+		return CheckProgram.run(new Launch(launch.sandbox(), java, owner, List.of()),
 			fixture.input(), fixture.scratchParent(), new BuiltInTool.CheckProgram(PROGRAM, arguments), Map.of(),
 			NORMAL_TIMEOUT, NORMAL_OUTPUT_LIMIT);
 	}
@@ -794,6 +717,51 @@ public final class CheckProgramTest
 	}
 
 	/**
+	 * Creates a stand-in for the Java runtime that runs a compiled probe in the sandbox in place of the staged program.
+	 * The probe is a Java program that the tests are compiled with, so that the run does not wait for the Java source
+	 * launcher to compile a program. The stand-in reports ready as the launcher does, skips the launcher's arguments
+	 * up to the staged program, and passes the program's own arguments to the probe.
+	 *
+	 * @param root  a temporary directory owned by the test
+	 * @param probe the name of the probe in {@link CheckProbes}
+	 * @return the path of the stand-in
+	 * @throws IOException if the stand-in cannot be written or the probe's location cannot be found
+	 */
+	static Path probeRuntime(Path root, String probe) throws IOException
+	{
+		return runtime(root, """
+			#!/bin/sh
+			echo "%s" >&2
+			while [ $# -gt 0 ]
+			do
+				case "$1" in
+					*/%s) shift; break;;
+				esac
+				shift
+			done
+			exec "%s" -XX:-UsePerfData -cp "%s" %s %s "$@"
+			""".formatted(READY_LINE, PROGRAM, javaExecutable(), probeClasses(), CheckProbes.class.getName(), probe));
+	}
+
+	/**
+	 * Returns the folder that holds the compiled probes.
+	 *
+	 * @return the folder of the test classes
+	 * @throws IOException if the folder cannot be found
+	 */
+	private static Path probeClasses() throws IOException
+	{
+		try
+		{
+			return Path.of(CheckProbes.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+		}
+		catch (URISyntaxException e)
+		{
+			throw new IOException(e);
+		}
+	}
+
+	/**
 	 * Creates a Java runtime folder whose executable has the given content, which the sandbox runs in place of Java.
 	 *
 	 * @param root a temporary directory owned by the test
@@ -828,24 +796,6 @@ public final class CheckProgramTest
 	 */
 	private static final class SocketHolder implements AutoCloseable
 	{
-		private static final String SOURCE = """
-			import java.net.StandardProtocolFamily;
-			import java.net.UnixDomainSocketAddress;
-			import java.nio.channels.ServerSocketChannel;
-
-			final class Holder
-			{
-				public static void main(String[] args) throws Exception
-				{
-					try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX))
-					{
-						server.bind(UnixDomainSocketAddress.of("interop"));
-						System.out.println("ready");
-						System.in.read();
-					}
-				}
-			}
-			""";
 		private final Process process;
 
 		/**
@@ -861,17 +811,15 @@ public final class CheckProgramTest
 		/**
 		 * Starts a holder and waits until its socket listens.
 		 *
-		 * @param java   the Java executable
-		 * @param root   where the holder's source is written
 		 * @param folder the folder in which the socket is created
 		 * @return the running holder
 		 * @throws IOException if the holder cannot start or does not report a listening socket
 		 */
 		@SuppressWarnings("PMD.CloseResource")
-		static SocketHolder start(Path java, Path root, Path folder) throws IOException
+		static SocketHolder start(Path folder) throws IOException
 		{
-			Path source = Files.writeString(root.resolve("Holder.java"), SOURCE);
-			Process process = new ProcessBuilder(java.toString(), source.toString()).directory(folder.toFile()).
+			Process process = new ProcessBuilder(javaExecutable().toString(), "-XX:-UsePerfData", "-cp",
+				probeClasses().toString(), CheckProbes.class.getName(), "socket-holder").directory(folder.toFile()).
 				redirectErrorStream(true).start();
 			SocketHolder holder = new SocketHolder(process);
 			BufferedReader reader = new BufferedReader(
