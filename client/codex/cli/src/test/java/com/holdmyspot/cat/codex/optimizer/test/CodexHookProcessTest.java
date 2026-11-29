@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.testng.SkipException;
@@ -78,6 +79,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void windowsHookRunsUnderOwnersSelection() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I51
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -129,6 +131,7 @@ public final class CodexHookProcessTest
 	@Test(dataProvider = "platforms")
 	public void hookGetsItsVariablesFromCodex(Platform platform) throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I51
 		requireSearchPathOnHost(platform);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -189,6 +192,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void linuxLauncherSearchesSystemFolders() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I51
 		requireSearchPathOnHost(Platform.LINUX_X64);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -260,6 +264,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void unelevatedHookHasNoDeniedReads() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I51
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -283,6 +288,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void elevatedAndLinuxHooksKeepDeniedReads() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I52
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -313,6 +319,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void elevatedDeniesBesideTheChain() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I52
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -337,6 +344,193 @@ public final class CodexHookProcessTest
 	}
 
 	/**
+	 * Verifies that the hook gets the owner's network permission on every platform: no network where the owner has
+	 * none, the whole network where the owner has it and may listen locally, and a refusal, before any hook starts,
+	 * for a permission that the sandbox cannot express, such as a list of hosts.
+	 *
+	 * @param platform the host platform
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test(dataProvider = "platforms")
+	public void hookGetsOwnersNetworkPermission(Platform platform) throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I51
+		requireSearchPathOnHost(platform);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Map<String, ParentPolicy> policies = Map.of(
+				"restricted", fixture.policy(List.of()),
+				"enabled", new ParentPolicy(true, List.of(fixture.scratch), List.of(), List.of(), List.of(),
+					HostAccess.ALL, true, List.of()));
+			for (Map.Entry<String, ParentPolicy> permission : policies.entrySet())
+			{
+				ProcessBuilder builder = fixture.builder();
+
+				CodexHookProcess.prepare(builder, fixture.scratch, Optional.empty(), fixture.sandbox(platform, Map.of()),
+					permission.getValue(), JSON);
+
+				requireThat(network(builder), "network").isEqualTo(permission.getKey());
+			}
+			ParentPolicy listed = new ParentPolicy(true, List.of(fixture.scratch), List.of(), List.of(), List.of(),
+				HostAccess.listed(Set.of("example.com")), false, List.of());
+			ProcessBuilder builder = fixture.builder();
+
+			IOException refused = expectThrows(IOException.class, () -> CodexHookProcess.prepare(builder,
+				fixture.scratch, Optional.empty(), fixture.sandbox(platform, Map.of()), listed, JSON));
+
+			requireThat(refused.getMessage(), "message").contains("network");
+			requireThat(builder.command(), "command").isEqualTo(HOOK);
+		}
+	}
+
+	/**
+	 * Verifies that the hook writes only inside the comparison's folder: its working folder, and the trial's new home
+	 * when it has one, each of which must lie inside the comparison, with the owner's protected paths inside them left
+	 * read-only. A folder outside the comparison is refused before any hook starts.
+	 *
+	 * @param platform the host platform
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test(dataProvider = "platforms")
+	public void hookWritesOnlyInsideComparison(Platform platform) throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I51
+		requireSearchPathOnHost(platform);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path trialHome = Files.createDirectories(fixture.scratch.resolve("trial-home"));
+			Path protectedPath = Files.createDirectories(fixture.workspace.resolve(".git"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.scratch), List.of(protectedPath), List.of(),
+				List.of(), HostAccess.NONE, false, List.of());
+			ProcessBuilder production = fixture.builder();
+			ProcessBuilder trial = fixture.builder();
+
+			CodexHookProcess.prepare(production, fixture.scratch, Optional.empty(), fixture.sandbox(platform, Map.of()),
+				policy, JSON);
+			CodexHookProcess.prepare(trial, fixture.scratch, Optional.of(trialHome), fixture.sandbox(platform, Map.of()),
+				policy, JSON);
+
+			requireThat(accessiblePaths(production, "write"), "productionWrites").isEqualTo(
+				List.of(fixture.workspace.toString()));
+			requireThat(accessiblePaths(trial, "write"), "trialWrites").isEqualTo(
+				List.of(fixture.workspace.toString(), trialHome.toString()));
+			requireThat(accessiblePaths(trial, "read"), "trialProtected").contains(protectedPath.toString());
+
+			Path outside = Files.createDirectories(fixture.denied.resolveSibling("outside"));
+			ParentPolicy owner = new ParentPolicy(true, List.of(fixture.scratch, outside), List.of(), List.of(),
+				List.of(), HostAccess.NONE, false, List.of());
+			ProcessBuilder elsewhere = fixture.builder().directory(outside.toFile());
+			IOException workspace = expectThrows(IOException.class, () -> CodexHookProcess.prepare(elsewhere,
+				fixture.scratch, Optional.empty(), fixture.sandbox(platform, Map.of()), owner, JSON));
+			ProcessBuilder homeOutside = fixture.builder();
+			IOException home = expectThrows(IOException.class, () -> CodexHookProcess.prepare(homeOutside,
+				fixture.scratch, Optional.of(outside), fixture.sandbox(platform, Map.of()), owner, JSON));
+
+			requireThat(workspace.getMessage(), "workspaceMessage").contains(outside.toString());
+			requireThat(home.getMessage(), "homeMessage").contains(outside.toString());
+			requireThat(homeOutside.command(), "command").isEqualTo(HOOK);
+		}
+	}
+
+	/**
+	 * Verifies that the owner's {@code [windows] sandbox}, {@code [windows] allow_mxc} and {@code features.prefer_mxc}
+	 * reach the hook's sandbox on native Windows as configuration overrides, and that no other platform gets them.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test
+	public void hookGetsOwnersWindowsSelection() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I51
+		Map<String, String> selection = Map.of("windows.sandbox", "elevated", "windows.allow_mxc", "true",
+			"features.prefer_mxc", "false");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			ProcessBuilder windows = fixture.builder();
+
+			CodexHookProcess.prepare(windows, fixture.scratch, Optional.empty(),
+				fixture.sandbox(Platform.WINDOWS_X64, selection), fixture.policy(List.of()), JSON);
+
+			requireThat(received(Platform.WINDOWS_X64, windows.command()), "windows").containsAll(List.of(
+				"windows.sandbox=\"elevated\"", "windows.allow_mxc=true", "features.prefer_mxc=false"));
+			// The Linux launcher's search path exists only on a POSIX host
+			if (!Platform.current().isWindows())
+			{
+				ProcessBuilder linux = fixture.builder();
+				CodexHookProcess.prepare(linux, fixture.scratch, Optional.empty(),
+					fixture.sandbox(Platform.LINUX_X64, selection), fixture.policy(List.of()), JSON);
+
+				requireThat(linux.command().stream().filter(argument -> argument.startsWith("windows.") ||
+					argument.startsWith("features.prefer_mxc")).toList(), "linux").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Returns the cases of the folders that a hook is denied: the Windows selection or platform, and whether the hook
+	 * is denied the entries beside the chain instead of the whole folders.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider
+	public static Object[][] deniedFolders()
+	{
+		return new Object[][]
+		{
+			{Platform.WINDOWS_X64, Map.of("windows.sandbox", "elevated"), true},
+			{Platform.WINDOWS_X64, Map.of("windows.sandbox", "mxc"), false},
+			{Platform.WINDOWS_X64, Map.of(), false},
+			{Platform.MACOS_ARM64, Map.of("windows.sandbox", "elevated"), false},
+			{Platform.LINUX_X64, Map.of("windows.sandbox", "elevated"), false}
+		};
+	}
+
+	/**
+	 * Verifies that only under {@code elevated} on native Windows is an owner's denied folder that holds the hook's
+	 * working folder and the trial's new home, which the owner's read exceptions reopen, denied entry by entry beside
+	 * the chain to them, and that a denied folder that holds nothing that the hook reads or writes stays whole; under
+	 * the other implementations and platforms every denied folder stays whole.
+	 *
+	 * @param platform the host platform
+	 * @param selection the owner's Windows selection
+	 * @param besideTheChain whether the hook is denied the entries beside the chain
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
+	 */
+	@Test(dataProvider = "deniedFolders")
+	public void deniesBesideTheChainUnderElevatedOnly(Platform platform, Map<String, String> selection,
+		boolean besideTheChain) throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I52
+		requireSearchPathOnHost(platform);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path trialHome = Files.createDirectories(fixture.scratch.resolve("trial-home"));
+			Path secret = Files.createDirectories(fixture.scratch.resolve("secret"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(fixture.scratch), List.of(),
+				List.of(fixture.scratch, fixture.denied), List.of(fixture.workspace, trialHome), HostAccess.NONE, false,
+				List.of());
+			ProcessBuilder builder = fixture.builder();
+
+			CodexHookProcess.prepare(builder, fixture.scratch, Optional.of(trialHome), fixture.sandbox(platform, selection),
+				policy, JSON);
+
+			List<String> denied = deniedPaths(builder).stream().sorted().toList();
+			List<String> expected = List.of(fixture.denied.toString(), fixture.scratch.toString());
+			if (besideTheChain)
+				expected = List.of(fixture.denied.toString(), secret.toString());
+			requireThat(denied, "denied").isEqualTo(expected.stream().sorted().toList());
+		}
+	}
+
+	/**
 	 * Verifies that on native Windows the hook is refused when the owner's commands could replace the helpers that
 	 * Codex takes from its executable's folder.
 	 *
@@ -345,6 +539,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void refusesWritableWindowsCodexFolder() throws IOException
 	{
+		// Requirement: R-I51
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -364,6 +559,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void ownerExecutableIsTheOwnersProcess() throws IOException
 	{
+		// Requirement: R-I51
 		ProcessIdentity owner = new ProcessIdentity(42, "started");
 		Path executable = CodexHookProcess.ownerExecutable(processId -> Optional.of(new ProcessDescription(
 			processId, Optional.of("started"), Optional.of("C:\\codex\\codex.exe"), Optional.empty(),
@@ -378,6 +574,7 @@ public final class CodexHookProcessTest
 	@Test
 	public void refusesReusedOwnerProcessId()
 	{
+		// Requirement: R-I51
 		ProcessIdentity owner = new ProcessIdentity(42, "started");
 		IOException failure = expectThrows(IOException.class, () -> CodexHookProcess.ownerExecutable(
 			processId -> Optional.of(new ProcessDescription(processId, Optional.of("later"),
@@ -463,6 +660,35 @@ public final class CodexHookProcessTest
 	private static List<String> accesses(ProcessBuilder builder)
 	{
 		return entries(builder).stream().map(entry -> entry.path("access").asString()).toList();
+	}
+
+	/**
+	 * Returns the network permission of the hook's sandbox state.
+	 *
+	 * @param builder the prepared hook builder
+	 * @return the permission
+	 */
+	private static String network(ProcessBuilder builder)
+	{
+		List<String> command = builder.command();
+		Platform platform = Platform.LINUX_X64;
+		if (command.contains(CommandLineArguments.quote("--")))
+			platform = Platform.WINDOWS_X64;
+		return JSON.readTree(received(platform, command).get(3)).path("permissionProfile").path("network").asString();
+	}
+
+	/**
+	 * Returns the paths with one access mode in the hook's sandbox state.
+	 *
+	 * @param builder the prepared hook builder
+	 * @param access  the access mode
+	 * @return the paths, in the state's order
+	 */
+	private static List<String> accessiblePaths(ProcessBuilder builder, String access)
+	{
+		return entries(builder).stream().filter(entry -> entry.path("access").asString().equals(access) &&
+			entry.path("path").path("type").asString().equals("path")).
+			map(entry -> entry.path("path").path("path").asString()).toList();
 	}
 
 	/**
