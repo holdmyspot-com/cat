@@ -47,6 +47,8 @@ public final class CheckProgramTest
 	static final String READY_LINE = "CAT check source ready";
 	static final int NORMAL_OUTPUT_LIMIT = 16 * 1024;
 	private static final String SOURCE_MARKER = "private check source marker";
+	/** The longest path, in bytes, to which a Unix socket can connect. */
+	private static final int MAXIMUM_SOCKET_PATH_BYTES = 107;
 	private static final String DENIED_PATHS_HELD = "Denied paths held";
 	/**
 	 * A program that fails if a path of its arguments lists any entry or accepts a connection.
@@ -537,14 +539,16 @@ public final class CheckProgramTest
 	{
 		// Requirement: R-L21
 		Launch nativeLaunch = nativeLaunch();
-		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-socket-dir-"));
+			Path root = cleanup.add(shortFolder("check-socket-dir-"));
 			Fixture fixture = fixture(root, DENIED_PATHS_PROGRAM);
 			Path folder = Files.createDirectory(root.resolve("socket-folder"));
 			Path socket = folder.resolve("interop");
+			requireSocketPathFits(socket);
 			try (SocketHolder _ = SocketHolder.start(nativeLaunch.javaExecutable(), root, folder))
 			{
+				requireConnects(nativeLaunch, fixture, root, socket);
 				Result result = runWithOwnerDenials(nativeLaunch, fixture, root, List.of(folder),
 					List.of(folder, socket));
 
@@ -566,14 +570,16 @@ public final class CheckProgramTest
 	{
 		// Requirement: R-L21
 		Launch nativeLaunch = nativeLaunch();
-		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-socket-"));
+			Path root = cleanup.add(shortFolder("check-socket-"));
 			Fixture fixture = fixture(root, DENIED_PATHS_PROGRAM);
 			Path folder = Files.createDirectory(root.resolve("socket-folder"));
 			Path socket = folder.resolve("interop");
+			requireSocketPathFits(socket);
 			try (SocketHolder _ = SocketHolder.start(nativeLaunch.javaExecutable(), root, folder))
 			{
+				requireConnects(nativeLaunch, fixture, root, socket);
 				Result result = runWithOwnerDenials(nativeLaunch, fixture, root, List.of(socket), List.of(socket));
 
 				requireThat(result.outcome(), "outcome").isEqualTo(Outcome.PASS);
@@ -581,6 +587,52 @@ public final class CheckProgramTest
 				requireScratchClean(fixture.scratchParent());
 			}
 		}
+	}
+
+	/**
+	 * Creates a folder whose path is short enough for a Unix socket inside it, whatever the depth of the test's
+	 * temporary directory.
+	 *
+	 * @param prefix the start of the folder's name
+	 * @return the folder
+	 * @throws IOException if the folder cannot be created
+	 */
+	private static Path shortFolder(String prefix) throws IOException
+	{
+		return Files.createTempDirectory(Path.of("/tmp"), prefix);
+	}
+
+	/**
+	 * Requires that a socket's path is short enough to connect to, so that a refused connection to it means a
+	 * denial and not an over-long path.
+	 *
+	 * @param socket the socket's path
+	 */
+	private static void requireSocketPathFits(Path socket)
+	{
+		requireThat(socket.toString().getBytes(StandardCharsets.UTF_8).length, "socketPathBytes").
+			isLessThanOrEqualTo(MAXIMUM_SOCKET_PATH_BYTES);
+	}
+
+	/**
+	 * Requires that the denied-paths program connects to a socket that the owner does not deny. The program then
+	 * reports the connection as an error, which shows that its probe can connect and that a passing run with a
+	 * denial is owed to the denial.
+	 *
+	 * @param launch  the native launch
+	 * @param fixture the staged program
+	 * @param root    the folder that the owner may read and write
+	 * @param socket  the socket that the program probes
+	 * @throws IOException if a fixture or process cannot be used
+	 * @throws InterruptedException if a process wait is interrupted
+	 */
+	private static void requireConnects(Launch launch, Fixture fixture, Path root, Path socket)
+		throws IOException, InterruptedException
+	{
+		Result control = runWithOwnerDenials(launch, fixture, root, List.of(), List.of(socket));
+
+		requireThat(control.outcome(), "controlOutcome").isEqualTo(Outcome.ERROR);
+		requireThat(control.observed(), "controlObserved").contains("Connected to a denied socket");
 	}
 
 	/**
