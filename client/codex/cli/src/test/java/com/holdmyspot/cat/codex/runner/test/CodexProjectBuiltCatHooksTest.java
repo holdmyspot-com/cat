@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -97,6 +98,7 @@ public final class CodexProjectBuiltCatHooksTest
 	public void carriesUserCatApprovalsToProjectBuiltCat(Confinement confinement) throws IOException,
 		InterruptedException
 	{
+		// Requirement: R-I53
 		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
 		{
 			HookInspection inspection = fixture.resolve();
@@ -129,6 +131,7 @@ public final class CodexProjectBuiltCatHooksTest
 	@Test(dataProvider = "confinements")
 	public void listsOwnerHooksFromCopyOfOwnerHome(Confinement confinement) throws IOException, InterruptedException
 	{
+		// Requirement: R-I53
 		if (confinement == Confinement.BUBBLEWRAP)
 			throw new SkipException("Bubblewrap puts scratch copies over the owner's home instead");
 		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
@@ -174,6 +177,7 @@ public final class CodexProjectBuiltCatHooksTest
 	@Test(dataProvider = "confinements")
 	public void leavesOtherBuiltPluginUnapproved(Confinement confinement) throws IOException, InterruptedException
 	{
+		// Requirement: R-I53
 		try (Fixture fixture = new Fixture("https://example.com/other/cat", confinement))
 		{
 			HookInspection inspection = fixture.resolve();
@@ -184,6 +188,85 @@ public final class CodexProjectBuiltCatHooksTest
 				"cat SubagentStart `\"$PLUGIN_ROOT/hooks/subagent-start.sh\"`")));
 			requireThat(inspection.pairs(), "comparedStartupHooks").isEmpty();
 			requireThat(fixture.trialHookState().isEmpty(), "trialApprovals").isTrue();
+		}
+	}
+
+	/**
+	 * Under Codex's own sandbox, the installation of the plugins and each hook listing write only inside the
+	 * comparison's folder, never the owner's home: the installation writes only the new home, the listing of the owner's
+	 * hooks only its scratch folder, which holds the copy of the owner's home that it lists, and the listing of the new
+	 * home only its scratch folder and that home.
+	 *
+	 * @param confinement the sandbox that confines Codex
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "confinements")
+	public void everyLaunchWritesOnlyWhatItNeeds(Confinement confinement) throws IOException, InterruptedException
+	{
+		// Requirement: R-I53
+		if (confinement == Confinement.BUBBLEWRAP)
+			throw new SkipException("Bubblewrap confines the launches as mounts, not as a Codex sandbox state");
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement))
+		{
+			fixture.resolve();
+
+			int installations = 0;
+			int ownerListings = 0;
+			int trialListings = 0;
+			for (List<String> command : fixture.commands)
+			{
+				List<Path> writable = Fixture.writable(fixture.json, command);
+				for (Path path : writable)
+				{
+					requireThat(path.startsWith(fixture.comparison), "writesInsideComparison").isTrue();
+					requireThat(path.startsWith(fixture.host), "writesOwnerHome").isFalse();
+				}
+				if (!command.contains("app-server"))
+				{
+					requireThat(writable, "installationWrites").isEqualTo(List.of(fixture.trialHome));
+					++installations;
+				}
+				else if (Fixture.codexHome(command).equals(fixture.trialHome))
+				{
+					requireThat(writable.size(), "trialListingWrites").isEqualTo(2);
+					requireThat(writable, "trialListingHome").contains(fixture.trialHome);
+					++trialListings;
+				}
+				else
+				{
+					Path copy = Fixture.codexHome(command);
+					requireThat(writable, "ownerListingWrites").isEqualTo(List.of(copy.getParent()));
+					requireThat(writable.getFirst().startsWith(fixture.trialHome), "ownerListingWritesTrialHome").isFalse();
+					++ownerListings;
+				}
+			}
+			requireThat(installations, "installations").isGreaterThan(0);
+			requireThat(trialListings, "trialListings").isGreaterThan(0);
+			requireThat(ownerListings, "ownerListings").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * A hook that the copy of the owner's home does not list as trusted with the hash that the new home lists is not
+	 * run: when the owner approved another hash of the same hooks, the comparison reports them as unapproved and
+	 * compares none, although the new home lists them.
+	 *
+	 * @param confinement the sandbox that confines Codex
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(dataProvider = "confinements")
+	public void staleApprovalLeavesHooksUnapproved(Confinement confinement) throws IOException,
+		InterruptedException
+	{
+		// Requirement: R-I53
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, confinement, "sha256:" + "0".repeat(64)))
+		{
+			HookInspection inspection = fixture.resolve();
+
+			requireThat(inspection.unapproved().orElseThrow().size(), "unapproved").isEqualTo(HOOKS.size());
+			requireThat(inspection.pairs(), "comparedStartupHooks").isEmpty();
 		}
 	}
 
@@ -270,6 +353,20 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private Fixture(String repository, Confinement confinement) throws IOException
 		{
+			this(repository, confinement, null);
+		}
+
+		/**
+		 * Creates the fixture.
+		 *
+		 * @param repository   the {@code repository} in the project-built plugin's manifest
+		 * @param confinement  the sandbox that confines Codex
+		 * @param ownerApproves the hash that the owner approved for each of CAT's hooks, or {@code null} for the
+		 *                     hooks' declaration hashes
+		 * @throws IOException if the fixture cannot be written
+		 */
+		private Fixture(String repository, Confinement confinement, String ownerApproves) throws IOException
+		{
 			if (confinement == Confinement.BUBBLEWRAP && !Platform.current().isLinux())
 				throw new SkipException("Bubblewrap runs only on Linux");
 			if (confinement != Confinement.BUBBLEWRAP && Platform.current().isWindows())
@@ -287,7 +384,7 @@ public final class CodexProjectBuiltCatHooksTest
 			for (NativeHook hook : HOOKS)
 			{
 				approvals.append("\n[hooks.state.\"").append(hook.key(CAT_ID)).append("\"]\ntrusted_hash = \"").
-					append(hook.declaration()).append("\"\n");
+					append(approved(hook, ownerApproves)).append("\"\n");
 			}
 			Files.writeString(host.resolve("config.toml"), approvals);
 			hostRoot = plugin(host.resolve(INSTALLED), CAT_REPOSITORY);
@@ -332,6 +429,20 @@ public final class CodexProjectBuiltCatHooksTest
 					throw new AssertionError("Startup-hook inspection never starts a heartbeat");
 				}
 			};
+		}
+
+		/**
+		 * Returns the hash that the owner approved for a hook.
+		 *
+		 * @param hook          the hook
+		 * @param ownerApproves the hash that the owner approved for each hook, or {@code null} for the declaration hash
+		 * @return the approved hash
+		 */
+		private static String approved(NativeHook hook, String ownerApproves)
+		{
+			if (ownerApproves == null)
+				return hook.declaration();
+			return ownerApproves;
 		}
 
 		/**
@@ -380,6 +491,26 @@ public final class CodexProjectBuiltCatHooksTest
 			String setting = command.stream().filter(argument -> argument.startsWith(SET_CODEX_HOME)).findFirst().
 				orElseThrow();
 			return Path.of(setting.substring(SET_CODEX_HOME.length() + 1, setting.length() - 1));
+		}
+
+		/**
+		 * Returns the paths that a launch's Codex sandbox may write.
+		 *
+		 * @param json    the mapper
+		 * @param command the launch's command, as the programs receive it
+		 * @return the writable paths, in the sandbox state's order
+		 */
+		private static List<Path> writable(JsonMapper json, List<String> command)
+		{
+			JsonNode profile = json.readTree(command.get(command.indexOf("--sandbox-state-json") + 1)).
+				path("permissionProfile");
+			List<Path> paths = new ArrayList<>();
+			for (JsonNode entry : profile.path("file_system").path("entries"))
+			{
+				if ("write".equals(entry.path("access").asString("")))
+					paths.add(Path.of(entry.path("path").path("path").asString()));
+			}
+			return paths;
 		}
 
 		/**

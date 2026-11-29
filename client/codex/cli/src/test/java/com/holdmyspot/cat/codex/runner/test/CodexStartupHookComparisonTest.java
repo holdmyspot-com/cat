@@ -125,6 +125,7 @@ public final class CodexStartupHookComparisonTest
 	@Test
 	public void installsUnderCodexSandbox() throws IOException
 	{
+		// Requirement: R-I53
 		try (Fixture fixture = new Fixture(false))
 		{
 			Path codex = fixture.bin.resolve("codex");
