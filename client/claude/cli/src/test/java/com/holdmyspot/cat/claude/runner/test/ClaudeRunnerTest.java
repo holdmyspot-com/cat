@@ -60,6 +60,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -2314,6 +2315,80 @@ public final class ClaudeRunnerTest
 				// The artifact does not exist, so the launch stops after the check that this test shows is skipped
 			}
 		}
+	}
+
+	/**
+	 * Verifies that the program that probes whether a sandbox starts runs once for each launch, when the launch
+	 * starts, and that a launch that passes the pre-launch checks goes on to its next step: three launches have run the
+	 * probe three times, once each.
+	 * <p>
+	 * The probe is the {@code bwrap} on the Claude process's {@code PATH}, which the test owns and which records each
+	 * run, so the test runs on Linux, where Claude Code's sandbox is bubblewrap. A test cannot start a session past the
+	 * check of the CAT artifact, which follows the pre-launch checks, so each launch ends there with an
+	 * {@link IOException} instead of a refusal.
+	 *
+	 * @throws IOException   if a fixture cannot be created
+	 * @throws SkipException if the platform is not Linux
+	 */
+	@Test
+	public void runsProbeOncePerLaunch() throws IOException
+	{
+		// Requirement: R-I16
+		if (!Platform.current().isLinux())
+			throw new SkipException("Only Linux's sandbox is started by a program that the test can count");
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-sandbox-once-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path programs = Files.createDirectory(root.resolve("programs"));
+			Path runs = root.resolve("bwrap-runs");
+			program(programs.resolve("bwrap"), "echo run >> '" + runs + "'\nexit 0\n");
+			program(programs.resolve("socat"), "exit 0\n");
+			Path home = SourceHomes.create(root, "source");
+			ClaudeAuthentication authentication = SourceHomes.keyHelper(home);
+			Map<String, String> environment = Map.of("PATH", programs.toString(),
+				Platform.current().homeVariable(), home.toString());
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			for (int launch = 1; launch <= 3; ++launch)
+			{
+				try
+				{
+					new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), project, null, List.of(),
+						manager, "claude", environment, "sonnet", "low", null, false, List.of(), List.of(), "", false, 0,
+						null, _ ->
+						{
+						}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, authentication);
+					throw new AssertionError("The launch started");
+				}
+				catch (SessionRefusedException e)
+				{
+					throw new AssertionError("The launch was refused: " + e.getMessage(), e);
+				}
+				catch (IOException _)
+				{
+					// The artifact is not a CAT plugin's, so the launch stops after the pre-launch checks passed
+				}
+				requireThat(Files.readAllLines(runs).size(), "runs").isEqualTo(launch);
+			}
+		}
+	}
+
+	/**
+	 * Writes an executable shell program.
+	 *
+	 * @param file the program's file
+	 * @param body the program's commands
+	 * @return the file
+	 * @throws IOException if the file cannot be written
+	 */
+	private static Path program(Path file, String body) throws IOException
+	{
+		Files.writeString(file, "#!/bin/sh\n" + body);
+		Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+		return file;
 	}
 
 	/**
