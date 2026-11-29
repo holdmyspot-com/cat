@@ -52,6 +52,44 @@ public final class PromptOptimizerSkillTest
 	}
 
 	/**
+	 * Verifies that the skill tells an agent that is to start a new campaign without the user's selection of
+	 * evaluation harnesses to ask which harnesses the prompt should support, to offer the three choices, to end the
+	 * turn while the question is pending, and to set up the request server and run {@code start} only after the
+	 * user's choice, and to use an existing campaign's recorded selection instead of asking again.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void asksForOmittedHarnessSelection() throws IOException
+	{
+		// Requirement: R-L6
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		String body;
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			// The skill's source wraps lines, so phrases are matched across line breaks
+			body = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+		int start = body.indexOf("## Evaluation harnesses");
+		requireThat(start, "sectionStart").isGreaterThanOrEqualTo(0);
+		int end = body.indexOf("## Supported environments", start);
+		requireThat(end, "sectionEnd").isGreaterThan(start);
+		String section = body.substring(start, end);
+		requireThat(section, "section").
+			contains("For a new campaign, use the evaluation harnesses the user explicitly selected.").
+			contains("For an existing campaign, use its recorded selection.").
+			contains("If a new campaign still needs a selection, ask which harnesses the prompt should support.").
+			contains("Codex only, Claude Code only, and both").
+			contains("If the question is pending, end the turn.").
+			contains("Proceed to request-server setup and `start` only after receiving the user's choice.");
+		int question = body.indexOf("ask which harnesses the prompt should support");
+		int server = body.indexOf("start the server once by its absolute path");
+		requireThat(server, "serverSetup").isGreaterThan(question);
+	}
+
+	/**
 	 * Verifies that the skill's shared instructions and each harness's {@code SKILL.md} tell an agent to run the
 	 * launcher's commands by their current names and never by a former name, which the launcher refuses.
 	 *

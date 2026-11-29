@@ -534,7 +534,7 @@ public final class OptimizerCoreTest
 	@Test
 	public void refusesOtherSessionBeforeAnyChange() throws Exception
 	{
-		// Requirement: R-L1
+		// Requirement: R-L1, R-L6
 		for (Harness harness : Harness.values())
 		{
 			try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -3324,6 +3324,7 @@ public final class OptimizerCoreTest
 	@Test
 	public void probesPeerBeforeCreatingCampaign() throws Exception
 	{
+		// Requirement: R-L6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path target = Path.of("CLAUDE.md");
