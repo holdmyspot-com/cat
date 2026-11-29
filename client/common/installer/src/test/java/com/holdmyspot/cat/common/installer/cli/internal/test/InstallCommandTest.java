@@ -746,6 +746,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementWarnsOfOtherHarnessSandbox() throws IOException, TrustException
 	{
+		// Requirement: R-I28
 		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -761,6 +762,35 @@ public final class InstallCommandTest
 			Install.Outcome outcome = fixture.install();
 
 			requireThat(String.join(" ", outcome.entries().notices()), "notices").contains(setting);
+		}
+	}
+
+	/**
+	 * A harness whose home the installer cannot find is not asked for its sandbox: its grant gives no warning, and its
+	 * settings are not read.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void replacementSkipsHarnessNotFound() throws IOException, TrustException
+	{
+		// Requirement: R-I28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-absent-")));
+			fixture.recordProgram();
+			Path replacement = fixture.replacementProgram();
+			fixture.goneProgram("missing");
+			String setting = "writable_roots in " + fixture.user.resolve("config.toml");
+			RecordingIntegration absent = new RecordingIntegration("harness-b").allowingWrites(new SandboxWrites(
+				List.of(new WriteGrant(replacement.getParent(), setting)), List.of()));
+			fixture.others.add(absent);
+
+			Install.Outcome outcome = fixture.install();
+
+			requireThat(absent.askedWorkingDirectories(), "asked").isEmpty();
+			requireThat(String.join(" ", outcome.entries().notices()), "notices").doesNotContain(setting);
 		}
 	}
 
@@ -799,6 +829,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementWarnsOfPossibleGrants() throws IOException, TrustException
 	{
+		// Requirement: R-I28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-possible-")));
@@ -882,6 +913,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementReadsWorkingDirProject() throws IOException, TrustException
 	{
+		// Requirement: R-I28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-project-")));

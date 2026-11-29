@@ -354,6 +354,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksCandidateProjectsPossible() throws IOException
 	{
+		// Requirement: R-I28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -405,6 +406,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void readsManagedSettings() throws IOException
 	{
+		// Requirement: R-I28
 		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

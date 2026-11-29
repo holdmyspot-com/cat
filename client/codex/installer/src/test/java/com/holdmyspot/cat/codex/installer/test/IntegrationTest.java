@@ -1596,6 +1596,7 @@ public final class IntegrationTest
 	@Test
 	public void readsWritableRoots() throws IOException
 	{
+		// Requirement: R-I28
 		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

@@ -1976,6 +1976,7 @@ public final class IntegrationTest
 	@Test
 	public void readsUserSandboxWrites() throws IOException
 	{
+		// Requirement: R-I28
 		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2078,6 +2079,7 @@ public final class IntegrationTest
 	@Test
 	public void readsManagedAndProjectSettings() throws IOException
 	{
+		// Requirement: R-I28
 		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2116,6 +2118,7 @@ public final class IntegrationTest
 	@Test
 	public void readsProjectSettingsToRepositoryRoot() throws IOException
 	{
+		// Requirement: R-I28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(testDirectory()).toRealPath();
