@@ -38,6 +38,18 @@ When deciding whether verification must repeat an operation instead of reusing a
 command without `-q` to collect the missing diagnostics. Then apply all fixes across all files without intermediate
 recompilation. Run the build again only once all fixes have been applied.
 
+### Fragile hosted builds
+
+A hosted build is fragile when it runs a test that is new or changed for a platform the local build cannot run, or a
+test that failed or flaked on that platform before. Run a fragile build with debug diagnostics from its first attempt,
+so that one failure names its cause and no second run is needed only to learn it:
+
+- Start it, or rerun a failed one, with GitHub's debug logging: `gh run rerun <run-id> --failed --debug`, or set the
+	repository variables `ACTIONS_STEP_DEBUG` and `ACTIONS_RUNNER_DEBUG` to `true` for a workflow started by a push.
+- Make every assertion of the test name the input that broke it (the failing name, path or case), not only the value
+	that was expected.
+- Keep complete stack traces in its reports (`-Dsurefire.trimStackTrace=false`), and keep its reports as an artifact.
+
 ### Verifying independent builds
 
 When a workflow verifies two or more immutable snapshots, give each build isolated working, log, and temporary state
