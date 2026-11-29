@@ -32,7 +32,8 @@ public interface HarnessProcessLiveness
 	 * @param start the process's start
 	 *
 	 * @return {@code true} if a termination request was accepted, or {@code false} if the process is absent, ended, or
-	 *   replaced; a successful request does not establish that the process exited
+	 *   replaced; a successful request does not establish that the process exited, though the request waits a short
+	 *   while for it to
 	 * @throws IOException if the process is present but its start cannot be established, or termination cannot be
 	 *   requested
 	 */

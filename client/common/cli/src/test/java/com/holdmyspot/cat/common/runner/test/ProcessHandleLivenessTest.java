@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
@@ -69,6 +70,27 @@ public final class ProcessHandleLivenessTest
 		requireThat(failure.getMessage(), "failureMessage").contains(RECORDED_START);
 		requireThat(handleLookups.get(), "handleLookups").isEqualTo(0);
 		requireThat(process.terminationRequests().get(), "terminationRequests").isEqualTo(0);
+	}
+
+	/**
+	 * Verifies that a process whose termination was requested, and that the operating system still lists while it
+	 * exits without a start, is reported as ended once it has exited, instead of failing as a live process without a
+	 * start. macOS lists such a process in the window between its exit and its being reaped.
+	 *
+	 * @throws IOException if the test process metadata cannot be read
+	 */
+	@Test
+	public void exitingTerminatedProcessIsEnded() throws IOException
+	{
+		ExitingProcess process = new ExitingProcess(ProcessHandle.current().pid() + 100_000,
+			new AtomicReference<>(ExitingProcess.State.RUNNING));
+		HarnessProcesses processes = process::description;
+		HarnessProcessLiveness liveness = ProcessHandleLivenessSecrets.getProcessHandleLivenessAccess().
+			create(processes, pid -> Optional.of(process));
+
+		requireThat(liveness.isAlive(process.pid(), RECORDED_START), "aliveBeforeTermination").isTrue();
+		requireThat(liveness.terminate(process.pid(), RECORDED_START), "terminationAccepted").isTrue();
+		requireThat(liveness.isAlive(process.pid(), RECORDED_START), "aliveAfterTermination").isFalse();
 	}
 
 	/**
@@ -198,6 +220,107 @@ public final class ProcessHandleLivenessTest
 		public int compareTo(ProcessHandle other)
 		{
 			return Long.compare(pid, other.pid());
+		}
+	}
+
+	/**
+	 * A process that is listed with its start while it runs, is listed without one from the moment its termination is
+	 * requested until it has exited, as macOS lists a process that is exiting, and is not listed once it has exited.
+	 * It exits only when its exit is awaited.
+	 *
+	 * @param pid   the process identifier
+	 * @param state what the operating system reports about the process
+	 */
+	private record ExitingProcess(long pid, AtomicReference<State> state) implements ProcessHandle
+	{
+		/**
+		 * Describes the process as the operating system lists it.
+		 *
+		 * @param processId the process identifier
+		 * @return the process, or empty if it has exited
+		 */
+		private Optional<ProcessDescription> description(long processId)
+		{
+			State current = state.get();
+			if (current == State.EXITED)
+				return Optional.empty();
+			Optional<String> start = Optional.empty();
+			if (current == State.RUNNING)
+				start = Optional.of(RECORDED_START);
+			return Optional.of(new ProcessDescription(processId, start, Optional.empty(), Optional.empty(),
+				Optional.empty()));
+		}
+
+		@Override
+		public Optional<ProcessHandle> parent()
+		{
+			return Optional.empty();
+		}
+
+		@Override
+		public Stream<ProcessHandle> children()
+		{
+			return Stream.empty();
+		}
+
+		@Override
+		public Stream<ProcessHandle> descendants()
+		{
+			return Stream.empty();
+		}
+
+		@Override
+		public Info info()
+		{
+			return ProcessHandle.current().info();
+		}
+
+		@Override
+		public CompletableFuture<ProcessHandle> onExit()
+		{
+			state.set(State.EXITED);
+			return CompletableFuture.completedFuture(this);
+		}
+
+		@Override
+		public boolean supportsNormalTermination()
+		{
+			return true;
+		}
+
+		@Override
+		public boolean destroy()
+		{
+			state.compareAndSet(State.RUNNING, State.EXITING);
+			return true;
+		}
+
+		@Override
+		public boolean destroyForcibly()
+		{
+			return destroy();
+		}
+
+		@Override
+		public boolean isAlive()
+		{
+			return state.get() != State.EXITED;
+		}
+
+		@Override
+		public int compareTo(ProcessHandle other)
+		{
+			return Long.compare(pid, other.pid());
+		}
+
+		/**
+		 * What the operating system reports about the process.
+		 */
+		private enum State
+		{
+			RUNNING,
+			EXITING,
+			EXITED
 		}
 	}
 }

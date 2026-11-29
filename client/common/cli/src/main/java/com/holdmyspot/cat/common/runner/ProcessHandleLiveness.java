@@ -8,6 +8,9 @@ import com.holdmyspot.cat.common.secrets.ProcessHandleLivenessSecrets;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.LongFunction;
 
 /**
@@ -21,6 +24,12 @@ public final class ProcessHandleLiveness implements HarnessProcessLiveness
 		ProcessHandleLivenessSecrets.setProcessHandleLivenessAccess(ProcessHandleLiveness::new);
 	}
 
+	/**
+	 * How long, in milliseconds, a termination request waits for the process to exit. A process that is exiting may
+	 * be listed by the operating system without a start, which identifies no process, so the request does not return
+	 * until the process has left the list, or until the process has outlived the wait.
+	 */
+	private static final long EXIT_WAIT_MILLIS = 1_000;
 	/**
 	 * Reports the start of a running process.
 	 */
@@ -69,13 +78,39 @@ public final class ProcessHandleLiveness implements HarnessProcessLiveness
 		Optional<ProcessHandle> process = matchingProcess(pid, start);
 		if (process.isEmpty())
 			return false;
+		boolean requested;
 		try
 		{
-			return process.get().destroy();
+			requested = process.get().destroy();
 		}
 		catch (SecurityException e)
 		{
 			throw observationFailure(pid, start, "termination was denied", e);
+		}
+		if (requested)
+			awaitExit(process.get());
+		return requested;
+	}
+
+	/**
+	 * Waits, for a limited time, for a process whose termination was requested to exit. A process that is exiting can
+	 * be listed by the operating system without a start, and so cannot be told from a process of another identity.
+	 *
+	 * @param process the process
+	 */
+	private static void awaitExit(ProcessHandle process)
+	{
+		try
+		{
+			process.onExit().get(EXIT_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+		catch (ExecutionException | TimeoutException _)
+		{
+			// A process that outlives the wait is checked by the caller's next check of its identity
 		}
 	}
 
