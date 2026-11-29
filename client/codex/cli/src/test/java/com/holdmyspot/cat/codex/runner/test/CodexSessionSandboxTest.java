@@ -210,7 +210,7 @@ public final class CodexSessionSandboxTest
 	public void deniesNoReadsUnelevated(Map<String, String> selection, String machine, String managed,
 		String requirements) throws IOException
 	{
-		// Requirement: R-I49
+		// Requirement: R-I49, R-I50
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));

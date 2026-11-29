@@ -232,6 +232,62 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a nested session of either harness has, as soon as it is created, the folders {@code project},
+	 * {@code home}, {@code artifacts} and {@code control}, each made before the first file that its harness or its
+	 * manager writes, with its manifest in {@code control} and the lock the only file beside the folders.
+	 *
+	 * @param harness the harness of the nested session
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "harnessIds")
+	public void createsFoldersBeforeAnyFile(String harness) throws IOException
+	{
+		// Requirement: R-I50
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+
+			Path directory = manager.create(harness).directory();
+
+			List<String> folders = new ArrayList<>();
+			List<String> files = new ArrayList<>();
+			try (Stream<Path> entries = Files.list(directory))
+			{
+				for (Path entry : entries.toList())
+				{
+					if (Files.isDirectory(entry))
+						folders.add(entry.getFileName().toString());
+					else
+						files.add(entry.getFileName().toString());
+				}
+			}
+			requireThat(folders.stream().sorted().toList(), "folders").withContext(harness, "harness").
+				isEqualTo(List.of("artifacts", "control", "home", "project"));
+			requireThat(files, "files").withContext(harness, "harness").isEqualTo(List.of(".lock"));
+			requireThat(directory.resolve("control/session.json"), "manifest").withContext(harness, "harness").
+				isRegularFile();
+		}
+	}
+
+	/**
+	 * Returns the identifiers of the harnesses that run nested sessions.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider(name = "harnessIds")
+	public Object[][] harnessIds()
+	{
+		return new Object[][]
+			{
+				{"claude"},
+				{"codex"}
+			};
+	}
+
+	/**
 	 * Verifies that a manager with a fixed slot ID creates each nested session at the same path, once the directory of
 	 * the nested session before it is gone, so that the paths of the nested session's home and project repeat.
 	 *

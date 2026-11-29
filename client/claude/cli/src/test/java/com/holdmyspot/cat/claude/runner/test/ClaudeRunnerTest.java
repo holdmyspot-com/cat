@@ -791,6 +791,39 @@ public final class ClaudeRunnerTest
 	}
 
 	/**
+	 * Verifies that a session whose nested session has a fixed slot is denied the entries of the slot's folder beside
+	 * the folders that it uses, its {@code control} folder and its artifacts included, and not the folders that lead to
+	 * its own, as for any other nested session, so that the layout of the nested session changes nothing for Claude
+	 * Code's denial.
+	 *
+	 * @throws IOException if the nested session cannot be created
+	 */
+	@Test
+	public void deniesBesideChainInFixedSlot() throws IOException
+	{
+		// Requirement: R-I50
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("slot-1");
+			NestedSession nestedSession = manager.create("claude");
+			Path directory = nestedSession.directory();
+			Files.createDirectories(directory.resolve("claude"));
+
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), List.of(),
+				Map.of());
+
+			requireThat(deniedReads, "deniedReads").contains(directory.resolve("control")).
+				contains(directory.resolve("artifacts")).contains(directory.resolve(".lock"));
+			for (Path allowed : List.of(root, directory, directory.resolve("project"), directory.resolve("home"),
+				directory.resolve("claude")))
+				requireThat(deniedReads.contains(allowed), "denies(" + allowed + ")").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a session is denied reading the runner's records of its own nested session, namely the nested
 	 * session's artifacts, manifest, lock and initial project, its own settings, and the other nested sessions and
 	 * workspaces under the results folder, besides the paths that the caller denies, and any login file in its home. The
@@ -802,6 +835,7 @@ public final class ClaudeRunnerTest
 	@Test
 	public void deniesReadingRecordsAndOtherSessions() throws IOException
 	{
+		// Requirement: R-I50
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

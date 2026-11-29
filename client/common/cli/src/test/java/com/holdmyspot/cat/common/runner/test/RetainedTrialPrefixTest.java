@@ -43,6 +43,7 @@ public final class RetainedTrialPrefixTest
 	@Test
 	public void exportsOnlyTheCompletedPrefix() throws IOException
 	{
+		// Requirement: R-I50
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("retained-trial-prefix"));

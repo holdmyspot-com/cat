@@ -365,6 +365,7 @@ public final class SessionSlotsTest
 	@Test(timeOut = 30_000)
 	public void keepsManifestUntilFolderIsEmpty() throws IOException, InterruptedException
 	{
+		// Requirement: R-I50
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1,
