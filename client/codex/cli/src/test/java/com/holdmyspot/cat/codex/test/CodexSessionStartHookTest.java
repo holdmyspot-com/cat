@@ -1054,6 +1054,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void warnsOfWritablePathFolderOnWindows() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1086,6 +1087,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void reportsUnknownProgramDataOnWindows() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));

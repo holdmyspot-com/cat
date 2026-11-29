@@ -55,6 +55,7 @@ public final class CodexSystemFolderTest
 	@Test(dataProvider = "rootedPlatforms")
 	public void usesEtcCodexOnLinuxAndMacos(Platform platform) throws IOException
 	{
+		// Requirement: R-I31
 		CodexSystemFolder folder = CodexSystemFolder.of(platform, () ->
 		{
 			throw new AssertionError("Only Windows has a known folder");
@@ -80,6 +81,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void usesProgramDataOnWindows() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
@@ -103,6 +105,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void fallsBackWhenWindowsNamesNoFolder()
 	{
+		// Requirement: R-I31
 		CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_ARM64, () ->
 		{
 			throw new IOException("SHGetKnownFolderPath failed with HRESULT 0x80070005");
@@ -123,6 +126,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void hasNoManagedConfigOnWindows() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
@@ -145,6 +149,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void relocatesRequirementsByRegistryOnWindows() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
@@ -172,6 +177,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void keepsRequirementsWithoutRegistryValue() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
@@ -192,6 +198,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void refusesRelativeRegistryValue() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
@@ -212,6 +219,7 @@ public final class CodexSystemFolderTest
 	@Test
 	public void refusesUnreadableRegistry() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));

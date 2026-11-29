@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.codex.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
@@ -13,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -115,6 +117,58 @@ public final class CodexSessionSandboxTest
 			Path configuration = layers(root, session, machine, requirements);
 
 			CodexSessionSandbox.requireSelectedImplementation(configuration, CodexSystemFolder.at(root.resolve("system")));
+		}
+	}
+
+	/**
+	 * Verifies that on Windows the check of a child session's sandbox implementation refuses the session, and names the
+	 * cause, when the registry cannot tell which requirements file Codex reads, rather than assuming that there are no
+	 * requirements.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesWhenRegistryCannotBeRead() throws IOException
+	{
+		// Requirement: R-I31
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-registry-"));
+			Path configuration = layers(root, "[windows]\nsandbox = \"mxc\"\n", "", "");
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> root, (key, name) ->
+			{
+				throw new IOException("RegGetValueW failed with error 5");
+			});
+
+			IOException refusal = expectThrows(IOException.class,
+				() -> CodexSessionSandbox.requireSelectedImplementation(configuration, system));
+
+			requireThat(refusal.getMessage(), "message").contains("error 5").contains("RequirementsPath");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows the check of a child session's sandbox implementation refuses the session when the
+	 * registry names a relative requirements path, which Codex refuses, rather than guessing where the file is.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesRelativeRequirementsPath() throws IOException
+	{
+		// Requirement: R-I31
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-relative-"));
+			Path configuration = layers(root, "[windows]\nsandbox = \"mxc\"\n", "", "");
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> root,
+				(key, name) -> Optional.of("policy\\requirements.toml"));
+
+			IOException refusal = expectThrows(IOException.class,
+				() -> CodexSessionSandbox.requireSelectedImplementation(configuration, system));
+
+			requireThat(refusal.getMessage(), "message").contains("policy\\requirements.toml").
+				contains("RequirementsPath");
 		}
 	}
 

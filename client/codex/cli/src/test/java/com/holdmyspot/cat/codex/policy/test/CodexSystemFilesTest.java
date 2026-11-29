@@ -28,6 +28,7 @@ public final class CodexSystemFilesTest
 	@Test
 	public void describesThisMachine()
 	{
+		// Requirement: R-I31
 		CodexSystemFiles files = CodexSystemFiles.ofThisMachine("someone");
 
 		requireThat(files.system().folder(), "folder").isAbsolute();

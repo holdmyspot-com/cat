@@ -40,6 +40,7 @@ public final class WindowsRegistryTest
 	@Test
 	public void readsTextValue() throws IOException
 	{
+		// Requirement: R-I31
 		requireWindows();
 
 		Optional<String> value = WindowsRegistry.machineText(VERSION_KEY, "SystemRoot");
@@ -59,6 +60,7 @@ public final class WindowsRegistryTest
 	@Test
 	public void readsExpandableValueUnexpanded() throws IOException
 	{
+		// Requirement: R-I31
 		requireWindows();
 
 		Optional<String> value = WindowsRegistry.machineText(PROFILE_LIST_KEY, "ProfilesDirectory");
@@ -76,6 +78,7 @@ public final class WindowsRegistryTest
 	@Test
 	public void givesNothingForAbsentValueOrKey() throws IOException
 	{
+		// Requirement: R-I31
 		requireWindows();
 
 		requireThat(WindowsRegistry.machineText(VERSION_KEY, "CatNoSuchValue"), "absentValue").
@@ -93,6 +96,7 @@ public final class WindowsRegistryTest
 	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*CurrentMajorVersionNumber.*")
 	public void refusesValueThatIsNotText() throws IOException
 	{
+		// Requirement: R-I31
 		requireWindows();
 
 		WindowsRegistry.machineText(VERSION_KEY, "CurrentMajorVersionNumber");

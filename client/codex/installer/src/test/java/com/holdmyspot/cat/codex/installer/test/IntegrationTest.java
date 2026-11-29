@@ -1667,6 +1667,7 @@ public final class IntegrationTest
 	@Test
 	public void readsWindowsMachineFolder() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(Files.createTempDirectory(testRoot(), "integration-")).toRealPath();

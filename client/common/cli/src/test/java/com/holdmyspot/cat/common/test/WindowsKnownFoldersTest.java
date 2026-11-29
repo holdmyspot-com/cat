@@ -31,6 +31,7 @@ public final class WindowsKnownFoldersTest
 	@Test
 	public void namesTheProgramDataFolder() throws IOException
 	{
+		// Requirement: R-I31
 		if (!Platform.current().isWindows())
 			throw new SkipException("Only Windows can name its program data folder");
 

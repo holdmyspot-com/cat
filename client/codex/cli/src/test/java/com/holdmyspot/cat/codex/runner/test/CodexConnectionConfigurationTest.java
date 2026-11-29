@@ -1599,6 +1599,7 @@ public final class CodexConnectionConfigurationTest
 	@Test
 	public void readsWindowsSystemLayer() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-codex-windows-layer-"));
@@ -1625,6 +1626,7 @@ public final class CodexConnectionConfigurationTest
 	@Test
 	public void ignoresWindowsManagedLayer() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-codex-windows-managed-"));
@@ -1648,6 +1650,7 @@ public final class CodexConnectionConfigurationTest
 	@Test
 	public void refusesWhenProgramDataIsUnknown() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-unknown-"));

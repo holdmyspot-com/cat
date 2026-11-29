@@ -812,6 +812,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void readsWindowsMachineConfiguration() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -832,6 +833,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void ignoresWindowsManagedConfig() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -852,6 +854,7 @@ public final class CodexPolicyReaderTest
 	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp = ".*allowed_sandbox_modes.*")
 	public void readsRequirementsWhereRegistryNamesThem() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -870,6 +873,7 @@ public final class CodexPolicyReaderTest
 	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp = ".*error 5.*")
 	public void refusesWhenRegistryCannotBeRead() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -889,6 +893,7 @@ public final class CodexPolicyReaderTest
 	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp = ".*policy.requirements\\.toml.*")
 	public void refusesRelativeRequirementsPath() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -906,6 +911,7 @@ public final class CodexPolicyReaderTest
 	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp = ".*0x80070005.*")
 	public void refusesWhenProgramDataIsUnknown() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));

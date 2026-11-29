@@ -519,6 +519,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void readsWindowsConfigNotManagedFile() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -550,6 +551,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void listsWhyWindowsFolderIsAFallback() throws IOException
 	{
+		// Requirement: R-I31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
