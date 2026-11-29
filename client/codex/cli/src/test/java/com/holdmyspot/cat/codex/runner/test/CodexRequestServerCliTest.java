@@ -33,7 +33,7 @@ public final class CodexRequestServerCliTest
 	@Test
 	public void runsOnEveryPlatform() throws IOException
 	{
-		// Requirement: R-I44
+		// Requirement: R-I37, R-I44
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
 		{

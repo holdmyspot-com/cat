@@ -473,7 +473,7 @@ public final class ChildBoundTest
 	@Test
 	public void givesSandboxedParentsChildParentsSandbox() throws IOException
 	{
-		// Requirement: R-I42, R-I45
+		// Requirement: R-I39, R-I42, R-I45
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();

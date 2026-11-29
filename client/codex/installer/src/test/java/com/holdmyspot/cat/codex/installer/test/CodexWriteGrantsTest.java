@@ -552,7 +552,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void readsGrantsOnEveryWindowsSandbox() throws IOException
 	{
-		// Requirement: R-I45
+		// Requirement: R-I39, R-I45
 		for (String implementation : List.of("elevated", "unelevated", "mxc"))
 		{
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -573,6 +573,47 @@ public final class CodexWriteGrantsTest
 				requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").
 					withContext(implementation, "implementation").isFalse();
 				requireThat(writes.problems(), "problems").withContext(implementation, "implementation").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * A Codex session on Windows whose implementation CAT cannot tell, because a layer sets {@code [windows]
+	 * allow_mxc} or {@code features.prefer_mxc}, or the requirements set {@code allow_mxc} or list the implementations
+	 * that Codex may choose among, has the grants of its workspace-write mode reported as on Linux, with no problem
+	 * listed.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void readsGrantsWhenImplementationIsUnknown() throws IOException
+	{
+		// Requirement: R-I38
+		List<String[]> configurations = List.of(
+			new String[]{"[windows]\nsandbox = \"mxc\"\nallow_mxc = true\n", ""},
+			new String[]{"[windows]\nsandbox = \"mxc\"\n[features]\nprefer_mxc = true\n", ""},
+			new String[]{"[windows]\nsandbox = \"elevated\"\n", "[windows]\nallow_mxc = true\n"},
+			new String[]{"[windows]\nsandbox = \"mxc\"\n",
+				"[windows]\nallowed_sandbox_implementations = [\"elevated\", \"unelevated\"]\n"});
+		for (String[] configuration : configurations)
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = new Fixture(cleanup);
+				Path programData = fixture.root.resolve("ProgramData");
+				CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+					(key, name) -> Optional.empty());
+				Path tools = fixture.root.resolve("tools");
+				Files.createDirectories(windows.folder());
+				fixture.write(windows.requirements(), configuration[1]);
+				fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+					"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools) + "]\n" + configuration[0]);
+
+				SandboxWrites writes = CodexWriteGrants.read(fixture.session(windows));
+
+				requireThat(fixture.grantAt(writes, tools).possible(), "possible").
+					withContext(configuration[0], "configuration").isFalse();
+				requireThat(writes.problems(), "problems").withContext(configuration[0], "configuration").isEmpty();
 			}
 		}
 	}

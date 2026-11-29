@@ -1197,7 +1197,7 @@ public final class CodexSessionStartHookTest
 	@Test(dataProvider = "recommendingMxc")
 	public void recommendsMxcOnWindows(String configuration, String requirements) throws IOException
 	{
-		// Requirement: R-I47
+		// Requirement: R-I38, R-I47
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1213,7 +1213,7 @@ public final class CodexSessionStartHookTest
 
 			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").
 				contains("[windows] sandbox = \"mxc\"").contains("26100.9278").contains("26200.9278").
-				contains("Windows Server");
+				contains("Windows Server").doesNotContain("could not check");
 			requireThat(context(result), "context").contains("CAT's rules for this session are in");
 		}
 	}
@@ -1227,7 +1227,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void recommendsNothingUnderMxcOrOffWindows() throws IOException
 	{
-		// Requirement: R-I47
+		// Requirement: R-I38, R-I47
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));

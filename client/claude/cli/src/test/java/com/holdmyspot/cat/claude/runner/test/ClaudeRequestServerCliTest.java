@@ -68,7 +68,7 @@ public final class ClaudeRequestServerCliTest
 	@Test
 	public void runsOnEveryPlatform()
 	{
-		// Requirement: R-I44
+		// Requirement: R-I37, R-I44
 		for (Platform platform : Platform.values())
 		{
 			requireThat(ClaudeRequestServerCli.refusal(platform, Map.of("PATH", "/bin")), "refusal").

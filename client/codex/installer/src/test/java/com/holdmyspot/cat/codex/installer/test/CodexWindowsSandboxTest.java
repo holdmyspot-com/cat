@@ -82,7 +82,7 @@ public final class CodexWindowsSandboxTest
 	public void recommendsMxc(String machine, String user, String profile, List<String> overrides,
 		String requirements) throws IOException
 	{
-		// Requirement: R-I47
+		// Requirement: R-I38, R-I47
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup, machine, user, profile, requirements);
@@ -106,7 +106,7 @@ public final class CodexWindowsSandboxTest
 	@Test
 	public void recommendsMxcForUnknownLaunch() throws IOException
 	{
-		// Requirement: R-I47
+		// Requirement: R-I38, R-I47
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup, "", "[windows]\nsandbox = \"mxc\"\n", "", "");
@@ -154,7 +154,7 @@ public final class CodexWindowsSandboxTest
 	public void recommendsNothingUnderMxc(String machine, String user, String profile, List<String> overrides,
 		String requirements) throws IOException
 	{
-		// Requirement: R-I47
+		// Requirement: R-I38, R-I47
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup, machine, user, profile, requirements);
@@ -258,7 +258,7 @@ public final class CodexWindowsSandboxTest
 	public void readsImplementation(String machine, String user, String profile, List<String> overrides,
 		String requirements, String implementation) throws IOException
 	{
-		// Requirement: R-I49
+		// Requirement: R-I38, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup, machine, user, profile, requirements);
@@ -308,7 +308,7 @@ public final class CodexWindowsSandboxTest
 	public void readsNoImplementation(String machine, String user, String profile, List<String> overrides,
 		String requirements) throws IOException
 	{
-		// Requirement: R-I49
+		// Requirement: R-I38, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup, machine, user, profile, requirements);

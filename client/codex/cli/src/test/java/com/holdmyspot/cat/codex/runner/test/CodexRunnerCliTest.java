@@ -796,7 +796,7 @@ public final class CodexRunnerCliTest
 	@Test(dataProvider = "platforms")
 	public void startsSession(Platform platform)
 	{
-		// Requirement: R-I44
+		// Requirement: R-I37, R-I44
 		for (Map<String, String> environment : List.of(Map.<String, String>of(),
 			Map.of(SessionRequestAccess.REQUESTS_VARIABLE, "requests")))
 		{

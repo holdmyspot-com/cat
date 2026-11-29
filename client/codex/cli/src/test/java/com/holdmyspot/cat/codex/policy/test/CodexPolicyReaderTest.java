@@ -269,7 +269,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void everyWindowsImplementationIsSandboxed() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I45
+		// Requirement: R-I39, R-I45
 		for (String implementation : List.of("elevated", "unelevated", "mxc"))
 		{
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -291,6 +291,43 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a Codex session on Windows whose implementation CAT cannot tell, because its configuration sets
+	 * {@code [windows] allow_mxc} or {@code features.prefer_mxc}, or the requirements list the implementations that
+	 * Codex may choose among, is read as sandboxed with the policy that its configuration gives, and is not refused.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void unknownImplementationRefusesNothing() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I38
+		List<String[]> configurations = List.of(
+			new String[]{"[windows]\nsandbox = \"mxc\"\nallow_mxc = true\n", ""},
+			new String[]{"[windows]\nsandbox = \"mxc\"\n[features]\nprefer_mxc = true\n", ""},
+			new String[]{"[windows]\nsandbox = \"elevated\"\n", "[windows]\nallow_mxc = true\n"},
+			new String[]{"[windows]\nsandbox = \"mxc\"\n",
+				"[windows]\nallowed_sandbox_implementations = [\"elevated\", \"unelevated\"]\n"});
+		for (String[] configuration : configurations)
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+					"codex-policy")));
+				session.onWindows((key, name) -> Optional.empty());
+				session.write("home/.codex/config.toml", LEGACY_WITH_NETWORK + configuration[0]);
+				session.writeSystem("requirements.toml", configuration[1]);
+
+				ParentPolicy policy = session.read("exec", "summarize");
+
+				requireThat(policy.sandboxed(), "sandboxed").withContext(configuration[0], "configuration").isTrue();
+				requireThat(policy.writeRoots(), "writeRoots").withContext(configuration[0], "configuration").
+					contains(session.project());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the Windows sandbox selection of a session is the {@code [windows] sandbox},
 	 * {@code [windows] allow_mxc} and {@code features.prefer_mxc} that win for its launch, from its user configuration,
 	 * the profile that {@code -p} selects and its {@code -c} overrides, and holds no key that none of them sets.
@@ -298,7 +335,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void readsWinningSandboxSelection() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I42
+		// Requirement: R-I39, R-I42
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));

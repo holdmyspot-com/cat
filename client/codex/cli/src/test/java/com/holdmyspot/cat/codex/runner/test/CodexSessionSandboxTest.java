@@ -53,7 +53,11 @@ public final class CodexSessionSandboxTest
 				{"[windows]\nsandbox = \"elevated\"\n", "", "[windows]\nrequire_mxc = true\n"},
 				{"[windows]\nsandbox = \"mxc\"\n", "",
 					"[windows]\nallowed_sandbox_implementations = [\"elevated\", \"unelevated\"]\n"},
-				{"", "", "[windows]\nrequire_mxc = true\n"}
+				{"", "", "[windows]\nrequire_mxc = true\n"},
+				// CAT cannot tell which implementation Codex chooses, and the session is accepted
+				{"[windows]\nsandbox = \"elevated\"\nallow_mxc = true\n", "", ""},
+				{"[windows]\nsandbox = \"elevated\"\n[features]\nprefer_mxc = true\n", "", ""},
+				{"[windows]\nsandbox = \"elevated\"\n", "", "[windows]\nallow_mxc = true\n"}
 			};
 	}
 
@@ -70,7 +74,7 @@ public final class CodexSessionSandboxTest
 	public void acceptsEveryImplementation(String session, String machine, String requirements)
 		throws IOException
 	{
-		// Requirement: R-I45
+		// Requirement: R-I39, R-I45
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));
@@ -110,7 +114,7 @@ public final class CodexSessionSandboxTest
 		expectedExceptionsMessageRegExp = "CAT does not start the session: .*\\[windows\\] sandbox.*")
 	public void refusesNoImplementation(String session, String machine, String requirements) throws IOException
 	{
-		// Requirement: R-I44
+		// Requirement: R-I39, R-I44
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));

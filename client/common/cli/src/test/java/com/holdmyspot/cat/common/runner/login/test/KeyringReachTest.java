@@ -172,7 +172,7 @@ public final class KeyringReachTest
 	@Test
 	public void macosAndWindowsVerdicts() throws IOException
 	{
-		// Requirement: R-I19, R-I45
+		// Requirement: R-I19, R-I39, R-I45
 		requireThat(KeyringReach.unreachable(sandboxed(true, List.of()), MACOS, Map.of()), "macosReaches").isEmpty();
 		requireThat(KeyringReach.unreachable(sandboxed(false, List.of()), MACOS, Map.of()), "macosClosed").
 			isPresent();
