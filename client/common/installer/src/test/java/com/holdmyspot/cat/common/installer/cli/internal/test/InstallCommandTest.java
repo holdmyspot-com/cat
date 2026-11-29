@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WriteGrant;
 import com.holdmyspot.cat.common.installation.PluginVersion;
+import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.cli.internal.Install;
@@ -20,6 +21,7 @@ import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingMigrations;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
 import com.holdmyspot.cat.common.installer.engine.test.Releases;
+import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
@@ -437,6 +439,7 @@ public final class InstallCommandTest
 	@Test
 	public void laterInstallReusesRecordedProgram() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-reuse-")));
@@ -463,6 +466,7 @@ public final class InstallCommandTest
 	@Test
 	public void laterInstallRefusesFailingProgram() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-identity-")));
@@ -514,6 +518,7 @@ public final class InstallCommandTest
 	@Test(dataProvider = "goneRecordedPrograms")
 	public void laterInstallReplacesProgramThatIsGone(String condition) throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-")));
@@ -532,6 +537,112 @@ public final class InstallCommandTest
 			requireThat(String.join(" ", outcome.entries().notices()), "notices").
 				contains(fixture.command.command().getFirst()).contains(replacement.toString());
 			requireThat(fixture.integration.calls(), "calls").contains("register");
+		}
+	}
+
+	/**
+	 * An install over a version that is already installed, whether it installs a different version (an update) or the
+	 * same one again (a repair), runs the harness program that the policy records and keeps it recorded, even when the
+	 * search path now finds another program of the same name first.
+	 *
+	 * @param operation {@code update} to install a version other than the installed one, or {@code repair} to install
+	 *                  the installed version again
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test(dataProvider = "installedVersionOperations")
+	public void updateAndRepairRunRecordedProgram(String operation) throws IOException, TrustException
+	{
+		// Requirement: R-I24
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-update-repair-")));
+			fixture.recordProgram();
+			fixture.replacementProgram();
+			String installed = PluginArchive.VERSION;
+			if (operation.equals("update"))
+				installed = "1.1+b0000000000ab";
+			Files.writeString(RecordingIntegration.registeredVersion(fixture.home), installed + "\n");
+
+			fixture.install();
+
+			requireThat(TrustPolicy.read(fixture.policyFile()).command("harness-a").orElseThrow(), "recorded").
+				isEqualTo(fixture.command);
+			requireThat(Set.copyOf(fixture.started), "started").isEqualTo(Set.of(fixture.command));
+		}
+	}
+
+	/**
+	 * Returns the operations that install a version over an installed one.
+	 *
+	 * @return each operation's name
+	 */
+	@DataProvider
+	public static Object[][] installedVersionOperations()
+	{
+		return new Object[][]{{"update"}, {"repair"}};
+	}
+
+	/**
+	 * A later install that takes a replacement from the search path confirms that program by asking it for its
+	 * {@code --version}, and records the program's environment: the harness's own variables and the search path that
+	 * the installer ran with.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void replacementIsVersionCheckedAndRecorded() throws IOException, TrustException
+	{
+		// Requirement: R-I24
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-version-")));
+			fixture.recordProgram();
+			Path replacement = fixture.replacementProgram();
+			fixture.goneProgram("missing");
+
+			fixture.install();
+
+			requireThat(fixture.versionAsked.getFirst(), "firstVersionAsked").isEqualTo(replacement.toString());
+			Map<String, String> recorded = TrustPolicy.read(fixture.policyFile()).command("harness-a").orElseThrow().
+				environment();
+			requireThat(recorded.get("HARNESS_A_HOME"), "HARNESS_A_HOME").isEqualTo(fixture.home.toString());
+			requireThat(recorded.get("PATH"), "PATH").contains(replacement.getParent().toString());
+		}
+	}
+
+	/**
+	 * A later install whose recorded program is gone refuses, before anything changes, when the program that it finds
+	 * first on the search path does not identify itself as the harness's program, and it takes no later program of the
+	 * search path in its place.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the fixture's policy is invalid
+	 */
+	@Test
+	public void refusesReplacementFailingIdentity() throws IOException, TrustException
+	{
+		// Requirement: R-I24
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-identity-")));
+			fixture.recordProgram();
+			fixture.replacementProgram();
+			fixture.goneProgram("missing");
+			fixture.integration.fail("requireIdentity");
+			String before = Files.readString(fixture.policyFile());
+			try
+			{
+				fixture.install();
+				throw new AssertionError("Install accepted a replacement that fails its identity check");
+			}
+			catch (IOException | TrustException e)
+			{
+				requireThat(e.getMessage(), "message").contains("requireIdentity");
+			}
+			requireThat(fixture.integration.calls(), "calls").doesNotContain("register");
+			requireThat(Files.readString(fixture.policyFile()), "policy").isEqualTo(before);
 		}
 	}
 
@@ -913,6 +1024,10 @@ public final class InstallCommandTest
 		private final List<HarnessIntegration> others = new ArrayList<>();
 		private final HarnessCommand command;
 		private final List<HarnessCommand> started = new ArrayList<>();
+		/**
+		 * The programs that were asked for their {@code --version}, in the order of the questions.
+		 */
+		private final List<String> versionAsked = new ArrayList<>();
 		private Path requestedHome;
 		/**
 		 * The folder that the fixture's installer runs from.
@@ -1044,7 +1159,12 @@ public final class InstallCommandTest
 				(recorded, recordedHome) ->
 				{
 					started.add(recorded);
-					return RecordingIntegration.cli();
+					return HarnessProgram.cli(arguments ->
+					{
+						if (arguments.equals(List.of("--version")))
+							versionAsked.add(recorded.command().getLast());
+						return new CommandResult(0, "");
+					});
 				}, () -> false, migrations, new EntryCommand(Platform.current(), environment, null),
 				interval -> () ->
 				{

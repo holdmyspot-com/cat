@@ -424,6 +424,7 @@ public final class InvocationTest
 	@Test
 	public void refusesMissingProgramWithoutOther() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Installation installation = new Installation(cleanup.add(testDirectory("invocation-program-")));
@@ -455,6 +456,7 @@ public final class InvocationTest
 	@Test
 	public void refusesHarnessProgramFailingIdentity() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Installation installation = new Installation(cleanup.add(testDirectory("invocation-identity-")));
@@ -486,6 +488,7 @@ public final class InvocationTest
 	@Test
 	public void refusesRecordedProgramThatCannotStart() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Installation installation = new Installation(cleanup.add(testDirectory("invocation-unstarted-")));
@@ -560,6 +563,7 @@ public final class InvocationTest
 	@Test
 	public void archiveInstallReplacesMissingProgram() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Installation installation = new Installation(cleanup.add(testDirectory("invocation-archive-missing-")));
@@ -599,6 +603,7 @@ public final class InvocationTest
 	@Test
 	public void archiveInstallKeepsExistingProgram() throws IOException, TrustException
 	{
+		// Requirement: R-I24
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Installation installation = new Installation(cleanup.add(testDirectory("invocation-archive-kept-")));

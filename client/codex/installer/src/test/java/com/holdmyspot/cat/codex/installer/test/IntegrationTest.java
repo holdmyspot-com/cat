@@ -72,6 +72,7 @@ public final class IntegrationTest
 	@Test
 	public void namesCodexProgram()
 	{
+		// Requirement: R-I24
 		requireThat(provider().programName(), "programName").isEqualTo("codex");
 	}
 
@@ -137,6 +138,7 @@ public final class IntegrationTest
 	@Test
 	public void environmentRecordsCodexHome() throws IOException
 	{
+		// Requirement: R-I24
 		Path userHome = absoluteTestPath("user");
 		Path home = absoluteTestPath("codex-home");
 
@@ -172,6 +174,7 @@ public final class IntegrationTest
 	@Test
 	public void identityAcceptsWorkingCodex() throws IOException
 	{
+		// Requirement: R-I24
 		provider().requireIdentity(new CommandResult(0, "codex-cli 0.130.0\n"));
 	}
 
@@ -184,6 +187,7 @@ public final class IntegrationTest
 		expectedExceptionsMessageRegExp = "(?s).*failed with status 3; reinstall Codex.*")
 	public void identityRefusesFailingCodex() throws IOException
 	{
+		// Requirement: R-I24
 		provider().requireIdentity(new CommandResult(3, "broken\n"));
 	}
 

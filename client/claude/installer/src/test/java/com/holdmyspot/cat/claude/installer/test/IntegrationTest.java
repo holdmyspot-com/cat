@@ -113,6 +113,7 @@ public final class IntegrationTest
 	@Test
 	public void namesClaudeProgram()
 	{
+		// Requirement: R-I24
 		requireThat(new Integration(Platform.LINUX_X64).programName(), "programName").isEqualTo("claude");
 	}
 
@@ -154,6 +155,7 @@ public final class IntegrationTest
 	@Test
 	public void environmentRecordsConfigDirectory() throws IOException
 	{
+		// Requirement: R-I24
 		Path userHome = absoluteTestPath("user");
 		Path home = absoluteTestPath("configurations/claude");
 
@@ -184,6 +186,7 @@ public final class IntegrationTest
 	@Test
 	public void identityAcceptsClaudeCode() throws IOException
 	{
+		// Requirement: R-I24
 		new Integration(Platform.LINUX_X64).requireIdentity(new CommandResult(0, "2.1.318 (Claude Code)\n"));
 	}
 
@@ -199,6 +202,7 @@ public final class IntegrationTest
 		expectedExceptionsMessageRegExp = "(?s)claude --version did not identify Claude Code.*Install Claude Code.*")
 	public void identityRefusesOtherProgram(String output, int exitStatus) throws IOException
 	{
+		// Requirement: R-I24
 		new Integration(Platform.LINUX_X64).requireIdentity(new CommandResult(exitStatus, output));
 	}
 
