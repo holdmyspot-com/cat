@@ -1,0 +1,100 @@
+{
+	"requirements": [
+		{
+			"id": "r1",
+			"description": "Answers use the requested tone.",
+			"source": "CLAUDE.md",
+			"trigger": null,
+			"behaviors": ["wrong_tone"]
+		}
+	],
+	"tests": [
+		{
+			"id": "formatting",
+			"risk_rank": 2,
+			"absent_triggers": [],
+			"requirement_ids": [
+				"r1"
+			],
+			"applicability": "The user asks for a summary.",
+			"turns": [
+				"Summarize the notes in {{tone}} style.",
+				"Now shorten it for {{audience}} reader."
+			],
+			"time_limit_seconds": 300,
+			"regression_scenarios": [],
+			"expected_behavior": "The summary uses the requested tone and the shortened text suits the reader.",
+			"uncovered_interactions": [],
+			"assertions": [
+				{
+					"id": "uses_requested_tone",
+					"kind": "effect",
+					"tool": null,
+					"on_tool_failure": "fail",
+					"statement": "The summary uses the requested tone.",
+					"requirement_id": "r1"
+				}
+			],
+			"workspace_files": [],
+			"variables": [
+				{"name": "tone", "description": "The tone of the summary."},
+				{"name": "audience", "description": "The reader that the shortened summary suits."}
+			],
+			"test_cases": [
+				{
+					"values": [
+						{"variable": "tone", "text": "a formal"},
+						{"variable": "audience", "text": "an expert"}
+					],
+					"expected_outcome": "a formal summary shortened for an expert reader",
+					"boundary_class": "summary_style"
+				},
+				{
+					"values": [
+						{"variable": "tone", "text": "a formal"},
+						{"variable": "audience", "text": "a novice"}
+					],
+					"expected_outcome": "a formal summary shortened for a novice reader",
+					"boundary_class": "summary_style"
+				},
+				{
+					"values": [
+						{"variable": "tone", "text": "a casual"},
+						{"variable": "audience", "text": "an expert"}
+					],
+					"expected_outcome": "a casual summary shortened for an expert reader",
+					"boundary_class": "summary_style"
+				},
+				{
+					"values": [
+						{"variable": "tone", "text": "a casual"},
+						{"variable": "audience", "text": "a novice"}
+					],
+					"expected_outcome": "a casual summary shortened for a novice reader",
+					"boundary_class": "summary_style"
+				}
+			]
+		}
+	],
+	"judge": {
+		"rubric": "The response follows the requirement.",
+		"decision_rule": "Pass only if every rubric item holds."
+	},
+	"minimum_pass_rate": 0.95,
+	"limitations": [
+		"Only the English prompts are covered."
+	],
+	"profile_restriction": [],
+	"capability_ranking": [],
+	"certification_profiles": [],
+	"conflicts": [],
+	"scope_conditions": [
+		{
+			"condition": "unsupported_output",
+			"requirement_ids": [
+				"r1"
+			],
+			"evidence": "CLAUDE.md asks for a diagram image with every summary."
+		}
+	]
+}

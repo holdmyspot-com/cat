@@ -423,9 +423,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L1
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path copy = scope.add(Files.createTempDirectory("optimizer-copy")).toRealPath();
 			copyProject(repository.root(), copy);
@@ -720,9 +718,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C25
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path directory = Files.createDirectory(repository.root().resolve("prompts"));
 			Files.writeString(directory.resolve("main.md"), "Be brief.\n");
 			CommandRefusedException refusal = null;
@@ -809,9 +805,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W10
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("read-file.md",
 				"CLAUDE.md lazy loads the read rule.")));
 			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
@@ -1251,7 +1246,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns the text of the contract author output fixture.
+	 * Returns the text of the contract author output fixture with three prompt tests, one of which holds a guard.
 	 *
 	 * @param change edits the output
 	 * @return the output as JSON text
@@ -1259,7 +1254,36 @@ public final class OptimizerCoreTest
 	 */
 	private static String derivation(Consumer<ObjectNode> change)
 	{
-		try (InputStream in = ProposalTest.class.getResourceAsStream("derivation.json"))
+		return derivation(ProposalTest.class, "derivation.json", change);
+	}
+
+	/**
+	 * Returns the text of the contract author output fixture with one prompt test and no guard, for a test whose claim
+	 * does not depend on the number of prompt tests, on a guard or on the guard pilot's trials. It starts and presents
+	 * the campaign with a third of the prompt tests' files and a third of the pilot's trials.
+	 *
+	 * @return the output as JSON text
+	 * @throws UncheckedIOException if the fixture cannot be read
+	 */
+	private static String singleTestDerivation()
+	{
+		return derivation(OptimizerCoreTest.class, "derivation-one-test.json", _ ->
+		{
+		});
+	}
+
+	/**
+	 * Returns the text of a contract author output fixture.
+	 *
+	 * @param owner  the class whose package holds the fixture
+	 * @param name   the fixture's file name
+	 * @param change edits the output
+	 * @return the output as JSON text
+	 * @throws UncheckedIOException if the fixture cannot be read
+	 */
+	private static String derivation(Class<?> owner, String name, Consumer<ObjectNode> change)
+	{
+		try (InputStream in = owner.getResourceAsStream(name))
 		{
 			ObjectNode output = (ObjectNode) JSON.readTree(in.readAllBytes());
 			change.accept(output);
@@ -1444,8 +1468,11 @@ public final class OptimizerCoreTest
 		Path transcript = directory.resolve("transcript.jsonl");
 		try
 		{
-			Files.createDirectories(effects);
-			Files.createDirectories(initialProject);
+			// Each directory is created by its own call, because createDirectories on a missing parent first fails and
+			// then creates each ancestor, which makes four calls for a trial's three directories instead of three
+			Files.createDirectory(directory);
+			Files.createDirectory(effects);
+			Files.createDirectory(initialProject);
 			Files.writeString(transcript, directory.toString() + "\n");
 		}
 		catch (IOException e)
@@ -1660,9 +1687,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-E13
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md")), end);
+			Repository repository = repository(scope, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md")), end);
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
@@ -1682,9 +1707,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			Map<String, String> before = contents(repository.root());
 
@@ -1707,9 +1730,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
@@ -1736,9 +1757,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
@@ -1774,9 +1793,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-D13
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
@@ -1833,9 +1850,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> end);
@@ -1889,9 +1904,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
@@ -1924,9 +1937,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-D13, R-L18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
@@ -1959,9 +1970,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
@@ -2077,9 +2086,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ ->
@@ -2120,9 +2127,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			CommandResult revised = repository.core().requestChanges(id, "Exempt detailed safety explanations.");
@@ -2155,9 +2160,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W17
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Map<String, String> before = contents(repository.root());
@@ -2275,9 +2278,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W17
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Path directory = repository.directory(id);
@@ -2317,9 +2318,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W17
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram()));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram()));
 			writeBuildProgram(repository.root());
 			configure(repository.root(), buildConfiguration("cat", 3, "out"));
 
@@ -2463,9 +2463,7 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ ->
 			{
 				authors.incrementAndGet();
-				return derivation(_ ->
-				{
-				});
+				return singleTestDerivation();
 			});
 			repository.sessions().judgeEnd = _ -> new SessionResult.Failed("The judge fixture stopped.", List.of());
 
@@ -2501,9 +2499,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Path target = Path.of("CLAUDE.md");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			AtomicInteger judges = new AtomicInteger();
 			repository.sessions().judgeEnd = _ ->
 			{
@@ -2684,9 +2680,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
 			Path heldOut = repository.directory(id).resolve("held_out");
@@ -2713,9 +2707,8 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md")), new SessionResult.Failed(
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md")), new SessionResult.Failed(
 				"The contract author session reached its 30-minute time limit", List.of()));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
@@ -2739,9 +2732,7 @@ public final class OptimizerCoreTest
 		{
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Repository repository = repository(cleanup, _ -> derivation(_ ->
-				{
-				}));
+				Repository repository = repository(cleanup, _ -> singleTestDerivation());
 				List<String> args = new ArrayList<>(List.of("start", "CLAUDE.md"));
 				if (ceiling == 16)
 					args.addAll(List.of("--max-concurrency", "16"));
@@ -2779,9 +2770,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M1
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Map<MeasurementCondition, String> values = repository.load(id).identity().values();
 			requireThat(values.get(MeasurementCondition.SESSION_ENVIRONMENT_VERSION), "sessionEnvironmentVersion").
@@ -2800,9 +2789,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M7
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Map<MeasurementCondition, String> values = repository.load(id).identity().values();
 			requireThat(values.get(MeasurementCondition.SESSION_ENVIRONMENT_RELEASE), "sessionEnvironmentRelease").
@@ -2824,12 +2811,8 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path settings = Path.of(".claude/settings.json");
-			Repository without = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
-			Repository with = repository(cleanup, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), settings));
+			Repository without = repository(cleanup, _ -> singleTestDerivation());
+			Repository with = repository(cleanup, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"), settings));
 			Files.createDirectories(with.root().resolve(".claude"));
 			Files.writeString(with.root().resolve(settings), "{}\n");
 
@@ -2852,9 +2835,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M1
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			requireThat(repository.load(id).identity().values().get(MeasurementCondition.JUDGE), "judgeVersion").
 				isEqualTo(String.valueOf(FakeSessionPort.JUDGE_VERSION));
@@ -2876,12 +2857,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-M1
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository unset = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
-			Repository set = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository unset = repository(cleanup, _ -> singleTestDerivation());
+			Repository set = repository(cleanup, _ -> singleTestDerivation());
 			set.scope().userLoaderSettings("instructionFiles=claude-md");
 
 			String unsetId = unset.core().start(Path.of("CLAUDE.md")).status().campaignId();
@@ -2904,9 +2881,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-E4
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path snapshot = repository.directory(id).resolve("held_out/campaign.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(snapshot));
@@ -2954,9 +2929,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = "";
 			if (!command.equals("create"))
 			{
@@ -3035,9 +3008,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I3
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path scenarios = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE"));
 			Files.writeString(scenarios.resolve("reported.md"), "Turn: Summarize the notes.\nExpected: Be brief.\n");
 			repository.core().start(Path.of("CLAUDE.md"));
@@ -3103,9 +3074,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C24
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String goal = "Replies stay brief without dropping facts.";
 			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, goal).status().
 				campaignId();
@@ -3132,9 +3101,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path cache = cachePath("npm");
 			Path file = extraPermissionsFile(scope.add(Files.createTempDirectory("cat-extra-")), "needs.json",
 				List.of(cache), "[\"registry.example.com\"]");
@@ -3167,9 +3134,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
@@ -3191,9 +3156,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path directory = scope.add(Files.createTempDirectory("cat-extra-"));
 			Path invalid = Files.writeString(directory.resolve("invalid.json"),
 				"{\"format_version\": 1, \"hosts\": [\"*.example.com\"]}");
@@ -3223,9 +3186,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path directory = scope.add(Files.createTempDirectory("cat-extra-"));
 			Path recorded = extraPermissionsFile(directory, "recorded.json", List.of(cachePath("kept"), cachePath("removed")),
 				"[\"kept.example.com\", \"removed.example.com\"]");
@@ -3263,9 +3224,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path file = extraPermissionsFile(scope.add(Files.createTempDirectory("cat-extra-")), "file.json",
 				List.of(cachePath("one")), "[\"one.example.com\"]");
 			repository.core().start(Path.of("CLAUDE.md"));
@@ -3293,9 +3252,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path directory = scope.add(Files.createTempDirectory("cat-extra-"));
 			Path recorded = extraPermissionsFile(directory, "recorded.json", List.of(cachePath("one")),
 				"[\"one.example.com\"]");
@@ -3322,9 +3279,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path directory = scope.add(Files.createTempDirectory("cat-extra-"));
 			Path recorded = extraPermissionsFile(directory, "recorded.json", List.of(cachePath("a"), cachePath("b")),
 				"[\"a.example.com\", \"b.example.com\"]");
@@ -3352,9 +3307,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path file = extraPermissionsFile(scope.add(Files.createTempDirectory("cat-extra-")), "file.json",
 				List.of(cachePath("a")), "[\"a.example.com\"]");
 			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, null, file).status().
@@ -3380,9 +3333,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String target = "CLAUDE.md";
 			String id = output(repository, List.of("start", target)).get("campaign").asString();
 			Path snapshot = repository.directory(id).resolve("held_out/campaign.json");
@@ -3421,9 +3372,7 @@ public final class OptimizerCoreTest
 		{
 			Path target = Path.of("CLAUDE.md");
 			Path entry = Path.of("AGENTS.md");
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}), Set.of(target, entry));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation(), Set.of(target, entry));
 			Files.writeString(repository.root().resolve(entry), "Instructions loaded by the peer.");
 			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
 			repository.scope().usePeerArtifact(repository.root().resolve("installed-peer"));
@@ -3912,9 +3861,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String recorded = "Replies stay brief without dropping facts.";
 			String named = "Replies cite their sources.";
 			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, recorded).status().
@@ -3945,9 +3892,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String named = "Replies cite their sources.";
 			repository.core().start(Path.of("CLAUDE.md"));
 
@@ -3968,9 +3913,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String goal = "Replies stay brief without dropping facts.";
 			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, goal).status().
 				campaignId();
@@ -3992,9 +3935,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String goal = "Replies stay brief without dropping facts.";
 			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, goal).status().
 				campaignId();
@@ -4018,9 +3959,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().stop(id);
 			int requests = repository.sessions().requests().size();
@@ -4050,9 +3989,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path file = extraPermissionsFile(scope.add(Files.createTempDirectory("cat-extra-")), "file.json",
 				List.of(cachePath("one")), "[]");
 			repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "Replies stay brief.");
@@ -4113,9 +4050,7 @@ public final class OptimizerCoreTest
 			{
 				if (reply == 0)
 					return "invalid proposal";
-				return derivation(_ ->
-				{
-				});
+				return singleTestDerivation();
 			});
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
@@ -4242,9 +4177,7 @@ public final class OptimizerCoreTest
 			{
 				if (reply == 0)
 					return "invalid proposal";
-				return derivation(_ ->
-				{
-				});
+				return singleTestDerivation();
 			}, Set.of(Path.of("CLAUDE.md")), null, false, port);
 			Path target = Path.of("CLAUDE.md");
 
@@ -4322,9 +4255,7 @@ public final class OptimizerCoreTest
 			{
 				if (reply == 0)
 				{
-					return derivation(_ ->
-					{
-					});
+					return singleTestDerivation();
 				}
 				return "invalid proposal";
 			});
@@ -4350,9 +4281,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I3
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path scenarios = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE"));
 			Files.writeString(scenarios.resolve("reported.md"), "Turn: Summarize.\nExpected: Be brief.\n");
@@ -4377,9 +4306,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I3
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -4407,9 +4334,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-E22
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -4439,9 +4364,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C18
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -4470,9 +4393,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C5
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -4500,9 +4421,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -4621,9 +4540,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W1
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.forks().noticeIgnoreOnCreate(IGNORE_NOTICE);
 			ObjectNode started = output(repository, List.of("start", "CLAUDE.md"));
 			requireThat(started.get("message").asString(), "message").startsWith(IGNORE_NOTICE).
@@ -4675,9 +4592,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W1
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			requireThat(output(repository, List.of("start", "CLAUDE.md")).get("message").isNull(), "notice").isTrue();
 		}
 	}
@@ -4714,9 +4629,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			JsonMapper json = JsonMapper.builder().build();
@@ -4906,9 +4819,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.forks().makeDirty();
 			CommandRefusedException refusal = null;
 			try
@@ -4985,9 +4896,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-D13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
@@ -5027,9 +4936,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-D13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
@@ -5058,9 +4965,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-D13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = "campaign-1";
 			Header header = new Header(id, repository.root(), repository.root().resolve("CLAUDE.md"), Harness.CLAUDE,
 				Lifecycle.ACTIVE);
@@ -5287,9 +5192,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C15
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			String described = refusal(() -> repository.core().approve(id, CertificationScope.DESCRIBED));
 			requireThat(described, "described").contains("revision feedback");
@@ -5335,9 +5238,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
@@ -5362,9 +5263,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path file = PromptConfiguration.location(Path.of("CLAUDE.md"));
 			Files.delete(repository.root().resolve(file));
 			Map<String, String> before = contents(repository.root());
@@ -5387,9 +5286,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			configure(repository.root(), "{\"codex\": {\"plugins\": []}}");
 			Map<String, String> before = contents(repository.root());
 
@@ -5412,9 +5309,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), Path.of("AGENTS.md")));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("AGENTS.md")));
 			Files.writeString(repository.root().resolve("AGENTS.md"), "Be brief.\n");
 			configure(repository.root(), Path.of("AGENTS.md"), "{\"codex\": {\"plugins\": []}}");
 			Map<String, String> before = contents(repository.root());
@@ -5442,9 +5338,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), Path.of("AGENTS.md")));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("AGENTS.md")));
 			Files.writeString(repository.root().resolve("AGENTS.md"), "Be brief.\n");
 			configure(repository.root(), Path.of("AGENTS.md"), "{\"codex\": {\"plugins\": []}}");
 			configure(repository.root(), Path.of("CLAUDE.md"), "{not json");
@@ -5473,9 +5368,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Path tracked = Path.of("plugins/fmt/.claude-plugin/plugin.json");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), tracked));
+			Repository repository = repository(scope, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"), tracked));
 			Files.createDirectories(repository.root().resolve(tracked).getParent());
 			Files.writeString(repository.root().resolve(tracked), "{\"name\": \"fmt\", \"version\": \"2.1\"}\n");
 			Path tools = scope.add(Files.createTempDirectory("installed-tools")).toRealPath();
@@ -5514,9 +5407,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C28
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.sessions().setUnreachable(List.of(
 				new UnreachableReference("CLAUDE.md", "docs/missing.md", UnreachableReference.Problem.MISSING),
 				new UnreachableReference("CLAUDE.md", "~/notes.md", UnreachableReference.Problem.OUTSIDE_PROJECT)));
@@ -5545,9 +5436,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-C28
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), Path.of("docs/imported.md"), Path.of(".cat/rules/style.md"),
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("docs/imported.md"), Path.of(".cat/rules/style.md"),
 				Path.of("notes/unrelated.md")));
 			for (String file : List.of("docs/imported.md", ".cat/rules/style.md", "notes/unrelated.md"))
 			{
@@ -5583,9 +5473,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-C28
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), Path.of("docs/conventions.md")));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("docs/conventions.md")));
 			Path conventions = repository.root().resolve("docs/conventions.md");
 			Files.createDirectories(conventions.getParent());
 			Files.writeString(conventions, "Use tabs.\n");
@@ -5663,9 +5552,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C28
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path plugin = scope.add(Files.createTempDirectory("optimizer-plugin"));
 			repository.sessions().earlyHooks(List.of("printf '%s|' \"$PLUGIN_ROOT\"; pwd"), plugin);
 
@@ -5689,9 +5576,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Path manifest = Path.of("plugins/cat/.claude-plugin/plugin.json");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), manifest));
+			Repository repository = repository(scope, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"), manifest));
 			Files.createDirectories(repository.root().resolve(manifest).getParent());
 			Files.writeString(repository.root().resolve(manifest), "{\"name\": \"cat\"}\n");
 			configure(repository.root(), "{\"claude\": {\"plugins\": [{\"name\": \"cat@cat\"}]}}");
@@ -5719,9 +5604,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram()));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram()));
 			Path root = repository.root();
 			buildInMemory(repository);
 			configure(root, buildConfiguration("cat", 0, "out"));
@@ -5774,9 +5658,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram()));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram()));
 			writeBuildProgram(repository.root());
 			configure(repository.root(), buildConfiguration("cat", 3, "out"));
 
@@ -5804,9 +5687,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram()));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram()));
 			buildInMemory(repository);
 			Path manifest = Path.of(".claude-plugin", "plugin.json");
 			configure(repository.root(), buildConfiguration("cat", 0, "missing"));
@@ -5839,9 +5721,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			configure(repository.root(), "{\"claude\": {\"plugins\": [{\"name\": \"tools@market\"}]}}");
 			Path installed = scope.add(Files.createTempDirectory("installed-plugin")).toRealPath();
 			Files.createDirectories(installed.resolve(".claude-plugin"));
@@ -5883,9 +5763,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M7
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			configure(repository.root(), "{\"claude\": {\"plugins\": [{\"name\": \"tools@market\"}]}}");
 			Path installed = scope.add(Files.createTempDirectory("installed-plugin")).toRealPath();
 			Files.createDirectories(installed.resolve(".claude-plugin"));
@@ -5914,9 +5792,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Path manifest = Path.of("workflow/.claude-plugin/plugin.json");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), manifest));
+			Repository repository = repository(scope, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"), manifest));
 			Path root = repository.root();
 			Files.createDirectories(root.resolve(manifest).getParent());
 			Files.writeString(root.resolve(manifest), "{\"name\": \"workflow\", \"repository\": \"" +
@@ -5952,9 +5828,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			configure(repository.root(), "{\"claude\": {\"plugins\": [{\"name\": \"tools@market\"}]}}");
 			Path installed = scope.add(Files.createTempDirectory("installed-plugin")).toRealPath();
 			Files.createDirectories(installed.resolve(".claude-plugin"));
@@ -5980,9 +5854,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W12
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			configure(repository.root(), "{\"claude\": {\"plugins\": [{\"name\": \"tools@market\"}]}}");
 			Path plugin = scope.add(Files.createTempDirectory("installed-plugin")).toRealPath();
 			Files.createDirectories(plugin.resolve(".claude-plugin"));
@@ -6140,9 +6012,8 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram()));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram()));
 			Path root = repository.root();
 			buildInMemory(repository);
 			configure(root, buildConfiguration("cat", 0, "out"));
@@ -6181,9 +6052,8 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram()));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram()));
 			Path root = repository.root();
 			buildInMemory(repository);
 			configure(root, buildConfiguration("cat", 0, "out"));
@@ -6229,9 +6099,8 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Path rule = Path.of(".cat/rules/codex/tone.md");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), buildProgram(), rule));
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), buildProgram(), rule));
 			Path root = repository.root();
 			buildInMemory(repository);
 			configure(root, buildConfiguration("cat", 0, "out"));
@@ -6260,9 +6129,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String listed = "- CLAUDE.md: The harness reads the project instruction file in the project root at startup.";
 			String examples = "- Assertion examples:\n";
 			requireThat(proposalText(repository.core().start(Path.of("CLAUDE.md"))), "started").
@@ -6402,9 +6269,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -6435,9 +6300,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			invalidateProposal(repository, id);
 
@@ -6465,9 +6328,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			invalidateProposal(repository, id);
 
@@ -6514,9 +6375,7 @@ public final class OptimizerCoreTest
 		{
 			Path outside = scope.add(Files.createTempDirectory("optimizer-shared")).toRealPath().resolve("shared.md");
 			Files.writeString(outside, "Shared rules.\n");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			List<DerivedSource> sources = new ArrayList<>();
 			for (String path : List.of("extra.local.md", outside.toString()))
 				sources.add(new DerivedSource(path, "The harness loads the file by convention."));
@@ -6616,9 +6475,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C23
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.trialEnd().set(failingTrials(6, 8));
 
 			ObjectNode started = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
@@ -6779,8 +6636,14 @@ public final class OptimizerCoreTest
 		// Requirement: R-L22
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
+			Repository repository = repository(scope, _ -> derivation(output ->
 			{
+				// Only the test `safety` and its requirement stay: the claim concerns that test's pilot alone
+				((ArrayNode) output.get("requirements")).remove(0);
+				ArrayNode tests = (ArrayNode) output.get("tests");
+				tests.remove(1);
+				tests.remove(0);
+				output.putArray("scope_conditions");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/pilot.json");
@@ -7126,9 +6989,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C23
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.trialEnd().set(failingTrials(6, 8));
 			String id = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1")).get("campaign").
 				asString();
@@ -7200,9 +7061,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-C23
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			List<SessionRequest> trials = repository.sessions().requests(SessionRole.TRIAL);
 			for (SessionRequest trial : trials)
@@ -7228,9 +7087,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("extra.local.md",
 				"The harness loads the file by convention.")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
@@ -7259,9 +7116,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			List<DerivedSource> initial = repository.sessions().derivedSources();
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("extra.local.md",
 				"The harness loads the file by convention.")));
@@ -7295,9 +7150,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Sha256 confirmed = repository.load(id).incumbent().snapshot();
@@ -7353,9 +7206,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			try (CampaignLock _ = holdLock(repository, id))
 			{
@@ -7385,9 +7236,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Files.writeString(repository.root().resolve("late.local.md"), "Late rules.\n");
@@ -7419,9 +7268,7 @@ public final class OptimizerCoreTest
 			{
 				if (count == 0)
 				{
-					return derivation(_ ->
-					{
-					});
+					return singleTestDerivation();
 				}
 				return revisedFormatting(_ ->
 				{
@@ -7459,9 +7306,7 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ ->
 			{
 				held.add(isHeld(created.get()));
-				return derivation(_ ->
-				{
-				});
+				return singleTestDerivation();
 			});
 			created.set(repository);
 
@@ -7617,9 +7462,7 @@ public final class OptimizerCoreTest
 	 */
 	private static String revisedFormatting(Consumer<ObjectNode> change)
 	{
-		ObjectNode test = (ObjectNode) JSON.readTree(derivation(_ ->
-		{
-		})).get("tests").get(0);
+		ObjectNode test = (ObjectNode) JSON.readTree(singleTestDerivation()).get("tests").get(0);
 		requireThat(test.get("id").asString(), "id").isEqualTo("formatting");
 		test.putArray("turns").add("Summarize the meeting notes in {{tone}} style.").
 			add("Now shorten it for {{audience}} reader.");
@@ -7838,9 +7681,7 @@ public final class OptimizerCoreTest
 			{
 				if (count == 0)
 				{
-					return derivation(_ ->
-					{
-					});
+					return singleTestDerivation();
 				}
 				return revisedFormatting(_ ->
 				{
@@ -7926,9 +7767,7 @@ public final class OptimizerCoreTest
 			{
 				if (count == 0)
 				{
-					return derivation(_ ->
-					{
-					});
+					return singleTestDerivation();
 				}
 				return revisedFormatting(_ ->
 				{
@@ -8046,9 +7885,7 @@ public final class OptimizerCoreTest
 		{
 			if (count == 0)
 			{
-				return derivation(_ ->
-				{
-				});
+				return singleTestDerivation();
 			}
 			if (count == 1)
 			{
@@ -8291,9 +8128,7 @@ public final class OptimizerCoreTest
 			{
 				if (count == 0)
 				{
-					return derivation(_ ->
-					{
-					});
+					return singleTestDerivation();
 				}
 				return unrevised("sound", "The turns are organic and prove r1.", null);
 			});
@@ -8483,9 +8318,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path directory = repository.directory(id);
 			requireThat(repository.forks().exists(directory), "forkBefore").isTrue();
@@ -8573,9 +8406,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6, R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String prompt = "Run sh reply.sh to answer.\n";
 			Files.writeString(repository.root().resolve("CLAUDE.md"), prompt);
 			Path command = repository.root().resolve("reply.sh");
@@ -8636,9 +8467,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6, R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			writeRecord(repository, "Be terse.\n", values -> values.put(MeasurementCondition.HARNESS_VERSION,
 				"0.9"));
 
@@ -8665,9 +8494,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L21
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String prompt = "Be brief.\n";
 			Files.writeString(repository.root().resolve("CLAUDE.md"), prompt);
 			writeRecord(repository, prompt, values ->
@@ -8695,9 +8522,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			writeRecord(repository, "Be brief.\n", 1, _ ->
 			{
 			});
@@ -8741,9 +8566,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Files.writeString(repository.root().resolve("CLAUDE.md"), "Be terse.\n");
 			writeRecord(repository, "Be brief.\n", _ ->
 			{
@@ -8784,9 +8607,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Files.writeString(repository.root().resolve("CLAUDE.md"), "Be brief.\n");
 			writeRecord(repository, "Be brief.\n", _ ->
 			{
@@ -8815,9 +8636,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Files.writeString(repository.root().resolve("CLAUDE.md"), "Be brief.\n");
 			writeRecord(repository, "Be brief.\n", _ ->
 			{
@@ -8892,9 +8711,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			writeRecord(repository, "Be brief.\n", 1, _ ->
 			{
 			});
@@ -8921,9 +8738,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Path file = repository.root().resolve(PromptTestLocations.certificationHistory(Path.of("CLAUDE.md")));
 			Files.createDirectories(file.getParent());
 			Files.writeString(file, "{\"format_version\": 1, \"records\": [\"text\"]}\n");
@@ -8957,9 +8772,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6, R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			writeRecord(repository, "Be brief.\n", _ ->
 			{
 			});
@@ -8983,9 +8796,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Campaign finished = new Builder().header(repository.load(id).header().withLifecycle(Lifecycle.FINISHED)).
 				confirmed().outcome(Outcome.BELOW_MINIMUM).build();
@@ -9014,9 +8825,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M7
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = "campaign-1";
 			Builder builder = new Builder().header(new Header(id, repository.root(),
 				repository.root().resolve("CLAUDE.md"), Harness.CLAUDE, Lifecycle.FINISHED)).confirmed();
@@ -9055,9 +8864,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			writeRecord(repository, "Be brief.\n", values -> values.put(MeasurementCondition.HARNESS_VERSION, "0.9"));
 
 			CommandResult result;
@@ -9091,9 +8898,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6, R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 
 			String message = refusal(() -> repository.core().status("CLAUDE.md"));
 
@@ -9111,9 +8916,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-M6, R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			writeRecord(repository, "Be brief.\n", values -> values.put(MeasurementCondition.JUDGE, "0"));
 
 			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
@@ -9147,9 +8950,7 @@ public final class OptimizerCoreTest
 		{
 			// Claude Code reads the rule from the project, so trials load it without a trial plugin
 			Path rule = Path.of(".claude/rules/kind.md");
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}), Set.of(Path.of("CLAUDE.md"), rule));
+			Repository repository = repository(scope, _ -> singleTestDerivation(), Set.of(Path.of("CLAUDE.md"), rule));
 			Files.createDirectories(repository.root().resolve(rule).getParent());
 			Files.writeString(repository.root().resolve(rule), "Be kind.\n");
 			configure(repository.root(), rule, NO_PLUGINS);
@@ -9195,9 +8996,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Campaign started = repository.load(id);
 			Campaign built = new Builder().header(started.header()).confirmed().working(1).
@@ -9250,9 +9049,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I2
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = "campaign-1";
 			Header header = new Header(id, repository.root(), repository.root().resolve("CLAUDE.md"), Harness.CLAUDE,
 				Lifecycle.ACTIVE);
@@ -9299,9 +9096,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-W4
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Path target = Path.of("/external/shared.md").toAbsolutePath();
@@ -9697,9 +9492,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			repository.sessions().sessionDuration = Duration.ofMinutes(12);
 			AtomicInteger notices = new AtomicInteger();
 			repository.scope().backgroundNotice = id ->
@@ -9750,9 +9543,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
 			try (CampaignLock held = holdLock(repository, id);
@@ -9798,9 +9589,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
 			try (CampaignLock held = holdLock(repository, id))
@@ -9836,9 +9625,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
 			ProcessHandle self = ProcessHandle.current();
@@ -9865,9 +9652,7 @@ public final class OptimizerCoreTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Repository repository = repository(cleanup, _ -> derivation(_ ->
-			{
-			}));
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
 			try (CampaignLock _ = holdLock(repository, id);
