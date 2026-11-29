@@ -413,7 +413,7 @@ public final class ClaudeSessionSandboxTest
 	@Test
 	public void refusesSandboxedChildOnNativeWindows() throws IOException
 	{
-		// Requirement: R-I42
+		// Requirement: R-I42, R-I43
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Programs programs = new Programs(cleanup);

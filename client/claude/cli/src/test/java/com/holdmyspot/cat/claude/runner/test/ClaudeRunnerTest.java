@@ -2318,6 +2318,50 @@ public final class ClaudeRunnerTest
 	}
 
 	/**
+	 * Verifies that a session whose parent has no sandbox, which runs without one whatever its role, is not refused for
+	 * the causes that stop a sandbox, on every platform, even a trial that is offered every tool: it starts none, so
+	 * the launch goes on to its next step, which fails here only because the CAT artifact does not exist.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void skipsSandboxCheckForUnsandboxedParent() throws IOException
+	{
+		// Requirement: R-I43
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-unsandboxed-parent-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project/.claude"));
+			Files.writeString(project.resolve("settings.json"), """
+				{"env": {"TMPDIR": "/%s"}}
+				""".formatted("t".repeat(100)));
+			Path home = SourceHomes.create(root, "source");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(),
+				root.resolve("results"), Clock.systemUTC(), Yielding.fileReplacer());
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
+				unsandboxed();
+			try
+			{
+				new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
+					List.of(), manager, "claude", Map.of("PATH", ""), "sonnet", "low", null, false, List.of(),
+					List.of(), "", false, 0, bound, _ ->
+					{
+					}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, SourceHomes.keyHelper(home));
+				throw new AssertionError("The launch started");
+			}
+			catch (SessionRefusedException e)
+			{
+				throw new AssertionError("The launch was refused: " + e.getMessage(), e);
+			}
+			catch (IOException _)
+			{
+				// The artifact does not exist, so the launch stops after the check that this test shows is skipped
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the program that probes whether a sandbox starts runs once for each launch, when the launch
 	 * starts, and that a launch that passes the pre-launch checks goes on to its next step: three launches have run the
 	 * probe three times, once each.

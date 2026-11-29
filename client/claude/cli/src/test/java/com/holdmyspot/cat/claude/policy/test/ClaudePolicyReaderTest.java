@@ -71,7 +71,7 @@ public final class ClaudePolicyReaderTest
 	@Test
 	public void disabledSandboxIsUnsandboxed() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I11
+		// Requirement: R-I11, R-I43
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			requireThat(fixture.policy().sandboxed(), "sandboxedWithoutSettings").isFalse();

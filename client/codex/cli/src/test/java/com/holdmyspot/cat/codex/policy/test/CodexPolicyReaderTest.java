@@ -393,7 +393,7 @@ public final class CodexPolicyReaderTest
 	@Test(dataProvider = "unsandboxedCommandLines")
 	public void dangerFullAccessUnsandboxed(String[] arguments) throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I11
+		// Requirement: R-I11, R-I43
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
