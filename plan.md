@@ -98,7 +98,8 @@ command or delegated implementer was running at transfer. Paths beginning with `
    failure-reporting guidance describes a direct fix and causal record. The subagent case reports its failure,
    affected guidance and evidence to the delegator. Obtain the user's approval before delivering any rule change.
 
-The prescribed full build is `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml clean verify`.
+The prescribed full build is `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml clean verify`, followed
+by the Linux Bats command of final gate 1 (§9).
 The isolated checkouts and their receipts are retained for resumption. Final acceptance remains open.
 
 ### Handoff (2026-11-24, session `fab0ed75-654f-4a5c-b939-08335a367474`): API credits exhausted
@@ -4146,8 +4147,8 @@ the user's request. Use HOME `/home/gili/cat/home`, never `cd`, and preserve exi
 		in each harness. Fixtures consumed by a runner live under the session's CAT_TEMP directory
 		(`.cat/work/temp` until WI-83, then `.cat/work/<session-id>/temp`), not the system temp directory. Each run
 		records a receipt: commands, versions, outcome, and paths to retained evidence.
-- **Build check:** `./mvnw verify` from `client/` is the unrestricted build. A work item is not done until it passes,
-	along with the work item's focused tests.
+- **Build check:** `./mvnw verify` from `client/` is the unrestricted build, and the Linux Bats command of final gate 1
+	(§9) runs after it. A work item is not done until both pass, along with the work item's focused tests.
 
 ### 1.1 Models and delegation
 
@@ -4183,7 +4184,7 @@ subagent's model and reasoning effort come from its agent definition, not from t
 - Codex wrappers `client/codex/plugin/src/main/resources/agents/codex/optimize-<tier>.toml`, named
 	`cat-optimize-<tier>`, with the model and effort above, `sandbox_mode = "workspace-write"` and the same include.
 
-It then runs `./mvnw verify`, installs the built plugin through its documented lifecycle, and starts a new session to
+It then runs `./mvnw verify` and the Linux Bats command of final gate 1 (§9), installs the built plugin through its documented lifecycle, and starts a new session to
 execute the plan. The agents ship in the plugin like CAT's reviewer agents. Before the first delegation, it verifies
 each agent by starting it once with a trivial task:
 
@@ -4378,8 +4379,8 @@ A mismatch is fixed in the agent definition before any delegation.
 - a write allowlist: the packages and paths the work item names, and their tests;
 - its worktree and the snapshot it starts from;
 - the verification commands: the compilation, static analysis and focused tests of the paths it owns. The orchestrator
-	runs `./mvnw verify` once, after integrating the results, so concurrent subagents neither run it nor wait for one
-	another's;
+	runs `./mvnw verify` and then the Linux Bats command of final gate 1 (§9) once, after integrating the results, so
+	concurrent subagents neither run them nor wait for one another's;
 - the exit check as its acceptance evidence;
 - its completion report: for each outcome it claims, the check that decides it, as a command or a precise observation,
 	that check's result, and where the check's full output is.
@@ -4409,8 +4410,8 @@ requirement names.
 - The orchestrator accepts or rejects a result once, when the subagent reports completion. It rejects changes outside
 	the allowlist, then confirms each claimed outcome that the exit check decides by rerunning or reading the check the
 	report names, without searching the subagent's other evidence or checking the integrity of its files. It integrates
-	the accepted result, runs the combined affected checks and then `./mvnw verify` once. An accepted result is not
-	checked again unless an input it depended on changed.
+	the accepted result, runs the combined affected checks and then `./mvnw verify` and the Linux Bats command of final
+	gate 1 (§9) once. An accepted result is not checked again unless an input it depended on changed.
 - A reported design gap returns to the orchestrator. It fixes `design.md` first, then this plan, then relaunches the
 	work item.
 - After two failed attempts at the same exit check, the work item moves up one tier (low, medium, high, xhigh). After
@@ -14097,7 +14098,13 @@ new inventory through final traceability acceptance and owns its cleanup. The ne
 acceptance work is the semantic assertion/proof-tier reconciliation and the required native
 receipts, including the still-pending usage measurement. No inventory count passes those gates.
 
-1. **Build:** `./mvnw verify` from `client/` passes.
+1. **Build:** `./mvnw verify` from `client/` passes, and then the Linux Bats files that
+	`.github/workflows/build.yml` runs after its Maven step pass against that build. Run them from the repository root:
+	`bats client/common/distribution/src/test/bats/bootstrap-common.bats client/common/distribution/src/test/bats/bootstrap-claude.bats client/common/distribution/src/test/bats/bootstrap-codex.bats client/common/distribution/src/test/bats/installer-launcher.bats client/common/distribution/src/test/bats/install-linux-test-tools.bats client/common/distribution/src/test/bats/jlink-launchers.bats client/common/distribution/src/test/bats/codex-plugin-launchers.bats client/common/distribution/src/test/bats/release-packages.bats`.
+	They read the runtime that the distribution module builds, so they follow a build that includes that module, as the
+	whole-client `verify` does. Maven alone is not the acceptance build: it runs no Bats, and a clean verify that ran
+	only Maven let six hook-launcher failures through (user ruling, 2026-11-29). The Windows Bats files and the macOS
+	runs stay with the hosted Build.
 2. **Traceability:**
 	- Every requirement ID in §3 appears in at least one `// Requirement:` tag in a test that ran and passed in the tier
 		its proof names. An agent checks this by extracting the IDs from this file and the tags from the sources and
