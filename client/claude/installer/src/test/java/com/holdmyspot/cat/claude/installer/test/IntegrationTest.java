@@ -2074,6 +2074,10 @@ public final class IntegrationTest
 				requireThat(writes.grants(), "grants").withContext(platform, "platform").isEmpty();
 				requireThat(writes.problems(), "problems").withContext(platform, "platform").isEmpty();
 			}
+			// The Linux and macOS platforms name the managed settings' Unix locations, which are not absolute paths on
+			// a Windows host
+			if (Platform.current().isWindows())
+				return;
 			for (Platform platform : List.of(Platform.LINUX_X64, Platform.MACOS_ARM64))
 			{
 				SandboxWrites writes = new Integration(platform, List.of(managed)).
