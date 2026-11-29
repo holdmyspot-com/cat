@@ -1686,6 +1686,7 @@ public final class ClaudeSessionStartHookTest
 	public void warnsOfWritablePathFolder(String setting, String template) throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1703,6 +1704,7 @@ public final class ClaudeSessionStartHookTest
 			JsonNode response = scope.json().readTree(result.output());
 			requireThat(response.path("systemMessage").asString(), "systemMessage").contains(bin.toString()).
 				contains(setting).contains(settings.toString()).contains(WritablePathEntries.COVERAGE);
+			requireSessionContinues(response);
 			requireThat(response.path("hookSpecificOutput").path("additionalContext").asString(), "context").
 				doesNotContain(bin.toString()).doesNotContain(setting);
 		}
@@ -1717,6 +1719,7 @@ public final class ClaudeSessionStartHookTest
 	@Test
 	public void warnsOfPathFolderInProject() throws IOException
 	{
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1743,6 +1746,7 @@ public final class ClaudeSessionStartHookTest
 	@Test(dataProvider = "quietSandboxes")
 	public void addsNothingWhenNoPathFolderIsWritable(String condition) throws IOException
 	{
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1795,6 +1799,7 @@ public final class ClaudeSessionStartHookTest
 	public void warnsOfPossiblyWritablePathFolder() throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1827,6 +1832,7 @@ public final class ClaudeSessionStartHookTest
 	public void tellsUserWhenProcessCannotBeRead() throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I30
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1845,6 +1851,7 @@ public final class ClaudeSessionStartHookTest
 				CLAUDE_PROCESS_ID).contains(bin.toString()).contains("may be writable").
 				contains(WritablePathEntries.COVERAGE);
 			requireThat(result.error(), "error").contains("Claude Code process " + CLAUDE_PROCESS_ID);
+			requireSessionContinues(scope.json().readTree(result.output()));
 		}
 	}
 
@@ -1857,6 +1864,7 @@ public final class ClaudeSessionStartHookTest
 	@Test
 	public void tellsUserOfUnreadableFileWithoutSandbox() throws IOException
 	{
+		// Requirement: R-I30
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1872,6 +1880,7 @@ public final class ClaudeSessionStartHookTest
 			String message = scope.json().readTree(result.output()).path("systemMessage").asString();
 			requireThat(message, "systemMessage").contains("could not check").contains(settings.toString()).
 				doesNotContain(bin.toString());
+			requireSessionContinues(scope.json().readTree(result.output()));
 		}
 	}
 
@@ -1885,6 +1894,7 @@ public final class ClaudeSessionStartHookTest
 	public void tellsUserOfUnreadableSetting() throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I30
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -1903,7 +1913,152 @@ public final class ClaudeSessionStartHookTest
 			requireThat(message, "systemMessage").contains("could not check").
 				contains("permissions.additionalDirectories").contains(settings.toString()).
 				contains(WritablePathEntries.COVERAGE);
+			requireSessionContinues(scope.json().readTree(result.output()));
 		}
+	}
+
+	/**
+	 * Verifies that SessionStart checks the folders on {@code PATH} and SubagentStart does not: a subagent that starts
+	 * in a session whose sandbox lets commands write a folder of {@code PATH} gets its rules and no warning, while the
+	 * session's own start gives the warning.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void skipsPathCheckAtSubagentStart() throws IOException
+	{
+		// Requirement: R-I25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path tools = cleanup.add(Files.createTempDirectory("cat-tools-")).toRealPath();
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			copyBundledRules(plugin);
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + jsonString(tools) + "]}}}");
+			Map<String, String> environment = sandboxEnvironment(project, plugin, cleanup, bin);
+
+			HookResult sessionStart = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+			HookResult subagentStart = invokeSubagent(cwdInput(project), environment, project);
+
+			requireThat(scope.json().readTree(sessionStart.output()).path("systemMessage").asString(),
+				"sessionStartMessage").contains(bin.toString());
+			JsonNode subagent = scope.json().readTree(subagentStart.output());
+			requireThat(subagent.has("systemMessage"), "subagentHasSystemMessage").isFalse();
+			requireThat(subagent.path("hookSpecificOutput").path("additionalContext").asString(), "subagentContext").
+				isNotBlank();
+			requireThat(subagentStart.error(), "subagentError").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a SessionStart whose settings disagree on whether the sandbox is on, because the user's settings
+	 * enable it and the project's disable it, tells the user that the folder that the user's settings grant may be
+	 * writable, because CAT cannot tell which setting the session applies.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void warnsOfPossibleFolderOnSplitSettings() throws IOException
+	{
+		// Requirement: R-I25
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path tools = cleanup.add(Files.createTempDirectory("cat-tools-")).toRealPath();
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			copyBundledRules(plugin);
+			Map<String, String> environment = sandboxEnvironment(project, plugin, cleanup, bin);
+			Path userSettings = Path.of(environment.get("CLAUDE_CONFIG_DIR")).resolve("settings.json");
+			Files.writeString(userSettings, "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				jsonString(tools) + "]}}}", UTF_8);
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":false}}");
+
+			HookResult result = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+
+			String message = scope.json().readTree(result.output()).path("systemMessage").asString();
+			requireThat(message, "systemMessage").contains(bin.toString()).contains("may be writable").
+				contains("sandbox.filesystem.allowWrite").contains(userSettings.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a denial keeps a folder of {@code PATH} out of the warning only when CAT is certain of it: a folder
+	 * that a setting denies by name is not reported, and a folder that only a denied pattern may cover still is.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void leavesOutOnlyCertainlyDeniedFolder() throws IOException
+	{
+		// Requirement: R-I25
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path tools = cleanup.add(Files.createTempDirectory("cat-tools-")).toRealPath();
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			copyBundledRules(plugin);
+			Map<String, String> environment = sandboxEnvironment(project, plugin, cleanup, bin);
+
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				jsonString(tools) + "],\"denyWrite\":[" + jsonString(bin) + "]}}}");
+			HookResult denied = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				jsonString(tools) + "],\"denyWrite\":[" + jsonPattern(tools, "b*") + "]}}}");
+			HookResult uncertain = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+
+			requireThat(scope.json().readTree(denied.output()).has("systemMessage"), "deniedHasSystemMessage").isFalse();
+			requireThat(scope.json().readTree(uncertain.output()).path("systemMessage").asString(), "uncertainMessage").
+				contains(bin.toString());
+		}
+	}
+
+	/**
+	 * Verifies that the temporary folder that Claude Code gives commands is a grant only in a session with a sandbox: a
+	 * folder of {@code PATH} in it is reported when the settings enable the sandbox, and is not when they do not.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportsTemporaryFolderOnlyWithSandbox() throws IOException
+	{
+		// Requirement: R-I25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path temporary = cleanup.add(Files.createTempDirectory("cat-claude-tmp-")).toRealPath();
+			Path bin = Files.createDirectories(temporary.resolve("bin"));
+			copyBundledRules(plugin);
+			Map<String, String> environment = new HashMap<>(sandboxEnvironment(project, plugin, cleanup, bin));
+			environment.put("CLAUDE_CODE_TMPDIR", temporary.toString());
+
+			HookResult withoutSandbox = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true}}");
+			HookResult withSandbox = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
+
+			requireThat(scope.json().readTree(withoutSandbox.output()).has("systemMessage"), "withoutHasSystemMessage").
+				isFalse();
+			requireThat(scope.json().readTree(withSandbox.output()).path("systemMessage").asString(), "withMessage").
+				contains(bin.toString()).contains("temporary folder");
+		}
+	}
+
+	/**
+	 * Verifies that the response to a hook that checks the sandbox lets the session continue: it carries the agent's
+	 * rules and does not stop the session.
+	 *
+	 * @param response the hook's response
+	 */
+	private static void requireSessionContinues(JsonNode response)
+	{
+		requireThat(response.has("continue"), "hasContinue").isFalse();
+		requireThat(response.path("hookSpecificOutput").path("additionalContext").asString(), "context").isNotBlank();
 	}
 
 	/**

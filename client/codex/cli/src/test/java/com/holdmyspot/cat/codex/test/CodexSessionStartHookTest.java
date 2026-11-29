@@ -1050,6 +1050,7 @@ public final class CodexSessionStartHookTest
 	public void warnsOfWritablePathFolder(String grant, String setting) throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1070,6 +1071,7 @@ public final class CodexSessionStartHookTest
 				contains(setting);
 			requireThat(response.path("systemMessage").asString(), "systemMessage").
 				contains(configuration.toString()).contains(WritablePathEntries.COVERAGE);
+			requireSessionContinues(response);
 			requireThat(context(result), "context").doesNotContain(bin.toString());
 		}
 	}
@@ -1094,6 +1096,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void warnsOfPathFolderInProject() throws IOException
 	{
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1274,6 +1277,7 @@ public final class CodexSessionStartHookTest
 	@Test(dataProvider = "quietConfigurations")
 	public void addsNothingWhenNoPathFolderIsWritable(String configuration) throws IOException
 	{
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1314,6 +1318,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void addsNothingForUnsandboxedProject() throws IOException
 	{
+		// Requirement: R-I25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1340,6 +1345,8 @@ public final class CodexSessionStartHookTest
 	public void warnsOfPossiblyWritablePathFolder() throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I25
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1353,7 +1360,8 @@ public final class CodexSessionStartHookTest
 			HookResult result = invokeInSandbox(event(session.project()), session, plugin, bin);
 
 			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").contains(bin.toString()).
-				contains("may be writable").contains(WritablePathEntries.COVERAGE);
+				contains("may be writable").contains("sandbox_workspace_write.writable_roots").
+				contains(WritablePathEntries.COVERAGE);
 		}
 	}
 
@@ -1367,6 +1375,7 @@ public final class CodexSessionStartHookTest
 	public void tellsUserOfUnreadableConfiguration() throws IOException
 	{
 		// Requirement: R-I29
+		// Requirement: R-I30
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1380,6 +1389,7 @@ public final class CodexSessionStartHookTest
 			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").
 				contains("could not check").contains(configuration.toString()).contains(WritablePathEntries.COVERAGE);
 			requireThat(result.error(), "error").contains(configuration.toString());
+			requireSessionContinues(readResponse(result));
 		}
 	}
 
@@ -1392,6 +1402,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void tellsUserWhenProcessCannotBeRead() throws IOException
 	{
+		// Requirement: R-I30
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1409,7 +1420,130 @@ public final class CodexSessionStartHookTest
 			requireThat(message, "systemMessage").contains("Codex process").contains(bin.toString()).
 				contains("may be writable");
 			requireThat(result.error(), "error").contains("Codex process");
+			requireSessionContinues(readResponse(result));
 		}
+	}
+
+	/**
+	 * Verifies that SessionStart checks the folders on {@code PATH} and SubagentStart does not: a subagent that starts
+	 * in a session whose sandbox lets commands write a folder of {@code PATH} gets its rules and no warning, while the
+	 * session's own start gives the warning.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void skipsPathCheckAtSubagentStart() throws IOException
+	{
+		// Requirement: R-I25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
+			Path tools = session.folder("other/tools");
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			session.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n[sandbox_workspace_write]\n" +
+				"writable_roots = [" + CodexParentSession.toml(tools) + "]\n");
+
+			HookResult sessionStart = invokeInSandbox(event(session.project()), session, plugin, bin);
+
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+			CodexSubagentStartHookSecrets.getCodexSubagentStartHookAccess().run(new String[0],
+				new ByteArrayInputStream(("{\"session_id\":\"" + sessionId() + "\",\"agent_id\":\"" +
+					"019a2b3c-9a8b-7c6d-8e5f-0a1b2c3d4e5f\",\"cwd\":" + jsonString(session.project()) +
+					",\"agent_type\":\"cat:worker\"}").getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
+				Map.of("PLUGIN_ROOT", plugin.toString(), "PATH", bin.toString(), "CODEX_HOME",
+					session.home().resolve(".codex").toString(), Platform.current().homeVariable(),
+					session.home().toString(), "TMPDIR", session.folder("tmp").toString()), Yielding.waiting(),
+				GitProjects.IGNORING);
+
+			requireThat(readResponse(sessionStart).path("systemMessage").asString(), "sessionStartMessage").
+				contains(bin.toString());
+			JsonNode subagent = readJson(output.toString(UTF_8));
+			requireThat(subagent.has("systemMessage"), "subagentHasSystemMessage").isFalse();
+			requireThat(subagent.path("hookSpecificOutput").path("additionalContext").asString(), "subagentContext").
+				isNotBlank();
+			requireThat(error.toString(UTF_8), "subagentError").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the temporary folder that the session's {@code TMPDIR} names is a grant only in a session with a
+	 * sandbox: a folder of {@code PATH} in it is reported when the configuration sets a sandbox mode, and is not when no
+	 * layer sets one.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportsTemporaryFolderOnlyWithSandbox() throws IOException
+	{
+		// Requirement: R-I25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			CodexParentSession unsandboxed = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
+			Path unsandboxedBin = Files.createDirectories(unsandboxed.folder("tmp").resolve("bin"));
+			unsandboxed.write("home/.codex/config.toml", "");
+			CodexParentSession sandboxed = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
+			Path sandboxedBin = Files.createDirectories(sandboxed.folder("tmp").resolve("bin"));
+			sandboxed.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n");
+
+			HookResult without = invokeInSandbox(event(unsandboxed.project()), unsandboxed, plugin, unsandboxedBin);
+			HookResult with = invokeInSandbox(event(sandboxed.project()), sandboxed, plugin, sandboxedBin);
+
+			requireThat(readResponse(without).has("systemMessage"), "withoutHasSystemMessage").isFalse();
+			requireThat(readResponse(with).path("systemMessage").asString(), "withMessage").
+				contains(sandboxedBin.toString()).contains("TMPDIR");
+		}
+	}
+
+	/**
+	 * Verifies that a denial keeps a folder of {@code PATH} out of the warning only when CAT is certain of it: a folder
+	 * in the {@code .git} folder that Codex protects inside a root that the user's configuration grants is not
+	 * reported, and one inside a root that only a project's configuration, which Codex may not apply, grants still is.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void leavesOutOnlyCertainlyDeniedFolder() throws IOException
+	{
+		// Requirement: R-I25
+		// Requirement: R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			CodexParentSession certain = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
+			Path certainBin = Files.createDirectories(certain.folder("other/tools").resolve(".git/bin"));
+			certain.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n[sandbox_workspace_write]\n" +
+				"writable_roots = [" + CodexParentSession.toml(certain.folder("other/tools")) + "]\n");
+			CodexParentSession uncertain = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
+			Path uncertainBin = Files.createDirectories(uncertain.folder("other/maybe").resolve(".git/bin"));
+			uncertain.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n");
+			uncertain.write("project/.codex/config.toml", "[sandbox_workspace_write]\nwritable_roots = [" +
+				CodexParentSession.toml(uncertain.folder("other/maybe")) + "]\n");
+
+			HookResult denied = invokeInSandbox(event(certain.project()), certain, plugin, certainBin);
+			HookResult possible = invokeInSandbox(event(uncertain.project()), uncertain, plugin, uncertainBin);
+
+			requireThat(readResponse(denied).has("systemMessage"), "deniedHasSystemMessage").isFalse();
+			requireThat(readResponse(possible).path("systemMessage").asString(), "possibleMessage").
+				contains(uncertainBin.toString()).contains("may be writable");
+		}
+	}
+
+	/**
+	 * Verifies that the response to a hook that checks the sandbox lets the session continue: it carries the agent's
+	 * rules and does not stop the session.
+	 *
+	 * @param response the hook's response
+	 */
+	private static void requireSessionContinues(JsonNode response)
+	{
+		requireThat(response.has("continue"), "hasContinue").isFalse();
+		requireThat(response.path("hookSpecificOutput").path("additionalContext").asString(), "context").isNotBlank();
 	}
 
 	/**
