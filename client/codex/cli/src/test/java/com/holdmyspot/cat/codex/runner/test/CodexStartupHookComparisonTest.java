@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
+import com.holdmyspot.cat.common.test.NpmCodexLauncher;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -151,6 +152,52 @@ public final class CodexStartupHookComparisonTest
 				}
 				requireThat(writable, "writable").isEqualTo(List.of(fixture.home.toString()));
 			}
+		}
+	}
+
+	/**
+	 * When {@code codex} on the search path is npm's Node.js launcher, which does not start under the confined search
+	 * path that has no {@code node}, the comparison refuses before it starts any process, and says what to install.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesNpmLauncherUnderBubblewrap() throws IOException
+	{
+		try (Fixture fixture = new Fixture(true))
+		{
+			Path launcher = NpmCodexLauncher.install(fixture.bin, fixture.root.resolve("lib/node_modules"));
+
+			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of()));
+
+			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
+				contains(launcher.toRealPath().toString()).contains("native Codex").contains("Homebrew").
+				contains("first on PATH");
+			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
+		}
+	}
+
+	/**
+	 * When the Codex executable whose own sandbox confines the comparison is npm's Node.js launcher, the comparison
+	 * refuses before it starts any process, and says what to install.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesNpmLauncherUnderCodexSandbox() throws IOException
+	{
+		try (Fixture fixture = new Fixture(false))
+		{
+			Path launcher = NpmCodexLauncher.install(fixture.bin, fixture.root.resolve("lib/node_modules"));
+			CodexHookConfinement sandbox = new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(
+				Platform.MACOS_ARM64, launcher, Map.of(), CodexSystemFolder.at(fixture.root)));
+
+			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of(),
+				Optional.of(sandbox)));
+
+			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
+				contains(launcher.toRealPath().toString()).contains("native Codex");
+			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
 		}
 	}
 

@@ -9,6 +9,7 @@ import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.test.NpmCodexLauncher;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -202,6 +203,51 @@ public final class CodexHookProcessTest
 			requireThat(builder.command(), "command").contains("shell_environment_policy.set.PATH=" +
 				"\"/opt/tools/bin:/usr/bin\"");
 		}
+	}
+
+	/**
+	 * Verifies that on Linux and macOS a hook is not started under the sandbox of a Codex executable that is npm's
+	 * Node.js launcher, which does not start under the search path {@code /usr/bin:/bin}, where {@code node} is
+	 * missing: the refusal names the launcher and what to install, and leaves the hook's command as it was.
+	 *
+	 * @param platform the platform that the hook runs on
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "posixPlatforms")
+	public void refusesNpmLauncherAsCodexExecutable(Platform platform) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path launcher = NpmCodexLauncher.install(fixture.codex.getParent().resolveSibling("npm-bin"),
+				fixture.codex.getParent().resolveSibling("npm-packages"));
+			ProcessBuilder builder = fixture.builder();
+			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(platform, launcher, Map.of(),
+				CodexSystemFolder.at(fixture.system));
+
+			IOException refused = expectThrows(IOException.class, () -> CodexHookProcess.prepare(builder,
+				fixture.scratch, Optional.empty(), sandbox, fixture.policy(List.of()), JSON));
+
+			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
+				contains(launcher.toRealPath().toString()).contains("native Codex").contains("Homebrew").
+				contains("first on PATH");
+			requireThat(builder.command(), "command").isEqualTo(HOOK);
+		}
+	}
+
+	/**
+	 * Returns the platforms on which a hook starts from {@code codex} on a search path of {@code /usr/bin:/bin}.
+	 *
+	 * @return the platforms
+	 */
+	@DataProvider
+	public static Object[][] posixPlatforms()
+	{
+		return new Object[][]
+		{
+			{Platform.LINUX_X64},
+			{Platform.MACOS_ARM64}
+		};
 	}
 
 	/**

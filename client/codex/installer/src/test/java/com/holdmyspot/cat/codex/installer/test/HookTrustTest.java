@@ -8,11 +8,14 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
+import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
+import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
+import com.holdmyspot.cat.common.test.NpmCodexLauncher;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -816,6 +819,125 @@ public final class HookTrustTest
 				contains("declaration hash alone").
 				contains("may ask you to review").
 				doesNotContain("did not list");
+		}
+	}
+
+	/**
+	 * When the Codex program that install recorded is npm's Node.js launcher, which cannot start without {@code node}
+	 * on the search path, install still succeeds, as it does when Codex does not list the hooks, and its message says
+	 * that the program is npm's Node.js launcher and what to install, instead of the operating system's launch
+	 * failure.
+	 *
+	 * @param name     the case's name
+	 * @param failure  the failure with which the program's app-server does not start, or null if it starts and exits
+	 *                 before it answers, as the launcher does when {@code env} does not find {@code node}
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test(dataProvider = "launcherFailures")
+	public void explainsNpmLauncherThatDoesNotStart(String name, IOException failure) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path installer = plugin(home, VERSION, CAT_HOOKS);
+			Path configuration = home.resolve("config.toml");
+			Files.writeString(configuration, "model = \"gpt\"\n");
+			Path root = cleanup.add(Files.createTempDirectory(testRoot(), "npm-")).toRealPath();
+			Path launcher = NpmCodexLauncher.install(root.resolve("bin"), root.resolve("lib/node_modules"));
+			HarnessProgram.Answers codex = CodexProgram.answers(home);
+			HarnessCli cli = HarnessProgram.cli(launcher, new HarnessProgram.Answers()
+			{
+				@Override
+				public CommandResult answer(List<String> arguments) throws IOException
+				{
+					return codex.answer(arguments);
+				}
+
+				@Override
+				public Process process(List<String> arguments) throws IOException
+				{
+					if (!arguments.equals(List.of("app-server")))
+						return codex.process(arguments);
+					if (failure != null)
+						throw failure;
+					return AppServerProgram.exited();
+				}
+			});
+
+			PluginInstall.InstalledEntries entries = installEntries(home, installer, cli);
+
+			requireThat(Files.readString(configuration), name).contains(SESSION_START_HASH).
+				doesNotContain("trusted_content_hash");
+			requireThat(entries.notices().toString(), "notices").contains("CAT could not ask Codex").
+				contains("npm's Node.js launcher").contains(launcher.toRealPath().toString()).
+				contains("native Codex").contains("Homebrew").contains("first on PATH").
+				contains("Codex may ask you to review").doesNotContain("posix_spawn").doesNotContain("did not answer");
+		}
+	}
+
+	/**
+	 * Supplies the ways in which npm's Node.js launcher does not start.
+	 *
+	 * @return each case's name and the failure of its start, or null if it starts and exits
+	 */
+	@DataProvider
+	public Object[][] launcherFailures()
+	{
+		return new Object[][]
+			{
+				{"notStarted", new IOException("Cannot run program \"/opt/node/bin/codex\": posix_spawn failed, " +
+					"error: 2 (No such file or directory)")},
+				{"exited", null}
+			};
+	}
+
+	/**
+	 * When the Codex program is npm's Node.js launcher but starts, because {@code node} is on the search path that the
+	 * program runs with, install records the content hashes that Codex lists and says nothing of the launcher.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void recordsHashesFromNpmLauncherThatStarts() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path installer = plugin(home, VERSION, CAT_HOOKS);
+			Path hooksFile = installer.getParent().getParent().resolve("hooks/hooks.json");
+			Path configuration = home.resolve("config.toml");
+			Files.writeString(configuration, "model = \"gpt\"\n");
+			Path root = cleanup.add(Files.createTempDirectory(testRoot(), "npm-")).toRealPath();
+			Path launcher = NpmCodexLauncher.install(root.resolve("bin"), root.resolve("lib/node_modules"));
+			List<ObjectNode> listed = List.of(
+				AppServerProgram.hook(SESSION_START, "plugin", "cat@cat", hooksFile,
+					SESSION_START_HASH + "/" + CONTENT_HASH, "trusted"),
+				AppServerProgram.hook(POST_TOOL_USE, "plugin", "cat@cat", hooksFile,
+					POST_TOOL_USE_HASH + "/" + CONTENT_HASH, "trusted"),
+				AppServerProgram.hook(SUBAGENT_START, "plugin", "cat@cat", hooksFile,
+					SUBAGENT_START_HASH + "/" + CONTENT_HASH, "trusted"));
+			HarnessProgram.Answers codex = CodexProgram.answers(home);
+			HarnessCli cli = HarnessProgram.cli(launcher, new HarnessProgram.Answers()
+			{
+				@Override
+				public CommandResult answer(List<String> arguments) throws IOException
+				{
+					return codex.answer(arguments);
+				}
+
+				@Override
+				public Process process(List<String> arguments) throws IOException
+				{
+					if (arguments.equals(List.of("app-server")))
+						return AppServerProgram.listing(listed);
+					return codex.process(arguments);
+				}
+			});
+
+			PluginInstall.InstalledEntries entries = installEntries(home, installer, cli);
+
+			requireThat(Files.readString(configuration), "configuration").contains("trusted_content_hash");
+			requireThat(entries.notices().toString(), "notices").doesNotContain("Node.js");
 		}
 	}
 

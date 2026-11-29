@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.test.NpmCodexLauncher;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 /**
  * Tests {@link ClaudeRequestServerCli}.
@@ -96,53 +98,104 @@ public final class ClaudeRequestServerCliTest
 			Path bin = Files.createDirectory(root.resolve("bin"));
 			Path codex = Files.createFile(bin.resolve("codex"));
 			requireThat(codex.toFile().setExecutable(true), "setExecutable").isTrue();
-			Path project = Files.createDirectory(root.resolve("project"));
-			Path transcript = Files.createFile(root.resolve("transcript.jsonl"));
-			Path scratch = Files.createDirectory(root.resolve("scratch"));
-			Path runner = Files.createDirectories(root.resolve("artifact/bin")).resolve("runner");
-			Path codexHome = Files.createDirectory(root.resolve("codex-home"));
-			Map<String, String> environment = Map.of("PATH", bin.toString(), "CODEX_HOME", codexHome.toString());
-			ParentPolicySource owner = new ParentPolicySource()
-			{
-				@Override
-				public String harnessName()
-				{
-					return "Claude Code";
-				}
-
-				@Override
-				public String permissionEntries(List<Path> writes, Set<String> hosts)
-				{
-					return "";
-				}
-
-				@Override
-				public ParentPolicy read(Optional<String> askingThread)
-				{
-					return ParentPolicy.UNSANDBOXED;
-				}
-			};
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
 			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
-			RequestedRunner.Selection selection = new RequestedRunner.Selection(root.resolve("artifact"), runner,
-				(_, directory) ->
-				{
-					Files.write(directory.resolve("runner.stdout"), json.writeValueAsBytes(expected.document(json)));
-					return new RunnerProcess(launch);
-				});
 
-			RequestServer.ComparisonHost host = ClaudeRequestServerCli.comparisonHost(Platform.MACOS_ARM64,
-				environment).orElseThrow();
-			HookComparisonResult result = host.open(new RequestServer.Session(owner, transcript, project,
-					Optional.empty(), new ProcessIdentity(1, "start")), new ChildBound(owner), _ -> selection).
-				compare(new HookComparisonRequest(Files.createDirectory(root.resolve("inputs")).resolve("workspace"),
-					List.of()), scratch);
+			HookComparisonResult result = broker(root, bin, launch, json, expected);
 
 			requireThat(result, "result").isEqualTo(expected);
 			JsonNode sent = json.readTree(launch.toByteArray());
 			requireThat(sent.path("executable").asString(), "executable").isEqualTo(codex.toString());
 			requireThat(sent.path("sandbox").asString(), "sandbox").isEqualTo(codex.toString());
 		}
+	}
+
+	/**
+	 * Verifies that when {@code codex} on the server's {@code PATH} is npm's Node.js launcher, which does not start under
+	 * the search path that the sandbox's launcher gets, the server refuses the comparison before it starts the runner,
+	 * and says what to install.
+	 *
+	 * @throws IOException          if the fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test
+	public void refusesNpmLauncher() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The server finds codex on PATH as Windows does, by its extension");
+		JsonMapper json = JsonMapper.builder().build();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("claude-codex-comparison-")).toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			Path launcher = NpmCodexLauncher.install(bin, root.resolve("npm-packages"));
+			ByteArrayOutputStream launch = new ByteArrayOutputStream();
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+
+			IOException refused = expectThrows(IOException.class, () -> broker(root, bin, launch, json, expected));
+
+			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
+				contains(launcher.toRealPath().toString()).contains("native Codex").contains("Homebrew").
+				contains("first on PATH");
+			requireThat(launch.size(), "launchedRunner").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Asks the macOS server, whose {@code PATH} is {@code bin}, to compare the startup hooks of a Codex evaluator
+	 * with a runner that answers {@code expected}.
+	 *
+	 * @param root     the fixture's folder
+	 * @param bin      the folder that the server's {@code PATH} names
+	 * @param launch   receives what the server writes to the runner's standard input
+	 * @param json     writes the runner's answer
+	 * @param expected the runner's answer
+	 * @return the comparison's result
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	private static HookComparisonResult broker(Path root, Path bin, ByteArrayOutputStream launch, JsonMapper json,
+		HookComparisonResult expected) throws IOException, InterruptedException
+	{
+		Path project = Files.createDirectory(root.resolve("project"));
+		Path transcript = Files.createFile(root.resolve("transcript.jsonl"));
+		Path scratch = Files.createDirectory(root.resolve("scratch"));
+		Path runner = Files.createDirectories(root.resolve("artifact/bin")).resolve("runner");
+		Path codexHome = Files.createDirectory(root.resolve("codex-home"));
+		Map<String, String> environment = Map.of("PATH", bin.toString(), "CODEX_HOME", codexHome.toString());
+		ParentPolicySource owner = new ParentPolicySource()
+		{
+			@Override
+			public String harnessName()
+			{
+				return "Claude Code";
+			}
+
+			@Override
+			public String permissionEntries(List<Path> writes, Set<String> hosts)
+			{
+				return "";
+			}
+
+			@Override
+			public ParentPolicy read(Optional<String> askingThread)
+			{
+				return ParentPolicy.UNSANDBOXED;
+			}
+		};
+		RequestedRunner.Selection selection = new RequestedRunner.Selection(root.resolve("artifact"), runner,
+			(_, directory) ->
+			{
+				Files.write(directory.resolve("runner.stdout"), json.writeValueAsBytes(expected.document(json)));
+				return new RunnerProcess(launch);
+			});
+
+		RequestServer.ComparisonHost host = ClaudeRequestServerCli.comparisonHost(Platform.MACOS_ARM64,
+			environment).orElseThrow();
+		return host.open(new RequestServer.Session(owner, transcript, project, Optional.empty(),
+				new ProcessIdentity(1, "start")), new ChildBound(owner), _ -> selection).
+			compare(new HookComparisonRequest(Files.createDirectory(root.resolve("inputs")).resolve("workspace"),
+				List.of()), scratch);
 	}
 
 	/**

@@ -42,7 +42,24 @@ public final class HarnessProgram
 	{
 		requireThat(answers, "answers").isNotNull();
 		Path root = FileSystems.getDefault().getRootDirectories().iterator().next();
-		HarnessCommand command = new HarnessCommand(List.of(root.resolve(PROGRAM).toString()), Map.of());
+		return cli(root.resolve(PROGRAM), answers);
+	}
+
+	/**
+	 * Returns a runner of the harness program at a path, whose processes answer as {@code answers} scripts. No process
+	 * ever starts the program, so the path may name a file that a test wrote for code that reads the program.
+	 *
+	 * @param program the program's path
+	 * @param answers answers each command line, without the program, as the harness program would
+	 * @return the runner
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static HarnessCli cli(Path program, Answers answers)
+	{
+		requireThat(program, "program").isNotNull();
+		requireThat(answers, "answers").isNotNull();
+		Path root = FileSystems.getDefault().getRootDirectories().iterator().next();
+		HarnessCommand command = new HarnessCommand(List.of(program.toString()), Map.of());
 		int prefix = command.command().size();
 		return ProcessHarnessCliSecrets.getProcessHarnessCliAccess().create(command, root, builder ->
 		{
