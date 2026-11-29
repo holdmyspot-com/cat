@@ -368,6 +368,80 @@ public final class InstallerActivationTest
 	}
 
 	/**
+	 * Claude Code's install of a newer version adds again every sandbox and startup-file entry that its settings lack:
+	 * the denied writes to Codex's CAT folders, the allowed writes to the capacity locks and the denied startup files,
+	 * so that an update repairs what something else removed.
+	 * <p>
+	 * This test can take over one second: it assembles two plugin versions and runs the installer's install and
+	 * status operations through the packaged providers.
+	 *
+	 * @throws IOException if a fixture file cannot be written or read
+	 */
+	@Test
+	public void updateAddsMissingSandboxEntries() throws IOException
+	{
+		// Requirement: R-I22
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope scope = new TestJvmScope())
+		{
+			Path build = Path.of(URI.create(InstallerActivationTest.class.getProtectionDomain().getCodeSource().
+				getLocation().toString())).getParent();
+			Path root = cleanup.add(Files.createTempDirectory(Files.createDirectories(build.resolve("test-files")),
+				"installer-update-entries-").toRealPath());
+			Platform platform = Platform.current();
+			HarnessIntegration claude = provider(HarnessIntegration.class, "claude");
+			FakeHarness fake = new FakeHarness("claude", platform, root);
+			Path first = assemble(scope, "claude", platform, FIRST, root.resolve("first"));
+			Path second = assemble(scope, "claude", platform, SECOND, root.resolve("second"));
+			Path home = fake.home;
+			Path settings = home.resolve("settings.json");
+
+			JsonNode installed = fake.run(first, "--home", home.toString(), "install", "--harness", "claude");
+			requireThat(installed.path("result").asString(), "installed").withContext(installed, "output").
+				isEqualTo("installed");
+			ObjectNode document = (ObjectNode) MAPPER.readTree(Files.readString(settings));
+			List<String> denied = deniedWrites(settings);
+			List<String> allowed = strings(document.at("/sandbox/filesystem/allowWrite"));
+			requireThat(allowed, "allowedAfterInstall").contains(fake.user.resolve(".cat/locks").toString());
+			if (!platform.isWindows())
+				requireThat(denied, "deniedAfterInstall").contains(fake.user.resolve(".bashrc").toString());
+
+			((ObjectNode) document.at("/sandbox/filesystem")).remove(List.of("denyWrite", "allowWrite"));
+			Files.writeString(settings, MAPPER.writeValueAsString(document));
+			JsonNode lost = fake.run(claude.installation(home).versionFolder(FIRST), "status");
+			requireThat(lost.path("consistent").asBoolean(), "consistentWithoutEntries").withContext(lost, "output").
+				isFalse();
+
+			JsonNode updated = fake.run(second, "--home", home.toString(), "install", "--harness", "claude");
+			requireThat(updated.path("result").asString(), "updated").withContext(updated, "output").
+				isEqualTo("updated");
+			requireThat(updated.path("version").asString(), "updatedVersion").withContext(updated, "output").
+				isEqualTo(SECOND.toString());
+			ObjectNode restored = (ObjectNode) MAPPER.readTree(Files.readString(settings));
+			requireThat(deniedWrites(settings), "deniedAfterUpdate").containsAll(denied);
+			requireThat(strings(restored.at("/sandbox/filesystem/allowWrite")), "allowedAfterUpdate").
+				containsAll(allowed);
+			JsonNode status = fake.run(claude.installation(home).versionFolder(SECOND), "status");
+			requireThat(status.path("consistent").asBoolean(), "consistentAfterUpdate").withContext(status, "output").
+				isTrue();
+		}
+	}
+
+	/**
+	 * Returns the strings of a JSON array.
+	 *
+	 * @param array the array
+	 * @return its elements
+	 */
+	private static List<String> strings(JsonNode array)
+	{
+		List<String> strings = new ArrayList<>();
+		for (JsonNode element : array)
+			strings.add(element.asString());
+		return strings;
+	}
+
+	/**
 	 * Returns the folders that a Claude Code settings file denies sandboxed commands writing.
 	 *
 	 * @param settings the {@code settings.json} file

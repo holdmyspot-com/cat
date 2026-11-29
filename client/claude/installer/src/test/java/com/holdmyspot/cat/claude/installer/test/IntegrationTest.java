@@ -1092,6 +1092,123 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * Install puts the entries for the other harness's CAT folders, the capacity locks and the startup files into the
+	 * settings in the same way whether or not the other harness has installed CAT, so the order of the two installs
+	 * does not matter, and the settings of a Codex that installed CAT first hold the folders that it uses.
+	 *
+	 * @throws IOException if the fixture cannot be created or the settings cannot be written
+	 */
+	@Test
+	public void entriesIgnoreOtherHarnessInstall() throws IOException
+	{
+		// Requirement: R-I22
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			for (boolean codexInstalled : List.of(false, true))
+			{
+				Path userHome = cleanup.add(testDirectory());
+				Path home = Files.createDirectories(userHome.resolve(".claude"));
+				Path codexHome = userHome.resolve(".codex");
+				if (codexInstalled)
+				{
+					Files.createDirectories(codexHome.resolve("plugins/cat-marketplace"));
+					Files.createDirectories(codexHome.resolve("plugins/cache/cat/cat/1.0+b0123456789ab"));
+					Files.createDirectories(codexHome.resolve("plugins/data/cat-cat/state"));
+				}
+				HarnessInstallation codex = CodexInstallation.fromEnvironment(Map.of(), userHome);
+				Path catLocks = userHome.resolve(".cat/locks");
+				Path startupFile = userHome.resolve(".bashrc");
+				Integration integration = integration();
+
+				integration.installSandboxEntries(home, codex, catLocks, replacer());
+				integration.installReadOnlyEntries(home, List.of(startupFile), replacer());
+
+				JsonNode filesystem = MAPPER.readTree(Files.readString(home.resolve("settings.json"))).
+					at("/sandbox/filesystem");
+				List<String> denied = strings(filesystem.path("denyWrite"));
+				requireThat(denied, "denied").withContext(codexInstalled, "codexInstalled").
+					contains(codexHome.resolve("plugins/cat-marketplace").toString()).
+					contains(codexHome.resolve("plugins/cache/cat/cat").toString()).
+					contains(codexHome.resolve("plugins/data/cat-cat").toString());
+				requireThat(strings(filesystem.path("allowWrite")), "allowed").
+					withContext(codexInstalled, "codexInstalled").contains(catLocks.toString());
+				if (!Platform.current().isWindows())
+				{
+					requireThat(denied, "deniedStartup").withContext(codexInstalled, "codexInstalled").
+						contains(startupFile.toString());
+					requireThat(strings(MAPPER.readTree(Files.readString(home.resolve("settings.json"))).
+						at("/permissions/deny")), "deniedEdits").withContext(codexInstalled, "codexInstalled").
+						contains("Edit(/" + startupFile + ")");
+				}
+				requireThat(integration.missingEntries(home, List.of(codex), catLocks, List.of(startupFile)),
+					"missing").withContext(codexInstalled, "codexInstalled").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Status finds that a settings file lacks any one entry that install maintains, whether it is one of the other
+	 * harness's CAT folders, the capacity locks or a startup file, and reports exactly that entry without writing.
+	 *
+	 * @throws IOException if the fixture cannot be created or the settings cannot be written
+	 */
+	@Test
+	public void eachMissingEntryIsReported() throws IOException
+	{
+		// Requirement: R-I22
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(testDirectory());
+			Path home = Files.createDirectories(userHome.resolve(".claude"));
+			HarnessInstallation codex = CodexInstallation.fromEnvironment(Map.of(), userHome);
+			Path catLocks = userHome.resolve(".cat/locks");
+			List<Path> startupFiles = List.of(userHome.resolve(".bashrc"), userHome.resolve(".profile"));
+			Integration integration = integration();
+			integration.installSandboxEntries(home, codex, catLocks, replacer());
+			integration.installReadOnlyEntries(home, startupFiles, replacer());
+			Map<String, List<String>> maintained = merged(integration.sandboxEntries(home, codex, catLocks),
+				integration.readOnlyEntries(home, startupFiles));
+			requireThat(maintained.get(SETTINGS_KEY_ALLOW_WRITE), "allowWrite").isEqualTo(List.of(catLocks.toString()));
+
+			for (Map.Entry<String, List<String>> entry : maintained.entrySet())
+			{
+				for (String value : entry.getValue())
+				{
+					Map<String, List<String>> lost = Map.of(entry.getKey(), List.of(value));
+					integration.removePermissions(home, lost, replacer());
+					String settings = Files.readString(home.resolve("settings.json"));
+
+					Map<String, List<String>> missing = integration.missingEntries(home, List.of(codex), catLocks,
+						startupFiles);
+
+					requireThat(missing, "missing").withContext(entry.getKey(), "key").withContext(value, "value").
+						isEqualTo(lost);
+					requireThat(Files.readString(home.resolve("settings.json")), "settingsAfterCheck").
+						isEqualTo(settings);
+					integration.installSandboxEntries(home, codex, catLocks, replacer());
+					integration.installReadOnlyEntries(home, startupFiles, replacer());
+					requireThat(integration.missingEntries(home, List.of(codex), catLocks, startupFiles),
+						"missingAfterInstall").isEmpty();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Returns the strings of a JSON array.
+	 *
+	 * @param array the array
+	 * @return its elements
+	 */
+	private static List<String> strings(JsonNode array)
+	{
+		List<String> strings = new ArrayList<>();
+		for (JsonNode element : array)
+			strings.add(element.asString());
+		return strings;
+	}
+
+	/**
 	 * Merges two sets of entries, listing the entries that both hold for one key once.
 	 *
 	 * @param first  the first entries
