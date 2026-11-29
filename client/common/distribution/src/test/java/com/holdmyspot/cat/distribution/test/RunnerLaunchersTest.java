@@ -125,6 +125,21 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that each plugin's {@code bin/} holds {@code write-probe}, the command that a harness's own sandbox runs
+	 * to create and delete a file in each folder that it is given.
+	 */
+	@Test
+	public void bothPluginsHoldWriteProbe()
+	{
+		// Requirement: R-I56
+		DistributionMainAccess access = DistributionMainSecrets.getDistributionMainAccess();
+		Launcher writeProbe = new Launcher("write-probe", "com.holdmyspot.cat.common.cli",
+			"com.holdmyspot.cat.common.WriteProbeCommand");
+		requireThat(access.claudeLaunchers(), "claudeLaunchers").contains(writeProbe);
+		requireThat(access.codexLaunchers(), "codexLaunchers").contains(writeProbe);
+	}
+
+	/**
 	 * Supplies each plugin's harness with the launchers that the plugin holds in {@code bin/}.
 	 *
 	 * @return the harness's name and its plugin's launchers

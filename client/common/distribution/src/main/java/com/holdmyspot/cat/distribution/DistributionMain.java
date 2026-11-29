@@ -731,6 +731,8 @@ public final class DistributionMain
 	{
 		return List.of(
 			new Launcher("session-analyzer", "com.holdmyspot.cat.common.cli",
-				"com.holdmyspot.cat.common.history.SessionHistory"));
+				"com.holdmyspot.cat.common.history.SessionHistory"),
+			new Launcher("write-probe", "com.holdmyspot.cat.common.cli",
+				"com.holdmyspot.cat.common.WriteProbeCommand"));
 	}
 }
