@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.common.CommandLineArguments;
+import com.holdmyspot.cat.common.NodeLauncher;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
@@ -179,7 +180,8 @@ public final class CodexHookProcess
 	 * @param policy          the authenticated owner's command policy
 	 * @param json            the sandbox state mapper
 	 * @throws IOException   if the owner cannot write a path, or the paths or network permissions cannot be confined
-	 *                       by the native sandbox
+	 *                       by the native sandbox, or off Windows the Codex executable is npm's Node.js launcher, which
+	 *                       does not start under the sandbox's search path
 	 * @throws PolicyRefusal if the owner could replace a native executable or the helpers that it starts
 	 */
 	public static void confine(ProcessBuilder builder, List<Path> writable, List<String> variables,
@@ -193,6 +195,9 @@ public final class CodexHookProcess
 				throw new IOException("The owner cannot write a path of the Codex startup-hook comparison: " + path);
 		}
 		Path nativeCodex = sandbox.executable().toRealPath();
+		// Off Windows the sandbox starts under a search path that has no node, which npm's launcher needs
+		if (!platform.isWindows())
+			NodeLauncher.requireNative(nativeCodex);
 		policy.requireTrusted(nativeCodex);
 		if (!policy.mayRead(nativeCodex))
 			throw new IOException("The owner cannot read the Codex sandbox executable: " + nativeCodex);

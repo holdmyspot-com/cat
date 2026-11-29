@@ -6,6 +6,7 @@ import com.holdmyspot.cat.codex.installer.PermissionProfile.Access;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.FileReplacer;
+import com.holdmyspot.cat.common.NodeLauncher;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
@@ -1336,6 +1337,12 @@ public final class CodexIntegration implements HarnessIntegration
 			Thread.currentThread().interrupt();
 			return List.of(couldNotAsk(e));
 		}
+		catch (AppServerHooks.NotRunning e)
+		{
+			// npm's Node.js launcher does not start without node on its search path, and the system reports only a
+			// failure to spawn or a missing node
+			return List.of(couldNotAsk(NodeLauncher.refusal(cli.program()).orElse(describe(e))));
+		}
 		catch (IOException e)
 		{
 			return List.of(couldNotAsk(e));
@@ -1378,10 +1385,30 @@ public final class CodexIntegration implements HarnessIntegration
 	 */
 	private static String couldNotAsk(IOException failure)
 	{
-		String reason = Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName()).
-			replaceAll("\\.+$", "");
-		return "CAT could not ask Codex for the hashes of its hooks: " + reason + ". Codex may ask you to review " +
-			"CAT's hooks before it runs them.";
+		return couldNotAsk(describe(failure));
+	}
+
+	/**
+	 * Returns the reason that a failure gives.
+	 *
+	 * @param failure the failure
+	 * @return its message, or its class name if it has none
+	 */
+	private static String describe(IOException failure)
+	{
+		return Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
+	}
+
+	/**
+	 * Returns the sentence that tells the user that CAT could not ask Codex for the hashes of its hooks.
+	 *
+	 * @param reason why CAT could not ask
+	 * @return the sentence
+	 */
+	private static String couldNotAsk(String reason)
+	{
+		return "CAT could not ask Codex for the hashes of its hooks: " + reason.replaceAll("\\.+$", "") +
+			". Codex may ask you to review CAT's hooks before it runs them.";
 	}
 
 	/**

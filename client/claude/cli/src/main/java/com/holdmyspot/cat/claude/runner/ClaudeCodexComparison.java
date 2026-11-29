@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.runner;
 
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
+import com.holdmyspot.cat.common.NodeLauncher;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.HookComparisonLaunch;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
@@ -21,8 +22,9 @@ final class ClaudeCodexComparison
 {
 	/**
 	 * Supplies the comparison service using the same host environment as the selected runner. The comparison's Codex
-	 * is {@code codex} on the server's {@code PATH}; on Linux bubblewrap on that {@code PATH} confines it, and on macOS
-	 * Codex's own sandbox, started from the same executable.
+	 * is {@code codex} on the server's {@code PATH}, which must be a native executable, not npm's Node.js launcher,
+	 * because the confined launch searches only {@code /usr/bin:/bin}, where {@code node} is missing; on Linux
+	 * bubblewrap on that {@code PATH} confines it, and on macOS Codex's own sandbox, started from the same executable.
 	 *
 	 * @param environment the request server's environment
 	 * @param platform    the platform that runs the server, Linux or macOS
@@ -34,6 +36,7 @@ final class ClaudeCodexComparison
 		{
 			Path nativeHome = CodexInstallation.resolveHome(environment);
 			Path executable = executable("codex", environment);
+			NodeLauncher.requireNative(executable);
 			Path sandbox;
 			if (platform.isLinux())
 				sandbox = executable("bwrap", environment);

@@ -86,14 +86,24 @@ final class AppServerHooks
 	 * @return the listed hooks whose hashes have the form that Codex 0.172.0 writes, in the order that Codex lists them
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code folder} is relative
-	 * @throws IOException              if the server cannot be started, exits or refuses before it lists the hooks, or
-	 *                                  does not list them within a minute
+	 * @throws NotRunning              if the server cannot be started, or exits before it answers
+	 * @throws IOException              if the server refuses before it lists the hooks, or does not list them within a
+	 *                                  minute
 	 */
 	static List<Hook> list(HarnessCli cli, Path folder) throws IOException
 	{
 		requireThat(cli, "cli").isNotNull();
 		requireThat(folder, "folder").isAbsolute();
-		try (Process process = cli.start(List.of("app-server")))
+		Process started;
+		try
+		{
+			started = cli.start(List.of("app-server"));
+		}
+		catch (IOException e)
+		{
+			throw new NotRunning(e.getMessage(), e);
+		}
+		try (Process process = started)
 		{
 			FutureTask<List<Hook>> conversation = new FutureTask<>(() -> converse(process, folder));
 			Thread.ofPlatform().daemon().name("codex-app-server").start(conversation);
@@ -227,7 +237,7 @@ final class AppServerHooks
 		{
 			String line = readLine(output);
 			if (line == null)
-				throw new IOException("Codex's app-server exited before it answered");
+				throw new NotRunning("Codex's app-server exited before it answered", null);
 			if (line.isBlank())
 				continue;
 			JsonNode message;
@@ -344,6 +354,26 @@ final class AppServerHooks
 		catch (IOException _)
 		{
 			// The server's output is closed already
+		}
+	}
+
+	/**
+	 * Reports that Codex's app-server did not run: the program could not be started, or it exited before it answered.
+	 * A Codex program that is npm's Node.js launcher fails this way when {@code node} is not on its search path.
+	 */
+	static final class NotRunning extends IOException
+	{
+		private static final long serialVersionUID = 1L;
+
+		/**
+		 * Creates the exception.
+		 *
+		 * @param message the reason
+		 * @param cause   the failure to start the program, or null if it started and exited
+		 */
+		NotRunning(String message, Throwable cause)
+		{
+			super(message, cause);
 		}
 	}
 

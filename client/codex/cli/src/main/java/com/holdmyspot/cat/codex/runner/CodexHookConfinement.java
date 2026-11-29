@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
+import com.holdmyspot.cat.common.NodeLauncher;
 import com.holdmyspot.cat.common.Platform;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -42,21 +43,23 @@ public sealed interface CodexHookConfinement
 	 * @return the confinement
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the launch names another program than the Codex executable to start the sandbox
-	 *                              off Linux, or the hooks run on native Windows, where the request server selects
-	 *                              no Windows implementation of the sandbox
+	 *                              off Linux, the hooks run on native Windows, where the request server selects no
+	 *                              Windows implementation of the sandbox, or the Codex executable is npm's Node.js
+	 *                              launcher, which does not start under the sandbox's search path
 	 */
 	static CodexHookConfinement ofBrokeredLaunch(CodexHookProcess.Sandbox hooks, Path launcher) throws IOException
 	{
 		requireThat(hooks, "hooks").isNotNull();
 		requireThat(launcher, "launcher").isNotNull();
 		Platform platform = hooks.platform();
-		if (platform.isLinux())
-			return new Bubblewrap(launcher);
 		if (platform.isWindows())
 		{
 			throw new IOException("A request server brokers no startup-hook comparison to the Codex runner on " +
 				"native Windows, where it selects no Windows implementation of Codex's sandbox.");
 		}
+		NodeLauncher.requireNative(hooks.executable());
+		if (platform.isLinux())
+			return new Bubblewrap(launcher);
 		if (!launcher.equals(hooks.executable()))
 		{
 			throw new IOException("Off Linux the brokered startup-hook comparison must start Codex's sandbox from " +

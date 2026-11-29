@@ -4,6 +4,7 @@ import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.JvmScope;
+import com.holdmyspot.cat.common.NodeLauncher;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
@@ -55,7 +56,8 @@ public final class CodexStartupHookComparison
 	 * @param trialHome the new native home beside the trial project
 	 * @param prompt the fixed user prompt for the comparison
 	 * @return approved invocations in native production order and the hooks lacking verified approval
-	 * @throws IOException if the installation or approval cannot be verified
+	 * @throws IOException if the installation or approval cannot be verified, or the Codex executable is npm's Node.js
+	 *   launcher, which does not start under the sandbox's search path
 	 * @throws InterruptedException if installation is interrupted
 	 */
 	public static HookInspection resolve(Context context, List<TrialPluginInput> inputs, Path production, Path trial,
@@ -73,6 +75,7 @@ public final class CodexStartupHookComparison
 			new IOException("Codex startup-hook inspection needs bubblewrap"));
 		Path sandbox = confinement.launcher();
 		Path executable = confinement.codex(context.executable(), context.environment());
+		NodeLauncher.requireNative(executable);
 		CodexHookInspection.requireReadableExecutables(context.policy(), sandbox, executable);
 		try
 		{
