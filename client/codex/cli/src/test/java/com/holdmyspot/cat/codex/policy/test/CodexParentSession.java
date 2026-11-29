@@ -182,7 +182,19 @@ public final class CodexParentSession
 	 */
 	public static String toml(Path path)
 	{
-		return "'" + path + "'";
+		return toml(path.toString());
+	}
+
+	/**
+	 * Returns a path or pattern held as text as a TOML literal string. A pattern holds characters that a path cannot,
+	 * so it is joined to its folder as text.
+	 *
+	 * @param text the path or pattern text
+	 * @return the literal
+	 */
+	public static String toml(String text)
+	{
+		return "'" + text + "'";
 	}
 
 	/**

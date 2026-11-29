@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
@@ -1383,7 +1384,7 @@ public final class CodexSessionStartHookTest
 			Path bin = Files.createDirectories(session.folder("other/tools").resolve("bin"));
 			Path configuration = session.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n" +
 				"[sandbox_workspace_write]\nwritable_roots = [" +
-				CodexParentSession.toml(session.folder("other/tools").resolve("b*")) + "]\n");
+				CodexParentSession.toml(session.folder("other/tools") + File.separator + "b*") + "]\n");
 
 			HookResult result = invokeInSandbox(event(session.project()), session, plugin, bin);
 

@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WriteGrant;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -566,9 +567,10 @@ public final class CodexWriteGrantsTest
 			Fixture fixture = new Fixture(cleanup);
 			Path tools = fixture.root.resolve("tools");
 			Path file = fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
-				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools.resolve("b" + glob)) + "]\n" +
-				"[profiles.dev.sandbox_workspace_write]\nwritable_roots = [" +
-				Fixture.toml(fixture.root.resolve("other/" + glob + "/bin")) + "]\n");
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools + File.separator + "b" + glob) +
+				"]\n" + "[profiles.dev.sandbox_workspace_write]\nwritable_roots = [" +
+				Fixture.toml(fixture.root + File.separator + "other" + File.separator + glob + File.separator + "bin") +
+				"]\n");
 
 			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
 
@@ -903,7 +905,19 @@ public final class CodexWriteGrantsTest
 		 */
 		private static String toml(Path path)
 		{
-			return "\"" + path.toString().replace("\\", "\\\\") + "\"";
+			return toml(path.toString());
+		}
+
+		/**
+		 * Quotes text as a TOML string. A pattern holds characters that a path cannot, so it is joined to its folder as
+		 * text rather than as a path.
+		 *
+		 * @param text the path or pattern text
+		 * @return the quoted text
+		 */
+		private static String toml(String text)
+		{
+			return "\"" + text.replace("\\", "\\\\") + "\"";
 		}
 	}
 }
