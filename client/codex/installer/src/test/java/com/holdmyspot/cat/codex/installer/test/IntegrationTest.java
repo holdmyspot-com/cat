@@ -460,6 +460,7 @@ public final class IntegrationTest
 	@Test
 	public void writesExactRules() throws IOException
 	{
+		// Requirement: R-I36
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -730,6 +731,7 @@ public final class IntegrationTest
 	@Test
 	public void windowsRulesAllowRequestServerLauncher() throws IOException
 	{
+		// Requirement: R-I36
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -757,6 +759,7 @@ public final class IntegrationTest
 	@Test
 	public void windowsEarlierRulesStayOurs() throws IOException
 	{
+		// Requirement: R-I36
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -773,6 +776,34 @@ public final class IntegrationTest
 				true), "modifiedOwnership").isFalse();
 			requireThat(InstallerRules.isForLauncher(earlier, launcher, true), "earlierIsCurrent").isFalse();
 			requireThat(InstallerRules.isForLauncher(content, launcher, true), "currentIsCurrent").isTrue();
+		}
+	}
+
+	/**
+	 * Uninstall removes the rules file that CAT wrote for Windows, which names the request server's command launcher,
+	 * while it still holds the recorded content, and keeps it once it was edited.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void uninstallRemovesWindowsRules() throws IOException
+	{
+		// Requirement: R-I36
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path launcher = installer(home, VERSION);
+			Path file = home.resolve("rules/cat-installer.rules");
+			String content = InstallerRules.render(permissionEnvironment(home), launcher, true);
+			Map<String, List<String>> recorded = Map.of("rules/cat-installer.rules#", List.of(content));
+
+			write(file, content + "# edited\n");
+			provider().removePermissions(home, recorded, replacer());
+			requireThat(file, "editedFile").exists();
+
+			write(file, content);
+			provider().removePermissions(home, recorded, replacer());
+			requireThat(Files.exists(file, LinkOption.NOFOLLOW_LINKS), "fileExists").isFalse();
 		}
 	}
 
@@ -1037,6 +1068,7 @@ public final class IntegrationTest
 	@Test
 	public void replacesRulesWithoutServer() throws IOException
 	{
+		// Requirement: R-I36
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -1178,6 +1210,7 @@ public final class IntegrationTest
 	@Test
 	public void removesRecordedRules() throws IOException
 	{
+		// Requirement: R-I36
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -1240,6 +1273,7 @@ public final class IntegrationTest
 	@Test
 	public void uninstallKeepsUserServerRule() throws IOException
 	{
+		// Requirement: R-I36
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
