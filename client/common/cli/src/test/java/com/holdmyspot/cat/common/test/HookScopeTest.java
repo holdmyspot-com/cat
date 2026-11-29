@@ -22,6 +22,8 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
  */
 public final class HookScopeTest
 {
+	private static final String SESSION_ID = "ff46b68a-55dd-4224-89aa-065d419b8827";
+
 	/**
 	 * Creates a test instance.
 	 */
@@ -63,32 +65,12 @@ public final class HookScopeTest
 	}
 
 	/**
-	 * Verifies the scope prefers the harness SessionStart directory over the configured project directory.
+	 * Verifies that the project of a hook event is the folder that the harness's record of the event's session names,
+	 * and not the event's {@code cwd}, which follows each {@code cd} that the agent runs. The same session's later
+	 * event names the same project as its first, though its {@code cwd} is a folder below the project.
 	 */
 	@Test
-	public void prefersHarnessProjectRoot() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
-			Path harnessDirectory = cleanup.add(Files.createTempDirectory("cat-harness-project-"));
-			try (HookScope scope = scope(plugin, plugin))
-			{
-				Path actual = scope.projectDir(scope.json().createObjectNode().put("cwd", harnessDirectory.toString()),
-					plugin);
-
-				requireThat(actual, "projectRoot").isEqualTo(harnessDirectory.toAbsolutePath().normalize());
-			}
-		}
-	}
-
-	/**
-	 * Verifies that an event whose {@code cwd} is a folder below the project, as a SubagentStart or SessionEnd event is
-	 * after the agent changed folders, names the project that already holds the session's CAT session directory, not
-	 * the folder that the {@code cwd} names.
-	 */
-	@Test
-	public void laterEventNamesProjectHoldingSession() throws IOException
+	public void projectDirIsTheRecordedProject() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -96,17 +78,60 @@ public final class HookScopeTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
 			Path module = Files.createDirectories(project.resolve("client/common/cli"));
+			Path elsewhere = cleanup.add(Files.createTempDirectory("cat-elsewhere-"));
+			SessionRecords.write(HARNESS_A, plugin, SESSION_ID, project);
 			try (HookScope scope = scope(plugin, plugin))
 			{
-				String sessionId = "ff46b68a-55dd-4224-89aa-065d419b8827";
-				JsonNode started = scope.json().createObjectNode().put("cwd", project.toString()).
-					put("session_id", sessionId);
-				scope.sessionDirectory(scope.projectDir(started, plugin), started, "session_id");
+				JsonNode started = scope.json().createObjectNode().put("cwd", elsewhere.toString()).
+					put("session_id", SESSION_ID);
 				JsonNode later = scope.json().createObjectNode().put("cwd", module.toString()).
-					put("session_id", sessionId);
+					put("session_id", SESSION_ID);
 
-				requireThat(scope.projectDir(later, plugin), "projectDir").
-					isEqualTo(project.toAbsolutePath().normalize());
+				requireThat(scope.projectDir(started), "started").isEqualTo(project.toAbsolutePath().normalize());
+				requireThat(scope.projectDir(later), "later").isEqualTo(project.toAbsolutePath().normalize());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a hook event whose session has no record is refused, naming the session's ID and the folder that
+	 * was searched, and that the event's {@code cwd} is not used instead.
+	 */
+	@Test
+	public void projectDirRefusesSessionWithoutRecord() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
+			Path eventDirectory = cleanup.add(Files.createTempDirectory("cat-event-"));
+			try (HookScope scope = scope(plugin, plugin))
+			{
+				JsonNode event = scope.json().createObjectNode().put("cwd", eventDirectory.toString()).
+					put("session_id", SESSION_ID);
+				scope.projectDir(event);
+				throw new AssertionError("Took a project from the event's cwd");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains(SESSION_ID).contains(plugin.toString());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a hook event without a session ID is refused, because the record cannot be looked up.
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*lacks session_id.*")
+	public void projectDirRefusesEventWithoutSessionId() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-"));
+			try (HookScope scope = scope(plugin, plugin))
+			{
+				scope.projectDir(scope.json().createObjectNode().put("cwd", plugin.toString()));
 			}
 		}
 	}

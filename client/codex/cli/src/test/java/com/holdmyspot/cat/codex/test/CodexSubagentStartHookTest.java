@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -188,6 +189,58 @@ public final class CodexSubagentStartHookTest
 	}
 
 	/**
+	 * Verifies that a SubagentStart whose {@code cwd} is a folder below the project, because the agent changed folders,
+	 * names the project that the rollout of the session names: the rules go in that project and no CAT folder appears
+	 * in the folder below it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void laterEventNamesTheProjectInTheRollout() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-subagent-start-")).toRealPath();
+			Path module = Files.createDirectories(project.resolve("client/common/cli"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path codexHome = cleanup.add(Files.createTempDirectory("cat-codex-home-"));
+			CodexRollouts.write(codexHome, PARENT_ID, PARENT_ID, project, module);
+
+			HookResult result = invokeAsGiven(event(module, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString(),
+				"CODEX_HOME", codexHome.toString()));
+
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(project.resolve(".cat/sessions").resolve(PARENT_ID), "sessionDirectory").isDirectory();
+			requireThat(Files.exists(module.resolve(".cat")), "moduleCatExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a SubagentStart whose session has no rollout is refused, naming the session and the folder
+	 * searched, and that the event's {@code cwd} is not taken as the project.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesSessionWithoutRollout() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-subagent-start-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path codexHome = cleanup.add(Files.createTempDirectory("cat-codex-home-"));
+
+			HookResult result = invokeAsGiven(event(project, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString(),
+				"CODEX_HOME", codexHome.toString()));
+
+			requireThat(result.error(), "error").contains(PARENT_ID).contains(codexHome.toString());
+			requireThat(Files.exists(project.resolve(".cat")), "projectCatExists").isFalse();
+		}
+	}
+
+	/**
 	 * Returns a SubagentStart input of a subagent in a project directory.
 	 *
 	 * @param cwd the subagent's working directory
@@ -201,18 +254,45 @@ public final class CodexSubagentStartHookTest
 	}
 
 	/**
-	 * Runs the SubagentStart hook with supplied input and process state.
+	 * Runs the SubagentStart hook with supplied input and process state. Codex has written the rollout of the parent
+	 * thread, which names {@code project} as the folder that the thread started in, in the folder that
+	 * {@code CODEX_HOME} names, or else in a new one, before it runs the hook.
 	 *
 	 * @param input the hook input
 	 * @param environment the process environment
-	 * @param workingDirectory the process working directory
+	 * @param project the folder that the session started in
 	 * @return the captured standard streams
 	 */
-	private static HookResult invoke(String input, Map<String, String> environment, Path workingDirectory)
+	private static HookResult invoke(String input, Map<String, String> environment, Path project)
 	{
 		assert input != null;
 		assert environment != null;
-		assert workingDirectory != null;
+		assert project != null;
+		try (TemporaryDirectories homes = new TemporaryDirectories())
+		{
+			Map<String, String> recorded = new HashMap<>(environment);
+			if (!recorded.containsKey("CODEX_HOME"))
+				recorded.put("CODEX_HOME", homes.add(Files.createTempDirectory("cat-codex-home-")).toString());
+			CodexRollouts.write(Path.of(recorded.get("CODEX_HOME")), PARENT_ID, PARENT_ID, project, project);
+			return invokeAsGiven(input, recorded);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Runs the SubagentStart hook with exactly the input and environment that it is given.
+	 *
+	 * @param input the hook input
+	 * @param environment the process environment
+	 * @return the captured standard streams
+	 */
+	private static HookResult invokeAsGiven(String input, Map<String, String> environment)
+	{
+		assert input != null;
+		assert environment != null;
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
 		Map<String, String> harnessEnvironment = new HashMap<>(environment);
@@ -222,7 +302,7 @@ public final class CodexSubagentStartHookTest
 			Path.of(System.getProperty("java.io.tmpdir"), "cat-absent-home").toString());
 		CodexSubagentStartHookSecrets.getCodexSubagentStartHookAccess().run(new String[0],
 			new ByteArrayInputStream(input.getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
-			harnessEnvironment, workingDirectory, Yielding.waiting(), GitProjects.IGNORING);
+			harnessEnvironment, Yielding.waiting(), GitProjects.IGNORING);
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}
 

@@ -13,6 +13,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.claude.optimizer.ClaudeOptimizerCommandScope;
 import com.holdmyspot.cat.claude.optimizer.ClaudePromptOptimizer;
 import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeAccess;
+import com.holdmyspot.cat.claude.test.ClaudeTranscripts;
 import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -85,6 +86,7 @@ public final class ClaudePromptOptimizerTest
 		Files.createDirectories(campaign);
 		Files.copy(FIXTURE, campaign.resolve("campaign.json"));
 		Path home = scope.add(Files.createTempDirectory("claude-optimizer-home")).toRealPath();
+		ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, root, root);
 		return new Setup(root, home);
 	}
 
@@ -217,21 +219,18 @@ public final class ClaudePromptOptimizerTest
 
 	/**
 	 * Verifies that {@code status}, run in a folder below the project that holds its own {@code .git} folder, such as a
-	 * clone, reads the campaign from the CAT session directory that the session's SessionStart hook created in the
-	 * project, and creates no CAT session directory in that folder.
+	 * clone, reads the campaign from the CAT session directory in the project that the session's transcript names, and
+	 * creates no CAT session directory in that folder.
 	 *
 	 * @throws IOException if a file cannot be written
 	 */
 	@Test
-	public void statusUsesProjectHoldingSession() throws IOException
+	public void statusUsesProjectInTranscript() throws IOException
 	{
 		// Requirement: R-I4
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Setup project = setup(scope);
-			Files.writeString(project.root().resolve(".cat/sessions").resolve(SESSION_ID).resolve("session.json"),
-				"{\"harness\":\"claude\",\"configuration_directory\":\"" + project.home().resolve("configuration") +
-					"\",\"created_at\":\"2026-11-12T00:00:00Z\",\"transcripts\":[]}");
 			Path clone = Files.createDirectories(project.root().resolve("work/clone"));
 			Files.createDirectory(clone.resolve(".git"));
 			StringBuilder output = new StringBuilder();
@@ -243,6 +242,30 @@ public final class ClaudePromptOptimizerTest
 			JsonNode json = JsonMapper.builder().build().readTree(output.toString());
 			requireThat(json.get("campaign").asString(), "campaign").isEqualTo(CAMPAIGN);
 			requireThat(Files.exists(clone.resolve(".cat")), "cloneHoldsCatFolder").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that {@code status} of a session whose transcript does not exist is refused, naming the session, and
+	 * does not look for the campaign in the folder that the command runs in.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void statusWithoutTranscriptIsRefused() throws IOException
+	{
+		// Requirement: R-I4
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Setup project = setup(scope);
+			Files.delete(project.home().resolve(".claude/projects/-project-folder/" + SESSION_ID + ".jsonl"));
+			StringBuilder output = new StringBuilder();
+
+			int exit = run(project, Map.of("CLAUDE_CODE_SESSION_ID", SESSION_ID, "CLAUDECODE", "1"),
+				List.of("status", CAMPAIGN), output);
+
+			requireThat(exit, "exit").isEqualTo(1);
+			requireThat(output.toString(), "output").contains(SESSION_ID).contains(project.home().resolve(".claude").toString());
 		}
 	}
 

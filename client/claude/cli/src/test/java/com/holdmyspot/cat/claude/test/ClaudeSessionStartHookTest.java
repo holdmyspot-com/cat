@@ -715,6 +715,129 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that a SessionStart that fires before Claude Code has written the session's transcript takes the project
+	 * from {@code CLAUDE_PROJECT_DIR}, the folder that Claude Code started in, not from the event's {@code cwd}, and
+	 * creates the session's CAT directory there.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void sessionStartBeforeTranscriptUsesLaunchDirectory() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path elsewhere = cleanup.add(Files.createTempDirectory("cat-elsewhere-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path configuration = cleanup.add(Files.createTempDirectory("cat-claude-config-"));
+
+			HookResult result = invokeAsGiven("{\"cwd\":" + jsonString(elsewhere) + ",\"session_id\":\"" + SESSION_ID +
+				"\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(), "CLAUDE_PROJECT_DIR", project.toString(),
+				"CLAUDE_CONFIG_DIR", configuration.toString()));
+
+			requireThat(result.error(), "error").isEmpty();
+			Path context = referencedFile(context(result));
+			requireThat(context.startsWith(project.resolve(".cat/sessions").resolve(SESSION_ID)), "inProject").isTrue();
+			requireThat(Files.exists(elsewhere.resolve(".cat")), "elsewhereCatExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a SessionStart that Claude Code gives no {@code CLAUDE_PROJECT_DIR}, before the session's
+	 * transcript exists, is refused, naming the session and the folder searched, and that the event's {@code cwd} is
+	 * not taken as the project.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void sessionStartWithoutLaunchDirectoryOrTranscriptIsRefused() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path elsewhere = cleanup.add(Files.createTempDirectory("cat-elsewhere-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path configuration = cleanup.add(Files.createTempDirectory("cat-claude-config-"));
+
+			HookResult result = invokeAsGiven("{\"cwd\":" + jsonString(elsewhere) + ",\"session_id\":\"" + SESSION_ID +
+				"\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(), "CLAUDE_CONFIG_DIR", configuration.toString()));
+
+			requireThat(result.output(), "output").isEqualTo("{}\n");
+			requireThat(result.error(), "error").contains(SESSION_ID).contains(configuration.toString());
+			requireThat(Files.exists(elsewhere.resolve(".cat")), "elsewhereCatExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the events that follow a SessionStart name the project that the session's transcript names, though
+	 * the {@code cwd} of each is a folder below the project, and that none of them creates a CAT folder in that folder.
+	 * The SessionEnd removes the context that the SessionStart wrote, and a SubagentStart writes its rules in the
+	 * project.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void laterEventsNameTheProjectInTheTranscript() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path configuration = cleanup.add(Files.createTempDirectory("cat-claude-config-"));
+			Path module = Files.createDirectories(project.resolve("client/common/cli"));
+			copyBundledRules(plugin);
+			Map<String, String> started = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(), "CLAUDE_PROJECT_DIR",
+				project.toString(), "CLAUDE_CONFIG_DIR", configuration.toString());
+			Map<String, String> later = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(),
+				"CLAUDE_CONFIG_DIR", configuration.toString());
+			String startInput = "{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID + "\"}";
+			String laterInput = "{\"cwd\":" + jsonString(module) + ",\"session_id\":\"" + SESSION_ID + "\"}";
+			Path context = referencedFile(context(invokeAsGiven(startInput, started)));
+			ClaudeTranscripts.write(configuration, SESSION_ID, project, module);
+
+			HookResult subagent = invokeSubagent(laterInput.replace("}", ",\"agent_id\":\"a1b2c3\"}"), later);
+			requireThat(subagent.error(), "subagentError").isEmpty();
+			requireThat(referencedFile(context(subagent)).startsWith(project.resolve(".cat/sessions")),
+				"subagentInProject").isTrue();
+			String error = invokeSessionEndAsGiven(laterInput, later);
+
+			requireThat(error, "sessionEndError").isEmpty();
+			requireThat(Files.exists(context), "contextExists").isFalse();
+			requireThat(Files.exists(module.resolve(".cat")), "moduleCatExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a later event of a session whose transcript is missing is refused, naming the session, and does not
+	 * take the event's {@code cwd} as the project: the SessionEnd leaves the context that the SessionStart wrote.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void laterEventWithoutTranscriptIsRefused() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path configuration = cleanup.add(Files.createTempDirectory("cat-claude-config-"));
+			Map<String, String> started = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(), "CLAUDE_PROJECT_DIR",
+				project.toString(), "CLAUDE_CONFIG_DIR", configuration.toString());
+			Path context = referencedFile(context(invokeAsGiven("{\"cwd\":" + jsonString(project) +
+				",\"session_id\":\"" + SESSION_ID + "\"}", started)));
+
+			String error = invokeSessionEndAsGiven("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID +
+				"\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(), "CLAUDE_CONFIG_DIR", configuration.toString()));
+
+			requireThat(error, "error").contains(SESSION_ID).contains(configuration.toString());
+			requireThat(Files.exists(context), "contextExists").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that the bundled Claude rules that SessionStart writes state the directory Claude started in, and that
 	 * directory's session temporary directory, as literal paths, even when the hook runs in a subdirectory that the
 	 * agent changed into, so the agent never takes either directory from its own working directory.
@@ -1243,6 +1366,30 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
+	 * Runs the SessionStart hook with exactly the environment that it is given, which names no folder that Claude Code
+	 * started in unless it sets {@code CLAUDE_PROJECT_DIR}, and captures its standard streams.
+	 *
+	 * @param input the hook input
+	 * @param environment the process environment
+	 * @return the captured standard streams
+	 * @throws IOException if a home folder for the hook cannot be created
+	 */
+	private static HookResult invokeAsGiven(String input, Map<String, String> environment) throws IOException
+	{
+		assert input != null;
+		assert environment != null;
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		ByteArrayOutputStream error = new ByteArrayOutputStream();
+		try (TemporaryDirectories homes = new TemporaryDirectories())
+		{
+			ClaudeSessionStartHookSecrets.getClaudeSessionStartHookAccess().run(new String[0],
+				new ByteArrayInputStream(sessionInput(input).getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
+				withHome(environment, homes), Yielding.waiting(), GitProjects.IGNORING);
+		}
+		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
+	}
+
+	/**
 	 * Runs the SessionStart hook with supplied arguments and a kind of Git work tree, and captures its standard streams.
 	 *
 	 * @param args the command-line arguments
@@ -1267,9 +1414,26 @@ public final class ClaudeSessionStartHookTest
 		{
 			ClaudeSessionStartHookSecrets.getClaudeSessionStartHookAccess().run(args,
 				new ByteArrayInputStream(sessionInput(input).getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
-				withHome(environment, homes), workingDirectory, Yielding.waiting(), git);
+				withLaunchDirectory(withHome(environment, homes), workingDirectory), Yielding.waiting(), git);
 		}
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
+	}
+
+	/**
+	 * Returns a hook's environment with {@code CLAUDE_PROJECT_DIR}, which Claude Code gives every hook, set to a folder
+	 * unless the environment sets it.
+	 *
+	 * @param environment the environment that the test gives the hook
+	 * @param launch      the folder that Claude Code started in
+	 * @return {@code environment}, with {@code CLAUDE_PROJECT_DIR} set to {@code launch} if it does not set it
+	 */
+	private static Map<String, String> withLaunchDirectory(Map<String, String> environment, Path launch)
+	{
+		if (environment.containsKey("CLAUDE_PROJECT_DIR"))
+			return environment;
+		Map<String, String> withLaunch = new HashMap<>(environment);
+		withLaunch.put("CLAUDE_PROJECT_DIR", launch.toString());
+		return withLaunch;
 	}
 
 	/**
@@ -1284,16 +1448,29 @@ public final class ClaudeSessionStartHookTest
 	private static HookResult invokeSubagent(String input, Map<String, String> environment, Path workingDirectory)
 		throws IOException
 	{
+		assert workingDirectory != null;
+		return invokeSubagent(input, withLaunchDirectory(environment, workingDirectory));
+	}
+
+	/**
+	 * Runs the SubagentStart hook with exactly the environment that it is given, and captures its standard streams.
+	 *
+	 * @param input the hook input
+	 * @param environment the process environment
+	 * @return the captured standard streams
+	 * @throws IOException if a home folder for the hook cannot be created
+	 */
+	private static HookResult invokeSubagent(String input, Map<String, String> environment) throws IOException
+	{
 		assert input != null;
 		assert environment != null;
-		assert workingDirectory != null;
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
 		try (TemporaryDirectories homes = new TemporaryDirectories())
 		{
 			ClaudeSubagentStartHookSecrets.getClaudeSubagentStartHookAccess().run(new String[0],
 				new ByteArrayInputStream(sessionInput(input).getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
-				withHome(environment, homes), workingDirectory, Yielding.waiting(), GitProjects.IGNORING);
+				withHome(environment, homes), Yielding.waiting(), GitProjects.IGNORING);
 		}
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}
@@ -1336,7 +1513,28 @@ public final class ClaudeSessionStartHookTest
 		Map<String, String> harnessEnvironment = new HashMap<>(environment);
 		harnessEnvironment.putIfAbsent(Platform.current().homeVariable(), workingDirectory.resolve("home").toString());
 		ClaudeSessionEndHook.run(new String[0], new ByteArrayInputStream(input.getBytes(UTF_8)),
-			new PrintStream(error, true, UTF_8), harnessEnvironment, workingDirectory, Yielding.waiting());
+			new PrintStream(error, true, UTF_8), withLaunchDirectory(harnessEnvironment, workingDirectory),
+			Yielding.waiting());
+		return error.toString(UTF_8);
+	}
+
+	/**
+	 * Runs the SessionEnd hook with exactly the environment that it is given, and captures its diagnostic output.
+	 *
+	 * @param input the hook input
+	 * @param environment the process environment
+	 * @return the diagnostic output
+	 */
+	private static String invokeSessionEndAsGiven(String input, Map<String, String> environment)
+	{
+		assert input != null;
+		assert environment != null;
+		ByteArrayOutputStream error = new ByteArrayOutputStream();
+		Map<String, String> harnessEnvironment = new HashMap<>(environment);
+		harnessEnvironment.putIfAbsent(Platform.current().homeVariable(),
+			Path.of(environment.get("CLAUDE_PLUGIN_ROOT")).resolve("home").toString());
+		ClaudeSessionEndHook.run(new String[0], new ByteArrayInputStream(input.getBytes(UTF_8)),
+			new PrintStream(error, true, UTF_8), harnessEnvironment, Yielding.waiting());
 		return error.toString(UTF_8);
 	}
 
@@ -1763,8 +1961,8 @@ public final class ClaudeSessionStartHookTest
 		{
 			ClaudeSessionStartHookSecrets.getClaudeSessionStartHookAccess().run(new String[0],
 				new ByteArrayInputStream(sessionInput(input).getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
-				withHome(environment, homes), workingDirectory, Yielding.waiting(), GitProjects.IGNORING,
-				Optional.of(processes));
+				withLaunchDirectory(withHome(environment, homes), workingDirectory), Yielding.waiting(),
+				GitProjects.IGNORING, Optional.of(processes));
 		}
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}

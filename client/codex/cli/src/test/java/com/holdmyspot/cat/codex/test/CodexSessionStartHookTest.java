@@ -28,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -451,6 +452,61 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that the hook takes the project from the rollout that Codex keeps of the session, the folder that the
+	 * session started in, and not from the {@code cwd} of the event, which names another folder, and that no CAT folder
+	 * is created in the event's folder.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void projectIsTheFolderInTheRollout() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-")).toRealPath();
+			Path elsewhere = cleanup.add(Files.createTempDirectory("cat-elsewhere-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path codexHome = cleanup.add(Files.createTempDirectory("cat-codex-home-"));
+			writeReadingGuidance(plugin);
+			CodexRollouts.write(codexHome, sessionId(), sessionId(), project, elsewhere);
+
+			HookResult result = invokeAsGiven(event(elsewhere), Map.of("PLUGIN_ROOT", plugin.toString(),
+				"CODEX_HOME", codexHome.toString()), GitProjects.IGNORING);
+
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(project.resolve(".cat/sessions").resolve(sessionId()), "sessionDirectory").isDirectory();
+			requireThat(Files.exists(elsewhere.resolve(".cat")), "elsewhereCatExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a session whose rollout does not exist is refused, naming the session and the folder searched, and
+	 * that the event's {@code cwd} is not taken as the project.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesSessionWithoutRollout() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-")).toRealPath();
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path codexHome = cleanup.add(Files.createTempDirectory("cat-codex-home-"));
+			writeReadingGuidance(plugin);
+
+			HookResult result = invokeAsGiven(event(project), Map.of("PLUGIN_ROOT", plugin.toString(),
+				"CODEX_HOME", codexHome.toString()), GitProjects.IGNORING);
+
+			assertStopped(result, "withoutRollout");
+			requireThat(result.error(), "error").contains(sessionId()).contains(codexHome.toString());
+			requireThat(Files.exists(project.resolve(".cat")), "projectCatExists").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies the hook refuses a {@code session_id} that is not a UUID in canonical form and creates no CAT session
 	 * directory.
 	 *
@@ -680,17 +736,21 @@ public final class CodexSessionStartHookTest
 			ByteArrayOutputStream subagentOutput = new ByteArrayOutputStream();
 			ByteArrayOutputStream subagentError = new ByteArrayOutputStream();
 
+			Path codexHome = cleanup.add(Files.createTempDirectory("cat-codex-home-"));
+			CodexRollouts.write(codexHome, sessionId(), sessionId(), project, project);
 			CodexSubagentStartHookSecrets.getCodexSubagentStartHookAccess().run(new String[0],
 				new ByteArrayInputStream(("{\"session_id\":\"" + sessionId() + "\",\"cwd\":" + jsonString(project) +
 					",\"agent_type\":\"cat:worker\"}").getBytes(UTF_8)), subagentOutput,
 				new PrintStream(subagentError, true, UTF_8), Map.of("PLUGIN_ROOT", plugin.toString(),
+					"CODEX_HOME", codexHome.toString(),
 					Platform.current().homeVariable(), project.resolveSibling(project.getFileName() + "-home").toString()),
-				project, Yielding.waiting(), GitProjects.IGNORING);
+				Yielding.waiting(), GitProjects.IGNORING);
 			requireThat(readJson(subagentOutput.toString(UTF_8)).has("systemMessage"), "subagent.hasSystemMessage").
 				isFalse();
 			requireThat(Files.exists(listFile), "listFileAfterSubagentStart").isFalse();
 
-			HookResult warned = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString()), project);
+			HookResult warned = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString(),
+				"CODEX_HOME", codexHome.toString()), project);
 
 			requireThat(Files.readString(listFile, UTF_8), "list").isEqualTo(rule + ":3: `build.md` is relative to " +
 				"the rule's directory; write `${CAT_PROJECT_ROOT}/.cat/rules/common/build.md`\n");
@@ -1367,12 +1427,14 @@ public final class CodexSessionStartHookTest
 			Files.writeString(ruleDirectory.resolve("session.md"), "project session rule");
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
-			Map<String, String> environment = Map.of("PLUGIN_ROOT", plugin.toString(),
+			Path codexHome = cleanup.add(Files.createTempDirectory("cat-codex-home-"));
+			CodexRollouts.write(codexHome, sessionId(), sessionId(), project, project);
+			Map<String, String> environment = Map.of("PLUGIN_ROOT", plugin.toString(), "CODEX_HOME", codexHome.toString(),
 				Platform.current().homeVariable(),
 				Path.of(System.getProperty("java.io.tmpdir"), "cat-absent-home").toString());
 
 			CodexSessionStartHook.run(new String[0], new ByteArrayInputStream(event(project).getBytes(UTF_8)), output,
-				new PrintStream(error, true, UTF_8), environment, project, Yielding.waiting());
+				new PrintStream(error, true, UTF_8), environment, Yielding.waiting());
 
 			HookResult result = new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 			requireThat(sessionRules(result), "rules").contains("project session rule");
@@ -1413,11 +1475,14 @@ public final class CodexSessionStartHookTest
 	{
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
+		Path codexHome = session.folder("codex-home");
+		CodexRollouts.write(codexHome, sessionId(), sessionId(), session.project(), session.project());
 		Map<String, String> environment = Map.of("PLUGIN_ROOT", plugin.toString(), "PATH", bin.toString(),
-			Platform.current().homeVariable(), session.home().toString(), "TMPDIR", session.folder("tmp").toString());
+			"CODEX_HOME", codexHome.toString(), Platform.current().homeVariable(), session.home().toString(),
+			"TMPDIR", session.folder("tmp").toString());
 		CodexSessionStartHookSecrets.getCodexSessionStartHookAccess().run(new String[0],
 			new ByteArrayInputStream(input.getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8), environment,
-			session.project(), Yielding.waiting(), GitProjects.IGNORING, Optional.of(sandbox));
+			Yielding.waiting(), GitProjects.IGNORING, Optional.of(sandbox));
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}
 
@@ -1427,7 +1492,7 @@ public final class CodexSessionStartHookTest
 	 *
 	 * @param input the hook input
 	 * @param environment the process environment
-	 * @param workingDirectory the process working directory
+	 * @param workingDirectory the folder that the session started in
 	 * @return the captured standard streams
 	 */
 	private static HookResult invoke(String input, Map<String, String> environment, Path workingDirectory)
@@ -1437,20 +1502,58 @@ public final class CodexSessionStartHookTest
 
 	/**
 	 * Runs the SessionStart hook with supplied input, process state and a kind of Git work tree, then captures its
-	 * standard streams.
+	 * standard streams. Codex has written the rollout of the session that the input names, in the folder that
+	 * {@code CODEX_HOME} names, or else in a new one, before it runs the hook, and the rollout names {@code project} as
+	 * the folder that the session started in.
 	 *
 	 * @param input the hook input
 	 * @param environment the process environment
-	 * @param workingDirectory the process working directory
+	 * @param project the folder that the session started in
 	 * @param git the kind of Git work tree that the project is
 	 * @return the captured standard streams
 	 */
-	private static HookResult invoke(String input, Map<String, String> environment, Path workingDirectory,
-		GitProjects git)
+	private static HookResult invoke(String input, Map<String, String> environment, Path project, GitProjects git)
 	{
 		assert input != null;
 		assert environment != null;
-		assert workingDirectory != null;
+		assert project != null;
+		assert git != null;
+		try (TemporaryDirectories homes = new TemporaryDirectories())
+		{
+			Map<String, String> recorded = new HashMap<>(environment);
+			String configured = recorded.get("CODEX_HOME");
+			Path codexHome;
+			if (configured == null)
+			{
+				codexHome = homes.add(Files.createTempDirectory("cat-codex-home-"));
+				recorded.put("CODEX_HOME", codexHome.toString());
+			}
+			else
+				codexHome = Path.of(configured);
+			Matcher session = Pattern.compile("\"session_id\":\"([0-9a-f-]{36})\"").matcher(input);
+			if (session.find())
+				CodexRollouts.write(codexHome, session.group(1), session.group(1), project, project);
+			return invokeAsGiven(input, recorded, git);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Runs the SessionStart hook with exactly the input and environment that it is given, then captures its standard
+	 * streams.
+	 *
+	 * @param input the hook input
+	 * @param environment the process environment
+	 * @param git the kind of Git work tree that the project is
+	 * @return the captured standard streams
+	 */
+	private static HookResult invokeAsGiven(String input, Map<String, String> environment, GitProjects git)
+	{
+		assert input != null;
+		assert environment != null;
 		assert git != null;
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
@@ -1461,7 +1564,7 @@ public final class CodexSessionStartHookTest
 			Path.of(System.getProperty("java.io.tmpdir"), "cat-absent-home").toString());
 		CodexSessionStartHookSecrets.getCodexSessionStartHookAccess().run(new String[0],
 			new ByteArrayInputStream(input.getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
-			harnessEnvironment, workingDirectory, Yielding.waiting(), git);
+			harnessEnvironment, Yielding.waiting(), git);
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}
 
