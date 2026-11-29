@@ -96,6 +96,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksGrantsPossibleWhenLaunchUnknown() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -196,6 +197,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksGrantsPossibleOnSandboxSplit() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -220,6 +222,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksGrantsPossibleOnModeDisagreement() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -281,6 +284,7 @@ public final class CodexWriteGrantsTest
 	public void marksProjectConfigurationGrantsPossible() throws IOException
 	{
 		// Requirement: R-I28
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -338,6 +342,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksRelativeRootsPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -361,6 +366,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksPermissionProfileGrantsPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -389,6 +395,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksUncoveredGrantsPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -416,6 +423,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void keepsGrantsOnUnsandboxedRecord() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -440,6 +448,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void marksExcludedTmpFoldersPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -462,6 +471,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void deniesProtectedNamesUnderCertainRoots() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);

@@ -756,6 +756,7 @@ public final class CodexPolicyReaderTest
 	public void untrustedProjectLayerIgnored() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -806,6 +807,7 @@ public final class CodexPolicyReaderTest
 	public void unparsableManagedFileRefused(String name) throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -823,6 +825,7 @@ public final class CodexPolicyReaderTest
 	public void managedPreferencesRefused() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));

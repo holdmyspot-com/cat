@@ -132,6 +132,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksGrantsPossibleOnDisagreement() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -155,6 +156,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksPatternEntryPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -179,6 +181,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksAmbiguousRelativeEntryPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -202,6 +205,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void readsEditAllowRules() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -231,6 +235,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void handlesValuesOfTheWrongType() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -257,6 +262,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksOtherUsersHomePossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -278,6 +284,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksIgnorableProjectGrantsPossible() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -325,6 +332,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void appliesSettingSourcesWhenLaunchKnown() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -355,6 +363,7 @@ public final class ClaudeWriteGrantsTest
 	public void marksCandidateProjectsPossible() throws IOException
 	{
 		// Requirement: R-I28
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -408,6 +417,7 @@ public final class ClaudeWriteGrantsTest
 	{
 		// Requirement: R-I28
 		// Requirement: R-I26
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -437,6 +447,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void marksGrantsPossibleUnderManagedRules() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -490,6 +501,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void appliesOnlyCertainDenials() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -519,6 +531,7 @@ public final class ClaudeWriteGrantsTest
 	@Test
 	public void ignoresDenialsOfProjectsThatMayNotApply() throws IOException
 	{
+		// Requirement: R-I27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);

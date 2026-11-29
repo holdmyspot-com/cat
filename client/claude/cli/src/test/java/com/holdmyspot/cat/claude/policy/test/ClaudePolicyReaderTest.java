@@ -377,6 +377,7 @@ public final class ClaudePolicyReaderTest
 	public void unmatchablePatternDeniesItsFolder() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
+		// Requirement: R-I27
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			Path folder = fixture.root.resolve("folder");
@@ -670,6 +671,7 @@ public final class ClaudePolicyReaderTest
 	public void laterProjectFileOnlyNarrows() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
+		// Requirement: R-I27
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			fixture.userSettings("""
@@ -742,6 +744,7 @@ public final class ClaudePolicyReaderTest
 	public void uncertainManagedSourceNarrows() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
+		// Requirement: R-I27
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			fixture.userSettings(ENABLED);
