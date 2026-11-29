@@ -277,8 +277,7 @@ public final class ClaudeRunnerTest
 			NestedSession nestedSession = manager.create("claude");
 			manager.snapshotProject(nestedSession);
 			Path project = Files.createDirectories(nestedSession.directory().resolve("project/.git")).getParent();
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), List.of(),
-				environment);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), environment);
 
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"),
 				nestedSession.directory().resolve("home/.claude/settings.json"), nestedSession.directory().resolve("claude"),
@@ -791,35 +790,56 @@ public final class ClaudeRunnerTest
 	}
 
 	/**
-	 * Verifies that a session whose nested session has a fixed slot is denied the entries of the slot's folder beside
-	 * the folders that it uses, its {@code control} folder and its artifacts included, and not the folders that lead to
-	 * its own, as for any other nested session, so that the layout of the nested session changes nothing for Claude
-	 * Code's denial.
+	 * Verifies that a session whose nested session has a fixed slot is denied the results folder, and so the entries of
+	 * the slot's folder beside the folders that it uses, its {@code control} folder and its artifacts included, and not
+	 * the folders that lead to its own, as for any other nested session, so that the layout of the nested session
+	 * changes nothing for Claude Code's denial.
 	 *
-	 * @throws IOException if the nested session cannot be created
+	 * @throws IOException if the nested session or its settings cannot be created
 	 */
 	@Test
 	public void deniesBesideChainInFixedSlot() throws IOException
 	{
 		// Requirement: R-I50
 		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
 				Yielding.fileReplacer()).withFixedSlotId("slot-1");
 			NestedSession nestedSession = manager.create("claude");
 			Path directory = nestedSession.directory();
+			Path project = Files.createDirectories(directory.resolve("project/.git")).getParent();
 			Files.createDirectories(directory.resolve("claude"));
+			Files.createDirectories(directory.resolve("home"));
+			Files.createDirectories(directory.resolve("artifacts"));
+			Files.createDirectories(directory.resolve("control"));
+			Path settingsFile = directory.resolve("home/.claude/settings.json");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), List.of(),
-				Map.of());
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), Map.of());
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads, "", null, project,
+				directory, null, ExtraPermissions.NONE, "api.example");
 
-			requireThat(deniedReads, "deniedReads").contains(directory.resolve("control")).
-				contains(directory.resolve("artifacts")).contains(directory.resolve(".lock"));
-			for (Path allowed : List.of(root, directory, directory.resolve("project"), directory.resolve("home"),
+			requireThat(deniedReads, "deniedReads").contains(root);
+			for (Path allowed : List.of(directory, directory.resolve("project"), directory.resolve("home"),
 				directory.resolve("claude")))
-				requireThat(deniedReads.contains(allowed), "denies(" + allowed + ")").isFalse();
+				requireThat(deniedReads.contains(allowed), "denied").withContext(allowed, "path").isFalse();
+			JsonNode written = scope.json().readTree(Files.readString(settingsFile));
+			List<String> rules = new ArrayList<>();
+			for (JsonNode rule : written.path("permissions").path("deny"))
+				rules.add(rule.asString());
+			List<Path> denyRead = paths(written.path("sandbox").path("filesystem").path("denyRead"));
+			for (Path denied : List.of(directory.resolve("control"), directory.resolve("artifacts"),
+				directory.resolve(".lock")))
+			{
+				requireThat(ReadRules.denies(rules, denied), "denied").withContext(denied, "path").isTrue();
+				requireThat(denyRead, "denyRead").contains(denied);
+			}
+			for (Path allowed : List.of(directory, directory.resolve("project"), directory.resolve("home"),
+				directory.resolve("claude")))
+				requireThat(ReadRules.denies(rules, allowed), "denied").withContext(allowed, "path").isFalse();
 		}
 	}
 
@@ -830,22 +850,24 @@ public final class ClaudeRunnerTest
 	 * session can still read its project, the rest of its home, its Claude temporary directory and the evidence that it
 	 * validates.
 	 *
-	 * @throws IOException if the nested session cannot be created
+	 * @throws IOException if the nested session or its settings cannot be created
 	 */
 	@Test
 	public void deniesReadingRecordsAndOtherSessions() throws IOException
 	{
 		// Requirement: R-I50
 		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = jvm.temporaryDirectory();
-			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-"));
+			Path root = cleanup.add(Files.createTempDirectory(temporary, "cat-results-")).toRealPath();
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root,
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("claude");
 			Path directory = nestedSession.directory();
 			manager.snapshotProject(nestedSession);
+			Path project = Files.createDirectories(directory.resolve("project/.git")).getParent();
 			Files.createDirectories(directory.resolve("claude"));
 			Files.writeString(Files.createDirectories(directory.resolve("home/.claude")).resolve(".credentials.json"),
 				"{}");
@@ -853,40 +875,58 @@ public final class ClaudeRunnerTest
 			NestedSession evidence = manager.create("claude");
 			Path evidenceArtifacts = Files.createDirectories(evidence.directory().resolve("artifacts"));
 			Path workspaces = Files.createDirectories(root.resolve("workspaces"));
-			Path heldOut = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-"));
+			Path heldOut = cleanup.add(Files.createTempDirectory(temporary, "cat-held-out-")).toRealPath();
+			Path settingsFile = directory.resolve("home/.claude/settings.json");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(evidenceArtifacts),
-				List.of(heldOut), Map.of());
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(heldOut), Map.of());
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
+				List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE, "api.example", "",
+				true, List.of(), null);
 
-			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(heldOut,
-				directory.resolve("artifacts"), directory.resolve("control"), directory.resolve(".lock"),
-				directory.resolve("initial-project"), other.directory(), evidence.directory().resolve("project"),
+			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(heldOut, root,
+				directory.resolve("home/.claude/settings.json"), directory.resolve("home/.claude/cat-api-key"),
+				directory.resolve("home/.claude/.credentials.json")));
+			JsonNode written = scope.json().readTree(Files.readString(settingsFile));
+			List<String> rules = new ArrayList<>();
+			for (JsonNode rule : written.path("permissions").path("deny"))
+				rules.add(rule.asString());
+			for (Path denied : List.of(heldOut, directory.resolve("artifacts"), directory.resolve("control"),
+				directory.resolve(".lock"), directory.resolve("initial-project"), other.directory(),
+				other.directory().resolve("project"), evidence.directory().resolve("project"),
 				evidence.directory().resolve("home"), evidence.directory().resolve("control"),
 				evidence.directory().resolve(".lock"), workspaces, directory.resolve("home/.claude/settings.json"),
-				directory.resolve("home/.claude/cat-api-key"), directory.resolve("home/.claude/.credentials.json")));
+				directory.resolve("home/.claude/cat-api-key"), directory.resolve("home/.claude/.credentials.json")))
+				requireThat(ReadRules.denies(rules, denied), "denied").withContext(denied, "path").isTrue();
+			for (Path allowed : List.of(directory, project, project.resolve("src/Main.java"), directory.resolve("home"),
+				directory.resolve("home/.claude/projects/session.jsonl"), directory.resolve("claude"),
+				evidence.directory(), evidenceArtifacts, evidenceArtifacts.resolve("report.txt")))
+				requireThat(ReadRules.denies(rules, allowed), "denied").withContext(allowed, "path").isFalse();
 		}
 	}
 
 	/**
 	 * Verifies that a session whose results folder lies inside a project that the caller denies is denied every file
-	 * and directory of that project except the directories that lead to its nested session and evidence, each path once.
-	 * The session can still read its project, its home, its Claude temporary directory and the evidence that it
-	 * validates, but not the files of the project around them.
+	 * and directory of that project except the directories that lead to its nested session and evidence, including those
+	 * that appear after its settings are written. The session can still read its project, its home, its Claude
+	 * temporary directory and the evidence that it validates, but not the files of the project around them.
 	 *
-	 * @throws IOException if the nested session cannot be created
+	 * @throws IOException if the nested session or its settings cannot be created
 	 */
 	@Test
 	public void deniesProjectAroundResultsFolder() throws IOException
 	{
+		// Requirement: R-I50
 		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = jvm.temporaryDirectory();
-			Path project = cleanup.add(Files.createTempDirectory(temporary, "cat-user-project-"));
-			Path instructions = Files.writeString(project.resolve("CLAUDE.md"), "Follow the handbook.");
-			Path documents = Files.createDirectories(project.resolve("docs"));
-			Path session = Files.createDirectories(project.resolve(".cat/sessions/session-1"));
-			Path otherSession = Files.createDirectories(project.resolve(".cat/sessions/session-2"));
+			Path userProject = cleanup.add(Files.createTempDirectory(temporary, "cat-user-project-")).toRealPath();
+			Path instructions = Files.writeString(userProject.resolve("CLAUDE.md"), "Follow the handbook.");
+			Path documents = Files.createDirectories(userProject.resolve("docs"));
+			Path session = Files.createDirectories(userProject.resolve(".cat/sessions/session-1"));
+			Path otherSession = Files.createDirectories(userProject.resolve(".cat/sessions/session-2"));
 			Path campaigns = Files.createDirectories(session.resolve("campaigns"));
 			Path root = Files.createDirectories(session.resolve("optimizer-nested-sessions/claude"));
 			Path heldOutRoot = Files.createDirectories(session.resolve("optimizer-nested-sessions/claude-held_out"));
@@ -895,21 +935,39 @@ public final class ClaudeRunnerTest
 			NestedSession nestedSession = manager.create("claude");
 			Path directory = nestedSession.directory();
 			manager.snapshotProject(nestedSession);
+			Path project = Files.createDirectories(directory.resolve("project/.git")).getParent();
 			Files.createDirectories(directory.resolve("claude"));
 			Files.createDirectories(directory.resolve("home"));
 			NestedSession evidence = manager.create("claude");
 			Path evidenceArtifacts = Files.createDirectories(evidence.directory().resolve("artifacts"));
+			Path settingsFile = directory.resolve("home/.claude/settings.json");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(evidenceArtifacts),
-				List.of(project), Map.of());
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(userProject),
+				Map.of());
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, userProject.resolve("missing.json"), settingsFile,
+				directory.resolve("claude"), directory.resolve("home"), List.of(), directory, deniedReads,
+				List.of(evidenceArtifacts), "", null, project, directory, null, ExtraPermissions.NONE, "api.example", "",
+				true, List.of(), null);
 
 			requireThat(deniedReads.size(), "deniedReads.size()").isEqualTo(Set.copyOf(deniedReads).size());
-			requireThat(Set.copyOf(deniedReads), "deniedReads").isEqualTo(Set.of(instructions, documents,
-				otherSession, campaigns, heldOutRoot, directory.resolve("artifacts"), directory.resolve("control"),
-				directory.resolve(".lock"), directory.resolve("initial-project"),
-				evidence.directory().resolve("project"), evidence.directory().resolve("home"),
-				evidence.directory().resolve("control"), evidence.directory().resolve(".lock"),
-				directory.resolve("home/.claude/settings.json"), directory.resolve("home/.claude/cat-api-key")));
+			requireThat(deniedReads, "deniedReads").contains(userProject);
+			JsonNode written = scope.json().readTree(Files.readString(settingsFile));
+			List<String> rules = new ArrayList<>();
+			for (JsonNode rule : written.path("permissions").path("deny"))
+				rules.add(rule.asString());
+			// A file that appears in the project after the settings are written is denied as well
+			Path later = Files.writeString(userProject.resolve("later.md"), "Later.");
+			Path laterSession = Files.createDirectories(userProject.resolve(".cat/sessions/session-3"));
+			for (Path denied : List.of(instructions, documents, otherSession, campaigns, heldOutRoot, later, laterSession,
+				directory.resolve("artifacts"), directory.resolve("control"), directory.resolve(".lock"),
+				directory.resolve("initial-project"), evidence.directory().resolve("project"),
+				evidence.directory().resolve("home"), evidence.directory().resolve("control"),
+				evidence.directory().resolve(".lock"), directory.resolve("home/.claude/settings.json")))
+				requireThat(ReadRules.denies(rules, denied), "denied").withContext(denied, "path").isTrue();
+			for (Path allowed : List.of(userProject.resolve(".cat"), userProject.resolve(".cat/sessions"), session,
+				session.resolve("optimizer-nested-sessions"), root, directory, project, directory.resolve("home"),
+				directory.resolve("claude"), evidence.directory(), evidenceArtifacts))
+				requireThat(ReadRules.denies(rules, allowed), "denied").withContext(allowed, "path").isFalse();
 		}
 	}
 
@@ -1010,8 +1068,8 @@ public final class ClaudeRunnerTest
 			Path nestedProject = Files.createDirectories(nested.directory().resolve("project/.git")).getParent();
 			Path nestedSettings = nested.directory().resolve("home/.claude/settings.json");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, List.of(),
-				SessionRequestBroker.resultsDenials(results, plugin), Map.of(), nestedAccess);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested,
+				SessionRequestBroker.resultsDenials(results, plugin), Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), nestedSettings,
 				nested.directory().resolve("claude"), nested.directory().resolve("home"), List.of(cache),
 				nested.directory(), deniedReads, "", nestedAccess, nestedProject, nested.directory(), firstPolicy,
@@ -1102,8 +1160,8 @@ public final class ClaudeRunnerTest
 			Files.createDirectories(nested.directory().resolve("home"));
 			Path settings = nested.directory().resolve("home/.claude/settings.json");
 
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, List.of(),
-				List.of(first.directory()), Map.of(), nestedAccess);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(nestedManager, nested, List.of(first.directory()),
+				Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settings,
 				nested.directory().resolve("claude"), nested.directory().resolve("home"), List.of(cache),
 				nested.directory(), deniedReads, "", nestedAccess, nestedProject, nested.directory(), null,
@@ -1113,15 +1171,17 @@ public final class ClaudeRunnerTest
 			requireThat(written.path("sandbox").path("filesystem").path("denyRead").size(), "denyRead.size()").
 				isLessThan(250);
 			requireThat(written.path("permissions").path("deny").size(), "deny.size()").isLessThan(250);
+			List<String> rules = new ArrayList<>();
+			for (JsonNode rule : written.path("permissions").path("deny"))
+				rules.add(rule.asString());
 			for (int other = 1; other <= sessionRequests; ++other)
 			{
 				if (other == ordinal)
 					continue;
 				Path slot = firstAccess.requestedResultsFolder(other);
-				requireThat(deniedReads.stream().anyMatch(slot::startsWith), "slotDenied").withContext(other, "ordinal").
-					isTrue();
+				requireThat(ReadRules.denies(rules, slot), "slotDenied").withContext(other, "ordinal").isTrue();
 			}
-			requireThat(deniedReads.stream().anyMatch(nestedProject::startsWith), "ownProjectDenied").isFalse();
+			requireThat(ReadRules.denies(rules, nestedProject), "ownProjectDenied").isFalse();
 		}
 	}
 
@@ -1937,8 +1997,8 @@ public final class ClaudeRunnerTest
 			manager.snapshotProject(nestedSession);
 			Path project = Files.createDirectories(nestedSession.directory().resolve("project/.git")).getParent();
 			Path settingsFile = nestedSession.directory().resolve("home/.claude/settings.json");
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(),
-				options.deniedReads(), environment);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, options.deniedReads(),
+				environment);
 
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
@@ -2064,8 +2124,7 @@ public final class ClaudeRunnerTest
 			Path claudeFolder = nestedSession.directory().resolve("home/.claude");
 			Path catPlugin = Files.createDirectories(claudeFolder.resolve("plugins/cat-marketplace/plugins/cat"));
 			Path settingsFile = claudeFolder.resolve("settings.json");
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), List.of(),
-				environment);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(), environment);
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), settingsFile,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
 				nestedSession.directory(), deniedReads, List.of(), "", null, project, nestedSession.directory(), null,

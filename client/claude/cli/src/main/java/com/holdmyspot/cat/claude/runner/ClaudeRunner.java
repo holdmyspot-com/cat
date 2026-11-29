@@ -240,7 +240,7 @@ public final class ClaudeRunner
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), isolatedConfiguration.resolve("settings.json"),
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
-				sessionDeniedReads(manager, nestedSession, readOnlyEvidence, deniedReads, environment, requestAccess),
+				sessionDeniedReads(manager, nestedSession, deniedReads, environment),
 				readOnlyEvidence, instructionFilesMode, requestAccess, worktree, nestedSession.directory(), bound,
 				extraPermissions, authentication.modelHost(), promptCacheTtl(role), sandboxed(role), tools(role),
 				authentication);
@@ -780,88 +780,46 @@ public final class ClaudeRunner
 
 	/**
 	 * Returns the files and directories that a session of a nested session must not read: those that the caller denies,
-	 * every file and directory under the results folder except the session's project, link-targets directory, home,
-	 * Claude temporary directory and evidence, and every harness's login and configuration files in the session's home
-	 * and in the user's home, as {@link SessionCommandLimits#harnessFiles(Map, Platform)} names them. The runner puts no
-	 * login file in the session's home: the session's Claude Code takes its credential from the source home, whose files
-	 * that hold a secret the caller denies the session through {@code deniedReads}, as
-	 * {@link ClaudeAuthentication#withDeniedReads} adds them. No command receives a credential in its environment, so a
-	 * Claude process that a command starts directly has none. The session therefore cannot read the runner's records of
-	 * its own nested
-	 * session or of any other nested session, the workspace files of any nested session, any login file, such as the
-	 * user's own Claude and Codex logins, or a configuration that would let a harness started from a command reach the
-	 * model provider. A denied directory that holds the session's project, home, Claude temporary directory, link-targets
-	 * directory or evidence, such as the project that holds the results folder, is replaced by every file and directory
-	 * under it except those and the directories that lead to them. The link-targets directory holds the read-only copies
-	 * that the project's links to targets outside it lead to, so the session reads it; the session's settings do not let
-	 * it write it.
+	 * the results folder, and every harness's login and configuration files in the session's home and in the user's
+	 * home, as {@link SessionCommandLimits#harnessFiles(Map, Platform)} names them. The runner puts no login file in the
+	 * session's home: the session's Claude Code takes its credential from the source home, whose files that hold a
+	 * secret the caller denies the session through {@code deniedReads}, as {@link ClaudeAuthentication#withDeniedReads}
+	 * adds them. No command receives a credential in its environment, so a Claude process that a command starts directly
+	 * has none. The session therefore cannot read the runner's records of its own nested session or of any other nested
+	 * session, the workspace files of any nested session, any login file, such as the user's own Claude and Codex
+	 * logins, or a configuration that would let a harness started from a command reach the model provider.
+	 * <p>
+	 * A directory is denied whole, as it is on disk when the session starts, and not as the entries that it holds, so
+	 * that an entry that appears later, such as the nested session of a session that starts at the same time, is denied
+	 * too. A denied directory that holds the session's project, link-targets directory, home, Claude temporary
+	 * directory, evidence or requests and responses directories, such as the results folder or the project that holds
+	 * it, does not deny those: {@link ClaudeConnectionSettings#writeIsolatedSettings} leaves them readable and denies
+	 * every other name in the directories that lead to them, as {@link ReadDenialGlobs#around(Path, List)} describes,
+	 * and, for the commands' sandbox, every other entry that exists then.
 	 * <p>
 	 * A login or configuration file that does not exist when the session starts is left out, because Claude's sandbox
 	 * creates an empty file at a missing denied path, which would change the user's harness configuration; the
 	 * session's own settings file and its key file, which the runner writes before the session starts, are always
 	 * included.
 	 *
-	 * @param manager          the nested-session manager
-	 * @param nestedSession    the session's nested session
-	 * @param readOnlyEvidence the completed evidence directories and files that the session reads
-	 * @param deniedReads      the files and directories that the caller denies the session reading
-	 * @param environment      the caller's environment, which names the user's home and harness directories
+	 * @param manager       the nested-session manager
+	 * @param nestedSession the session's nested session
+	 * @param deniedReads   the files and directories that the caller denies the session reading
+	 * @param environment   the caller's environment, which names the user's home and harness directories
 	 * @return the paths to deny, each once
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if the results folder or a denied directory cannot be listed
 	 */
 	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
-		List<Path> readOnlyEvidence, List<Path> deniedReads, Map<String, String> environment) throws IOException
-	{
-		return sessionDeniedReads(manager, nestedSession, readOnlyEvidence, deniedReads, environment, null);
-	}
-
-	/**
-	 * Returns the files and directories that a session of a nested session must not read, as
-	 * {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Map)} does, except that the nested
-	 * session's requests and responses directories stay readable when the session may request sessions.
-	 *
-	 * @param manager          the nested-session manager
-	 * @param nestedSession    the session's nested session
-	 * @param readOnlyEvidence the completed evidence directories and files that the session reads
-	 * @param deniedReads      the files and directories that the caller denies the session reading
-	 * @param environment      the caller's environment, which names the user's home and harness directories
-	 * @param requestAccess    the session's access to requested sessions, or {@code null} if it may request none
-	 * @return the paths to deny, each once
-	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException          if the results folder or a denied directory cannot be listed
-	 */
-	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
-		List<Path> readOnlyEvidence, List<Path> deniedReads, Map<String, String> environment,
-		SessionRequestAccess requestAccess) throws IOException
+		List<Path> deniedReads, Map<String, String> environment)
 	{
 		requireThat(manager, "manager").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
-		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		Path home = nestedSession.directory().resolve("home");
-		List<Path> accessible = new ArrayList<>(readOnlyEvidence);
-		accessible.add(nestedSession.directory().resolve("project"));
-		accessible.add(NestedSessionManager.linkTargets(nestedSession.directory()));
-		accessible.add(home);
-		accessible.add(nestedSession.directory().resolve("claude"));
-		if (requestAccess != null)
-		{
-			accessible.add(requestAccess.requests());
-			accessible.add(requestAccess.responses());
-		}
 		Set<Path> result = new LinkedHashSet<>();
-		for (Path denied : deniedReads)
-		{
-			Path directory = denied.toAbsolutePath().normalize();
-			// Denying a directory that holds the session's own files would deny those files too
-			if (NestedSessionManager.containsAny(directory, accessible))
-				result.addAll(NestedSessionManager.deniedReads(directory, accessible));
-			else
-				result.add(denied);
-		}
-		result.addAll(manager.deniedReads(accessible));
+		result.addAll(deniedReads);
+		result.add(manager.root());
 		// The Claude process reads the logins and settings itself; the denial confines only the session's tools and
 		// commands
 		Platform platform = Platform.current();

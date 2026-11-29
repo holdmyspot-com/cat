@@ -73,9 +73,10 @@ public final class ClaudeSessionEnvironmentVersionTest
 			Path deniedDirectory = Files.createDirectory(root.resolve("trials"));
 			Path hostProject = Files.createDirectories(root.resolve("project"));
 			Files.writeString(hostProject.resolve("CLAUDE.md"), "Follow the handbook.", UTF_8);
+			// The settings deny the entries beside the folders on the way to the session, by their names, so the slot has
+			// the same name in every run
 			NestedSessionManager manager = new NestedSessionManager(scope.fileLocks(), hostProject.resolve("results"),
-				Clock.systemUTC(),
-				Yielding.fileReplacer());
+				Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId("slot-1");
 			NestedSession nestedSession = manager.create("claude");
 			manager.snapshotProject(nestedSession);
 			Files.createDirectories(nestedSession.directory().resolve("home/.claude"));
@@ -96,8 +97,8 @@ public final class ClaudeSessionEnvironmentVersionTest
 			// no session
 			SessionRequestAccess requestAccess = SessionRequestAccess.allowing(nestedSession, root.resolve("artifact"), 0,
 				Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(),
-				List.of(deniedFile, deniedDirectory, hostProject), Map.of(), requestAccess);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession,
+				List.of(deniedFile, deniedDirectory, hostProject), Map.of());
 			List<Path> dependencyCaches = List.of(root.resolve("host-home/.npm"), root.resolve("host-home/.m2"));
 			Path project = nestedSession.directory().resolve("project");
 			// A trial and a control trial run with the prompt cache lifetime of their role

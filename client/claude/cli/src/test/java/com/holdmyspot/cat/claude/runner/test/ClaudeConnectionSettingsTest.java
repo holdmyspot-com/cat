@@ -962,8 +962,9 @@ public final class ClaudeConnectionSettingsTest
 	/**
 	 * Verifies that when the bound denies reading a folder that holds the session's own write root, such as the
 	 * project that holds the session folder of a session, the Read rules deny the rest of that folder
-	 * but not the write root, so the session's file tools can write there. A read that the session's own needs deny
-	 * inside the write root, and the sandbox's read denial of the folder, stay.
+	 * but not the write root, so the session's file tools can write there, whether the rest of the folder exists when the
+	 * settings are written or appears later. A read that the session's own needs deny inside the write root, and the
+	 * sandbox's read denial of the entries that the folder holds, stay.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -991,40 +992,22 @@ public final class ClaudeConnectionSettingsTest
 
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 			List<String> rules = strings(settings.path("permissions").path("deny"));
-			for (String writable : List.of("home/settings.json", "claude/stream.log", "draft/proposal.json"))
+			for (String writable : List.of("home/settings.json", "claude/stream.log"))
 			{
-				requireThat(denies(rules, sessionFolder.resolve(writable)), "denied").withContext(writable, "path").
+				requireThat(ReadRules.denies(rules, sessionFolder.resolve(writable)), "denied").withContext(writable, "path").
 					withContext(rules, "rules").isFalse();
 			}
 			for (Path denied : List.of(project.resolve("notes.txt"), project.resolve("secrets/key.txt"),
-				project.resolve("results/r2/data.json"), records.resolve("evidence.json")))
+				project.resolve("results/r2/data.json"), project.resolve("later.txt"),
+				sessionFolder.resolve("draft/proposal.json"), records.resolve("evidence.json")))
 			{
-				requireThat(denies(rules, denied), "denied").withContext(denied, "path").withContext(rules, "rules").
+				requireThat(ReadRules.denies(rules, denied), "denied").withContext(denied, "path").withContext(rules, "rules").
 					isTrue();
 			}
 			requireThat(strings(settings.path("sandbox").path("filesystem").path("denyRead")), "denyRead").
-				contains(project.toString());
+				contains(project.resolve("notes.txt").toString()).contains(project.resolve("secrets").toString()).
+				contains(project.resolve("results/r2").toString());
 		}
-	}
-
-	/**
-	 * Indicates whether Read rules deny reading a path.
-	 *
-	 * @param rules the rules
-	 * @param path  the path
-	 * @return {@code true} if a rule names the path or a folder that holds it
-	 */
-	private static boolean denies(List<String> rules, Path path)
-	{
-		String target = "Read(/" + ClaudeConnectionSettings.rulePath(path) + ")";
-		for (String rule : rules)
-		{
-			if (rule.equals(target))
-				return true;
-			if (rule.endsWith("/**)") && target.startsWith(rule.substring(0, rule.length() - "/**)".length()) + "/"))
-				return true;
-		}
-		return false;
 	}
 
 	/**

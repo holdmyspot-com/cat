@@ -86,8 +86,9 @@ public final class ClaudeSessionRoleTest
 
 	/**
 	 * Verifies that a judge's settings have no sandbox block and none of the setup that only a sandbox needs, that they
-	 * deny the judge's file tools every path that a session's settings deny, with the same rules as a trial's, and deny
-	 * every MCP tool, and that a trial's settings are what they are for a session with no role.
+	 * deny the judge's file tools every path that a session's settings deny, including the responses to the requests
+	 * that only a sandboxed session may make, and deny every MCP tool, and that a trial's settings are what they are for
+	 * a session with no role.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 */
@@ -112,9 +113,21 @@ public final class ClaudeSessionRoleTest
 				contains(fixture.rule(fixture.deniedDirectory, true));
 
 			requireThat(judge.has("sandbox"), "judgeHasSandbox").isFalse();
-			List<String> expectedDenials = new ArrayList<>(previousDenials);
-			expectedDenials.add("mcp__*");
-			requireThat(strings(judge.path("permissions").path("deny")), "judgeDenials").isEqualTo(expectedDenials);
+			List<String> judgeDenials = strings(judge.path("permissions").path("deny"));
+			requireThat(judgeDenials.get(judgeDenials.size() - 1), "lastDenial").isEqualTo("mcp__*");
+			for (Path denied : List.of(fixture.deniedFile, fixture.deniedDirectory, fixture.deniedDirectory.resolve("x"),
+				fixture.root.resolve("project/README.md"), fixture.requestAccess.responses(),
+				fixture.nestedSession.directory().resolve("artifacts"), fixture.nestedSession.directory().resolve("later")))
+			{
+				requireThat(ReadRules.denies(judgeDenials, denied), "denied").withContext(denied, "path").isTrue();
+			}
+			for (Path allowed : List.of(fixture.nestedSession.directory(),
+				fixture.nestedSession.directory().resolve("project"), fixture.nestedSession.directory().resolve("home"),
+				fixture.nestedSession.directory().resolve("claude"), NestedSessionManager.linkTargets(
+					fixture.nestedSession.directory())))
+			{
+				requireThat(ReadRules.denies(judgeDenials, allowed), "denied").withContext(allowed, "path").isFalse();
+			}
 			// The file tools follow the project's links to targets outside it into the nested session's link-targets
 			// directory; the judge requests no session, so nothing else is allowed
 			requireThat(strings(judge.path("permissions").path("allow")), "judgeAllows").
@@ -333,7 +346,6 @@ public final class ClaudeSessionRoleTest
 		private final NestedSession nestedSession;
 		private final SessionRequestAccess requestAccess;
 		private final List<Path> dependencyCaches;
-		private final List<Path> evidence;
 
 		/**
 		 * Creates the nested session.
@@ -353,7 +365,6 @@ public final class ClaudeSessionRoleTest
 			Files.createDirectories(nestedSession.directory().resolve("home/.claude"));
 			deniedFile = Files.writeString(root.resolve("campaign.json"), "{}");
 			deniedDirectory = Files.createDirectory(root.resolve("trials"));
-			evidence = List.of(Files.createDirectory(root.resolve("evidence")));
 			requestAccess = SessionRequestAccess.allowing(nestedSession, root.resolve("artifact"), 0, Platform.LINUX_X64,
 				SessionRequestAccess.Shell.POSIX).orElseThrow();
 			deniedReads.addAll(List.of(deniedFile, deniedDirectory, hostProject));
@@ -447,11 +458,10 @@ public final class ClaudeSessionRoleTest
 		 * Returns the paths that the session must not read.
 		 *
 		 * @return the paths
-		 * @throws IOException if a denied directory cannot be listed
 		 */
-		private List<Path> sessionDeniedReads() throws IOException
+		private List<Path> sessionDeniedReads()
 		{
-			return ClaudeRunner.sessionDeniedReads(manager, nestedSession, evidence, deniedReads, Map.of(), requestAccess);
+			return ClaudeRunner.sessionDeniedReads(manager, nestedSession, deniedReads, Map.of());
 		}
 	}
 }

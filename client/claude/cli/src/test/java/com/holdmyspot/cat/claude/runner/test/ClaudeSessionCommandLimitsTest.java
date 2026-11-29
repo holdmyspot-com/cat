@@ -51,8 +51,8 @@ public final class ClaudeSessionCommandLimitsTest extends SessionCommandLimitsCo
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, userSettings, settings,
 				fixture.nestedSession().directory().resolve("claude"), sessionHome, List.of(),
 				fixture.nestedSession().directory(),
-				ClaudeRunner.sessionDeniedReads(fixture.manager(), fixture.nestedSession(), List.of(), fixture.deniedReads(),
-					fixture.userEnvironment(), requestAccess), "", requestAccess,
+				ClaudeRunner.sessionDeniedReads(fixture.manager(), fixture.nestedSession(), fixture.deniedReads(),
+					fixture.userEnvironment()), "", requestAccess,
 				fixture.nestedSession().directory().resolve("project"));
 			JsonNode filesystem = scope.json().readTree(Files.readString(settings)).path("sandbox").path("filesystem");
 			return new Limits(processEnvironment, paths(filesystem.path("denyRead")),

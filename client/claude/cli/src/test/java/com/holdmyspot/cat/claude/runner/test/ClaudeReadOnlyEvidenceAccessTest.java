@@ -226,8 +226,8 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		{
 			Path destination = root.resolve("settings.json");
 			// The runner passes the paths that the session must not read, which leave its evidence and nested session out
-			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, evidence,
-				List.of(hostProject), Map.of(), requestAccess);
+			List<Path> deniedReads = ClaudeRunner.sessionDeniedReads(manager, nestedSession, List.of(hostProject),
+				Map.of());
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				nestedSession.directory().resolve("claude"), nestedSession.directory().resolve("home"), List.of(),
 				nestedSession.directory(), deniedReads, evidence, "", requestAccess,
@@ -244,9 +244,9 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		void requireEvidenceReadable(List<String> denials)
 		{
 			for (Path path : evidence)
-				requireThat(denying(denials, path), "denyingRule(" + path + ")").isEmpty();
+				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isFalse();
 			for (Path path : evidenceFiles)
-				requireThat(denying(denials, path), "denyingRule(" + path + ")").isEmpty();
+				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isFalse();
 		}
 
 		/**
@@ -261,7 +261,7 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			for (Path path : List.of(responses, responses.resolve("limits.json"), linkTargets,
 				linkTargets.resolve("copy.txt")))
 			{
-				requireThat(denying(denials, path), "denyingRule(" + path + ")").isEmpty();
+				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isFalse();
 			}
 		}
 
@@ -277,26 +277,7 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			List<Path> denied = new ArrayList<>(deniedAround);
 			denied.addAll(deniedRecords);
 			for (Path path : denied)
-				requireThat(denying(denials, path), "denyingRule(" + path + ")").isNotEmpty();
-		}
-
-		/**
-		 * Returns the rules that deny reading a path: a rule for the path itself, or for a directory that holds it.
-		 *
-		 * @param denials the rules that deny a read
-		 * @param path    the path
-		 * @return the rules, which are empty if none denies the path
-		 */
-		private static List<String> denying(List<String> denials, Path path)
-		{
-			List<String> result = new ArrayList<>();
-			for (Path candidate = path; candidate != null; candidate = candidate.getParent())
-			{
-				String rule = "Read(/" + ClaudeConnectionSettings.rulePath(candidate);
-				if (denials.contains(rule + "/**)") || candidate.equals(path) && denials.contains(rule + ")"))
-					result.add(rule);
-			}
-			return result;
+				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isTrue();
 		}
 	}
 }

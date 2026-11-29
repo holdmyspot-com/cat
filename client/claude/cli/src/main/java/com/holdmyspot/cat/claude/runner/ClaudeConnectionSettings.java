@@ -629,12 +629,15 @@ public final class ClaudeConnectionSettings
 			parentSettings = mapper.readTree(BoundedInput.readUtf8(source, MAXIMUM_SETTINGS_BYTES,
 				"Claude settings"));
 		}
-		// The bound may deny the folder that holds the session's own folder, as a requester's does for its requested
-		// sessions, but the session's commands read the responses to the requests that they make. The Read rules below
-		// carve out every path that the session reads from the whole denial, so they need no change.
-		ChildPolicy sandboxPolicy = policy;
-		if (requestAccess != null)
-			sandboxPolicy = policy.leavingReadable(List.of(requestAccess.responses()));
+		// A denial of a folder that holds the session's own folder, such as the results folder or the bound's denial of the
+		// folder that holds a requester's requested sessions, leaves out what the session's commands read besides their
+		// write roots: the evidence, the link targets and the responses to the requests that they make. The Read rules
+		// below deny what appears in the folder later, which Claude Code applies to the commands as well.
+		List<Path> readable = new ArrayList<>(readOnlyEvidence);
+		readable.add(NestedSessionManager.linkTargets(sessionFolder));
+		if (sandboxed && requestAccess != null)
+			readable.add(requestAccess.responses());
+		ChildPolicy sandboxPolicy = policy.leavingReadable(readable);
 		if (confined)
 			putSandbox(settings, sandboxPolicy, implicitWrites);
 		else if (sandboxed)
@@ -669,10 +672,6 @@ public final class ClaudeConnectionSettings
 			grants.add(SANDBOXED_COMMAND_GRANT);
 		// A denial of a directory that holds the instance's files, such as its host project, leaves out what the instance
 		// reads beyond its write roots: the evidence that its launch names and what the grants above let it read
-		List<Path> readable = new ArrayList<>(readOnlyEvidence);
-		readable.add(NestedSessionManager.linkTargets(sessionFolder));
-		if (sandboxed && requestAccess != null)
-			readable.add(requestAccess.responses());
 		List<Path> carvedOut = new ArrayList<>(policy.writeRoots());
 		for (Path path : readable)
 			carvedOut.add(RealPaths.resolve(path.toAbsolutePath().normalize()));
@@ -1450,50 +1449,45 @@ public final class ClaudeConnectionSettings
 	 * {@code deniedReads} is empty.
 	 * <p>
 	 * A directory that holds one of {@code readable}, such as the project that holds the session folder of a session,
-	 * is denied as every file and directory in it except the readable paths and the directories that lead to them. A
-	 * Read rule that covered a write root would stop the instance's Write tool there, since that tool also refuses a
-	 * path that a Read rule denies, and one that covered read-only evidence would stop the instance's file tools reading
-	 * it. A file or directory that appears in such a directory after this method returns is not denied.
+	 * is denied by the rules that {@link ReadDenialGlobs#around(Path, List)} writes: every name in it except the
+	 * readable paths and the directories that lead to them, so that a file or directory that appears there after this
+	 * method returns is denied too. A Read rule that covered a write root would stop the instance's Write tool there,
+	 * since that tool also refuses a path that a Read rule denies, and one that covered read-only evidence would stop
+	 * the instance's file tools reading it. Claude Code also keeps the instance's commands from reading what such a
+	 * rule denies, whenever it starts one.
 	 *
 	 * @param settings    the isolated settings
-	 * @param deniedReads the existing files and directories to deny
+	 * @param deniedReads the files and directories to deny
 	 * @param readable    the resolved paths that the instance's file tools or commands use: the directories that its
 	 *                    commands may write and the paths that it reads
-	 * @throws IOException if a directory that holds a readable path cannot be listed
 	 */
 	private static void denyReadRules(ObjectNode settings, List<Path> deniedReads, List<Path> readable)
-		throws IOException
 	{
 		assert settings != null;
 		assert deniedReads != null;
 		assert readable != null;
 		if (deniedReads.isEmpty())
 			return;
-		Set<Path> rulePaths = new LinkedHashSet<>();
+		Set<String> patterns = new LinkedHashSet<>();
 		for (Path deniedRead : deniedReads)
 		{
-			List<Path> inside = new ArrayList<>();
-			for (Path path : readable)
+			List<String> around = ReadDenialGlobs.around(deniedRead, readable);
+			if (!around.isEmpty())
 			{
-				if (path.startsWith(deniedRead) && !path.equals(deniedRead))
-					inside.add(path);
+				patterns.addAll(around);
+				continue;
 			}
-			if (inside.isEmpty())
-				rulePaths.add(deniedRead);
-			else
-				rulePaths.addAll(NestedSessionManager.deniedReads(deniedRead, inside));
-		}
-		ArrayNode permissionDenials = array(permissions(settings), "deny");
-		for (Path deniedRead : rulePaths)
-		{
 			// A rule path that starts with "//" is absolute; "**" also matches everything below a directory.
 			String descendants;
 			if (Files.isDirectory(deniedRead))
 				descendants = "/**";
 			else
 				descendants = "";
-			permissionDenials.add("Read(" + rulePattern(deniedRead) + descendants + ")");
+			patterns.add(rulePattern(deniedRead) + descendants);
 		}
+		ArrayNode permissionDenials = array(permissions(settings), "deny");
+		for (String pattern : patterns)
+			permissionDenials.add("Read(" + pattern + ")");
 	}
 
 	/**
@@ -1523,11 +1517,22 @@ public final class ClaudeConnectionSettings
 	 * @return the pattern, which starts with {@code //}, or with {@code /} followed by a drive on Windows
 	 * @throws IllegalArgumentException if {@code path} is relative
 	 */
-	private static String rulePattern(Path path)
+	static String rulePattern(Path path)
 	{
-		String names = rulePath(path);
-		StringBuilder pattern = new StringBuilder(names.length() + 1).append('/');
-		for (char character : names.toCharArray())
+		return "/" + escapeRuleSyntax(rulePath(path));
+	}
+
+	/**
+	 * Returns text with each character that a gitignore pattern treats as syntax escaped, so that the pattern matches
+	 * the text itself.
+	 *
+	 * @param text the names of a path or part of a name
+	 * @return the pattern
+	 */
+	static String escapeRuleSyntax(String text)
+	{
+		StringBuilder pattern = new StringBuilder(text.length());
+		for (char character : text.toCharArray())
 		{
 			if (RULE_PATH_SYNTAX.indexOf(character) >= 0)
 				pattern.append('\\');
