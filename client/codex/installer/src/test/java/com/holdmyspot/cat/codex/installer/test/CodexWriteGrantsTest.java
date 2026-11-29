@@ -543,6 +543,41 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
+	 * A Codex session on Windows that selects any sandbox implementation, {@code elevated}, {@code unelevated} or
+	 * {@code mxc}, in its configuration has the grants of its workspace-write mode reported as on Linux, with no
+	 * problem listed, and none of its grants is dropped for the implementation.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void readsGrantsOnEveryWindowsSandbox() throws IOException
+	{
+		// Requirement: R-I45
+		for (String implementation : List.of("elevated", "unelevated", "mxc"))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = new Fixture(cleanup);
+				Path programData = fixture.root.resolve("ProgramData");
+				CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+					(key, name) -> Optional.empty());
+				Path tools = fixture.root.resolve("tools");
+				fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+					"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools) + "]\n" +
+					"[windows]\nsandbox = \"" + implementation + "\"\n");
+
+				SandboxWrites writes = CodexWriteGrants.read(fixture.session(windows));
+
+				requireThat(fixture.grantAt(writes, tools).possible(), "possible").
+					withContext(implementation, "implementation").isFalse();
+				requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").
+					withContext(implementation, "implementation").isFalse();
+				requireThat(writes.problems(), "problems").withContext(implementation, "implementation").isEmpty();
+			}
+		}
+	}
+
+	/**
 	 * When Windows names no program data folder, the reading uses the folder that Codex falls back to, and lists the
 	 * cause among its problems, so that the user is told that CAT may have read the wrong folder.
 	 *
