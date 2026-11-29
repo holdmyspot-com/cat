@@ -39,30 +39,50 @@ public final class WritablePathEntries
 	/**
 	 * A folder of the search path that the sandbox lets its commands write.
 	 *
-	 * @param folder the absolute folder, as the search path names it
-	 * @param grant  the grant that covers the folder
+	 * @param folder       the absolute folder, as the search path names it
+	 * @param grant        the grant that covers the folder
+	 * @param couldNotTest why the write test of an uncertain folder could not run, or empty if no test was asked to
+	 *                     settle it or it ran
 	 */
-	public record Writable(Path folder, WriteGrant grant)
+	public record Writable(Path folder, WriteGrant grant, Optional<String> couldNotTest)
 	{
 		/**
 		 * Creates the entry.
+		 *
+		 * @param folder       the absolute folder, as the search path names it
+		 * @param grant        the grant that covers the folder
+		 * @param couldNotTest why the write test could not run, or empty
+		 * @throws NullPointerException     if any argument is null
+		 * @throws IllegalArgumentException if {@code folder} is relative or {@code couldNotTest} is blank
+		 */
+		public Writable
+		{
+			requireThat(folder, "folder").isAbsolute();
+			requireThat(grant, "grant").isNotNull();
+			requireThat(couldNotTest, "couldNotTest").isNotNull();
+			if (couldNotTest.isPresent())
+				requireThat(couldNotTest.get(), "couldNotTest").isNotBlank();
+		}
+
+		/**
+		 * Creates an entry that no write test was asked to settle.
 		 *
 		 * @param folder the absolute folder, as the search path names it
 		 * @param grant  the grant that covers the folder
 		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if {@code folder} is relative
 		 */
-		public Writable
+		public Writable(Path folder, WriteGrant grant)
 		{
-			requireThat(folder, "folder").isAbsolute();
-			requireThat(grant, "grant").isNotNull();
+			this(folder, grant, Optional.empty());
 		}
 	}
 
 	/**
 	 * Returns the folders of a search path that the sandbox lets its commands write: a folder is writable when a grant
 	 * covers it or a folder above it, and no denial covers it. An empty or relative entry names the project folder or a
-	 * folder below it, because the session's commands run there. Paths compare by the files that they reach.
+	 * folder below it, because the session's commands run there. Paths compare by the files that they reach. A folder
+	 * that only a grant that CAT cannot be sure of covers stays uncertain, and is reported as "may be writable".
 	 *
 	 * @param searchPath       the search path, in the format of the platform's {@code PATH}
 	 * @param projectDirectory the absolute project folder
@@ -74,6 +94,48 @@ public final class WritablePathEntries
 	 */
 	public static List<Writable> find(String searchPath, Path projectDirectory, SandboxWrites writes)
 		throws IOException
+	{
+		return find(searchPath, projectDirectory, writes, Optional.empty());
+	}
+
+	/**
+	 * Returns the folders of a search path that the sandbox lets its commands write, as {@link #find(String, Path,
+	 * SandboxWrites)} does, and settles the uncertain folders with a write test. The probe is asked once, for the
+	 * uncertain folders only, and never when there is none. A folder in which the test created a file is writable for
+	 * certain, with the grant's setting; a folder that the sandbox refused is dropped; a folder that the test could not
+	 * settle, because it could not run or gave no answer, stays "may be writable" and names the cause. A folder that
+	 * the reading settled, as writable or as not writable, takes no answer.
+	 *
+	 * @param searchPath       the search path, in the format of the platform's {@code PATH}
+	 * @param projectDirectory the absolute project folder
+	 * @param writes           where the sandbox lets commands write
+	 * @param probe            tests whether commands can write the uncertain folders
+	 * @return the writable folders, in the order of the search path, each once
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code projectDirectory} is relative
+	 * @throws IOException              if a symbolic link in a path cannot be read
+	 */
+	public static List<Writable> find(String searchPath, Path projectDirectory, SandboxWrites writes,
+		WritabilityProbe probe) throws IOException
+	{
+		requireThat(probe, "probe").isNotNull();
+		return find(searchPath, projectDirectory, writes, Optional.of(probe));
+	}
+
+	/**
+	 * Returns the folders of a search path that the sandbox lets its commands write.
+	 *
+	 * @param searchPath       the search path, in the format of the platform's {@code PATH}
+	 * @param projectDirectory the absolute project folder
+	 * @param writes           where the sandbox lets commands write
+	 * @param probe            tests whether commands can write the uncertain folders, or empty to leave them uncertain
+	 * @return the writable folders, in the order of the search path, each once
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code projectDirectory} is relative
+	 * @throws IOException              if a symbolic link in a path cannot be read
+	 */
+	private static List<Writable> find(String searchPath, Path projectDirectory, SandboxWrites writes,
+		Optional<WritabilityProbe> probe) throws IOException
 	{
 		requireThat(searchPath, "searchPath").isNotNull();
 		requireThat(projectDirectory, "projectDirectory").isAbsolute();
@@ -111,7 +173,75 @@ public final class WritablePathEntries
 			if (covering >= 0)
 				writable.add(new Writable(folder.get(), writes.grants().get(covering)));
 		}
-		return List.copyOf(writable);
+		if (probe.isEmpty())
+			return List.copyOf(writable);
+		return settle(writable, probe.get());
+	}
+
+	/**
+	 * Settles the uncertain folders with a write test.
+	 *
+	 * @param candidates the folders that a grant covers, in the order of the search path
+	 * @param probe      tests whether commands can write a folder
+	 * @return the folders that the test did not refuse, in the same order
+	 */
+	private static List<Writable> settle(List<Writable> candidates, WritabilityProbe probe)
+	{
+		List<Path> uncertain = new ArrayList<>();
+		for (Writable candidate : candidates)
+		{
+			if (candidate.grant().possible())
+				uncertain.add(candidate.folder());
+		}
+		if (uncertain.isEmpty())
+			return List.copyOf(candidates);
+		Map<Path, WritabilityProbe.Result> answers;
+		String failure = null;
+		try
+		{
+			answers = probe.test(List.copyOf(uncertain));
+			requireThat(answers, "answers").isNotNull();
+		}
+		catch (IOException e)
+		{
+			answers = Map.of();
+			failure = e.getMessage();
+			if (failure == null || failure.isBlank())
+				failure = e.getClass().getName();
+		}
+		List<Writable> settled = new ArrayList<>();
+		for (Writable candidate : candidates)
+		{
+			if (!candidate.grant().possible())
+			{
+				settled.add(candidate);
+				continue;
+			}
+			WritabilityProbe.Result answer = answers.get(candidate.folder());
+			switch (answer)
+			{
+				case WritabilityProbe.Result.Created _ ->
+				{
+					WriteGrant grant = candidate.grant();
+					settled.add(new Writable(candidate.folder(), new WriteGrant(grant.path(), grant.setting()),
+						Optional.empty()));
+				}
+				case WritabilityProbe.Result.Refused _ ->
+				{
+					// The sandbox does not let a command write the folder
+				}
+				case WritabilityProbe.Result.CouldNotRun couldNotRun ->
+					settled.add(new Writable(candidate.folder(), candidate.grant(), Optional.of(couldNotRun.cause())));
+				case null ->
+				{
+					String cause = "the write test gave no answer for this folder";
+					if (failure != null)
+						cause = "the write test could not run: " + failure;
+					settled.add(new Writable(candidate.folder(), candidate.grant(), Optional.of(cause)));
+				}
+			}
+		}
+		return List.copyOf(settled);
 	}
 
 	/**
@@ -174,8 +304,9 @@ public final class WritablePathEntries
 			{
 				if (entry.grant().possible())
 				{
+					String cause = entry.couldNotTest().map(text -> " (could not test: " + text + ")").orElse("");
 					notice.add("- " + entry.folder() + ", which may be writable, because " + entry.grant().setting() +
-						" may grant it and CAT cannot tell whether the sandbox applies it");
+						" may grant it and CAT cannot tell whether the sandbox applies it" + cause);
 				}
 				else
 					notice.add("- " + entry.folder() + ", granted by " + entry.grant().setting());

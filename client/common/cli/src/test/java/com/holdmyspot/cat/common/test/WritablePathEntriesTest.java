@@ -4,6 +4,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.WritabilityProbe;
+import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WritablePathEntries.Writable;
 import com.holdmyspot.cat.common.WriteGrant;
@@ -11,7 +13,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
@@ -248,6 +254,244 @@ public final class WritablePathEntriesTest
 		catch (IllegalArgumentException _)
 		{
 			// Expected
+		}
+	}
+
+	/**
+	 * A probe that gives the same answer for every folder and records each folder that it was asked about.
+	 *
+	 * @param asked   receives the folders, one list for each call
+	 * @param answer  the answer for every folder
+	 * @return the probe
+	 */
+	private static WritabilityProbe probe(List<List<Path>> asked, Result answer)
+	{
+		return folders ->
+		{
+			asked.add(List.copyOf(folders));
+			Map<Path, Result> answers = new LinkedHashMap<>();
+			for (Path folder : folders)
+				answers.put(folder, answer);
+			return answers;
+		};
+	}
+
+	/**
+	 * A folder that only a possible grant covers and in which the write test created a file is writable for certain,
+	 * with the grant's setting.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void createdAnswerMakesFolderWritable() throws IOException
+	{
+		// Requirement: R-I57, R-I58, R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path bin = Files.createDirectories(root.resolve("tools/bin"));
+			WriteGrant possible = new WriteGrant(root.resolve("tools"), "a pattern in settings.json", true);
+			List<List<Path>> asked = new ArrayList<>();
+
+			List<Writable> found = WritablePathEntries.find(bin.toString(), root,
+				new SandboxWrites(List.of(possible), List.of()), probe(asked, Result.Created.INSTANCE));
+
+			requireThat(asked, "asked").isEqualTo(List.of(List.of(bin)));
+			requireThat(found.size(), "found.size()").isEqualTo(1);
+			Writable entry = found.get(0);
+			requireThat(entry.folder(), "folder").isEqualTo(bin);
+			requireThat(entry.grant().setting(), "setting").isEqualTo("a pattern in settings.json");
+			requireThat(entry.grant().possible(), "possible").isFalse();
+			requireThat(entry.couldNotTest().isPresent(), "couldNotTest.isPresent()").isFalse();
+		}
+	}
+
+	/**
+	 * A folder that only a possible grant covers and that the sandbox refused the write test is not writable, so it is
+	 * dropped; a folder that the test created a file in stays.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusedAnswerDropsFolder() throws IOException
+	{
+		// Requirement: R-I57, R-I58, R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path refused = Files.createDirectories(root.resolve("tools/refused"));
+			Path created = Files.createDirectories(root.resolve("tools/created"));
+			WriteGrant possible = new WriteGrant(root.resolve("tools"), "a pattern in settings.json", true);
+			WritabilityProbe probe = folders ->
+			{
+				Map<Path, Result> answers = new LinkedHashMap<>();
+				answers.put(refused, new Result.Refused("Read-only file system"));
+				answers.put(created, Result.Created.INSTANCE);
+				return answers;
+			};
+
+			List<Writable> found = WritablePathEntries.find(refused + File.pathSeparator + created, root,
+				new SandboxWrites(List.of(possible), List.of()), probe);
+
+			requireThat(found.stream().map(Writable::folder).toList(), "folders").isEqualTo(List.of(created));
+		}
+	}
+
+	/**
+	 * A test that could not run leaves the folder as "may be writable" and names the cause, whether the probe says so
+	 * for the folder, leaves the folder out of its answer, or fails as a whole.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void couldNotRunKeepsMayBeWritableWithCause() throws IOException
+	{
+		// Requirement: R-I57, R-I58, R-I27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path said = Files.createDirectories(root.resolve("tools/said"));
+			Path left = Files.createDirectories(root.resolve("tools/left"));
+			WriteGrant possible = new WriteGrant(root.resolve("tools"), "a pattern in settings.json", true);
+			SandboxWrites writes = new SandboxWrites(List.of(possible), List.of());
+			String searchPath = said + File.pathSeparator + left;
+
+			List<Writable> partial = WritablePathEntries.find(searchPath, root, writes, folders ->
+				Map.of(said, new Result.CouldNotRun("codex is not installed")));
+			List<Writable> failed = WritablePathEntries.find(searchPath, root, writes, folders ->
+			{
+				throw new IOException("the sandbox program did not start");
+			});
+
+			requireThat(partial.stream().map(Writable::folder).toList(), "partial.folders").isEqualTo(List.of(said, left));
+			for (Writable entry : partial)
+			{
+				requireThat(entry.grant(), "partial.grant").isEqualTo(possible);
+				requireThat(entry.couldNotTest().isPresent(), "partial.couldNotTest.isPresent()").isTrue();
+			}
+			requireThat(partial.get(0).couldNotTest().get(), "partial.cause").contains("codex is not installed");
+			requireThat(partial.get(1).couldNotTest().get(), "partial.leftCause").contains("no answer");
+			requireThat(failed.stream().map(Writable::folder).toList(), "failed.folders").isEqualTo(List.of(said, left));
+			for (Writable entry : failed)
+			{
+				requireThat(entry.grant(), "failed.grant").isEqualTo(possible);
+				requireThat(entry.couldNotTest().get(), "failed.cause").contains("the sandbox program did not start");
+			}
+		}
+	}
+
+	/**
+	 * A folder that a certain grant covers, and a folder that a certain denial or no grant covers, are never tested,
+	 * and the probe's answer for them changes nothing.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void certainFolderIgnoresAnswer() throws IOException
+	{
+		// Requirement: R-I59
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path certain = Files.createDirectories(root.resolve("certain/bin"));
+			Path both = Files.createDirectories(root.resolve("both/bin"));
+			Path denied = Files.createDirectories(root.resolve("possible/denied"));
+			Path uncovered = Files.createDirectories(root.resolve("uncovered"));
+			WriteGrant certainGrant = new WriteGrant(root.resolve("certain"), "sandbox.filesystem.allowWrite");
+			WriteGrant possibleBoth = new WriteGrant(root.resolve("both"), "a pattern", true);
+			WriteGrant certainBoth = new WriteGrant(root.resolve("both"), "permissions.additionalDirectories");
+			WriteGrant possible = new WriteGrant(root.resolve("possible"), "a pattern", true);
+			List<List<Path>> asked = new ArrayList<>();
+			String searchPath = certain + File.pathSeparator + both + File.pathSeparator + denied + File.pathSeparator +
+				uncovered;
+
+			List<Writable> found = WritablePathEntries.find(searchPath, root,
+				new SandboxWrites(List.of(certainGrant, possibleBoth, certainBoth, possible), List.of(denied)),
+				probe(asked, new Result.Refused("Read-only file system")));
+
+			requireThat(asked, "asked").isEmpty();
+			requireThat(found, "found").isEqualTo(List.of(new Writable(certain, certainGrant),
+				new Writable(both, certainBoth)));
+		}
+	}
+
+	/**
+	 * The probe is asked once, for the uncertain folders only, and never when none is uncertain, including when the
+	 * session has no sandbox in effect and so no grant.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void probeIsAskedOnlyForUncertainFolders() throws IOException
+	{
+		// Requirement: R-I59
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path certain = Files.createDirectories(root.resolve("certain/bin"));
+			Path first = Files.createDirectories(root.resolve("possible/first"));
+			Path second = Files.createDirectories(root.resolve("possible/second"));
+			WriteGrant certainGrant = new WriteGrant(root.resolve("certain"), "sandbox.filesystem.allowWrite");
+			WriteGrant possible = new WriteGrant(root.resolve("possible"), "a pattern", true);
+			List<List<Path>> asked = new ArrayList<>();
+			String searchPath = first + File.pathSeparator + certain + File.pathSeparator + second +
+				File.pathSeparator + first;
+
+			WritablePathEntries.find(searchPath, root, new SandboxWrites(List.of(certainGrant, possible), List.of()),
+				probe(asked, Result.Created.INSTANCE));
+			List<List<Path>> askedWithoutSandbox = new ArrayList<>();
+			List<Writable> withoutSandbox = WritablePathEntries.find(searchPath, root, SandboxWrites.NONE,
+				probe(askedWithoutSandbox, Result.Created.INSTANCE));
+
+			requireThat(asked, "asked").isEqualTo(List.of(List.of(first, second)));
+			requireThat(askedWithoutSandbox, "askedWithoutSandbox").isEmpty();
+			requireThat(withoutSandbox, "withoutSandbox").isEmpty();
+		}
+	}
+
+	/**
+	 * Without a probe, as in the installer, an uncertain folder stays "may be writable" and names no test cause.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void withoutProbeKeepsMayBeWritable() throws IOException
+	{
+		// Requirement: R-I28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path bin = Files.createDirectories(root.resolve("tools/bin"));
+			WriteGrant possible = new WriteGrant(root.resolve("tools"), "a pattern in settings.json", true);
+
+			List<Writable> found = WritablePathEntries.find(bin.toString(), root,
+				new SandboxWrites(List.of(possible), List.of()));
+
+			requireThat(found, "found").isEqualTo(List.of(new Writable(bin, possible, Optional.empty())));
+		}
+	}
+
+	/**
+	 * A notice for a folder that a test could not settle names the cause beside the setting, and a notice for a folder
+	 * that a test created a file in gives it as granted.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void noticeNamesCauseOfUnrunTest() throws IOException
+	{
+		// Requirement: R-I57
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path bin = Files.createDirectories(root.resolve("bin"));
+			WriteGrant possible = new WriteGrant(bin, "a pattern in settings.json", true);
+
+			String notice = WritablePathEntries.notice("Codex",
+				List.of(new Writable(bin, possible, Optional.of("codex is not installed"))), List.of());
+
+			requireThat(notice, "notice").contains(bin + ", which may be writable").
+				contains("a pattern in settings.json").contains("could not test: codex is not installed");
 		}
 	}
 }
