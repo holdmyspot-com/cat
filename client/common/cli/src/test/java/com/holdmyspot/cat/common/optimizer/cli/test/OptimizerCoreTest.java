@@ -176,6 +176,10 @@ public final class OptimizerCoreTest
 	 */
 	private static final String LAUNCH_REFUSAL = "No request server serves this Claude Code session. Start the " +
 		"request server, then run the command again.";
+	/**
+	 * The feedback of a revision request that a test keeps.
+	 */
+	private static final String KEPT_FEEDBACK = "Exempt unusually detailed safety explanations.";
 	private static final String WORKTREE_REFUSAL = "No request server serves this session, and the optimizer adds " +
 		"and removes its worktrees through it.";
 
@@ -1971,6 +1975,94 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getLast().turns().getFirst(),
 				"feedback").contains("Second feedback.").doesNotContain("First feedback.");
 		}
+	}
+
+	/**
+	 * Verifies that a revision whose failure no new session can change, here a bound model that the harness does not
+	 * support, is derived once instead of repeated, starts no contract author session, keeps the feedback and offers
+	 * {@code retry} and {@code stop}.
+	 *
+	 * @throws Exception if the repository cannot be written or a command fails
+	 */
+	@Test
+	public void unchangeableRevisionFailureIsNotRepeated() throws Exception
+	{
+		// Requirement: R-L18
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output ->
+			{
+				ObjectNode safety = (ObjectNode) output.get("requirements").get(1);
+				safety.put("source", "agents/safety.agent");
+			}), Set.of(Path.of("CLAUDE.md"), Path.of("agents/safety.agent")));
+			Files.createDirectory(repository.root().resolve("agents"));
+			Files.writeString(repository.root().resolve("agents/safety.agent"),
+				FakeProfileInventory.content(new TrialProfile("gpt-5.6-luna", "low")));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.scope().profiles().rejectModel("gpt-5.6-luna");
+			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
+			int checks = repository.scope().profiles().modelChecks();
+
+			ObjectNode revised = output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
+
+			requireThat(repository.scope().profiles().modelChecks() - checks, "derivations").isEqualTo(1);
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size() - sessions, "sessions").
+				isEqualTo(0);
+			requireThat(revised.get("status").asString(), "status").isEqualTo("awaiting_user");
+			requireThat(revised.get("pending").asString(), "pending").contains("agents/safety.agent").
+				contains("gpt-5.6-luna");
+			requireThat(choiceIds(revised), "choices").isEqualTo(List.of("retry", "stop"));
+			requireThat(snapshot(repository, id), "snapshot").contains(KEPT_FEEDBACK);
+		}
+	}
+
+	/**
+	 * Verifies that the feedback that a failed derivation kept leaves the campaign when the revised contract is
+	 * confirmed: after {@code approve} the campaign holds no revision request, no pending decision and no copy of the
+	 * feedback.
+	 *
+	 * @throws Exception if the repository cannot be written or a command fails
+	 */
+	@Test
+	public void approveClearsTheKeptFeedback() throws Exception
+	{
+		// Requirement: R-L18
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
+			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
+			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
+			repository.authorEnd().set(_ -> null);
+			requireThat(proposalText(output(repository, List.of("decide", id, "retry"))), "proposal").
+				contains("## Requirements");
+
+			output(repository, List.of("approve", id));
+
+			Campaign confirmed = repository.load(id);
+			requireThat(confirmed.revisionRequested(), "revisionRequested").isFalse();
+			requireThat(confirmed.pending() instanceof PendingDecision.ContractRevision, "revisionPending").isFalse();
+			requireThat(snapshot(repository, id), "snapshot").doesNotContain(KEPT_FEEDBACK);
+		}
+	}
+
+	/**
+	 * Reads the stored snapshot of a campaign.
+	 *
+	 * @param repository the test project and core
+	 * @param id the campaign's identifier
+	 * @return the snapshot's text
+	 * @throws CommandRefusedException if the campaign's directory cannot be resolved
+	 * @throws IOException if the snapshot cannot be read
+	 */
+	private static String snapshot(Repository repository, String id) throws CommandRefusedException, IOException
+	{
+		return Files.readString(repository.directory(id).resolve("held_out/campaign.json"), StandardCharsets.UTF_8);
 	}
 
 	/**

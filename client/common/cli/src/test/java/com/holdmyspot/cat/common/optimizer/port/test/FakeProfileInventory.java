@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A {@link ProfileInventory} with a fixed inventory and role profile.
@@ -47,6 +48,7 @@ public final class FakeProfileInventory implements ProfileInventory
 	private final TrialProfile role;
 	private final List<TrialProfile> candidates;
 	private final Set<String> rejectedModels = new CopyOnWriteArraySet<>();
+	private final AtomicInteger modelChecks = new AtomicInteger();
 
 	/**
 	 * Creates a fake with {@link #INVENTORY} and {@link #ROLE}.
@@ -175,7 +177,18 @@ public final class FakeProfileInventory implements ProfileInventory
 	public boolean supportsModel(String model)
 	{
 		requireThat(model, "model").isNotNull();
+		modelChecks.incrementAndGet();
 		return !rejectedModels.contains(model);
+	}
+
+	/**
+	 * Returns how many times {@link #supportsModel(String)} was asked.
+	 *
+	 * @return the number of questions so far
+	 */
+	public int modelChecks()
+	{
+		return modelChecks.get();
 	}
 
 	@Override
