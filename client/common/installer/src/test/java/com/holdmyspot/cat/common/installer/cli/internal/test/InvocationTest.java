@@ -669,6 +669,7 @@ public final class InvocationTest
 	@Test
 	public void archiveReplacementStatesCoverage() throws IOException, TrustException
 	{
+		// Requirement: R-I29
 		// Requirement: R-I28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

@@ -985,6 +985,7 @@ public final class CodexSessionStartHookTest
 	@Test(dataProvider = "writeGrants")
 	public void warnsOfWritablePathFolder(String grant, String setting) throws IOException
 	{
+		// Requirement: R-I29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1272,6 +1273,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void warnsOfPossiblyWritablePathFolder() throws IOException
 	{
+		// Requirement: R-I29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
@@ -1298,6 +1300,7 @@ public final class CodexSessionStartHookTest
 	@Test
 	public void tellsUserOfUnreadableConfiguration() throws IOException
 	{
+		// Requirement: R-I29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));

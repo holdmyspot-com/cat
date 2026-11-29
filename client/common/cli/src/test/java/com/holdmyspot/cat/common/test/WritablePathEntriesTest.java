@@ -193,6 +193,7 @@ public final class WritablePathEntriesTest
 	@Test
 	public void noticeMarksPossibleAndStatesCoverage() throws IOException
 	{
+		// Requirement: R-I29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
@@ -214,12 +215,27 @@ public final class WritablePathEntriesTest
 	}
 
 	/**
+	 * The sentence that both the session-start warning and the installer's warning carry says that the check covers
+	 * only the commands that run inside the sandbox, and names what it leaves out: a command run with the sandbox
+	 * disabled, a command excluded from the sandbox, and the harness's own file tools.
+	 */
+	@Test
+	public void coverageStatesSandboxedCommandsOnly()
+	{
+		// Requirement: R-I29
+		requireThat(WritablePathEntries.COVERAGE, "coverage").contains("only the commands that run inside the sandbox").
+			contains("sandbox disabled").contains("excluded from it").contains("harness's own file tools").
+			contains("not covered");
+	}
+
+	/**
 	 * A notice with no writable folder but a problem says that CAT could not check, names the problem and states the
 	 * coverage; a notice with neither is refused.
 	 */
 	@Test
 	public void noticeForProblemsAlone()
 	{
+		// Requirement: R-I29
 		String notice = WritablePathEntries.notice("Codex", List.of(), List.of("config.toml cannot be parsed"));
 
 		requireThat(notice, "notice").contains("could not check").contains("config.toml cannot be parsed").

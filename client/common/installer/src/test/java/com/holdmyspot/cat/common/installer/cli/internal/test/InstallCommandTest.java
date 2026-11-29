@@ -804,6 +804,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementWarningStatesItsCoverage() throws IOException, TrustException
 	{
+		// Requirement: R-I29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-coverage-")));
@@ -885,6 +886,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementReportsUnreadableSettings() throws IOException, TrustException
 	{
+		// Requirement: R-I29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-unreadable-")));
