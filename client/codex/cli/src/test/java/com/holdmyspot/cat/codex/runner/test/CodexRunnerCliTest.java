@@ -6,6 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.codex.optimizer.CodexInstalledCopies;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
+import com.holdmyspot.cat.codex.test.CodexRollouts;
 import com.holdmyspot.cat.codex.secrets.CodexRunnerCliAccess;
 import com.holdmyspot.cat.codex.secrets.CodexRunnerCliSecrets;
 import com.holdmyspot.cat.common.InstalledCopies;
@@ -121,8 +122,9 @@ public final class CodexRunnerCliTest
 			Path project = cleanup.add(Files.createTempDirectory("codex-runner-cli-"));
 			Files.createDirectories(project.resolve(".cat"));
 			Path folder = Files.createDirectories(project.resolve("src"));
+			CodexRollouts.write(project.resolve("codex-home"), THREAD_ID, THREAD_ID, project, folder);
 
-			try (ToolScope scope = ACCESS.toolScope(folder, Map.of("CODEX_THREAD_ID", THREAD_ID,
+			try (ToolScope scope = ACCESS.toolScope(Map.of("CODEX_THREAD_ID", THREAD_ID,
 				"CODEX_HOME", project.resolve("codex-home").toString()), Yielding.waiting(), GitProjects.IGNORING))
 			{
 				HarnessRunnerOptions options = HarnessRunnerOptions.parse(new String[]{"--artifact",
@@ -153,7 +155,7 @@ public final class CodexRunnerCliTest
 			Files.createDirectories(project.resolve(".cat"));
 			String[] args = {"--artifact", project.resolve("artifact").toAbsolutePath().toString(), "--model",
 				"gpt-6-luna", "--effort", "low"};
-			try (ToolScope scope = ACCESS.toolScope(project, Map.of(), Yielding.waiting(), GitProjects.IGNORING))
+			try (ToolScope scope = ACCESS.toolScope(Map.of(), Yielding.waiting(), GitProjects.IGNORING))
 			{
 				HarnessRunnerOptions.parse(args, "codex", HarnessTemporaryRoot.from(scope));
 				throw new AssertionError("A command without a thread or --results chose a results folder");
@@ -299,7 +301,7 @@ public final class CodexRunnerCliTest
 					"5", "--model", "gpt-6-luna", "--effort", "low", "--policy-bound", policyBound(root).toString()};
 				try (HarnessCapacity.Permit _ = capacity.acquire())
 				{
-					CodexRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(),
+					CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
 						CodexSourceHomes.runnerEnvironment(root), _ -> capacity);
 					throw new AssertionError("The bridge did not give up waiting for capacity");
 				}
@@ -389,7 +391,7 @@ public final class CodexRunnerCliTest
 			"--effort", "low", "--policy-bound", policyBound(root).toString()};
 		try
 		{
-			CodexRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(),
+			CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
 				CodexSourceHomes.runnerEnvironment(root), _ ->
 			{
 				throw new IllegalStateException("Capacity requested");
@@ -438,7 +440,7 @@ public final class CodexRunnerCliTest
 				try
 				{
 					// Taking capacity comes before starting Codex, so a refusal that takes none starts no session
-					CodexRunnerCli.serve(jvm, root, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
+					CodexRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
 						CodexSourceHomes.runnerEnvironment(root), _ ->
 						{
 							throw new AssertionError("The launch took a capacity slot");
@@ -617,7 +619,7 @@ public final class CodexRunnerCliTest
 	 */
 	private static void start(TestJvmScope jvm, Path root, List<String> args) throws IOException
 	{
-		CodexRunnerCli.serve(jvm, root, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
+		CodexRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
 			CodexSourceHomes.runnerEnvironment(root), _ ->
 		{
 			throw new AssertionError("The launch took a capacity slot");
@@ -904,7 +906,7 @@ public final class CodexRunnerCliTest
 				"gpt-6-luna", "--effort", "low"};
 			try
 			{
-				CodexRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(),
+				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
 					CodexSourceHomes.runnerEnvironment(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
@@ -940,7 +942,7 @@ public final class CodexRunnerCliTest
 				root.resolve("request"), requesting);
 			try
 			{
-				CodexRunnerCli.serve(jvm, root, requested.toArray(String[]::new), new StringReader(""),
+				CodexRunnerCli.serve(jvm, requested.toArray(String[]::new), new StringReader(""),
 					new StringWriter(), CodexSourceHomes.runnerEnvironment(root), _ ->
 				{
 					throw new IllegalStateException("Capacity requested");
@@ -975,7 +977,7 @@ public final class CodexRunnerCliTest
 				extra.toString()};
 
 			InvalidArgumentsException refusal = expectThrows(InvalidArgumentsException.class, () ->
-				CodexRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(),
+				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
 					CodexSourceHomes.runnerEnvironment(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
@@ -1074,8 +1076,12 @@ public final class CodexRunnerCliTest
 			int status = CodexRunnerCli.launch(new String[]{"serve", "--project", project.toString(), "--model",
 					"gpt-6-luna", "--effort", "low", "--results", home.resolve("results").toString()}, environment,
 				Yielding.waiting(), new StringReader(""), output, new PrintWriter(errors, true), () -> plugin,
-				() -> List.of(plugin), () -> ToolScope.forSession(project, environment, SessionHarness.installed(),
-					Yielding.waiting(), GitProjects.IGNORING));
+				() -> List.of(plugin), () ->
+				{
+					CodexRollouts.write(home.resolve(".codex"), THREAD_ID, THREAD_ID, project, project);
+					return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
+						GitProjects.IGNORING);
+				});
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains("No request server serves this session").
@@ -1223,8 +1229,12 @@ public final class CodexRunnerCliTest
 		int status = CodexRunnerCli.launch(new String[]{"serve", "--project", project.toString(), "--model",
 				"gpt-6-luna", "--effort", "low", "--results", home.resolve("results").toString()}, environment,
 			Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), new PrintWriter(errors, true),
-			() -> plugin, installed, () -> ToolScope.forSession(project, environment,
-				SessionHarness.installed(), Yielding.waiting(), GitProjects.IGNORING));
+			() -> plugin, installed, () ->
+			{
+				CodexRollouts.write(home.resolve(".codex"), THREAD_ID, THREAD_ID, project, project);
+				return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
+					GitProjects.IGNORING);
+			});
 
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 		return errors.toString();

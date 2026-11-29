@@ -11,7 +11,6 @@ import com.holdmyspot.cat.common.Pause;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 
@@ -23,18 +22,17 @@ public final class CodexSessionStartHook
 	static
 	{
 		CodexSessionStartHookSecrets.setCodexSessionStartHookAccess((args, input, output, error, environment,
-			workingDirectory, waiting, git, sandbox) ->
+			waiting, git, sandbox) ->
 		{
 			requireThat(args, "args").isNotNull();
 			requireThat(input, "input").isNotNull();
 			requireThat(output, "output").isNotNull();
 			requireThat(error, "error").isNotNull();
 			requireThat(environment, "environment").isNotNull();
-			requireThat(workingDirectory, "workingDirectory").isNotNull();
 			requireThat(waiting, "waiting").isNotNull();
 			requireThat(git, "git").isNotNull();
 			requireThat(sandbox, "sandbox").isNotNull();
-			CodexRuleInjectionHook.run("SessionStart", args, input, output, error, environment, workingDirectory, waiting,
+			CodexRuleInjectionHook.run("SessionStart", args, input, output, error, environment, waiting,
 				git, sandbox);
 		});
 	}
@@ -49,7 +47,7 @@ public final class CodexSessionStartHook
 	{
 		requireThat(args, "args").isNotNull();
 		run(args, System.in, System.out, System.err, Platform.current().environment(System.getenv()),
-			Path.of(System.getProperty("user.dir")), Pause::sleeping);
+			Pause::sleeping);
 	}
 
 	/**
@@ -60,22 +58,20 @@ public final class CodexSessionStartHook
 	 * @param output non-null harness hook output
 	 * @param error non-null diagnostic output
 	 * @param environment a non-null process environment
-	 * @param workingDirectory a non-null process working directory
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws NullPointerException if {@code args}, {@code input}, {@code output}, {@code error},
-	 *         {@code environment}, {@code workingDirectory} or {@code waiting} are null
+	 *         {@code environment} or {@code waiting} are null
 	 */
 	public static void run(String[] args, InputStream input, OutputStream output, PrintStream error,
-		Map<String, String> environment, Path workingDirectory, Waiting waiting)
+		Map<String, String> environment, Waiting waiting)
 	{
 		requireThat(args, "args").isNotNull();
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
 		requireThat(error, "error").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		requireThat(workingDirectory, "workingDirectory").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
-		CodexRuleInjectionHook.run("SessionStart", args, input, output, error, environment, workingDirectory, waiting,
+		CodexRuleInjectionHook.run("SessionStart", args, input, output, error, environment, waiting,
 			SessionIgnore.GIT_PROCESS, Optional.of(CodexHookSandbox.ofThisProcess()));
 	}
 

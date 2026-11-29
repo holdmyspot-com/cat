@@ -98,7 +98,7 @@ public final class ClaudeRequestServerCli
 				ClaudeRunnerCli.installedCopies(environment),
 				() -> ClaudeServedSession.sandboxed(RequestServer.program(plugin), environment),
 				ClaudeServedSession.sessions(environment),
-				directory -> ToolScope.forSession(directory, environment, SessionHarness.installed(), scope.waiting()),
+				() -> ToolScope.forSession(environment, SessionHarness.installed(), scope.waiting()),
 				RequestServer.LoginServices.system(environment),
 				variables -> starter(scope, plugin, environment, variables),
 				new ProcessHandleTable(HarnessProcesses.system()),

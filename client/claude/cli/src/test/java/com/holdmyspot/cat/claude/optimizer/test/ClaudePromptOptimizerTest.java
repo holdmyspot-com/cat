@@ -265,7 +265,8 @@ public final class ClaudePromptOptimizerTest
 				List.of("status", CAMPAIGN), output);
 
 			requireThat(exit, "exit").isEqualTo(1);
-			requireThat(output.toString(), "output").contains(SESSION_ID).contains(project.home().resolve(".claude").toString());
+			requireThat(output.toString(), "output").contains(SESSION_ID).
+				contains(project.home().resolve(".claude").toString());
 		}
 	}
 
@@ -564,6 +565,7 @@ public final class ClaudePromptOptimizerTest
 			Map<String, String> environment = new HashMap<>(variables);
 			environment.put(Platform.current().homeVariable(), setup.home().toString());
 			List<String> before = tree(setup.root());
+			List<String> homeBefore = tree(setup.home());
 			StringBuilder output = new StringBuilder();
 
 			int exit = run(setup, environment, command, output);
@@ -574,7 +576,7 @@ public final class ClaudePromptOptimizerTest
 			requireThat(json.get("message").asString(), "message").
 				contains("Run it from a Claude Code or Codex session.");
 			requireThat(tree(setup.root()), "tree").isEqualTo(before);
-			requireThat(tree(setup.home()), "home").isEmpty();
+			requireThat(tree(setup.home()), "home").isEqualTo(homeBefore);
 		}
 	}
 

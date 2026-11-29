@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.Waiting;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 
@@ -25,7 +24,6 @@ public interface CodexSessionStartHookAccess
 	 * @param output           non-null harness hook output
 	 * @param error            non-null diagnostic output
 	 * @param environment      a non-null process environment
-	 * @param workingDirectory a non-null process working directory
 	 * @param waiting          how the hook waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
 	 * @param sandbox          reads the session's sandbox, for the check of the folders on {@code PATH} that it lets
@@ -33,7 +31,7 @@ public interface CodexSessionStartHookAccess
 	 * @throws NullPointerException if any argument is null
 	 */
 	void run(String[] args, InputStream input, OutputStream output, PrintStream error, Map<String, String> environment,
-		Path workingDirectory, Waiting waiting, SessionIgnore.GitQueries git, Optional<CodexHookSandbox> sandbox);
+		Waiting waiting, SessionIgnore.GitQueries git, Optional<CodexHookSandbox> sandbox);
 
 	/**
 	 * Processes one Codex SessionStart event without the check of the folders on {@code PATH}, and writes CAT's hook
@@ -44,14 +42,13 @@ public interface CodexSessionStartHookAccess
 	 * @param output           non-null harness hook output
 	 * @param error            non-null diagnostic output
 	 * @param environment      a non-null process environment
-	 * @param workingDirectory a non-null process working directory
 	 * @param waiting          how the hook waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
 	 * @throws NullPointerException if any argument is null
 	 */
 	default void run(String[] args, InputStream input, OutputStream output, PrintStream error,
-		Map<String, String> environment, Path workingDirectory, Waiting waiting, SessionIgnore.GitQueries git)
+		Map<String, String> environment, Waiting waiting, SessionIgnore.GitQueries git)
 	{
-		run(args, input, output, error, environment, workingDirectory, waiting, git, Optional.empty());
+		run(args, input, output, error, environment, waiting, git, Optional.empty());
 	}
 }

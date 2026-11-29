@@ -130,6 +130,8 @@ public final class CodexRunPartTest
 				"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString());
 			Path config = temporary.resolve("config.toml");
 			Files.writeString(config, "tool_output_token_limit = 250\n");
+			Path project = Files.createDirectories(temporary.resolve("project"));
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
 			try (LiveOutput output = new LiveOutput())
 			{
 				ByteArrayOutputStream error = new ByteArrayOutputStream();
@@ -246,7 +248,7 @@ public final class CodexRunPartTest
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
-			Path saved = ACCESS.createSavedOutput(OUTSIDE_PROJECT, Map.of("TMPDIR", temporary.toString()),
+			Path saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString()),
 				new PrintStream(error, true, UTF_8), Yielding.waiting(), GitProjects.IGNORING).orElseThrow();
 
 			requireThat(saved.getParent().getParent(), "folder").isEqualTo(temporary);
@@ -326,7 +328,8 @@ public final class CodexRunPartTest
 			Path sessionTemp = project.toAbsolutePath().normalize().resolve(".cat/sessions").resolve(THREAD_ID).
 				resolve("temp");
 
-			Optional<Path> saved = ACCESS.createSavedOutput(folder, Map.of("TMPDIR", temporary.toString(),
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, folder);
+			Optional<Path> saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
 				"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString()), new PrintStream(
 				new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING);
 
@@ -374,7 +377,8 @@ public final class CodexRunPartTest
 
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
-			ACCESS.createSavedOutput(project, Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
+			ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
 				"CODEX_HOME", temporary.toString()), new PrintStream(error, true, UTF_8), Yielding.waiting(),
 				GitProjects.NOT_IGNORING).orElseThrow();
 
@@ -402,7 +406,7 @@ public final class CodexRunPartTest
 			Path shared = Files.createDirectories(project.resolve(".cat/work/temp"));
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
 
-			Path saved = ACCESS.createSavedOutput(project, Map.of("TMPDIR", temporary.toString()), new PrintStream(
+			Path saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString()), new PrintStream(
 				new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING).orElseThrow();
 
 			requireThat(saved.getParent().getParent(), "folder").isEqualTo(temporary);
@@ -427,9 +431,11 @@ public final class CodexRunPartTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
-			Map<String, String> environment = Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", "thread",
+			Map<String, String> environment = Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
 				"CODEX_HOME", temporary.toString());
 			Files.writeString(temporary.resolve("config.toml"), "tool_output_token_limit = 250\n");
+			Path project = Files.createDirectories(temporary.resolve("project"));
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
 			StringBuilder lines = new StringBuilder();
 			for (int line = 1; line <= 200; ++line)
 				lines.append(line).append('\n');
@@ -632,9 +638,10 @@ public final class CodexRunPartTest
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 			PrintStream errorStream = new PrintStream(error, true, UTF_8);
 
-			Optional<Path> outside = ACCESS.createSavedOutput(OUTSIDE_PROJECT, Map.of("TMPDIR",
+			Optional<Path> outside = ACCESS.createSavedOutput(Map.of("TMPDIR",
 				file.resolve("temp").toString()), errorStream, Yielding.waiting(), GitProjects.IGNORING);
-			Optional<Path> session = ACCESS.createSavedOutput(project, Map.of("TMPDIR", temporary.toString(),
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
+			Optional<Path> session = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
 				"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString()), errorStream, Yielding.waiting(),
 				GitProjects.IGNORING);
 
@@ -864,7 +871,7 @@ public final class CodexRunPartTest
 	 */
 	private static Path savedOutput(Map<String, String> environment, String content) throws IOException
 	{
-		Path saved = ACCESS.createSavedOutput(OUTSIDE_PROJECT, environment, new PrintStream(new ByteArrayOutputStream(),
+		Path saved = ACCESS.createSavedOutput(environment, new PrintStream(new ByteArrayOutputStream(),
 			true, UTF_8), Yielding.waiting(), GitProjects.IGNORING).orElseThrow();
 		return Files.writeString(saved, content, UTF_8);
 	}

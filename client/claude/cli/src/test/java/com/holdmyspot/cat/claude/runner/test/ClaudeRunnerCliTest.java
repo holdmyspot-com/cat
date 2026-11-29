@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.claude.policy.ClaudeCommandSession;
+import com.holdmyspot.cat.claude.test.ClaudeTranscripts;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
@@ -105,7 +106,7 @@ public final class ClaudeRunnerCliTest
 					"5", "--model", "sonnet", "--effort", "low", "--policy-bound", policyBound(root).toString()};
 				try (HarnessCapacity.Permit _ = capacity.acquire())
 				{
-					ClaudeRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(), sourceHome(root),
+					ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root),
 						_ -> capacity);
 					throw new AssertionError("The bridge did not give up waiting for capacity");
 				}
@@ -195,7 +196,7 @@ public final class ClaudeRunnerCliTest
 			"--effort", "low", "--policy-bound", policyBound(root).toString()};
 		try
 		{
-			ClaudeRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+			ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
 			{
 				throw new IllegalStateException("Capacity requested");
 			});
@@ -243,7 +244,7 @@ public final class ClaudeRunnerCliTest
 				try
 				{
 					// Taking capacity comes before starting Claude, so a refusal that takes none starts no session
-					ClaudeRunnerCli.serve(jvm, root, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
+					ClaudeRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
 						sourceHome(root), _ ->
 						{
 							throw new AssertionError("The launch took a capacity slot");
@@ -293,7 +294,7 @@ public final class ClaudeRunnerCliTest
 				args.addAll(profile);
 				try
 				{
-					ClaudeRunnerCli.serve(jvm, root, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
+					ClaudeRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
 						sourceHome(root), _ ->
 						{
 							throw new AssertionError("The launch took a capacity slot");
@@ -342,7 +343,7 @@ public final class ClaudeRunnerCliTest
 					"--results", root.resolve("results").toString(), "--agent", AGENT};
 				try
 				{
-					ClaudeRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(), sourceHome(root),
+					ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root),
 						_ ->
 					{
 						throw new AssertionError("The launch took a capacity slot");
@@ -588,7 +589,7 @@ public final class ClaudeRunnerCliTest
 				"--effort", "low"};
 			try
 			{
-				ClaudeRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
 				});
@@ -621,7 +622,7 @@ public final class ClaudeRunnerCliTest
 				"--effort", "low", "--policy-bound", bound.toString()};
 			try
 			{
-				ClaudeRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
 				});
@@ -655,7 +656,7 @@ public final class ClaudeRunnerCliTest
 				extra.toString()};
 
 			InvalidArgumentsException refusal = expectThrows(InvalidArgumentsException.class, () ->
-				ClaudeRunnerCli.serve(jvm, root, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
+				ClaudeRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), sourceHome(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
 				}));
@@ -812,8 +813,12 @@ public final class ClaudeRunnerCliTest
 			int status = ClaudeRunnerCli.launch(new String[]{"--project", project.toString(), "--model", "sonnet",
 					"--effort", "low", "--results", home.resolve("results").toString()}, environment,
 				Yielding.waiting(), new StringReader(""), output, new PrintWriter(errors, true), () -> plugin,
-				() -> List.of(plugin), () -> ToolScope.forSession(project, environment, SessionHarness.installed(),
-					Yielding.waiting(), GitProjects.IGNORING));
+				() -> List.of(plugin), () ->
+				{
+					ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, project, project);
+					return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
+						GitProjects.IGNORING);
+				});
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains("No request server serves this session").
@@ -915,8 +920,12 @@ public final class ClaudeRunnerCliTest
 		int status = ClaudeRunnerCli.launch(new String[]{"--project", project.toString(), "--model", "sonnet",
 				"--effort", "low", "--results", home.resolve("results").toString()}, environment,
 			Yielding.waiting(), new StringReader(""), new ByteArrayOutputStream(), new PrintWriter(errors, true),
-			() -> plugin, () -> installed, () -> ToolScope.forSession(project, environment,
-				SessionHarness.installed(), Yielding.waiting(), GitProjects.IGNORING));
+			() -> plugin, () -> installed, () ->
+			{
+				ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, project, project);
+				return ToolScope.forSession(environment, SessionHarness.installed(), Yielding.waiting(),
+					GitProjects.IGNORING);
+			});
 
 		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 		return errors.toString();

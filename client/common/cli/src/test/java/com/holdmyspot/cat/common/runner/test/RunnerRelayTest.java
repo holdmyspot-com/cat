@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
@@ -306,8 +307,11 @@ public final class RunnerRelayTest
 		Path home = project.resolveSibling("home");
 		Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 			"USERPROFILE", home.toString());
-		return () -> ToolScope.forSession(project, environment, List.of(HARNESS_A), Yielding.waiting(),
-			GitProjects.IGNORING);
+		return () ->
+		{
+			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
+			return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING);
+		};
 	}
 
 	/**

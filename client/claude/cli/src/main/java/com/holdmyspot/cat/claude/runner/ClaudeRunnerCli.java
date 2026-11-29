@@ -236,7 +236,7 @@ public final class ClaudeRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		return launch(args, environment, waiting, input, output, errors,
 			() -> PluginDirectory.of(ClaudeRunnerCli.class), installedCopies(environment),
-			() -> ToolScope.forSession(Path.of(""), environment, SessionHarness.installed(), waiting));
+			() -> ToolScope.forSession(environment, SessionHarness.installed(), waiting));
 	}
 
 	/**
@@ -335,7 +335,7 @@ public final class ClaudeRunnerCli
 		Path home = Platform.current().homeDirectory(environment);
 		try (JvmScope process = new MainJvmScope(environment, waiting))
 		{
-			serve(process, Path.of(""), args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8),
+			serve(process, args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8),
 				environment, maximum -> HarnessCapacity.forHome(process.fileLocks(), home, HARNESS_ID, maximum,
 					process.waiting()));
 			return 0;
@@ -415,7 +415,6 @@ public final class ClaudeRunnerCli
 	 * the launch's denied reads, so that neither the session nor any session that it requests may read them.
 	 *
 	 * @param process            the process scope, whose lock coordinator and waiting the bridge uses
-	 * @param workingDirectory   the directory from which the command was invoked
 	 * @param args               bridge options
 	 * @param input              the bridge input
 	 * @param output             the bridge output
@@ -432,7 +431,7 @@ public final class ClaudeRunnerCli
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                 I/O fails
 	 */
-	public static void serve(JvmScope process, Path workingDirectory, String[] args, Reader input, Writer output,
+	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
 		requireThat(args, "args").isNotNull();
@@ -441,8 +440,7 @@ public final class ClaudeRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
-		try (ToolScope scope = ToolScope.forSession(workingDirectory, environment, SessionHarness.installed(),
-			process.waiting()))
+		try (ToolScope scope = ToolScope.forSession(environment, SessionHarness.installed(), process.waiting()))
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session
 			Path plugin = HarnessRunnerOptions.artifactOption(args);

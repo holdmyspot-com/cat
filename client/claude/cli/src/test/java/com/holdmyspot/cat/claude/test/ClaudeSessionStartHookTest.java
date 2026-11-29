@@ -722,7 +722,7 @@ public final class ClaudeSessionStartHookTest
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void sessionStartBeforeTranscriptUsesLaunchDirectory() throws IOException
+	public void startBeforeTranscriptUsesProjectDir() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -751,7 +751,7 @@ public final class ClaudeSessionStartHookTest
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void sessionStartWithoutLaunchDirectoryOrTranscriptIsRefused() throws IOException
+	public void startWithoutProjectDirOrRecordIsRefused() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1242,8 +1242,8 @@ public final class ClaudeSessionStartHookTest
 			Files.writeString(outside, "outside rule");
 			Files.createSymbolicLink(rules.resolve("unsafe.md"), outside);
 
-			HookResult invalidProject = invoke(cwdInput(project.resolve("missing")),
-				Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
+			HookResult invalidProject = invoke("{}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString(),
+				"CLAUDE_PROJECT_DIR", project.resolve("missing").toString()), project);
 			HookResult unsafeRule = invoke("{}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
 			Files.delete(rules.resolve("unsafe.md"));
 			Files.writeString(rules.resolve("large.md"), "x".repeat(1_048_577));
@@ -1252,7 +1252,7 @@ public final class ClaudeSessionStartHookTest
 			requireThat(invalidProject.output(), "invalidProjectOutput").isEqualTo("{}\n");
 			requireThat(unsafeRule.output(), "unsafeRuleOutput").isEqualTo("{}\n");
 			requireThat(oversizedRule.output(), "oversizedRuleOutput").isEqualTo("{}\n");
-			requireThat(invalidProject.error(), "invalidProjectError").contains("Project directory is not a directory");
+			requireThat(invalidProject.error(), "invalidProjectError").contains("CLAUDE_PROJECT_DIR is not a directory");
 			requireThat(unsafeRule.error(), "unsafeRuleError").
 				contains("CAT rule must be a regular file, not a symbolic link").
 				contains("Replace the symbolic link");

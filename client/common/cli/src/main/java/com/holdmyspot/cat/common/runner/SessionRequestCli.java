@@ -148,7 +148,7 @@ public final class SessionRequestCli
 			{
 				return executeServed(args, plugin,
 					SessionHarness.installedCopies(platformEnvironment),
-					() -> ToolScope.forSession(Path.of(""), platformEnvironment, SessionHarness.installed(),
+					() -> ToolScope.forSession(platformEnvironment, SessionHarness.installed(),
 						scope.waiting()),
 					Clock.systemUTC(), waiting.every(Duration.ofMillis(100)), output, errors);
 			}

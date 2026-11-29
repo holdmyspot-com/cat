@@ -88,7 +88,7 @@ public final class CodexSessionRecordTest
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void refusesRolloutWhoseFirstRecordIsNotSessionMeta() throws IOException
+	public void refusesRolloutWithoutSessionMeta() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())

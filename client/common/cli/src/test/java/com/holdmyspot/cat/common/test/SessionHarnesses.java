@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.test;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.common.SessionHarness;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,6 +42,7 @@ public final class SessionHarnesses
 	 */
 	private static Optional<Path> firstLine(Path transcript, JsonMapper json) throws IOException
 	{
+		requireThat(json, "json").isNotNull();
 		List<String> lines = Files.readAllLines(transcript);
 		if (lines.isEmpty() || lines.getFirst().isBlank())
 			return Optional.empty();

@@ -18,7 +18,6 @@ import com.holdmyspot.cat.common.runner.RunnerRelay;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -68,7 +67,7 @@ public final class CodexRunnerRelay
 					}
 				}, PluginDirectory.of(CodexRunnerRelay.class),
 					ClaudeRunnerCli.installedCopies(environment),
-					() -> ToolScope.forSession(Path.of(""), environment,
+					() -> ToolScope.forSession(environment,
 					SessionHarness.installed(), scope.waiting()), new InputStreamReader(System.in, UTF_8), scope.waiting(),
 				System.out, new PrintWriter(System.err, true, UTF_8));
 		}

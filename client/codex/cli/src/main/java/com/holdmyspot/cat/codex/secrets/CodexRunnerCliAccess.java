@@ -3,7 +3,6 @@ package com.holdmyspot.cat.codex.secrets;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -16,15 +15,14 @@ public interface CodexRunnerCliAccess
 	/**
 	 * Opens the tool scope of a runner command. Its CAT session directory, whose temporary directory holds the nested
 	 * sessions of a command line that names no {@code --results}, belongs to the session whose tool shell runs the
-	 * command, in the nearest CAT project.
+	 * command, in the project that the harness's record of the session names.
 	 *
-	 * @param workingDirectory the directory from which the command was invoked
 	 * @param environment      the command's environment, whose session variable names the session
 	 * @param waiting          how the command waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
-	ToolScope toolScope(Path workingDirectory, Map<String, String> environment, Waiting waiting,
+	ToolScope toolScope(Map<String, String> environment, Waiting waiting,
 		SessionIgnore.GitQueries git);
 }

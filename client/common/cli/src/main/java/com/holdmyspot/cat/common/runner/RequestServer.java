@@ -210,8 +210,8 @@ public final class RequestServer
 	 * @param installed         finds the folders of the installed plugin of the server's harness
 	 * @param sandboxed         returns why the server runs inside the session's sandbox, which a refusal states
 	 * @param sessions          identifies the session that runs the server
-	 * @param scopes            opens the tool scope of the session's project folder, which gives the session's CAT
-	 *                          session directory
+	 * @param scopes            opens the tool scope of the session, which gives the session's CAT session directory
+	 *                          in the project that the harness's record of the session names
 	 * @param logins            starts the login service that serves the Codex logins of the session's launches
 	 * @param starter           returns the starter of the runner of a requested session's harness, given the
 	 *                          variables that the runner adds to its environment to reach the login service; the
@@ -221,7 +221,7 @@ public final class RequestServer
 	 * @param platform          the platform that runs the server, whose launcher's name its messages give
 	 */
 	public record Host(String harness, Set<String> running, Optional<String> refusal, Path plugin,
-		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, Function<Path, ToolScope> scopes,
+		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, Supplier<ToolScope> scopes,
 		LoginServices logins, Function<Map<String, String>, RequestedRunner.Resolver> starter, ProcessTable processes,
 		Pause pause, Platform platform)
 	{
@@ -235,7 +235,7 @@ public final class RequestServer
 		 * @param installed         finds the folders of the installed plugin of the server's harness
 		 * @param sandboxed         returns why the server runs inside the session's sandbox
 		 * @param sessions          identifies the session that runs the server
-		 * @param scopes            opens the tool scope of the session's project folder
+		 * @param scopes            opens the tool scope of the session
 		 * @param logins            starts the login service that serves the Codex logins of the session's launches
 		 * @param starter           returns the starter of the runner of a requested session's harness, given the
 		 *                          variables that reach the login service
@@ -751,7 +751,7 @@ public final class RequestServer
 			return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 		}
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
-		     ToolScope tools = host.scopes().apply(session.project()))
+		     ToolScope tools = host.scopes().get())
 		{
 			ChildBound bound;
 			try

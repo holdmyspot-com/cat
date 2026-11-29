@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.codex.optimizer.CodexOptimizerCommandScope;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeSecrets;
+import com.holdmyspot.cat.codex.test.CodexRollouts;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -63,6 +64,7 @@ public final class CodexCheckProgramOwnerTest
 			Files.createDirectory(root.resolve(".git"));
 			Path home = scope.add(Files.createTempDirectory("codex-owner-home")).toRealPath();
 			Path results = scope.add(Files.createTempDirectory("codex-owner-results")).toRealPath();
+			CodexRollouts.write(home.resolve(".codex"), SESSION_ID, SESSION_ID, root, root);
 			Path secret = Files.createDirectory(results.resolve("secret"));
 			Path secretFile = Files.writeString(secret.resolve("token.txt"), "do not read\n");
 			Path refusingBin = CheckProgramFixtures.refusingBubblewrap(

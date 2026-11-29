@@ -1204,10 +1204,7 @@ public abstract class RunnerSessions implements SessionPort
 	{
 		requireThat(settings, "settings").isNotNull();
 		requireThat(installed, "installed").isNotNull();
-		Path project = settings.hostProject();
-		if (project == null)
-			project = Path.of("");
-		try (ToolScope tools = ToolScope.forSession(project, settings.environment(), SessionHarness.installed(),
+		try (ToolScope tools = ToolScope.forSession(settings.environment(), SessionHarness.installed(),
 			settings.scope().waiting()))
 		{
 			Optional<Path> requests = RequestServer.servedRequests(tools);

@@ -59,28 +59,27 @@ final class ClaudeHookScope
 
 	/**
 	 * Resolves the project directory of a Claude session: the directory that Claude started in, which Claude passes to
-	 * hooks as {@code CLAUDE_PROJECT_DIR}. The event's {@code cwd} follows each {@code cd} that the agent runs, so it
-	 * locates the project only when Claude does not supply the variable.
+	 * every hook as {@code CLAUDE_PROJECT_DIR}, so that a SessionStart that fires before Claude has written the session's
+	 * transcript has its project. Without the variable the project is the folder that the session's transcript names.
+	 * The event's {@code cwd} is not the project: it follows each {@code cd} that the agent runs.
 	 *
 	 * @param scope the hook's scope
 	 * @param event the hook event
 	 * @param environment the hook environment
-	 * @param workingDirectory the hook process's working directory
 	 * @return the normalized project directory
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalStateException if {@code scope} is closed
-	 * @throws IOException if the resolved project directory is not a directory
+	 * @throws IOException if the resolved project directory is not a directory, or the variable is unset and the
+	 *   session has no usable transcript
 	 */
-	static Path projectDir(HookScope scope, JsonNode event, Map<String, String> environment, Path workingDirectory)
-		throws IOException
+	static Path projectDir(HookScope scope, JsonNode event, Map<String, String> environment) throws IOException
 	{
 		requireThat(scope, "scope").isNotNull();
 		requireThat(event, "event").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		requireThat(workingDirectory, "workingDirectory").isNotNull();
 		String launchDirectory = environment.getOrDefault("CLAUDE_PROJECT_DIR", "");
 		if (launchDirectory.isEmpty())
-			return scope.projectDir(event, workingDirectory);
+			return scope.projectDir(event);
 		Path result = Path.of(launchDirectory).toAbsolutePath().normalize();
 		if (!Files.isDirectory(result))
 			throw new IOException("CLAUDE_PROJECT_DIR is not a directory: " + result);

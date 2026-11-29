@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.claude.optimizer.ClaudeOptimizerCommandScope;
 import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeSecrets;
+import com.holdmyspot.cat.claude.test.ClaudeTranscripts;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -63,6 +64,7 @@ public final class ClaudeCheckProgramOwnerTest
 			Files.createDirectory(root.resolve(".git"));
 			Path home = scope.add(Files.createTempDirectory("claude-owner-home")).toRealPath();
 			Path results = scope.add(Files.createTempDirectory("claude-owner-results")).toRealPath();
+			ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, root, root);
 			Path secret = Files.createDirectory(results.resolve("secret"));
 			Path secretFile = Files.writeString(secret.resolve("token.txt"), "do not read\n");
 			Path refusingBin = CheckProgramFixtures.refusingBubblewrap(

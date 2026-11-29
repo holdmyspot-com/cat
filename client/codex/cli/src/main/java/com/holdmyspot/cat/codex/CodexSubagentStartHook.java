@@ -10,7 +10,6 @@ import com.holdmyspot.cat.common.Pause;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -21,17 +20,16 @@ public final class CodexSubagentStartHook
 	static
 	{
 		CodexSubagentStartHookSecrets.setCodexSubagentStartHookAccess((args, input, output, error, environment,
-			workingDirectory, waiting, git) ->
+			waiting, git) ->
 		{
 			requireThat(args, "args").isNotNull();
 			requireThat(input, "input").isNotNull();
 			requireThat(output, "output").isNotNull();
 			requireThat(error, "error").isNotNull();
 			requireThat(environment, "environment").isNotNull();
-			requireThat(workingDirectory, "workingDirectory").isNotNull();
 			requireThat(waiting, "waiting").isNotNull();
 			requireThat(git, "git").isNotNull();
-			CodexRuleInjectionHook.run("SubagentStart", args, input, output, error, environment, workingDirectory, waiting,
+			CodexRuleInjectionHook.run("SubagentStart", args, input, output, error, environment, waiting,
 				git);
 		});
 	}
@@ -46,7 +44,7 @@ public final class CodexSubagentStartHook
 	{
 		requireThat(args, "args").isNotNull();
 		run(args, System.in, System.out, System.err, Platform.current().environment(System.getenv()),
-			Path.of(System.getProperty("user.dir")), Pause::sleeping);
+			Pause::sleeping);
 	}
 
 	/**
@@ -57,14 +55,13 @@ public final class CodexSubagentStartHook
 	 * @param output non-null harness hook output
 	 * @param error non-null diagnostic output
 	 * @param environment a non-null process environment
-	 * @param workingDirectory a non-null process working directory
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static void run(String[] args, InputStream input, OutputStream output, PrintStream error,
-		Map<String, String> environment, Path workingDirectory, Waiting waiting)
+		Map<String, String> environment, Waiting waiting)
 	{
-		CodexRuleInjectionHook.run("SubagentStart", args, input, output, error, environment, workingDirectory, waiting,
+		CodexRuleInjectionHook.run("SubagentStart", args, input, output, error, environment, waiting,
 			SessionIgnore.GIT_PROCESS);
 	}
 

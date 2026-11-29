@@ -7,7 +7,9 @@ import com.holdmyspot.cat.common.MainJvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
+import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionProject;
 import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.ToolScope;
@@ -356,50 +358,54 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 * Resolves the CAT session directory of the host session that the harness's session variable names, without
 	 * creating it.
 	 *
-	 * @param projectRoot the project root
 	 * @return the directory, which may not exist
-	 * @throws CommandRefusedException if the session variable is not set
-	 * @throws IOException if the session variable does not hold a session ID
+	 * @throws CommandRefusedException if the session variable is not set, or the session's project is the user's home
+	 *   folder or contains it
+	 * @throws IOException if the session variable does not hold a session ID, or the harness has no usable record of
+	 *   the session
 	 */
 	@Override
-	protected final SessionDirectory resolveSessionDirectory(Path projectRoot)
-		throws CommandRefusedException, IOException
+	protected final SessionDirectory resolveSessionDirectory() throws CommandRefusedException, IOException
 	{
 		String sessionId = hostSessionId();
-		return SessionDirectory.resolve(holdingProject(projectRoot, sessionId), sessionId, json());
+		return SessionDirectory.resolve(sessionProject(sessionId), sessionId, json());
 	}
 
 	/**
 	 * Opens the CAT session directory of the host session that the harness's session variable names.
 	 *
-	 * @param projectRoot the project root
 	 * @return the directory
-	 * @throws CommandRefusedException if the session variable is not set
-	 * @throws IOException if the session variable does not hold a session ID, or the directory cannot be created
+	 * @throws CommandRefusedException if the session variable is not set, or the session's project is the user's home
+	 *   folder or contains it
+	 * @throws IOException if the session variable does not hold a session ID, the harness has no usable record of the
+	 *   session, or the directory cannot be created
 	 */
 	@Override
-	protected final SessionDirectory openSessionDirectory(Path projectRoot)
-		throws CommandRefusedException, IOException
+	protected final SessionDirectory openSessionDirectory() throws CommandRefusedException, IOException
 	{
 		String sessionId = hostSessionId();
-		return SessionDirectory.open(holdingProject(projectRoot, sessionId), sessionId, sessionHarness,
-			configurationDirectory, clock().instant(), json());
+		return SessionDirectory.open(sessionProject(sessionId), sessionId, sessionHarness, configurationDirectory,
+			clock().instant(), json());
 	}
 
 	/**
-	 * Returns the project that holds the host session's CAT session directory: the nearest folder, at or above the
-	 * working directory, that holds the session's marker, so a command run in a clone or a nested repository below the
-	 * project does not create a CAT session directory there.
+	 * Returns the project that holds the host session's CAT session directory: the folder that the harness's own record
+	 * of the session names, whatever folder the command runs in, so a command run in a clone or a nested repository
+	 * below the project does not create a CAT session directory there.
 	 *
-	 * @param projectRoot the nearest folder that holds {@code .git}, which holds the directory when no folder holds
-	 *   the session's marker
 	 * @param sessionId the host session's ID
 	 * @return the project
-	 * @throws IOException if the working directory cannot be resolved
+	 * @throws CommandRefusedException if the project is the user's home folder or contains it, which
+	 *   {@link HomeProject} refuses as a CAT project
+	 * @throws IOException if the harness has no usable record of the session
 	 */
-	private Path holdingProject(Path projectRoot, String sessionId) throws IOException
+	private Path sessionProject(String sessionId) throws CommandRefusedException, IOException
 	{
-		return SessionDirectory.projectOf(directory().toRealPath(), sessionId).orElse(projectRoot);
+		Path project = SessionProject.resolve(sessionHarness, sessionId, configurationDirectory, json()).project();
+		Optional<String> refusal = HomeProject.refusal(project, home());
+		if (refusal.isPresent())
+			throw new CommandRefusedException(refusal.get());
+		return project;
 	}
 
 	@Override
@@ -556,8 +562,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		{
 			case LaunchRoute.Served _ ->
 			{
-				try (ToolScope tools = ToolScope.forSession(directory, environment, SessionHarness.installed(),
-					waiting()))
+				try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
 				{
 					if (RequestServer.servedRequests(tools).isPresent())
 						yield Optional.empty();
@@ -585,7 +590,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		ensureOpen();
 		if (!(launchRoute() instanceof LaunchRoute.Served))
 			return Optional.empty();
-		try (ToolScope tools = ToolScope.forSession(directory, environment, SessionHarness.installed(), waiting()))
+		try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
 		{
 			if (RequestServer.servedRequests(tools).isPresent())
 				return Optional.empty();
@@ -612,8 +617,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 			case LaunchRoute.Refused(String reason) -> throw new WorktreeRefusedException(reason);
 			case LaunchRoute.Served _ ->
 			{
-				try (ToolScope tools = ToolScope.forSession(directory, environment, SessionHarness.installed(),
-					waiting()))
+				try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
 				{
 					Optional<Path> requests = RequestServer.servedRequests(tools);
 					if (requests.isEmpty())
@@ -733,8 +737,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		@Override
 		public boolean isServed() throws IOException
 		{
-			try (ToolScope tools = ToolScope.forSession(directory, environment, SessionHarness.installed(),
-				waiting()))
+			try (ToolScope tools = ToolScope.forSession(environment, SessionHarness.installed(), waiting()))
 			{
 				Optional<SessionDirectory> session = tools.sessionDirectory();
 				return session.isPresent() && RequestServer.serves(session.get(), tools);

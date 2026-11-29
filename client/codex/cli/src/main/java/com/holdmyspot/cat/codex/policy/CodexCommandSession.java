@@ -1,6 +1,9 @@
 package com.holdmyspot.cat.codex.policy;
 
+import com.holdmyspot.cat.codex.CodexSessionHarness;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
+import com.holdmyspot.cat.common.SessionProject;
+import com.holdmyspot.cat.common.SessionRecordException;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.BufferedReader;
@@ -8,12 +11,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -99,20 +100,18 @@ public record CodexCommandSession(CodexSession session, Path rollout, Path proje
 				"path", "Set " + HOME_VARIABLE + " to an absolute path, then start a new Codex session");
 		}
 		Path codexHome = CodexInstallation.resolveHome(environment, accountHome, accountHome);
-		Path rollout = rollout(codexHome, threadId);
-		Meta thread = meta(rollout);
-		Path transcript = rollout;
-		Meta main = thread;
+		SessionProject thread = record(codexHome, threadId);
+		String sessionId = sessionId(thread.transcript());
+		SessionProject main = thread;
 		Optional<String> askingThread = Optional.empty();
-		if (!thread.sessionId().equalsIgnoreCase(threadId))
+		if (!sessionId.equalsIgnoreCase(threadId))
 		{
 			askingThread = Optional.of(threadId);
-			transcript = rollout(codexHome, thread.sessionId());
-			main = meta(transcript);
+			main = record(codexHome, sessionId);
 		}
-		CodexSession session = new CodexSession(ancestors, environment, accountHome, main.cwd(),
-			Optional.of(transcript), thread.sessionId());
-		return new CodexCommandSession(session, rollout, thread.cwd(), askingThread);
+		CodexSession session = new CodexSession(ancestors, environment, accountHome, main.project(),
+			Optional.of(main.transcript()), sessionId);
+		return new CodexCommandSession(session, thread.transcript(), thread.project(), askingThread);
 	}
 
 	/**
@@ -134,55 +133,36 @@ public record CodexCommandSession(CodexSession session, Path rollout, Path proje
 	}
 
 	/**
-	 * Returns the one rollout of a thread.
+	 * Finds the project folder and the rollout of a thread in Codex's own record.
 	 *
 	 * @param codexHome Codex's home
 	 * @param threadId  the thread's identifier
-	 * @return the rollout's absolute path
-	 * @throws IOException   if the rollouts cannot be listed
-	 * @throws PolicyRefusal if no rollout or more than one has the thread's identifier
+	 * @return the project and the rollout that names it
+	 * @throws IOException   if the rollout cannot be read
+	 * @throws PolicyRefusal if the record is missing, is not the only one, or names no project folder
 	 */
-	private static Path rollout(Path codexHome, String threadId) throws IOException, PolicyRefusal
+	private static SessionProject record(Path codexHome, String threadId) throws IOException, PolicyRefusal
 	{
-		Path sessions = codexHome.resolve("sessions");
-		String suffix = "-" + threadId + ".jsonl";
-		List<Path> rollouts = List.of();
-		if (Files.isDirectory(sessions, LinkOption.NOFOLLOW_LINKS))
+		try
 		{
-			try (Stream<Path> files = Files.walk(sessions))
-			{
-				rollouts = files.filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)).
-					filter(file ->
-					{
-						String name = file.getFileName().toString();
-						return name.startsWith("rollout-") && name.endsWith(suffix);
-					}).map(file -> file.toAbsolutePath().normalize()).sorted().toList();
-			}
+			return SessionProject.resolve(CodexSessionHarness.HARNESS, threadId, codexHome, JSON);
 		}
-		if (rollouts.isEmpty())
+		catch (SessionRecordException e)
 		{
-			throw new PolicyRefusal("no rollout of the Codex thread " + threadId + " is in " + sessions,
-				"Run the launcher from a Codex session that keeps its rollout");
+			throw new PolicyRefusal(e.getMessage(), "Run the launcher from a Codex session that keeps its rollout, " +
+				"and remove any rollout that does not belong to the thread");
 		}
-		if (rollouts.size() > 1)
-		{
-			throw new PolicyRefusal("more than one rollout of the Codex thread " + threadId + " is in " + sessions +
-				": " + rollouts, "Remove the rollouts that do not belong to the thread, then start a new Codex " +
-				"session");
-		}
-		return rollouts.getFirst();
 	}
 
 	/**
-	 * Reads what a rollout's first record says about its thread.
+	 * Reads the session that a rollout's first record says its thread belongs to.
 	 *
 	 * @param rollout the rollout
-	 * @return the thread's session and working directory
+	 * @return the identifier of the thread's session
 	 * @throws IOException   if the rollout cannot be read
 	 * @throws PolicyRefusal if its first record is not a {@code session_meta} record that names the thread's session
-	 *                       and an absolute working directory
 	 */
-	private static Meta meta(Path rollout) throws IOException, PolicyRefusal
+	private static String sessionId(Path rollout) throws IOException, PolicyRefusal
 	{
 		String line;
 		try (BufferedReader reader = Files.newBufferedReader(rollout, StandardCharsets.UTF_8))
@@ -198,32 +178,18 @@ public record CodexCommandSession(CodexSession session, Path rollout, Path proje
 				JsonNode sessionId = payload.path("session_id");
 				if (!sessionId.isString())
 					sessionId = payload.path("id");
-				JsonNode cwd = payload.path("cwd");
 				if (record.path("type").asString("").equals("session_meta") && sessionId.isString() &&
-					CodexPolicyReader.THREAD_ID.matcher(sessionId.stringValue()).matches() && cwd.isString())
+					CodexPolicyReader.THREAD_ID.matcher(sessionId.stringValue()).matches())
 				{
-					Path directory = Path.of(cwd.stringValue());
-					if (directory.isAbsolute())
-						return new Meta(sessionId.stringValue(), directory.normalize());
+					return sessionId.stringValue();
 				}
 			}
-			catch (JacksonException | InvalidPathException _)
+			catch (JacksonException _)
 			{
 				// Refused below
 			}
 		}
-		throw new PolicyRefusal("the first record of the rollout " + rollout + " does not name the thread's " +
-			"session and absolute working directory", "Update CAT to a release that supports this Codex release, " +
-			"then start a new Codex session");
-	}
-
-	/**
-	 * What a rollout's first record says about its thread.
-	 *
-	 * @param sessionId the identifier of the session that the thread belongs to
-	 * @param cwd       the thread's absolute working directory
-	 */
-	private record Meta(String sessionId, Path cwd)
-	{
+		throw new PolicyRefusal("the first record of the rollout " + rollout + " does not name the thread's session",
+			"Update CAT to a release that supports this Codex release, then start a new Codex session");
 	}
 }

@@ -15,6 +15,7 @@ import com.holdmyspot.cat.codex.optimizer.CodexOptimizerCommandScope;
 import com.holdmyspot.cat.codex.optimizer.CodexPromptOptimizer;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeAccess;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeSecrets;
+import com.holdmyspot.cat.codex.test.CodexRollouts;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
@@ -88,6 +89,18 @@ public final class CodexPromptOptimizerTest
 		Files.copy(FIXTURE, campaign.resolve("campaign.json"));
 		Path home = scope.add(Files.createTempDirectory("codex-optimizer-home")).toRealPath();
 		return new Setup(root, home);
+	}
+
+	/**
+	 * Writes the rollout that Codex keeps of the session whose campaign the setup holds, which names the project as the
+	 * folder that the session started in.
+	 *
+	 * @param setup the project and home
+	 * @throws IOException if the rollout cannot be written
+	 */
+	private static void writeRollout(Setup setup) throws IOException
+	{
+		CodexRollouts.write(setup.home().resolve(".codex"), SESSION_ID, SESSION_ID, setup.root(), setup.root());
 	}
 
 	/**
@@ -353,6 +366,7 @@ public final class CodexPromptOptimizerTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Setup setup = setup(scope);
+			writeRollout(setup);
 			StringBuilder output = new StringBuilder();
 			int exit = run(setup, Map.of("CODEX_THREAD_ID", SESSION_ID), List.of("status", CAMPAIGN), output);
 			requireThat(exit, "exit").isEqualTo(0);
@@ -517,6 +531,7 @@ public final class CodexPromptOptimizerTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Setup setup = setup(scope);
+			writeRollout(setup);
 			Map<String, String> environment = new HashMap<>(variables);
 			environment.put(Platform.current().homeVariable(), setup.home().toString());
 			List<String> before = tree(setup.root());

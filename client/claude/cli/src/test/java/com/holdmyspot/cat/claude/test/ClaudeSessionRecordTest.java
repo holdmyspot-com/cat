@@ -34,7 +34,7 @@ public final class ClaudeSessionRecordTest
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void projectIsTheFirstRecordedWorkingDirectory() throws IOException
+	public void projectIsTheFirstRecordedFolder() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())

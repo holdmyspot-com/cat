@@ -6,6 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -293,7 +294,10 @@ public final class SessionRequestCliServedTest
 		Path home = project.resolveSibling("home");
 		Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 			"USERPROFILE", home.toString());
-		return () -> ToolScope.forSession(project, environment, List.of(HARNESS_A), Yielding.waiting(),
-			GitProjects.IGNORING);
+		return () ->
+		{
+			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
+			return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING);
+		};
 	}
 }

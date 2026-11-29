@@ -36,10 +36,17 @@ public final class ClaudeTranscripts
 		Files.createDirectories(transcript.getParent());
 		Files.writeString(transcript, """
 			{"type":"permission-mode","permissionMode":"default","sessionId":"%1$s"}
-			{"type":"file-history-snapshot","messageId":"0f7e4c1a-0000-4000-8000-000000000001","snapshot":{"trackedFileBackups":{}},"isSnapshotUpdate":false}
-			{"parentUuid":null,"isSidechain":false,"type":"attachment","attachment":{"type":"hook_success","hookName":"SessionStart:startup"},"uuid":"0f7e4c1a-0000-4000-8000-000000000002","timestamp":"2026-11-28T12:00:00.000Z","cwd":%2$s,"sessionId":"%1$s","version":"2.1.332"}
-			{"parentUuid":"0f7e4c1a-0000-4000-8000-000000000002","isSidechain":false,"type":"user","message":{"role":"user","content":"hello"},"uuid":"0f7e4c1a-0000-4000-8000-000000000003","timestamp":"2026-11-28T12:00:01.000Z","cwd":%2$s,"sessionId":"%1$s","version":"2.1.332"}
-			{"parentUuid":"0f7e4c1a-0000-4000-8000-000000000003","isSidechain":false,"type":"assistant","uuid":"0f7e4c1a-0000-4000-8000-000000000004","timestamp":"2026-11-28T12:00:02.000Z","cwd":%3$s,"sessionId":"%1$s","version":"2.1.332"}
+			{"type":"file-history-snapshot","messageId":"0f7e4c1a-0000-4000-8000-000000000001",\
+			"snapshot":{"trackedFileBackups":{}},"isSnapshotUpdate":false}
+			{"parentUuid":null,"isSidechain":false,"type":"attachment","attachment":{"type":"hook_success",\
+			"hookName":"SessionStart:startup"},"uuid":"0f7e4c1a-0000-4000-8000-000000000002",\
+			"timestamp":"2026-11-28T12:00:00.000Z","cwd":%2$s,"sessionId":"%1$s","version":"2.1.332"}
+			{"parentUuid":"0f7e4c1a-0000-4000-8000-000000000002","isSidechain":false,"type":"user",\
+			"message":{"role":"user","content":"hello"},"uuid":"0f7e4c1a-0000-4000-8000-000000000003",\
+			"timestamp":"2026-11-28T12:00:01.000Z","cwd":%2$s,"sessionId":"%1$s","version":"2.1.332"}
+			{"parentUuid":"0f7e4c1a-0000-4000-8000-000000000003","isSidechain":false,"type":"assistant",\
+			"uuid":"0f7e4c1a-0000-4000-8000-000000000004","timestamp":"2026-11-28T12:00:02.000Z",\
+			"cwd":%3$s,"sessionId":"%1$s","version":"2.1.332"}
 			""".formatted(sessionId, json(project), json(laterWorkingDirectory)));
 		return transcript;
 	}

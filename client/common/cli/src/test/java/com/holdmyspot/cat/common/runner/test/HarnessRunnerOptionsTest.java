@@ -7,6 +7,7 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.InvalidArgumentsException;
@@ -741,7 +742,8 @@ public final class HarnessRunnerOptionsTest
 			Files.createDirectories(project.resolve(".cat"));
 			Path home = cleanup.add(Files.createTempDirectory("cat-runner-home-"));
 			// Windows locates the harness's default configuration directory through USERPROFILE rather than HOME
-			try (ToolScope scope = ToolScope.forSession(project, Map.of(HARNESS_B.sessionVariable(), SESSION_ID,
+			SessionRecords.write(HARNESS_B, home.resolve(".harness-b"), SESSION_ID, project);
+			try (ToolScope scope = ToolScope.forSession(Map.of(HARNESS_B.sessionVariable(), SESSION_ID,
 				"HOME", home.toString(), "USERPROFILE", home.toString()), List.of(HARNESS_A, HARNESS_B),
 					Yielding.waiting(), GitProjects.IGNORING))
 			{
@@ -769,7 +771,8 @@ public final class HarnessRunnerOptionsTest
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-runner-options-"));
 			Files.createDirectories(project.resolve(".cat"));
-			try (ToolScope scope = ToolScope.forSession(project, Map.of(HARNESS_B.sessionVariable(), SESSION_ID,
+			SessionRecords.write(HARNESS_B, project.resolve(".harness-b"), SESSION_ID, project);
+			try (ToolScope scope = ToolScope.forSession(Map.of(HARNESS_B.sessionVariable(), SESSION_ID,
 				"HOME", project.toString()), List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING))
 			{
 				HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch("--results", absolute("results")),
@@ -794,8 +797,8 @@ public final class HarnessRunnerOptionsTest
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-runner-options-"));
 			Files.createDirectories(project.resolve(".cat"));
-			try (ToolScope scope = ToolScope.forSession(project, Map.of("HOME", project.toString()),
-				List.of(HARNESS_A, HARNESS_B), Yielding.waiting(), GitProjects.IGNORING))
+			try (ToolScope scope = ToolScope.forSession(Map.of("HOME", project.toString()), List.of(HARNESS_A, HARNESS_B),
+				Yielding.waiting(), GitProjects.IGNORING))
 			{
 				HarnessTemporaryRoot temporaryRoot = HarnessTemporaryRoot.from(scope);
 				try

@@ -557,26 +557,28 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
-	 * Verifies harness cwd takes precedence over the configured project directory.
+	 * Verifies that the folder that the rollout names takes precedence over the {@code cwd} of the event.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void prefersHarnessCwd() throws IOException
+	public void prefersRolloutFolderToEventCwd() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path configuredProject = cleanup.add(Files.createTempDirectory("cat-configured-project-"));
-			Path harnessProject = cleanup.add(Files.createTempDirectory("cat-harness-project-"));
+			Path eventFolder = cleanup.add(Files.createTempDirectory("cat-event-folder-"));
+			Path rolloutProject = cleanup.add(Files.createTempDirectory("cat-rollout-project-"));
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			writeReadingGuidance(plugin);
-			Files.writeString(Files.createDirectories(configuredProject.resolve(".cat/rules/common")).resolve("rule.md"),
-				"configured project");
-			Files.writeString(Files.createDirectories(harnessProject.resolve(".cat/rules/common")).resolve("rule.md"),
-				"harness project");
+			Files.writeString(Files.createDirectories(eventFolder.resolve(".cat/rules/common")).resolve("rule.md"),
+				"event folder");
+			Files.writeString(Files.createDirectories(rolloutProject.resolve(".cat/rules/common")).resolve("rule.md"),
+				"rollout project");
 
-			String rules = sessionRules(invoke(event(harnessProject), Map.of("PLUGIN_ROOT",
-				plugin.toString()), configuredProject));
+			String rules = sessionRules(invoke(event(eventFolder), Map.of("PLUGIN_ROOT",
+				plugin.toString()), rolloutProject));
 
-			requireThat(rules, "rules").contains("harness project").doesNotContain("configured project");
+			requireThat(rules, "rules").contains("rollout project").doesNotContain("event folder");
 		}
 	}
 
@@ -598,7 +600,7 @@ public final class CodexSessionStartHookTest
 			copyBundledRules(plugin);
 			Path module = Files.createDirectories(project.resolve("module"));
 
-			HookResult result = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString()), module);
+			HookResult result = invoke(event(module), Map.of("PLUGIN_ROOT", plugin.toString()), project);
 
 			requireThat(result.error(), "error").isEmpty();
 			assertStatesProjectDirectories(sessionRules(result), project, sessionId(), module);
@@ -846,10 +848,12 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
-	 * Verifies a hook input without {@code cwd} uses the process working directory.
+	 * Verifies a hook input without {@code cwd} still takes the project from the rollout.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void usesWorkingDirectoryWithoutCwd() throws IOException
+	public void needsNoCwdInEvent() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -857,12 +861,12 @@ public final class CodexSessionStartHookTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			writeReadingGuidance(plugin);
 			Files.writeString(Files.createDirectories(project.resolve(".cat/rules/common")).resolve("rule.md"),
-				"working directory");
+				"rollout project");
 
 			HookResult result = invoke("{\"session_id\":\"" + sessionId() + "\"}", Map.of("PLUGIN_ROOT",
 				plugin.toString()), project);
 
-			requireThat(sessionRules(result), "rules").contains("working directory");
+			requireThat(sessionRules(result), "rules").contains("rollout project");
 			requireThat(result.error(), "error").isEmpty();
 		}
 	}
@@ -999,8 +1003,8 @@ public final class CodexSessionStartHookTest
 			Path rules = Files.createDirectories(project.resolve(".cat/rules/common"));
 			Files.createSymbolicLink(rules.resolve("unsafe.md"), outside);
 
-			HookResult invalidProject = invoke(event(project.resolve("missing")),
-				Map.of("PLUGIN_ROOT", plugin.toString()), project);
+			HookResult invalidProject = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString()),
+				project.resolve("missing"));
 			HookResult unsafeRule = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString()), project);
 			Files.delete(rules.resolve("unsafe.md"));
 			Files.writeString(rules.resolve("large.md"), "x".repeat(1_048_577));
@@ -1009,7 +1013,7 @@ public final class CodexSessionStartHookTest
 			assertStopped(invalidProject, "invalidProject");
 			assertStopped(unsafeRule, "unsafeRule");
 			assertStopped(oversizedRule, "oversizedRule");
-			requireThat(invalidProject.error(), "invalidProjectError").contains("Project directory is not a directory");
+			requireThat(invalidProject.error(), "invalidProjectError").contains("which is not a folder");
 			requireThat(unsafeRule.error(), "unsafeRuleError").
 				contains("CAT rule must be a regular file, not a symbolic link").
 				contains("Replace the symbolic link");
@@ -1475,7 +1479,8 @@ public final class CodexSessionStartHookTest
 	{
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
-		Path codexHome = session.folder("codex-home");
+		// The configuration file of the fixture is in Codex's default home, where the rollout is too
+		Path codexHome = session.home().resolve(".codex");
 		CodexRollouts.write(codexHome, sessionId(), sessionId(), session.project(), session.project());
 		Map<String, String> environment = Map.of("PLUGIN_ROOT", plugin.toString(), "PATH", bin.toString(),
 			"CODEX_HOME", codexHome.toString(), Platform.current().homeVariable(), session.home().toString(),

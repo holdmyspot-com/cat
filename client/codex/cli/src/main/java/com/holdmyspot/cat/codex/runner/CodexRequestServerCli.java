@@ -96,7 +96,7 @@ public final class CodexRequestServerCli
 			CodexRunnerCli.installedCopies(environment),
 			() -> CodexServedSession.sandboxed(RequestServer.program(plugin, platform), environment),
 			CodexServedSession.sessions(environment),
-			directory -> CodexRunnerCli.toolScope(directory, environment, scope.waiting()),
+			() -> CodexRunnerCli.toolScope(environment, scope.waiting()),
 			RequestServer.LoginServices.system(environment),
 			variables -> starter(scope, plugin, environment, variables),
 			new ProcessHandleTable(HarnessProcesses.system()),

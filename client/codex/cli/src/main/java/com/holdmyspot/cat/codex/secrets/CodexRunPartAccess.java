@@ -21,7 +21,6 @@ public interface CodexRunPartAccess
 	/**
 	 * Creates the empty file that saves a command's output, in a new folder of its own.
 	 *
-	 * @param workingDirectory the folder that the command runs in
 	 * @param environment      the environment of the JVM
 	 * @param error            receives the notice about the project's {@code .gitignore} when creating the CAT
 	 *                         session directory changed that file or could not
@@ -30,7 +29,7 @@ public interface CodexRunPartAccess
 	 *                         session directory
 	 * @return the file, or an empty {@code Optional} if the folder or the file cannot be created
 	 */
-	Optional<Path> createSavedOutput(Path workingDirectory, Map<String, String> environment, PrintStream error,
+	Optional<Path> createSavedOutput(Map<String, String> environment, PrintStream error,
 		Waiting waiting, SessionIgnore.GitQueries git);
 
 	/**

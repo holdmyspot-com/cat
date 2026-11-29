@@ -105,7 +105,7 @@ public final class CodexSubagentStartHookTest
 			CodexSessionStartHookTest.copyBundledRules(plugin);
 			Path module = Files.createDirectories(project.resolve("module"));
 
-			HookResult result = invoke(event(project, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString()), module);
+			HookResult result = invoke(event(module, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString()), project);
 
 			requireThat(result.error(), "error").isEmpty();
 			Path rulesFile = project.resolve(".cat/sessions").resolve(AGENT_ID).resolve("rules.md");
@@ -211,7 +211,7 @@ public final class CodexSubagentStartHookTest
 				"CODEX_HOME", codexHome.toString()));
 
 			requireThat(result.error(), "error").isEmpty();
-			requireThat(project.resolve(".cat/sessions").resolve(PARENT_ID), "sessionDirectory").isDirectory();
+			requireThat(project.resolve(".cat/sessions").resolve(AGENT_ID), "agentDirectory").isDirectory();
 			requireThat(Files.exists(module.resolve(".cat")), "moduleCatExists").isFalse();
 		}
 	}

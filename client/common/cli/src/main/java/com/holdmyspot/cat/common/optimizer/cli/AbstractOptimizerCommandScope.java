@@ -660,7 +660,11 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	{
 		ensureOpen();
 		if (sessionDirectory == null)
-			sessionDirectory = resolveSessionDirectory(projectRoot());
+		{
+			// A command refuses a working directory outside a Git repository before it looks at the session
+			projectRoot();
+			sessionDirectory = resolveSessionDirectory();
+		}
 		return sessionDirectory;
 	}
 
@@ -680,7 +684,8 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 		ensureOpen();
 		if (!sessionDirectoryCreated)
 		{
-			sessionDirectory = openSessionDirectory(projectRoot());
+			projectRoot();
+			sessionDirectory = openSessionDirectory();
 			sessionDirectoryCreated = true;
 		}
 		return sessionDirectory;
@@ -704,26 +709,27 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	}
 
 	/**
-	 * Resolves the CAT session directory of the host session that runs this command without creating anything.
+	 * Resolves the CAT session directory of the host session that runs this command without creating anything. The
+	 * directory is in the project that the harness's own record of the session names.
 	 *
-	 * @param projectRoot the project root
 	 * @return the directory, which may not exist
-	 * @throws CommandRefusedException if the environment names no host session
-	 * @throws IOException if the environment's session ID is invalid
+	 * @throws CommandRefusedException if the environment names no host session, or the session's project is the user's
+	 *   home folder or contains it
+	 * @throws IOException if the environment's session ID is invalid, or the harness has no usable record of the
+	 *   session
 	 */
-	protected abstract SessionDirectory resolveSessionDirectory(Path projectRoot)
-		throws CommandRefusedException, IOException;
+	protected abstract SessionDirectory resolveSessionDirectory() throws CommandRefusedException, IOException;
 
 	/**
-	 * Opens the CAT session directory of the host session that runs this command, creating it.
+	 * Opens the CAT session directory of the host session that runs this command, creating it. The directory is in the
+	 * project that the harness's own record of the session names.
 	 *
-	 * @param projectRoot the project root
 	 * @return the directory
-	 * @throws CommandRefusedException if the environment names no host session
-	 * @throws IOException if the directory cannot be created
+	 * @throws CommandRefusedException if the environment names no host session, or the session's project is the user's
+	 *   home folder or contains it
+	 * @throws IOException if the harness has no usable record of the session, or the directory cannot be created
 	 */
-	protected abstract SessionDirectory openSessionDirectory(Path projectRoot)
-		throws CommandRefusedException, IOException;
+	protected abstract SessionDirectory openSessionDirectory() throws CommandRefusedException, IOException;
 
 	/**
 	 * Returns the harness's CAT data directory, which outlives campaigns, sessions and plugin updates.

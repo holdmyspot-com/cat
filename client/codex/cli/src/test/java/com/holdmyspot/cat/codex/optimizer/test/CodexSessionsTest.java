@@ -15,6 +15,7 @@ import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.codex.runner.test.CodexLoginServices;
 import com.holdmyspot.cat.codex.runner.test.CodexSourceHomes;
 import com.holdmyspot.cat.codex.secrets.CodexSessionsSecrets;
+import com.holdmyspot.cat.codex.test.CodexRollouts;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
@@ -2409,6 +2410,10 @@ public final class CodexSessionsTest
 			environment.put("CODEX_HOME", home.resolve(".codex").toString());
 			// The source is the host session's CAT project, so that the route looks for its request server there
 			Files.createDirectories(source.resolve(".cat"));
+			// Codex keeps the rollout of the host session, which names the source as the folder it started in
+			String thread = environment.get("CODEX_THREAD_ID");
+			if (thread != null && thread.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))
+				CodexRollouts.write(home.resolve(".codex"), thread, thread, source, source);
 			if (!sharedWithRunner)
 			{
 				// The host session has already started, but no request server is serving it.

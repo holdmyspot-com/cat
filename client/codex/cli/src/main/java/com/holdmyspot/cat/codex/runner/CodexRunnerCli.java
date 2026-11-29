@@ -320,7 +320,7 @@ public final class CodexRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		return launch(args, environment, waiting, input, output, errors,
 			() -> PluginDirectory.of(CodexRunnerCli.class), installedCopies(environment),
-			() -> toolScope(Path.of(""), environment, waiting));
+			() -> toolScope(environment, waiting));
 	}
 
 	/**
@@ -421,7 +421,7 @@ public final class CodexRunnerCli
 		Path home = Platform.current().homeDirectory(environment);
 		try (JvmScope process = new MainJvmScope(environment, waiting))
 		{
-			serve(process, Path.of(""), args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8),
+			serve(process, args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8),
 				environment, maximum -> HarnessCapacity.forHome(process.fileLocks(), home, HARNESS_ID, maximum,
 					process.waiting()));
 			return 0;
@@ -523,34 +523,32 @@ public final class CodexRunnerCli
 	/**
 	 * Opens the tool scope of a runner command. Its CAT session directory, whose temporary directory holds the nested
 	 * sessions of a command line that names no {@code --results}, belongs to the session whose tool shell runs the
-	 * command, in the nearest CAT project.
+	 * command, in the project that the harness's record of the session names.
 	 *
-	 * @param workingDirectory the directory from which the command was invoked
 	 * @param environment the command's environment, whose session variable names the session
 	 * @param waiting how the command waits between the attempts of a retried operation
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static ToolScope toolScope(Path workingDirectory, Map<String, String> environment, Waiting waiting)
+	public static ToolScope toolScope(Map<String, String> environment, Waiting waiting)
 	{
-		return toolScope(workingDirectory, environment, waiting, SessionIgnore.GIT_PROCESS);
+		return toolScope(environment, waiting, SessionIgnore.GIT_PROCESS);
 	}
 
 	/**
-	 * Opens the tool scope of a runner command, as {@link #toolScope(Path, Map, Waiting)} does, whose CAT session
+	 * Opens the tool scope of a runner command, as {@link #toolScope(Map, Waiting)} does, whose CAT session
 	 * directory decides what to add to the project's {@code .gitignore} from the answers that a given Git gives.
 	 *
-	 * @param workingDirectory the directory from which the command was invoked
 	 * @param environment      the command's environment, whose session variable names the session
 	 * @param waiting          how the command waits between the attempts of a retried operation
 	 * @param git              answers what Git ignores in the project
 	 * @return an open tool scope
 	 * @throws NullPointerException if any argument is null
 	 */
-	private static ToolScope toolScope(Path workingDirectory, Map<String, String> environment, Waiting waiting,
+	private static ToolScope toolScope(Map<String, String> environment, Waiting waiting,
 		SessionIgnore.GitQueries git)
 	{
-		return ToolScope.forSession(workingDirectory, environment, SessionHarness.installed(), waiting, git);
+		return ToolScope.forSession(environment, SessionHarness.installed(), waiting, git);
 	}
 
 	/**
@@ -561,7 +559,6 @@ public final class CodexRunnerCli
 	 * the launch's denied reads, so that neither the session nor any session that it requests may read them.
 	 *
 	 * @param process the process scope, whose lock coordinator and waiting the bridge uses
-	 * @param workingDirectory the directory from which the command was invoked
 	 * @param args the {@code serve} command and its options
 	 * @param input the bridge input
 	 * @param output the bridge output
@@ -578,7 +575,7 @@ public final class CodexRunnerCli
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                 I/O fails
 	 */
-	public static void serve(JvmScope process, Path workingDirectory, String[] args, Reader input, Writer output,
+	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
 		requireThat(args, "args").isNotNull();
@@ -587,7 +584,7 @@ public final class CodexRunnerCli
 		requireThat(environment, "environment").isNotNull();
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
-		try (ToolScope scope = toolScope(workingDirectory, environment, process.waiting()))
+		try (ToolScope scope = toolScope(environment, process.waiting()))
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session
 			AuthenticationOptions authenticationOptions = AuthenticationOptions.parse(args);

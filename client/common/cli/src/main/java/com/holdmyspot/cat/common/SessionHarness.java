@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.function.Function;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The parts of a CAT session directory that depend on the harness whose session owns it. Each harness module supplies
@@ -21,16 +23,37 @@ import java.util.function.Function;
  * @param transcripts the glob patterns, relative to the configuration directory and separated by {@code /}, of the
  *   files in which the harness keeps a session's transcript; {@value #SESSION_ID} stands for the session's ID, and a
  *   {@code **} segment matches any number of directories
+ * @param projectInTranscript reads the project folder that one of those files names, which is the folder that the
+ *   harness started the session in
  * @param installedCopies finds the folders of the CAT plugin that the harness has installed, from the harness's
  *   configuration directory
  */
 public record SessionHarness(String id, String sessionVariable, String configurationVariable,
-	Path defaultConfigurationDirectory, List<String> transcripts, Function<Path, InstalledCopies> installedCopies)
+	Path defaultConfigurationDirectory, List<String> transcripts, TranscriptProject projectInTranscript,
+	Function<Path, InstalledCopies> installedCopies)
 {
 	/**
 	 * The text that stands for the session's ID in a transcript pattern.
 	 */
 	public static final String SESSION_ID = "<session-id>";
+
+	/**
+	 * Reads the project folder that a harness's transcript names.
+	 */
+	@FunctionalInterface
+	public interface TranscriptProject
+	{
+		/**
+		 * Reads the folder that the harness started the session in from the session's transcript.
+		 *
+		 * @param transcript the transcript
+		 * @param json       parses the transcript's records
+		 * @return the folder, which is absolute, or empty if the transcript does not name one
+		 * @throws NullPointerException if any argument is null
+		 * @throws IOException          if the transcript cannot be read
+		 */
+		Optional<Path> in(Path transcript, JsonMapper json) throws IOException;
+	}
 
 	/**
 	 * Creates a harness value.
@@ -43,6 +66,8 @@ public record SessionHarness(String id, String sessionVariable, String configura
 	 * @param transcripts the glob patterns, relative to the configuration directory and separated by {@code /}, of the
 	 *   files in which the harness keeps a session's transcript; {@value #SESSION_ID} stands for the session's ID, and a
 	 *   {@code **} segment matches any number of directories
+	 * @param projectInTranscript reads the project folder that one of those files names, which is the folder that the
+	 *   harness started the session in
 	 * @param installedCopies finds the folders of the CAT plugin that the harness has installed, from the harness's
 	 *   configuration directory
 	 * @throws NullPointerException if any argument is null
@@ -61,6 +86,7 @@ public record SessionHarness(String id, String sessionVariable, String configura
 		for (String pattern : transcripts)
 			requireThat(pattern, "pattern").contains(SESSION_ID);
 		transcripts = List.copyOf(transcripts);
+		requireThat(projectInTranscript, "projectInTranscript").isNotNull();
 		requireThat(installedCopies, "installedCopies").isNotNull();
 	}
 

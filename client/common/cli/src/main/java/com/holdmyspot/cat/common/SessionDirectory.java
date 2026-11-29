@@ -12,9 +12,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
-import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -72,7 +70,6 @@ public final class SessionDirectory
 	 */
 	public static final String CAMPAIGNS = "optimizer";
 	private static final Pattern AGENT_ID = Pattern.compile("[A-Za-z0-9-]+");
-	private static final Pattern GLOB = Pattern.compile("[*?\\[{]");
 	private final Path projectRoot;
 	private final Path directory;
 	private final String sessionId;
@@ -194,32 +191,6 @@ public final class SessionDirectory
 	}
 
 	/**
-	 * Finds the project that holds a session's CAT session directory: the nearest directory, at or above a given one,
-	 * that holds the session's marker. A command's working directory follows each {@code cd}, and its environment names
-	 * no project, so a command that runs in a folder below the project, such as a build module or a clone, finds the
-	 * project from the marker that the session's {@code SessionStart} hook wrote there. This method creates nothing.
-	 *
-	 * @param directory the directory to start from, normally the working directory
-	 * @param sessionId the harness's session ID
-	 * @return the project, or empty if {@code sessionId} is not a UUID in canonical form or no directory at or above
-	 *   {@code directory} holds the session's marker
-	 * @throws NullPointerException if any argument is null
-	 */
-	public static Optional<Path> projectOf(Path directory, String sessionId)
-	{
-		requireThat(directory, "directory").isNotNull();
-		requireThat(sessionId, "sessionId").isNotNull();
-		if (!isSessionId(sessionId))
-			return Optional.empty();
-		for (Path candidate = directory.toAbsolutePath().normalize(); candidate != null; candidate = candidate.getParent())
-		{
-			if (Files.isRegularFile(root(candidate).resolve(sessionId).resolve(MARKER)))
-				return Optional.of(candidate);
-		}
-		return Optional.empty();
-	}
-
-	/**
 	 * Returns the directory that holds the CAT session directories of a project.
 	 *
 	 * @param projectRoot the project
@@ -236,7 +207,7 @@ public final class SessionDirectory
 	 * @param name the name
 	 * @return {@code true} if {@code name} is a lower-case UUID in its 8-4-4-4-12 form
 	 */
-	private static boolean isSessionId(String name)
+	static boolean isSessionId(String name)
 	{
 		try
 		{
@@ -646,7 +617,7 @@ public final class SessionDirectory
 		List<Path> campaigns = new ArrayList<>();
 		try
 		{
-			for (Path child : children(session.resolve(CAMPAIGNS)))
+			for (Path child : TranscriptFiles.children(session.resolve(CAMPAIGNS)))
 			{
 				if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS))
 					campaigns.add(child);
@@ -716,68 +687,10 @@ public final class SessionDirectory
 		{
 			if (!transcript.isString())
 				return false;
-			if (matches(configurationDirectory, List.of(transcript.stringValue().split("/")), 0))
+			if (!TranscriptFiles.matching(configurationDirectory, transcript.stringValue()).isEmpty())
 				return false;
 		}
 		return true;
-	}
-
-	/**
-	 * Indicates whether a file matches the remaining segments of a transcript pattern.
-	 *
-	 * @param base the directory that the remaining segments are relative to
-	 * @param segments the pattern's segments
-	 * @param index the index of the first remaining segment
-	 * @return {@code true} if a regular file matches
-	 * @throws IOException if a directory cannot be listed
-	 */
-	private static boolean matches(Path base, List<String> segments, int index) throws IOException
-	{
-		if (index == segments.size())
-			return Files.isRegularFile(base);
-		// A configuration directory, or a directory in it, may be a link to the directory that holds the transcripts
-		if (!Files.isDirectory(base))
-			return false;
-		String segment = segments.get(index);
-		if (segment.equals("**"))
-		{
-			if (matches(base, segments, index + 1))
-				return true;
-			// A link that "**" followed could lead back to a parent directory
-			for (Path child : children(base))
-				if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS) && matches(child, segments, index))
-					return true;
-			return false;
-		}
-		if (!GLOB.matcher(segment).find())
-			return matches(base.resolve(segment), segments, index + 1);
-		PathMatcher matcher = base.getFileSystem().getPathMatcher("glob:" + segment);
-		for (Path child : children(base))
-			if (matcher.matches(child.getFileName()) && matches(child, segments, index + 1))
-				return true;
-		return false;
-	}
-
-	/**
-	 * Returns the entries of a directory.
-	 *
-	 * @param directory the directory
-	 * @return its entries, or none when it vanished
-	 * @throws IOException if the directory cannot be listed
-	 */
-	private static List<Path> children(Path directory) throws IOException
-	{
-		List<Path> children = new ArrayList<>();
-		try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory))
-		{
-			for (Path entry : entries)
-				children.add(entry);
-		}
-		catch (NoSuchFileException | NotDirectoryException _)
-		{
-			return List.of();
-		}
-		return children;
 	}
 
 	/**

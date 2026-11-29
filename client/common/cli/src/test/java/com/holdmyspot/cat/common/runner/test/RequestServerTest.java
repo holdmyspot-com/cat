@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
@@ -2377,6 +2378,14 @@ public final class RequestServerTest
 		{
 			Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
 				"USERPROFILE", home.toString());
+			try
+			{
+				SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
 			RequestedRunner.Start starter = (arguments, _) ->
 			{
 				if (arguments.getFirst().equals(ChildNeedsReport.OPTION))
@@ -2394,7 +2403,7 @@ public final class RequestServerTest
 				if (sessionRefusal.isPresent())
 					throw sessionRefusal.get();
 				return new RequestServer.Session(policy, transcript, project, askingThread, harness);
-			}, directory -> ToolScope.forSession(directory, environment, List.of(HARNESS_A), Yielding.waiting(),
+			}, () -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(),
 				GitProjects.IGNORING), (parent, topLevel) ->
 			{
 				topLevels.add(topLevel);

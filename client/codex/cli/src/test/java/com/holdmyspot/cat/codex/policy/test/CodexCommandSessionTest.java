@@ -121,13 +121,14 @@ public final class CodexCommandSessionTest
 	{
 		try (Fixture fixture = new Fixture())
 		{
-			requireThat(fixture.refusal(fixture.environment(SESSION_ID)).reason(), "none").contains("no rollout");
+			requireThat(fixture.refusal(fixture.environment(SESSION_ID)).reason(), "none").contains("found no record").
+				contains(SESSION_ID);
 
 			fixture.rollout("2026/11/05", SESSION_ID, SESSION_ID, fixture.project);
 			fixture.rollout("2026/11/06", SESSION_ID, SESSION_ID, fixture.project);
 
 			requireThat(fixture.refusal(fixture.environment(SESSION_ID)).reason(), "several").
-				contains("more than one rollout");
+				contains("more than one record");
 		}
 	}
 
@@ -144,7 +145,7 @@ public final class CodexCommandSessionTest
 			fixture.rollout("2026/11/06", SUBAGENT_THREAD, SESSION_ID, fixture.project);
 
 			requireThat(fixture.refusal(fixture.environment(SUBAGENT_THREAD)).reason(), "reason").
-				contains("no rollout of the Codex thread " + SESSION_ID);
+				contains("found no record of the codex session " + SESSION_ID);
 		}
 	}
 
@@ -165,7 +166,7 @@ public final class CodexCommandSessionTest
 				""".formatted(SESSION_ID, SESSION_ID));
 
 			requireThat(fixture.refusal(fixture.environment(SESSION_ID)).reason(), "reason").
-				contains("absolute working directory");
+				contains("does not name the absolute folder");
 		}
 	}
 

@@ -1,7 +1,6 @@
 package com.holdmyspot.cat.common;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
-import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.that;
 
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import java.io.IOException;
@@ -187,20 +186,14 @@ public abstract class AbstractHookScope extends AbstractJvmScope implements Hook
 	}
 
 	@Override
-	public Path projectDir(JsonNode event, Path workingDirectory) throws IOException
+	public Path projectDir(JsonNode event) throws IOException
 	{
+		requireThat(event, "event").isNotNull();
 		ensureOpen();
-		String candidate = text(event, "cwd");
-		Path result = workingDirectory;
-		if (!candidate.isEmpty())
-			result = Path.of(candidate);
-		result = result.toAbsolutePath().normalize();
-		if (!Files.isDirectory(result))
-			throw new IOException("Project directory is not a directory");
 		JsonNode sessionId = event.path("session_id");
-		if (sessionId.isString())
-			return SessionDirectory.projectOf(result, sessionId.stringValue()).orElse(result);
-		return result;
+		if (!sessionId.isString())
+			throw new IOException("The hook input lacks session_id");
+		return SessionProject.resolve(harness, sessionId.stringValue(), configurationDirectory, json()).project();
 	}
 
 	@Override
@@ -216,21 +209,5 @@ public abstract class AbstractHookScope extends AbstractJvmScope implements Hook
 			throw new IOException("The hook input lacks " + property);
 		return SessionDirectory.open(projectDir, sessionId.stringValue(), harness, configurationDirectory,
 			clock().instant(), json(), git);
-	}
-
-	/**
-	 * Returns a stripped textual JSON property, or an empty string.
-	 *
-	 * @param object a non-null JSON object
-	 * @param name a non-blank property name
-	 * @return the property value
-	 */
-	private static String text(JsonNode object, String name)
-	{
-		assert that(name, "name").isNotBlank().elseThrow();
-		JsonNode value = object.get(name);
-		if (value == null || !value.isString())
-			return "";
-		return value.asString().strip();
 	}
 }

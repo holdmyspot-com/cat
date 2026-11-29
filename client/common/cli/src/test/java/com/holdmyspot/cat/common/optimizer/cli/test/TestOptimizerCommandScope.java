@@ -32,6 +32,7 @@ import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.SessionHarnesses;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -436,15 +437,29 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	}
 
 	@Override
-	protected SessionDirectory resolveSessionDirectory(Path projectRoot) throws IOException
+	protected SessionDirectory resolveSessionDirectory() throws IOException
 	{
-		return SessionDirectory.resolve(projectRoot, sessionId, json());
+		return SessionDirectory.resolve(sessionProject(), sessionId, json());
+	}
+
+	/**
+	 * Returns the project that this fake's record of the session names: the nearest folder, at or above the working
+	 * directory, that holds {@code .git}, as the project of the tests' sessions is the repository that they run in.
+	 *
+	 * @return the project
+	 */
+	private Path sessionProject()
+	{
+		for (Path candidate = directory; candidate != null; candidate = candidate.getParent())
+			if (Files.exists(candidate.resolve(".git")))
+				return candidate;
+		return directory;
 	}
 
 	@Override
-	protected SessionDirectory openSessionDirectory(Path projectRoot) throws IOException
+	protected SessionDirectory openSessionDirectory() throws IOException
 	{
-		return git.open(projectRoot, sessionId, SessionHarnesses.HARNESS_A,
+		return git.open(sessionProject(), sessionId, SessionHarnesses.HARNESS_A,
 			directory.resolve("configuration"), clock().instant(), json());
 	}
 

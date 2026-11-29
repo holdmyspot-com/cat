@@ -73,14 +73,13 @@ final class ClaudeRuleInjectionHook
 	 * @param output the harness hook output
 	 * @param error diagnostics for the host
 	 * @param environment the hook environment
-	 * @param workingDirectory the hook process directory
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @param git answers what Git ignores in the project when the event creates a CAT session directory
 	 */
 	static void run(String eventName, String[] args, InputStream input, OutputStream output, PrintStream error,
-		Map<String, String> environment, Path workingDirectory, Waiting waiting, SessionIgnore.GitQueries git)
+		Map<String, String> environment, Waiting waiting, SessionIgnore.GitQueries git)
 	{
-		run(eventName, args, input, output, error, environment, workingDirectory, waiting, git, Optional.empty());
+		run(eventName, args, input, output, error, environment, waiting, git, Optional.empty());
 	}
 
 	/**
@@ -94,14 +93,13 @@ final class ClaudeRuleInjectionHook
 	 * @param output the harness hook output
 	 * @param error diagnostics for the host
 	 * @param environment the hook environment
-	 * @param workingDirectory the hook process directory
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @param git answers what Git ignores in the project when the event creates a CAT session directory
 	 * @param processes describes the session's Claude Code process, for the check of the folders on {@code PATH}; empty
 	 *   to skip the check
 	 */
 	static void run(String eventName, String[] args, InputStream input, OutputStream output, PrintStream error,
-		Map<String, String> environment, Path workingDirectory, Waiting waiting, SessionIgnore.GitQueries git,
+		Map<String, String> environment, Waiting waiting, SessionIgnore.GitQueries git,
 		Optional<HarnessProcesses> processes)
 	{
 		try (HookScope scope = ClaudeHookScope.open(environment, waiting, git))
@@ -110,7 +108,7 @@ final class ClaudeRuleInjectionHook
 			if (args.length != 0)
 				throw new IllegalArgumentException(eventName + " accepts no arguments");
 			JsonNode event = scope.readEvent(eventName, input);
-			Path projectDir = ClaudeHookScope.projectDir(scope, event, environment, workingDirectory);
+			Path projectDir = ClaudeHookScope.projectDir(scope, event, environment);
 			Optional<String> homeRefusal = HomeProject.refusal(projectDir,
 				Platform.current().homeDirectory(environment));
 			if (homeRefusal.isPresent())

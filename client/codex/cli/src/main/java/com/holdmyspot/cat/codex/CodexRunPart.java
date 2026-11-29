@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
+import com.holdmyspot.cat.common.SessionRecordException;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.MainJvmScope;
 import com.holdmyspot.cat.common.Pause;
@@ -50,8 +51,8 @@ import java.util.concurrent.TimeUnit;
  * While a saved command is running, {@code run-part} may print complete first-page lines as they arrive. If a later
  * byte makes the output binary, the final binary-file refusal cannot retract those already printed lines.
  * The output stays inside the project: in a Codex thread, which names its ID in {@code CODEX_THREAD_ID}, it is saved
- * in the temporary folder of the thread's CAT session directory (see {@link SessionDirectory}) in the nearest CAT
- * project that contains the folder that the command runs in. Outside a CAT project, or without
+ * in the temporary folder of the thread's CAT session directory (see {@link SessionDirectory}) in the project
+ * that the thread's rollout names, whatever folder the command runs in. Without
  * {@code CODEX_THREAD_ID}, it is saved in the folder that {@link #fallbackFolder(Map)} returns. When the folder or
  * the file that would save the output cannot be created, as in a read-only sandbox, {@code run-part} runs the command
  * as it would run without {@code run-part}: the output is neither saved nor limited, its standard output and standard
@@ -73,10 +74,10 @@ public final class CodexRunPart
 		CodexRunPartSecrets.setCodexRunPartAccess(new CodexRunPartAccess()
 		{
 			@Override
-			public Optional<Path> createSavedOutput(Path workingDirectory, Map<String, String> environment,
+			public Optional<Path> createSavedOutput(Map<String, String> environment,
 				PrintStream error, Waiting waiting, SessionIgnore.GitQueries git)
 			{
-				return CodexRunPart.createSavedOutput(workingDirectory, environment, error, waiting, git);
+				return CodexRunPart.createSavedOutput(environment, error, waiting, git);
 			}
 
 			@Override
@@ -167,15 +168,14 @@ public final class CodexRunPart
 	 * @param args a non-null empty command-line argument array
 	 * @param input the command
 	 * @param terminal {@code true} if {@code input} is a terminal, which holds no command
-	 * @param workingDirectory the folder that the command runs in; in a Codex thread, the output is saved in the
-	 *   temporary folder of the thread's CAT session directory in the nearest CAT project that contains this folder
+	 * @param workingDirectory the folder that the command runs in
 	 * @param shell the shell that runs the command, and that runs the commands that this program prints
 	 * @param readPart the {@code read-part} launcher that the line that ends a part names
 	 * @param overrides the folder of the programs that the command finds before the caller's {@code PATH} when
 	 *   {@code shell} is {@code bash}
 	 * @param environment the environment: {@code CODEX_THREAD_ID} names the Codex thread, and {@code CODEX_HOME}, or
-	 *   else the user's home directory, locates Codex's configuration, which the session marker records; outside a
-	 *   CAT project, or without {@code CODEX_THREAD_ID}, the output is saved in the folder that
+	 *   else the user's home directory, locates Codex's configuration, where the thread's rollout names the project;
+	 *   without {@code CODEX_THREAD_ID}, the output is saved in the folder that
 	 *   {@link #fallbackFolder(Map)} returns for this environment; the command
 	 *   runs in this environment with the caller's locale restored, the overrides folder first on a set {@code PATH}
 	 *   when {@code shell} is {@code bash}, and {@code CAT_RUN_PART_OUTPUT} naming the saved output, which is unset
@@ -231,8 +231,7 @@ public final class CodexRunPart
 					return 2;
 				}
 			}
-			Optional<Path> saved = createSavedOutput(workingDirectory, environment, error, waiting,
-				SessionIgnore.GIT_PROCESS);
+			Optional<Path> saved = createSavedOutput(environment, error, waiting, SessionIgnore.GIT_PROCESS);
 			if (saved.isEmpty())
 			{
 				ProcessBuilder builder = commandBuilder(commandToRun(command, shell, false), workingDirectory, shell,
@@ -276,7 +275,6 @@ public final class CodexRunPart
 	/**
 	 * Creates the empty file that saves the command's output, in a new folder of its own.
 	 *
-	 * @param workingDirectory the folder that the command runs in
 	 * @param environment the environment of the JVM
 	 * @param error receives the notice about the project's {@code .gitignore} when creating the CAT session directory
 	 *   changed that file or could not
@@ -285,14 +283,20 @@ public final class CodexRunPart
 	 * @return the file, or an empty {@code Optional} if the folder or the file cannot be created, as in a read-only
 	 *   sandbox
 	 */
-	private static Optional<Path> createSavedOutput(Path workingDirectory, Map<String, String> environment,
-		PrintStream error, Waiting waiting, SessionIgnore.GitQueries git)
+	private static Optional<Path> createSavedOutput(Map<String, String> environment, PrintStream error,
+		Waiting waiting, SessionIgnore.GitQueries git)
 	{
 		try
 		{
-			Path folder = Files.createTempDirectory(outputFolder(workingDirectory, environment, error, waiting, git),
+			Path folder = Files.createTempDirectory(outputFolder(environment, error, waiting, git),
 				FOLDER_PREFIX);
 			return Optional.of(Files.createFile(folder.resolve(SAVED_OUTPUT)));
+		}
+		catch (SessionRecordException e)
+		{
+			// The refusal names the thread and the store; the command still runs, its output unsaved
+			error.println("run-part: " + e.getMessage());
+			return Optional.empty();
 		}
 		catch (IOException | InvalidPathException _)
 		{
@@ -640,31 +644,27 @@ public final class CodexRunPart
 	/**
 	 * Returns the folder that holds the saved output.
 	 *
-	 * @param workingDirectory the folder that the command runs in
 	 * @param environment the environment of the JVM
 	 * @param error receives the notice about the project's {@code .gitignore} when creating the CAT session directory
 	 *   changed that file or could not
 	 * @param waiting how the command waits between the attempts of a retried operation
 	 * @param git answers what Git ignores in the project, asked only when this call creates the CAT session directory
-	 * @return the temporary folder of the Codex thread's CAT session directory in the nearest CAT project that
-	 *   contains {@code workingDirectory}; otherwise the folder that {@link #fallbackFolder(Map)} returns
+	 * @return the temporary folder of the Codex thread's CAT session directory in the project that the thread's
+	 *   rollout names; without {@code CODEX_THREAD_ID}, the folder that {@link #fallbackFolder(Map)} returns
+	 * @throws SessionRecordException if the thread has no usable rollout
 	 * @throws IOException if {@code CODEX_THREAD_ID} is not a UUID in canonical form, if neither {@code CODEX_HOME} nor
 	 *   the home directory's variable is set, or if the CAT session directory cannot be created
 	 */
-	private static Path outputFolder(Path workingDirectory, Map<String, String> environment, PrintStream error,
-		Waiting waiting, SessionIgnore.GitQueries git) throws IOException
+	private static Path outputFolder(Map<String, String> environment, PrintStream error, Waiting waiting,
+		SessionIgnore.GitQueries git) throws IOException
 	{
-		try (ToolScope scope = ToolScope.forSession(workingDirectory, environment,
-			List.of(CodexSessionHarness.HARNESS), waiting, git))
+		try (ToolScope scope = ToolScope.forSession(environment, List.of(CodexSessionHarness.HARNESS), waiting, git))
 		{
-			if (scope.isInProject())
+			Optional<SessionDirectory> session = scope.sessionDirectory();
+			if (session.isPresent())
 			{
-				Optional<SessionDirectory> session = scope.sessionDirectory();
-				if (session.isPresent())
-				{
-					session.get().ignoreNotice().ifPresent(notice -> error.println(notice.forAgent()));
-					return session.get().temp();
-				}
+				session.get().ignoreNotice().ifPresent(notice -> error.println(notice.forAgent()));
+				return session.get().temp();
 			}
 			return scope.temporaryDirectory();
 		}

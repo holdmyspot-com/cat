@@ -12,6 +12,11 @@
 		<property name="files" value="[/\\]TestJvmScope\.java$"/>
 		<property name="id" value="directSessionTempRead"/>
 	</module>
+	<!-- The files that use the working directory for a purpose other than finding the session's project; see the guard -->
+	<module name="SuppressionSingleFilter">
+		<property name="files" value="[/\\]src[/\\]test[/\\]|[/\\]((ClaudeWaitUntil|CodexWaitUntil|ClaudeOptimizerCommandScope|CodexOptimizerCommandScope|ClaudeRunner|ClaudeRunnerCli|CodexRunnerCli|CodexRunPart|CodexInstallation|CodexServedSession|TrialSelection|PromptAuthorPrompt|EvaluatorPluginBases|OptimizerCore|EvaluatorHookInvocations|PluginMapping|DraftDirectory|Dereferenced|RunnerRelay|SessionRequestForwarder|HarnessRunnerOptions|BuildAdmissionCli|DelegationCli|InstallerMain)\.java)$"/>
+		<property name="id" value="workingDirectoryAsProject"/>
+	</module>
 	<module name="BeforeExecutionExclusionFileFilter">
 		<property name="fileNamePattern" value="module\-info\.java$"/>
 	</module>
@@ -29,6 +34,12 @@
 			<property name="format" value="&quot;cat\.session\.temp&quot;"/>
 			<property name="ignoreComments" value="true"/>
 			<property name="message" value="Use the test scope's temporaryDirectory() instead of reading cat.session.temp"/>
+		</module>
+		<module name="RegexpSinglelineJava">
+			<property name="id" value="workingDirectoryAsProject"/>
+			<property name="format" value="Path\.of\(&quot;&quot;\)|&quot;user\.dir&quot;"/>
+			<property name="ignoreComments" value="true"/>
+			<property name="message" value="The working directory does not name the session's project: use SessionProject.resolve, or list this file in the checkstyle suppression for the working directory's other uses"/>
 		</module>
 		<module name="SuppressWarningsHolder"/>
 		<module name="InvalidJavadocPosition"/>

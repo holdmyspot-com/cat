@@ -146,13 +146,14 @@ public final class ClaudeCommandSessionTest
 	{
 		try (Fixture fixture = new Fixture())
 		{
-			requireThat(fixture.refusal(fixture.environment()).reason(), "none").contains("no transcript");
+			requireThat(fixture.refusal(fixture.environment()).reason(), "none").contains("found no record").
+				contains(SESSION_ID);
 
 			fixture.transcript("-project", fixture.project, fixture.project);
 			fixture.transcript("-other", fixture.root, fixture.root);
 
 			requireThat(fixture.refusal(fixture.environment()).reason(), "several").
-				contains("more than one transcript");
+				contains("more than one record");
 		}
 	}
 
@@ -173,7 +174,7 @@ public final class ClaudeCommandSessionTest
 				""".formatted(SESSION_ID, SESSION_ID));
 
 			requireThat(fixture.refusal(fixture.environment()).reason(), "reason").
-				contains("does not name the session's project folder");
+				contains("does not name the absolute folder");
 		}
 	}
 

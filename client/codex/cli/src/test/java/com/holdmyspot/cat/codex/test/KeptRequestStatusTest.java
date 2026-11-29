@@ -672,13 +672,14 @@ public final class KeptRequestStatusTest
 			event.put("transcript_path", transcript.toString());
 		Map<String, String> environment = new HashMap<>();
 		environment.put("PLUGIN_ROOT", plugin.toString());
-		environment.put(Platform.current().homeVariable(),
-			project.resolveSibling(project.getFileName() + "-home").toString());
+		Path home = project.resolveSibling(project.getFileName() + "-home");
+		environment.put(Platform.current().homeVariable(), home.toString());
+		CodexRollouts.write(home.resolve(".codex"), SESSION_ID, SESSION_ID, project, project);
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
 		CodexSessionStartHookSecrets.getCodexSessionStartHookAccess().run(new String[0],
 			new ByteArrayInputStream(writeJson(event).getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
-			environment, project, Yielding.waiting(), GitProjects.IGNORING);
+			environment, Yielding.waiting(), GitProjects.IGNORING);
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}
 
