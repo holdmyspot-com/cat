@@ -86,6 +86,53 @@ json_path()
 	fi
 }
 
+# Writes the transcript that Claude Code keeps of a session, in the layout of Claude Code 2.1.332: the file
+# projects/<project folder's name with every character outside letters and digits replaced by a hyphen>/<session>.jsonl
+# in Claude Code's configuration directory. Its first record, the permission mode, names no folder; the next record that
+# names one names the folder that Claude Code started in, and CAT takes the session's project from it.
+#
+# Arguments:
+#   $1 - The session's ID.
+#   $2 - The folder that Claude Code started in, which must exist.
+#
+# Environment:
+#   CLAUDE_CONFIG_DIR - Claude Code's configuration directory, which receives the transcript.
+#
+# Side effects:
+#   Writes the transcript below CLAUDE_CONFIG_DIR.
+write_claude_transcript()
+{
+	local folder
+	folder="${CLAUDE_CONFIG_DIR}/projects/$(printf '%s' "$2" | sed 's/[^A-Za-z0-9]/-/g')"
+	mkdir -p "${folder}"
+	printf '%s\n' \
+		"{\"type\":\"permission-mode\",\"permissionMode\":\"default\",\"sessionId\":\"$1\"}" \
+		"{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"attachment\",\"attachment\":{\"type\":\"hook_success\",\"hookName\":\"SessionStart:startup\"},\"uuid\":\"0f7e4c1a-0000-4000-8000-000000000002\",\"timestamp\":\"2026-11-28T12:00:00.000Z\",\"cwd\":\"$(json_path "$2")\",\"sessionId\":\"$1\",\"version\":\"2.1.332\"}" \
+		> "${folder}/$1.jsonl"
+}
+
+# Writes the rollout that Codex keeps of a thread, in the layout of Codex 0.172: the file
+# sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl in Codex's home. Its first record, session_meta, names the
+# folder that Codex started in, and CAT takes the session's project from it.
+#
+# Arguments:
+#   $1 - The thread's ID, which is the ID of the session that the hook's event names.
+#   $2 - The folder that Codex started in, which must exist.
+#
+# Environment:
+#   CODEX_HOME - Codex's home directory, which receives the rollout.
+#
+# Side effects:
+#   Writes the rollout below CODEX_HOME.
+write_codex_rollout()
+{
+	local folder="${CODEX_HOME}/sessions/2026/11/28"
+	mkdir -p "${folder}"
+	printf '%s\n' \
+		"{\"timestamp\":\"2026-11-28T12:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{\"session_id\":\"$1\",\"id\":\"$1\",\"timestamp\":\"2026-11-28T12:00:00.000Z\",\"cwd\":\"$(json_path "$2")\",\"originator\":\"codex_exec\",\"cli_version\":\"0.172.0\",\"source\":\"exec\"}}" \
+		> "${folder}/rollout-2026-11-28T12-00-00-$1.jsonl"
+}
+
 # Writes the CAT platform identifier of the current operating system and architecture.
 current_platform()
 {

@@ -8,9 +8,10 @@
 
 load bootstrap-helpers
 
-# The command runs in a folder below the CAT project, so run-part must look upward for the project that receives the
-# output. In a Codex thread whose configuration sets no limit, a part holds about 40,000
-# bytes, so the command's output takes several parts; the second is printed by running the command the first names.
+# The command runs in a folder below the CAT project, and run-part saves the output in the project that the thread's
+# rollout names as the folder that Codex started in, not in the command's folder. In a Codex thread whose configuration
+# sets no limit, a part holds about 40,000 bytes, so the command's output takes several parts; the second is printed by
+# running the command the first names.
 # The project is not in a Git work tree; Git's search for one stops at the test's folder, so a test folder inside
 # another work tree does not make run-part treat the project as part of it.
 @test "the plugin's run-part saves output in the project and the next part's command runs the plugin's read-part" {
@@ -21,6 +22,7 @@ load bootstrap-helpers
 	thread=0b6f3c2e-6d1a-4c8e-9f3b-2a7d5e1c4b90
 	codex_home="${TEST_ROOT}/codex home"
 	mkdir -p "${project}/.cat" "${project}/src" "${codex_home}"
+	CODEX_HOME="${codex_home}" write_codex_rollout "${thread}" "${project}"
 	cd "${project}/src"
 
 	run env CODEX_THREAD_ID="${thread}" CODEX_HOME="${codex_home}" LC_ALL=C LANG=C "${runtime}/bin/run-part" <<'EOF'

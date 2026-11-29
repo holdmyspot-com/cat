@@ -97,6 +97,7 @@ codex_hook()
 	project="${TEST_ROOT}/generated session project"
 	mkdir -p "${project}/.cat/rules/common"
 	printf 'project session rule\n' > "${project}/.cat/rules/common/session.md"
+	write_codex_rollout 123e4567-e89b-12d3-a456-426614174000 "${project}"
 
 	run codex_hook session-start \
 		"{\"cwd\":\"$(json_path "${project}")\",\"session_id\":\"123e4567-e89b-12d3-a456-426614174000\"}"
@@ -112,6 +113,7 @@ codex_hook()
 	project="${TEST_ROOT}/generated subagent project"
 	mkdir -p "${project}/.cat/rules/codex"
 	printf '%s\n' '---' 'agents: ["cat:reviewer"]' '---' 'reviewer rule' > "${project}/.cat/rules/codex/reviewer.md"
+	write_codex_rollout 123e4567-e89b-12d3-a456-426614174000 "${project}"
 
 	session='"session_id":"123e4567-e89b-12d3-a456-426614174000"'
 	run codex_hook subagent-start "{\"cwd\":\"$(json_path "${project}")\",\"agent_type\":\"cat:reviewer\",${session}}"
@@ -249,6 +251,7 @@ replace_codex_program()
 	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
 	project="${TEST_ROOT}/read-file project"
 	mkdir -p "${project}"
+	write_codex_rollout 123e4567-e89b-12d3-a456-426614174000 "${project}"
 
 	run --separate-stderr codex_hook session-start \
 		"{\"cwd\":\"$(json_path "${project}")\",\"session_id\":\"123e4567-e89b-12d3-a456-426614174000\"}" "${plugin}"
