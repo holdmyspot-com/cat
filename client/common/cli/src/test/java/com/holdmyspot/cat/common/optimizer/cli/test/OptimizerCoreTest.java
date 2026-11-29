@@ -2089,6 +2089,52 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that a command line whose worktree request is refused prints the refusal's message as a refused
+	 * status and exits with status 2, having started no session and changed nothing.
+	 *
+	 * @throws IOException             if the repository cannot be written
+	 * @throws CommandRefusedException if a command that sets up the campaign is refused
+	 * @throws InterruptedException    if the test is interrupted
+	 */
+	@Test
+	public void refusedWorktreeExitsWithStatusTwo() throws IOException, CommandRefusedException,
+		InterruptedException
+	{
+		// Requirement: R-W17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			Map<String, String> before = contents(repository.root());
+			int requests = repository.sessions().requests().size();
+			repository.scope().refuseWorktrees(WORKTREE_REFUSAL);
+
+			for (List<String> args : List.of(List.of("start", "CLAUDE.md"), List.of("continue", id),
+				List.of("stop", id)))
+			{
+				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+				int exit;
+				try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+				{
+					exit = new Commands(repository.core(), JSON, ZoneOffset.UTC, _ -> Optional.empty(),
+						Optional::empty, Platform.LINUX_X64).execute(args, out);
+				}
+				JsonNode result = JSON.readTree(bytes.toString(StandardCharsets.UTF_8));
+				requireThat(exit, args.getFirst() + "-exit").isEqualTo(2);
+				requireThat(result.get("status").asString(), args.getFirst() + "-status").isEqualTo("refused");
+				requireThat(result.get("message").asString(), args.getFirst() + "-message").
+					isEqualTo(WORKTREE_REFUSAL);
+			}
+
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
+			requireThat(contents(repository.root()), "contents").isEqualTo(before);
+		}
+	}
+
+	/**
 	 * Returns the commands that reconnect a campaign's optimization worktree, each as a name and what it runs.
 	 *
 	 * @return the name and the command, which takes the campaign's identifier

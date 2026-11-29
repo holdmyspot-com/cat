@@ -1770,6 +1770,62 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses every worktree operation, with the reason and having changed nothing, for a
+	 * session whose sandbox protects the repository's configuration but lets its commands write the repository's
+	 * hooks, which Git runs.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesWritableGitHooks() throws IOException, InterruptedException
+	{
+		// Requirement: R-W17
+		try (Fixture fixture = new Fixture())
+		{
+			Git git = fixture.repository();
+			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+			fixture.policy.allow(fixture.protectingGitConfigurationOnly());
+			try (Fixture.Running server = fixture.start())
+			{
+				String message = refusal(() -> server.client().add(fixture.project, campaign));
+
+				requireThat(message, "message").contains("lets its commands write " +
+					fixture.project.resolve(".git/hooks"));
+				requireThat(Files.exists(campaign.resolve("worktree"), LinkOption.NOFOLLOW_LINKS), "worktree").isFalse();
+				requireThat(TestRepositories.worktreeCount(git), "count").isEqualTo(1L);
+			}
+		}
+		// The same refusal applies to an operation on a worktree that already exists
+		try (Fixture fixture = new Fixture())
+		{
+			Git git = fixture.repository();
+			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+			Path worktree = campaign.resolve("worktree");
+			new GitWorktreeRegistrar().add(fixture.project, campaign);
+			// A repair of a worktree that is still linked needs no request, so link it elsewhere
+			Files.writeString(fixture.project.resolve(".git/worktrees/worktree/gitdir"),
+				"/moved/project/.cat/sessions/" + SESSION_ID + "/optimizer/c1/worktree/.git\n", StandardCharsets.UTF_8);
+			fixture.policy.allow(fixture.protectingGitConfigurationOnly());
+			try (Fixture.Running server = fixture.start())
+			{
+				WorktreeRegistrar client = server.client();
+				for (WorktreeOperation operation : List.<WorktreeOperation>of(
+					() -> client.recreate(fixture.project, campaign),
+					() -> client.repair(fixture.project, campaign),
+					() -> client.remove(fixture.project, campaign)))
+				{
+					requireThat(refusal(operation), "reason").contains("lets its commands write " +
+						fixture.project.resolve(".git/hooks"));
+					requireThat(worktree.resolve("README.md"), "worktree").isRegularFile();
+					requireThat(TestRepositories.worktreeCount(git), "count").isEqualTo(2L);
+					requireThat(GitWorktreeRegistrar.isLinked(fixture.project, campaign), "linked").isFalse();
+				}
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server refuses a worktree request whose document holds another field, names another
 	 * operation or an identifier that is not shaped like a campaign identifier, or whose archive holds another entry.
 	 *
@@ -2195,6 +2251,18 @@ public final class RequestServerTest
 			return new ParentPolicy(true, List.of(project), List.of(project.resolve(".git/config"),
 				project.resolve(".git/hooks")), List.of(), List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false,
 				List.of());
+		}
+
+		/**
+		 * Returns a sandboxed policy that lets the session write its project and protects the repository's
+		 * configuration but not its hooks.
+		 *
+		 * @return the policy
+		 */
+		private ParentPolicy protectingGitConfigurationOnly()
+		{
+			return new ParentPolicy(true, List.of(project), List.of(project.resolve(".git/config")), List.of(),
+				List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of());
 		}
 
 		/**
