@@ -1295,7 +1295,7 @@ public final class ClaudeRunner
 	 * @param evidence completed executor evidence paths
 	 * @return distinct evidence directories in declaration order
 	 */
-	private static List<Path> evidenceDirectories(List<Path> evidence)
+	static List<Path> evidenceDirectories(List<Path> evidence)
 	{
 		assert evidence != null;
 		Set<Path> directories = new LinkedHashSet<>();

@@ -529,6 +529,10 @@ public final class ClaudeConnectionSettings
 	 * folder, becomes a denial of every file and directory in it except the paths that the instance reads: its
 	 * commands' write roots, {@code readOnlyEvidence}, the link-targets directory and, when the instance may request
 	 * sessions, the responses directory.
+	 * <p>
+	 * Claude Code reads {@code readOnlyEvidence} through added directories, which it would let the instance's commands
+	 * and file tools write, so the settings deny the commands writing each such directory, a file's directory included,
+	 * and the file tools editing it.
 	 *
 	 * @param scope                    services shared for the runner process lifetime
 	 * @param source                   the host Claude settings file
@@ -638,8 +642,11 @@ public final class ClaudeConnectionSettings
 		if (sandboxed && requestAccess != null)
 			readable.add(requestAccess.responses());
 		ChildPolicy sandboxPolicy = policy.leavingReadable(readable);
+		List<Path> unwritable = new ArrayList<>();
+		for (Path directory : ClaudeRunner.evidenceDirectories(readOnlyEvidence))
+			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
 		if (confined)
-			putSandbox(settings, sandboxPolicy, implicitWrites);
+			putSandbox(settings, sandboxPolicy, implicitWrites, unwritable);
 		else if (sandboxed)
 			settings.putObject("sandbox").put("enabled", false);
 		if (!promptCacheTtl.isEmpty())
@@ -676,6 +683,7 @@ public final class ClaudeConnectionSettings
 		for (Path path : readable)
 			carvedOut.add(RealPaths.resolve(path.toAbsolutePath().normalize()));
 		denyReadRules(settings, policy.readDenials(), carvedOut);
+		denyEditRules(settings, unwritable);
 		if (!sandboxed)
 			denyMcpTools(settings);
 		excludeInstructionsAbove(settings, isolationRoot);
@@ -788,13 +796,16 @@ public final class ClaudeConnectionSettings
 	 * @param policy         the session's sandbox policy
 	 * @param implicitWrites the paths that Claude Code lets the commands write without a setting, which the settings
 	 *                       therefore do not list
+	 * @param unwritable     the directories that the session reads through added directories, which Claude Code would
+	 *                       let its commands write, and which the commands may not write
 	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
-	private static void putSandbox(ObjectNode settings, ChildPolicy policy, List<Path> implicitWrites)
-		throws IOException
+	private static void putSandbox(ObjectNode settings, ChildPolicy policy, List<Path> implicitWrites,
+		List<Path> unwritable) throws IOException
 	{
 		assert settings != null;
 		assert policy != null;
+		assert unwritable != null;
 		ObjectNode sandbox = settings.putObject("sandbox");
 		sandbox.put("enabled", true);
 		sandbox.put("failIfUnavailable", true);
@@ -809,7 +820,9 @@ public final class ClaudeConnectionSettings
 			if (!implicit.contains(root))
 				allowWrite.add(root.toString());
 		}
-		putPaths(filesystem, "denyWrite", policy.writeDenials());
+		Set<Path> writeDenials = new LinkedHashSet<>(policy.writeDenials());
+		writeDenials.addAll(unwritable);
+		putPaths(filesystem, "denyWrite", List.copyOf(writeDenials));
 		putPaths(filesystem, "denyRead", policy.readDenials());
 		putPaths(filesystem, "allowRead", policy.readReallowances());
 		ObjectNode network = sandbox.putObject("network");
@@ -1488,6 +1501,31 @@ public final class ClaudeConnectionSettings
 		ArrayNode permissionDenials = array(permissions(settings), "deny");
 		for (String pattern : patterns)
 			permissionDenials.add("Read(" + pattern + ")");
+	}
+
+	/**
+	 * Denies the isolated instance's file tools editing the directories that it reads through added directories, which
+	 * Claude Code would otherwise let them edit, with each rule naming its path as {@link #rulePattern(Path)} gives it.
+	 *
+	 * @param settings   the isolated settings
+	 * @param unwritable the directories that the instance may read and not write
+	 */
+	private static void denyEditRules(ObjectNode settings, List<Path> unwritable)
+	{
+		assert settings != null;
+		assert unwritable != null;
+		if (unwritable.isEmpty())
+			return;
+		ArrayNode permissionDenials = array(permissions(settings), "deny");
+		Set<String> existing = new HashSet<>();
+		for (JsonNode denial : permissionDenials)
+			existing.add(denial.asString());
+		for (Path directory : unwritable)
+		{
+			String rule = "Edit(" + rulePattern(directory) + "/**)";
+			if (existing.add(rule))
+				permissionDenials.add(rule);
+		}
 	}
 
 	/**
