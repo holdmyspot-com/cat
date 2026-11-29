@@ -425,6 +425,38 @@ public final class SessionSlotsTest
 	}
 
 	/**
+	 * Verifies that a nested session records itself in {@code control/session.json} and that the former name of that
+	 * file, {@code control/run.json}, records nothing: a slot whose folder holds a harness session ID and no end under
+	 * the former name is emptied for the next session instead of retained.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void readsNoRecordOfFormerName() throws IOException, InterruptedException
+	{
+		// Requirement: R-I13
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot first = slots.acquire(false);
+			NestedSession nestedSession = interruptedSession(jvm, first, SESSION_ID);
+			Path record = nestedSession.directory().resolve("control/session.json");
+			requireThat(record, "record").isRegularFile();
+			requireThat(Files.exists(nestedSession.directory().resolve("control/run.json"), LinkOption.NOFOLLOW_LINKS),
+				"formerRecord").isFalse();
+			Files.move(record, record.resolveSibling("run.json"));
+			slots.retain(first);
+
+			requireThat(slots.acquire(false), "second").isEqualTo(first);
+			requireThat(Files.exists(nestedSession.directory(), LinkOption.NOFOLLOW_LINKS), "folder").isFalse();
+			requireThat(liveness.terminations(), "terminations").isEqualTo(0);
+		}
+	}
+
+	/**
 	 * Verifies that a slot whose nested session recorded no harness session, or recorded the nested session's end, is
 	 * emptied for the next session, as a nested session that has nothing to resume is.
 	 *

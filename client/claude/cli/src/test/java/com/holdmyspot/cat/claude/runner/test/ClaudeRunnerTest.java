@@ -121,6 +121,7 @@ public final class ClaudeRunnerTest
 	@Test
 	public void marksNestedSession() throws IOException
 	{
+		// Requirement: R-I13
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

@@ -93,6 +93,7 @@ public final class CleanupTest
 	public void certifiedDeliveryRemovesEverything() throws IOException
 	{
 		// Requirement: R-W9
+		// Requirement: R-I13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);

@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -810,6 +811,30 @@ public final class ClaudeProcessTest
 			process.sendTurn("Reply LAUNCHED.");
 
 			requireThat(process.sessionTranscript().isPresent(), "known").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a process's harness session is the {@code session_id} that Claude's {@code init} event reports: none
+	 * is known before the event, and the process reports Claude's own identifier once it has.
+	 *
+	 * @throws IOException if a turn fails
+	 */
+	@Test(timeOut = 10_000)
+	public void adoptsSessionIdOfInitEvent() throws IOException
+	{
+		// Requirement: R-I13
+		FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		});
+		try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+		{
+			requireThat(process.harnessSessionId(), "beforeInit").isEqualTo(Optional.empty());
+			claude.emit(STATE_RUNNING, INIT, MESSAGE_START, ROOT_REPLY, ROOT_RESULT, STATE_IDLE);
+
+			process.sendTurn("Reply LAUNCHED.");
+
+			requireThat(process.harnessSessionId(), "afterInit").isEqualTo(Optional.of("s"));
 		}
 	}
 

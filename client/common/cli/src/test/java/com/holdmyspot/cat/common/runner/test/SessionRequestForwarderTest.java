@@ -380,6 +380,7 @@ public final class SessionRequestForwarderTest
 	@Test
 	public void resultsCopyNamesTheLaunchProject() throws IOException
 	{
+		// Requirement: R-I13
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

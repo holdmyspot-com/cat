@@ -218,6 +218,7 @@ public final class CodexProcessTest
 	public void keepsEveryThread() throws IOException
 	{
 		// Requirement: R-I7
+		// Requirement: R-I13
 		try (TemporaryDirectories directories = new TemporaryDirectories())
 		{
 			Path directory = directories.add(Files.createTempDirectory("codex-process-thread-"));

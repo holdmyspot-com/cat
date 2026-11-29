@@ -579,6 +579,7 @@ public final class CodexRunnerTest
 	@Test
 	public void marksNestedSession() throws IOException
 	{
+		// Requirement: R-I13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-marker-")).toRealPath();
