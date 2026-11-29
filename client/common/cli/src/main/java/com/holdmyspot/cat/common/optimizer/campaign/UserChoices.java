@@ -50,7 +50,7 @@ final class UserChoices
 					draft.resolve();
 			}
 			case RETRY -> retry(draft, pending);
-			case STOP -> draft.header = draft.header.withLifecycle(Lifecycle.CANCELLED);
+			case STOP -> Transitions.cancel(draft);
 			case MORE_EVIDENCE -> moreEvidence(draft, (PendingDecision.CheckpointReached) pending,
 				choose.reviewPoint());
 			case TARGETED_OPTIMIZATION ->

@@ -148,7 +148,7 @@ public final class Transitions
 			case CampaignEvent.Cancel _ ->
 			{
 				requireActive(draft);
-				draft.header = draft.header.withLifecycle(Lifecycle.CANCELLED);
+				cancel(draft);
 			}
 			case CampaignEvent.Close _ ->
 			{
@@ -202,6 +202,22 @@ public final class Transitions
 		requireActive(draft);
 		if (!draft.isConfirmed())
 			throw new IllegalStateException("No contract has been confirmed");
+	}
+
+	/**
+	 * Cancels a campaign. A revision request ends with it, together with the feedback and any other decision that
+	 * the request held, so that a campaign that resumes does not wait for a revised contract that nothing derives.
+	 *
+	 * @param draft the state
+	 */
+	static void cancel(Draft draft)
+	{
+		if (draft.revisionRequested)
+		{
+			draft.revisionRequested = false;
+			draft.pendingDecisions.clear();
+		}
+		draft.header = draft.header.withLifecycle(Lifecycle.CANCELLED);
 	}
 
 	/**

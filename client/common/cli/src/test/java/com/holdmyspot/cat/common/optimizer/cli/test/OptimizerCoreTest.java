@@ -2093,6 +2093,38 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that the {@code stop} choice that a failed derivation offers ends the campaign as the {@code stop}
+	 * command does: the campaign is cancelled and holds no revision request, no pending decision and no copy of the
+	 * feedback.
+	 *
+	 * @throws Exception if the repository cannot be written or a command fails
+	 */
+	@Test
+	public void stopChoiceClearsTheKeptFeedback() throws Exception
+	{
+		// Requirement: R-L18
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
+			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
+			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
+
+			output(repository, List.of("decide", id, "stop"));
+
+			Campaign stopped = repository.load(id);
+			requireThat(stopped.lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
+			requireThat(stopped.pending(), "pending").isNull();
+			requireThat(stopped.revisionRequested(), "revisionRequested").isFalse();
+			requireThat(snapshot(repository, id), "snapshot").doesNotContain(KEPT_FEEDBACK);
+		}
+	}
+
+	/**
 	 * Reads the stored snapshot of a campaign.
 	 *
 	 * @param repository the test project and core
