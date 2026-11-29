@@ -265,7 +265,8 @@ public final class ClaudePromptOptimizerTest
 				List.of("status", CAMPAIGN), output);
 
 			requireThat(exit, "exit").isEqualTo(1);
-			requireThat(output.toString(), "output").contains(SESSION_ID).
+			JsonNode json = JsonMapper.builder().build().readTree(output.toString());
+			requireThat(json.get("message").asString(), "message").contains(SESSION_ID).
 				contains(project.home().resolve(".claude").toString());
 		}
 	}
