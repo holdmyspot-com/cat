@@ -74,7 +74,9 @@ current work needs; run it when that work needs it. When the wait ends without t
 
 Before blocking, send one line that names what you are waiting on and when the deadline passes. Then send nothing about
 the wait until it ends, and send no progress reports. When the user asks a question during the wait, answer it, then
-resume the same wait.
+resume the same wait. When a turn starts without a message from the user while the wait runs, such as a goal
+continuation, the running wait is already verified: block on the same wait process again, with no status query and no
+message, and end the turn only when the wait ends.
 
 When `wait-until` exits with 124, the wait ends: report the last state that it printed.
 
