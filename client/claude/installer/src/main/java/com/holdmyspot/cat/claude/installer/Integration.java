@@ -324,7 +324,8 @@ public final class Integration implements HarnessIntegration
 	 * overestimating reading of {@link ClaudeWriteGrants}: the user's settings, the managed settings of the machine,
 	 * and the settings of the project that holds {@code workingDirectory}. The project is the folders from the working
 	 * directory up to the nearest folder that holds a {@code .git} entry, and its settings give possible grants,
-	 * because the installer cannot tell that a session's project is that folder.
+	 * because the installer cannot tell that a session's project is that folder. Claude Code has no sandbox on native
+	 * Windows, so there no setting lets a sandboxed command write anything, and the result is empty.
 	 *
 	 * @param home             the absolute Claude Code configuration directory
 	 * @param userHome         the user's absolute home directory
@@ -337,6 +338,8 @@ public final class Integration implements HarnessIntegration
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(userHome, "userHome").isAbsolute();
+		if (platform.isWindows())
+			return SandboxWrites.NONE;
 		List<Path> projects = new ArrayList<>();
 		if (workingDirectory != null)
 		{

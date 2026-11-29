@@ -2040,6 +2040,54 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * Claude Code has no sandbox on native Windows, so settings that enable its sandbox and grant writes to a folder
+	 * give nothing to warn of there, in the user's settings, the managed settings and the project's settings alike,
+	 * while the same settings give the grants on Linux and macOS.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void readsNoWritesOnNativeWindows() throws IOException
+	{
+		// Requirement: R-I26
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path userHome = cleanup.add(testDirectory()).toRealPath();
+			Path home = Files.createDirectories(userHome.resolve(".claude"));
+			Files.writeString(home.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + json(userHome.resolve("tools")) + "]}}}");
+			Path managed = Files.createDirectories(userHome.resolve("managed"));
+			Files.writeString(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true," +
+				"\"filesystem\":{\"allowWrite\":[" + json(userHome.resolve("from-managed")) + "]}}}");
+			Path repository = Files.createDirectories(userHome.resolve("repository"));
+			Files.createDirectories(repository.resolve(".git"));
+			Path projectFile = repository.resolve(".claude/settings.json");
+			Files.createDirectories(projectFile.getParent());
+			Files.writeString(projectFile, "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				json(userHome.resolve("from-project")) + "]}}}");
+
+			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.WINDOWS_ARM64))
+			{
+				SandboxWrites writes = new Integration(platform, List.of(managed)).
+					sandboxWrites(home, userHome, repository);
+
+				requireThat(writes.grants(), "grants").withContext(platform, "platform").isEmpty();
+				requireThat(writes.problems(), "problems").withContext(platform, "platform").isEmpty();
+			}
+			for (Platform platform : List.of(Platform.LINUX_X64, Platform.MACOS_ARM64))
+			{
+				SandboxWrites writes = new Integration(platform, List.of(managed)).
+					sandboxWrites(home, userHome, repository);
+
+				requireThat(writes.grants().stream().map(WriteGrant::path).toList(), "paths").
+					withContext(platform, "platform").
+					contains(userHome.resolve("tools")).contains(userHome.resolve("from-managed")).
+					contains(userHome.resolve("from-project"));
+			}
+		}
+	}
+
+	/**
 	 * A home with no settings file gives no grants and no problem, and a settings file that is not JSON is a problem
 	 * that names the file, so that the user does not take a missing warning for a folder that is safe.
 	 *
