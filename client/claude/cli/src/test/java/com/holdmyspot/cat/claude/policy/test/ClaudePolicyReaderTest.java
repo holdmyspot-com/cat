@@ -147,9 +147,47 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a sandboxed Claude Code session on macOS reaches the Keychain whatever its network settings say,
+	 * with or without {@code sandbox.network.allowedDomains}, because Claude Code's Seatbelt profile lets commands
+	 * reach the Keychain's service, and that a session on native Windows, which has no sandbox, is unsandboxed.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void sandboxedMacosSessionReachesKeychain() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		List<String> networks = List.of("""
+			{"sandbox": {"enabled": true}}""", """
+			{"sandbox": {"enabled": true, "network": {"allowedDomains": ["api.anthropic.com"]}}}""", """
+			{"sandbox": {"enabled": true, "network": {"allowAllUnixSockets": false}}}""");
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			for (Platform platform : List.of(Platform.MACOS_ARM64, Platform.MACOS_X64))
+			{
+				for (String settings : networks)
+				{
+					fixture.userSettings(settings);
+					ParentPolicy policy = fixture.reader(platform).read(fixture.session()).policy();
+					requireThat(policy.sandboxed(), "sandboxed").withContext(platform, "platform").
+						withContext(settings, "settings").isTrue();
+					requireThat(policy.allowLocalServices(), "allowLocalServices").withContext(platform, "platform").
+						withContext(settings, "settings").isTrue();
+					requireThat(KeyringReach.unreachable(policy, platform, Map.of()).isEmpty(), "reachesKeychain").
+						withContext(platform, "platform").withContext(settings, "settings").isTrue();
+				}
+			}
+			fixture.userSettings(networks.get(0));
+			ParentPolicy windows = fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy();
+			requireThat(windows, "windows").isEqualTo(ParentPolicy.UNSANDBOXED);
+		}
+	}
+
+	/**
 	 * Verifies that a sandboxed Claude Code session's commands may reach the operating system's local services, such as
-	 * the session bus, only on Linux and only when {@code sandbox.network.allowAllUnixSockets} is true, and that project
-	 * settings cannot turn it on where they cannot turn on {@code allowLocalBinding}.
+	 * the session bus, on Linux only when {@code sandbox.network.allowAllUnixSockets} is true, and that project settings
+	 * cannot turn it on where they cannot turn on {@code allowLocalBinding}.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the policy is refused
@@ -158,7 +196,6 @@ public final class ClaudePolicyReaderTest
 	public void localServicesNeedAllUnixSockets() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I19
-		boolean linux = Platform.current().isLinux();
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			fixture.userSettings("""
@@ -170,16 +207,16 @@ public final class ClaudePolicyReaderTest
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true, "network": {"allowAllUnixSockets": true}}}""");
 			ParentPolicy reaching = fixture.policy();
-			requireThat(reaching.allowLocalServices(), "true").isEqualTo(linux);
+			requireThat(reaching.allowLocalServices(), "true").isTrue();
 			Path bus = fixture.root.resolve("run/user/bus");
 			requireThat(KeyringReach.unreachable(reaching, Platform.detect("Linux", "amd64"),
 				Map.of(KeyringReach.BUS_ADDRESS_VARIABLE, "unix:path=" + bus)).isEmpty(), "reachesKeyring").
-				isEqualTo(linux);
+				isTrue();
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true}}""");
 			fixture.projectSettings("""
 				{"sandbox": {"network": {"allowAllUnixSockets": true}}}""");
-			requireThat(fixture.policy().allowLocalServices(), "project").isEqualTo(linux);
+			requireThat(fixture.policy().allowLocalServices(), "project").isTrue();
 			write(fixture.managed.resolve("managed-settings.json"), """
 				{"sandbox": {"allowUnsandboxedCommands": false}}""");
 			requireThat(fixture.policy().allowLocalServices(), "restrictedProject").isFalse();

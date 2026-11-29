@@ -63,6 +63,10 @@ final class ClaudePolicyComputation
 	 */
 	private final ClaudeSession session;
 	/**
+	 * The platform that the session runs on.
+	 */
+	private final Platform platform;
+	/**
 	 * The path resolver of the session.
 	 */
 	private final ClaudePaths paths;
@@ -78,10 +82,13 @@ final class ClaudePolicyComputation
 	 * @param layers      the settings, from the highest precedence to the lowest
 	 * @param commandLine the command line
 	 * @param session     the session
+	 * @param platform    the platform that the session runs on
 	 */
-	private ClaudePolicyComputation(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session)
+	private ClaudePolicyComputation(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
+		Platform platform)
 	{
 		this.layers = layers;
+		this.platform = platform;
 		this.commandLine = commandLine;
 		this.session = session;
 		this.paths = new ClaudePaths(session.projectDirectory(), session.userHome());
@@ -102,7 +109,8 @@ final class ClaudePolicyComputation
 	static Computed compute(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
 		Platform platform) throws IOException, PolicyRefusal
 	{
-		ClaudePolicyComputation computation = new ClaudePolicyComputation(List.copyOf(layers), commandLine, session);
+		ClaudePolicyComputation computation = new ClaudePolicyComputation(List.copyOf(layers), commandLine, session,
+			platform);
 		ParentPolicy policy = computation.compute();
 		if (platform.isWindows())
 			return new Computed(ParentPolicy.UNSANDBOXED, Set.of());
@@ -525,10 +533,11 @@ final class ClaudePolicyComputation
 	}
 
 	/**
-	 * Indicates whether commands may reach the operating system's local services, such as the session bus. On Linux
-	 * they may when {@code sandbox.network.allowAllUnixSockets} is true, which project settings may set only where they
-	 * may set {@code allowLocalBinding}. On macOS no setting is known to let the sandbox reach the Keychain's service,
-	 * so they never may.
+	 * Indicates whether commands may reach the operating system's local services, such as the session bus or the
+	 * Keychain. On macOS they always may, because Claude Code's Seatbelt profile lets a sandboxed command reach the
+	 * Keychain's service whatever the network settings say. On Linux they may when
+	 * {@code sandbox.network.allowAllUnixSockets} is true, which project settings may set only where they may set
+	 * {@code allowLocalBinding}.
 	 *
 	 * @param projectRestricted {@code true} if the release ignores some project settings
 	 * @return {@code true} if they may
@@ -536,7 +545,9 @@ final class ClaudePolicyComputation
 	 */
 	private boolean allowLocalServices(boolean projectRestricted) throws PolicyRefusal
 	{
-		if (!Platform.current().isLinux())
+		if (platform.isMacos())
+			return true;
+		if (!platform.isLinux())
 			return false;
 		for (SettingsLayer layer : layers)
 		{
