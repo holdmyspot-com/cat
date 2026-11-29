@@ -2056,6 +2056,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void recordsHarnessSessionOnce() throws IOException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2124,6 +2125,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void resumedRunnerTakesLaunchFixedAtStart() throws IOException
 	{
+		// Requirement: R-I12
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
@@ -2181,6 +2183,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void recordsLaunchFixedAtStart() throws IOException
 	{
+		// Requirement: R-I12
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
@@ -2244,6 +2247,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void reopensInterruptedSessionOfAnyAge() throws IOException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2288,6 +2292,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void resumesSlotOfItsSession() throws IOException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2318,6 +2323,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void refusesToReopenUnresumableSession() throws IOException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2376,6 +2382,7 @@ public final class NestedSessionManagerTest
 	@Test(dataProvider = "runnerStops", timeOut = 120_000)
 	public void stoppedRunnerRecordsNoEnd(String stop) throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

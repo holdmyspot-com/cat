@@ -97,6 +97,7 @@ public final class LaunchRouteTest
 	@Test
 	public void refusesResumeSlotOption()
 	{
+		// Requirement: R-I12
 		Optional<String> refusal = LaunchRoute.internalOptionRefusal(new String[]{"--resume-slot",
 			"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90"});
 
@@ -110,6 +111,7 @@ public final class LaunchRouteTest
 	@Test
 	public void refusesResumeOutsideHarnessSession()
 	{
+		// Requirement: R-I12
 		for (List<String> launch : List.of(LAUNCH, BOUND_LAUNCH))
 		{
 			List<String> resume = new ArrayList<>(launch);

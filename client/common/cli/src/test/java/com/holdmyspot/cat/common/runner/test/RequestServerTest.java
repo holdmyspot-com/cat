@@ -592,6 +592,7 @@ public final class RequestServerTest
 	@Test(timeOut = 60_000)
 	public void refusesResumeOfAnotherSession() throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (Fixture fixture = new Fixture())
 		{
 			String other = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";

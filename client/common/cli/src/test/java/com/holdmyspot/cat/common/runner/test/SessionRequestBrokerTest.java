@@ -74,6 +74,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -1281,6 +1282,7 @@ public final class SessionRequestBrokerTest
 	@Test(timeOut = 30_000)
 	public void interruptedLaunchResumesInItsSlot() throws IOException
 	{
+		// Requirement: R-I12
 		FileLocks fileLocks = new FileLocks();
 		try (Fixture fixture = new Fixture("--session-requests", "1", "--request-depth", "1"))
 		{
@@ -1441,6 +1443,7 @@ public final class SessionRequestBrokerTest
 	@Test(timeOut = 30_000)
 	public void resumeTakenWithItsLauncherEndContinues() throws IOException
 	{
+		// Requirement: R-I12
 		FileLocks fileLocks = new FileLocks();
 		try (Fixture fixture = new Fixture("--session-requests", "1"))
 		{
@@ -1527,6 +1530,7 @@ public final class SessionRequestBrokerTest
 	@Test(timeOut = 30_000)
 	public void unresumableSessionStaysRetained() throws IOException
 	{
+		// Requirement: R-I12
 		FileLocks fileLocks = new FileLocks();
 		try (Fixture fixture = new Fixture("--session-requests", "1"))
 		{
@@ -1597,6 +1601,7 @@ public final class SessionRequestBrokerTest
 	@Test(timeOut = 30_000)
 	public void discardsRetainedSession() throws IOException
 	{
+		// Requirement: R-I12
 		try (Fixture fixture = new Fixture("--session-requests", "0"))
 		{
 			Path slot = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession).resolve("d1");
@@ -2492,6 +2497,7 @@ public final class SessionRequestBrokerTest
 	@Test(timeOut = 30_000)
 	public void refusesResumeThatCannotContinue() throws IOException
 	{
+		// Requirement: R-I12
 		try (Fixture fixture = new Fixture())
 		{
 			Path again = Files.writeString(fixture.root.resolve("again.jsonl"),
@@ -2537,6 +2543,83 @@ public final class SessionRequestBrokerTest
 					contains(RunnerArguments.INHERITED_DENY_READ_OPTION);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a launch that resumes a harness session under another harness than the one that its retained
+	 * nested session ran is refused with status 2 and a reason that names the harness that can resume it, starts no
+	 * session, and changes nothing: the retained nested session's files stay as they were, and its slot stays retained
+	 * and free for the harness that started it.
+	 *
+	 * @throws IOException if fixture, broker or launch I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesResumeUnderAnotherHarness() throws IOException
+	{
+		// Requirement: R-I12
+		try (Fixture fixture = new Fixture("--session-requests", "0"))
+		{
+			Path again = Files.writeString(fixture.root.resolve("again.jsonl"),
+				"{\"type\":\"turn\",\"prompt\":\"again\"}\n{\"type\":\"complete\"}\n");
+			Path slot = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession).resolve("d1");
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), slot, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("s-1");
+			NestedSession retained = manager.create("claude");
+			manager.recordHarnessSession(retained, RESUMED_SESSION);
+			Files.writeString(retained.directory().resolve("home/conversation.jsonl"), "kept");
+			Map<String, String> before = treeContents(slot);
+			AtomicInteger checks = new AtomicInteger();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					throw new AssertionError("The refused request started a session");
+				}))
+			{
+				StringWriter errors = new StringWriter();
+				int status = SessionRequestForwarder.forward("codex", new String[]{RunnerArguments.RESUME_OPTION,
+					RESUMED_SESSION, "--model", "gpt-5.5", "--effort", "low", "--input", again.toString()},
+					new StringReader(""), fixture.requests, () ->
+					{
+						if (checks.incrementAndGet() > 1_000_000)
+							throw new IOException("The request was not answered");
+						broker.scan();
+						Thread.yield();
+					}, OutputStream.nullOutputStream(), new PrintWriter(errors, true));
+
+				requireThat(status, "status").withContext(errors, "errors").
+					isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+				requireThat(errors.toString(), "errors").contains("claude");
+				requireThat(treeContents(slot), "slotAfterRefusal").isEqualTo(before);
+				RetainedNestedSessionClient client = new RetainedNestedSessionClient(
+					() -> Optional.of(new NestedSessionChannel(fixture.requests)), fixture.json, broker::scan);
+				requireThat(client.discard(RESUMED_SESSION), "stillRetainedAndFree").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Returns the contents of every file below a folder and the paths of its folders.
+	 *
+	 * @param folder the folder
+	 * @return each path below the folder, relative to it with {@code /} separators, mapped to the file's contents or,
+	 *   for a folder, to an empty string
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static Map<String, String> treeContents(Path folder) throws IOException
+	{
+		Map<String, String> contents = new TreeMap<>();
+		try (Stream<Path> paths = Files.walk(folder))
+		{
+			for (Path path : (Iterable<Path>) paths::iterator)
+			{
+				String name = folder.relativize(path).toString().replace('\\', '/');
+				if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+					contents.put(name + "/", "");
+				else
+					contents.put(name, Files.readString(path));
+			}
+		}
+		return contents;
 	}
 
 	/**

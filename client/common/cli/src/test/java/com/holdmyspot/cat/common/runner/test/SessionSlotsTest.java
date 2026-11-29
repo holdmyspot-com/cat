@@ -399,6 +399,7 @@ public final class SessionSlotsTest
 	@Test(timeOut = 30_000)
 	public void skipsRetainedSlot() throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -432,6 +433,7 @@ public final class SessionSlotsTest
 	@Test(timeOut = 30_000)
 	public void emptiesSlotWithNothingToResume() throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -465,6 +467,7 @@ public final class SessionSlotsTest
 	@Test(timeOut = 30_000)
 	public void acquiresRetainedSlotOfEitherPart() throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -512,6 +515,7 @@ public final class SessionSlotsTest
 	@Test(timeOut = 30_000)
 	public void refusesRetainedSlotThatCannotResume() throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -555,6 +559,7 @@ public final class SessionSlotsTest
 	@Test(timeOut = 30_000)
 	public void discardsRetainedSession() throws IOException, InterruptedException
 	{
+		// Requirement: R-I12
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
