@@ -730,7 +730,7 @@ public final class CodexConnectionConfigurationTest
 	@Test
 	public void windowsWithoutParentSelectionSetsNone() throws IOException
 	{
-		// Requirement: R-I39, R-I42
+		// Requirement: R-I39, R-I42, R-I47
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-sandbox-"));
