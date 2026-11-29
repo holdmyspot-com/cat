@@ -1596,6 +1596,7 @@ public final class IntegrationTest
 	@Test
 	public void readsWritableRoots() throws IOException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(Files.createTempDirectory(testRoot(), "integration-")).toRealPath();
@@ -1703,6 +1704,7 @@ public final class IntegrationTest
 	@Test
 	public void readsNoWritableRootsWhenNoSandboxIsSet() throws IOException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(Files.createTempDirectory(testRoot(), "integration-")).toRealPath();

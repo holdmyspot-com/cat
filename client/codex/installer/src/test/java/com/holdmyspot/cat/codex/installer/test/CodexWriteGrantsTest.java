@@ -120,6 +120,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void reportsNothingWhenNoModeIsSet() throws IOException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -147,6 +148,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void reportsNothingForUnrestrictedMode() throws IOException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -241,6 +243,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void readsSystemManagedAndProfileFiles() throws IOException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);

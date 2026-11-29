@@ -657,6 +657,7 @@ public final class InstallCommandTest
 	@Test(dataProvider = "writableGrants")
 	public void replacementFromWritableFolderWarns(String grant) throws IOException, TrustException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-warns-")));
@@ -699,6 +700,7 @@ public final class InstallCommandTest
 	@Test(dataProvider = "unwritableFolders")
 	public void replacementFromOtherFolderDoesNotWarn(String reason) throws IOException, TrustException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-quiet-")));
@@ -744,6 +746,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementWarnsOfOtherHarnessSandbox() throws IOException, TrustException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-other-")));
@@ -824,6 +827,7 @@ public final class InstallCommandTest
 	@Test
 	public void replacementDoesNotWarnWithoutSandbox() throws IOException, TrustException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-replace-nosandbox-")));
@@ -906,6 +910,7 @@ public final class InstallCommandTest
 	@Test
 	public void firstInstallGivesNoWritableFolderWarning() throws IOException, TrustException
 	{
+		// Requirement: R-I26
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-first-quiet-")));
