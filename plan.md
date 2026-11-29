@@ -13221,7 +13221,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	program as its model, D195), `client/common/cli`, its tests, this design and plan.
 - **Change:** for a session that selects a named permissions profile, run `codex sandbox -P <profile> -C <cwd> -c
 	<replayed overrides> -p <config profile> --include-managed-config -- <write-probe command>` for the uncertain folders
-	and hand the answer to WI-185's input; a session with no profile is not tested.
+	and hand the answer to WI-185's input; a session with no profile is not tested. The request server runs it, outside
+	the session's sandbox, for the skill (user ruling, 2026-11-29); the request needs no approval prompt.
 - **Order:** (1) Verify which of `-P`, `-C`, `-p` and `--include-managed-config` the pinned Codex release 0.160.0+41
 	accepts and record it as a premise, because they were observed on 0.172.0 (a `codex sandbox ... -- true` takes about
 	0.8 s there, and `-P :workspace` ignores `-c sandbox_workspace_write.writable_roots`); where the pinned release lacks
@@ -13296,8 +13297,9 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Scope:** `client/claude/cli`, `client/common/cli`, its tests, this design and plan.
 - **Change:** for the uncertain folders of a session with a sandbox, run `claude -p` in the session's sandbox, with the
 	session's settings, project and flags, asking it to run the write-probe command through its Bash tool; read the
-	answer from the tool call's recorded result and not from the model's words; hand it to WI-185's input. On native
-	Windows nothing is tested.
+	answer from the tool call's recorded result and not from the model's words; hand it to WI-185's input. The request
+	server runs it, outside the session's sandbox, for the skill, with no approval prompt (user ruling, 2026-11-29). On
+	native Windows nothing is tested.
 - **Verification:** failing-first tests with a double for the `claude` program only: a result of created, refused, a run
 	with no Bash call and a failed start give writable, dropped, and "could not test" naming the cause. One live
 	run with the pinned release.
@@ -13327,11 +13329,12 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	each `PATH` folder as writable, not writable, "may be writable" naming the setting, or could not test naming the
 	cause, with the coverage statement and the could-not-check line. The same command gives the recommendation of `mxc`
 	on native Windows that the Codex session-start hook gave.
-- **Open (not ruled):** how the skill's command reaches outside the session's sandbox to start `codex sandbox` and
-	`claude -p`, for example through the request server (D134). Report it before building the part that depends on it.
+- **Request server (user ruling, 2026-11-29):** the skill's command asks the session's request server (D134, WI-142),
+	which runs outside the session's sandbox, to run step 2 (`codex sandbox -P ...` and `claude -p`), with no approval
+	prompt; the skill never starts either program itself.
 - **Verification:** failing-first skill scenarios and tests: each of the four reports, a session with no sandbox, an
 	unreadable setting, and no uncertain folder with no test run.
-- **Tier and dependencies:** `optimize-xhigh`. Needs WI-187 and WI-193; WI-188 to WI-192 improve what it reads.
+- **Tier and dependencies:** `optimize-xhigh`. Needs WI-187, WI-193 and WI-142 (the request server, integrated); WI-188 to WI-192 improve what it reads.
 - **Exit:** the tests pass and failed before; the scoped build passes; both harnesses' skills load. Closes R-I60.
 
 ### WI-196 — No sandbox-related check at session start (user ruling, 2026-11-29)
@@ -13531,15 +13534,15 @@ blocks only the part of a work item that it names.
 | WI-184 | WI-183. |
 | WI-185 | WI-175. |
 | WI-186 | WI-175. |
-| WI-187 | WI-185, WI-186. Verifies on the pinned Codex release 0.160.0+41 whether `-P`, `-C` and `--include-managed-config` exist. |
+| WI-187 | WI-185, WI-186, WI-142 (the request server runs the test). Verifies on the pinned Codex release 0.160.0+41 whether `-P`, `-C` and `--include-managed-config` exist. |
 | WI-188 | WI-175. |
 | WI-189 | WI-188. |
 | WI-190 | WI-175. Verified on Claude Code 2.1.318. |
 | WI-191 | WI-190. |
 | WI-192 | WI-190. |
-| WI-193 | WI-185, WI-186. |
+| WI-193 | WI-185, WI-186, WI-142 (the request server runs the test). |
 | WI-194 | WI-187. |
-| WI-195 | WI-187, WI-193. WI-188 to WI-192 improve what it reads and do not block it. |
+| WI-195 | WI-187, WI-193, WI-142 (the skill asks the request server). WI-188 to WI-192 improve what it reads and do not block it. |
 | WI-196 | WI-195. |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
