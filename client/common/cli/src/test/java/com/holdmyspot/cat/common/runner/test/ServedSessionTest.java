@@ -277,8 +277,12 @@ public final class ServedSessionTest
 					new StringReader(records), new StringWriter(), parent.requests(), bounded());
 
 				List<Path> denied = values(parent.launches().getFirst(), "--deny-read").stream().map(Path::of).toList();
-				for (Path path : denied)
-					requireThat(launcher.startsWith(path), "launcher.startsWith(" + path + ")").isFalse();
+				List<Path> evidence = values(parent.launches().getFirst(), "--read-only-evidence").stream().
+					map(Path::of).toList();
+				// The launcher is readable through the plugin that the launch names as read-only evidence, and the
+				// login lies in the folders that the launch denies
+				requireThat(evidence.stream().anyMatch(launcher::startsWith), "launcherEvidence").isTrue();
+				requireThat(evidence.stream().anyMatch(login::startsWith), "loginEvidence").isFalse();
 				requireThat(denied.stream().anyMatch(login::startsWith), "loginDenied").isTrue();
 				requireThat(onlyResponse(parent).path("status").asString(), "status").isEqualTo("completed");
 			}

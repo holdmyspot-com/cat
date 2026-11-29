@@ -140,7 +140,8 @@ public final class SessionRequestBroker implements Closeable
 	 * request's prompt may name. The denials let the session read and run the plugin's files; they let it write
 	 * nothing. When the plugin lies inside the results folder, the denials name every file and directory in the folder
 	 * that exists when this method returns, other than the plugin, its contents and the directories that lead to it; a
-	 * file or directory that is created later beside one of those directories is not denied.
+	 * file or directory that is created later beside one of those directories is not denied, which is why a Claude Code
+	 * session is not denied this way, as {@link #resultsAccess(Path, Path, String, Platform, Map)} describes.
 	 *
 	 * @param results   the results folder
 	 * @param catPlugin the directory of the CAT plugin that the requesting session's commands run, or {@code null} if
@@ -165,6 +166,12 @@ public final class SessionRequestBroker implements Closeable
 	 * Returns what a requested session of a harness may not read, and may read but not change, of the results folder that
 	 * holds its requesting nested session, so that it can read and run the CAT plugin installed in the requesting
 	 * session's home, whose launchers the request's prompt may name.
+	 * <p>
+	 * A Claude Code session is denied the results folder as one path, whatever the platform, and the plugin is its
+	 * read-only evidence, which the session's runner leaves readable and not writable: the runner denies what lies in
+	 * the folder besides the folders that lead to the plugin, as it does for any session whose evidence lies in a denied
+	 * folder, so that a file or directory that is created in the folder after the session starts, beside the plugin or
+	 * elsewhere, is denied too.
 	 * <p>
 	 * Codex's sandbox helper hides each denied file by mounting over it, and the mount fails when the requesting
 	 * session's runner replaces the file, such as the session's {@code control/session.json}, while the session starts.
@@ -191,11 +198,16 @@ public final class SessionRequestBroker implements Closeable
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		Path directory = results.toAbsolutePath().normalize();
-		if (catPlugin != null && harness.equals(Harness.CODEX.commandName()) && platform.isLinux() &&
-			NestedSessionManager.containsAny(directory, List.of(catPlugin)) &&
-			HarnessEnvironment.findExecutable("bwrap", environment.getOrDefault("PATH", "")).isPresent())
+		if (catPlugin != null && NestedSessionManager.containsAny(directory, List.of(catPlugin)))
 		{
-			return new ResultsAccess(List.of(directory), List.of(catPlugin.toAbsolutePath().normalize()));
+			boolean wholeFolder = harness.equals(Harness.CLAUDE.commandName());
+			if (harness.equals(Harness.CODEX.commandName()) && platform.isLinux() &&
+				HarnessEnvironment.findExecutable("bwrap", environment.getOrDefault("PATH", "")).isPresent())
+			{
+				wholeFolder = true;
+			}
+			if (wholeFolder)
+				return new ResultsAccess(List.of(directory), List.of(catPlugin.toAbsolutePath().normalize()));
 		}
 		return new ResultsAccess(resultsDenials(results, catPlugin), List.of());
 	}

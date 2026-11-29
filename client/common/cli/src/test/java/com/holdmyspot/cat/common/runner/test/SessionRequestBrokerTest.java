@@ -1366,10 +1366,18 @@ public final class SessionRequestBrokerTest
 					}, OutputStream.nullOutputStream(), new PrintWriter(errors, true));
 
 				requireThat(status, "status").withContext(errors, "errors").isEqualTo(0);
+				// The results folder is denied whole, with the plugin as read-only evidence, so a file that appears in it
+				// later, such as the one added above, is denied too
+				Path results = fixture.options.resultsFolder();
 				requireThat(resumedOptions.get().deniedReads(), "effectiveDeniedReads").contains(originalDenial).
-					contains(fixture.denied).contains(currentDenial).doesNotContain(catPlugin);
+					contains(fixture.denied).contains(results).doesNotContain(catPlugin);
+				requireThat(resumedOptions.get().readOnlyEvidence(), "effectiveEvidence").isEqualTo(List.of(catPlugin));
+				requireThat(resumedOptions.get().deniedReads().stream().anyMatch(currentDenial::startsWith),
+					"currentDenialCovered").isTrue();
 				requireThat(grandchildDenials.get(), "grandchildDeniedReads").contains(originalDenial).
-					contains(fixture.denied).contains(currentDenial).contains(slot);
+					contains(fixture.denied).contains(results).contains(slot);
+				requireThat(grandchildDenials.get().stream().anyMatch(currentDenial::startsWith),
+					"currentDenialCoveredForGrandchild").isTrue();
 				requireThat(fixture.json.readTree(fixture.responses.resolve(SessionRequestAccess.LIMITS_FILE).toFile()).
 					path("requests_used").intValue(), "requestsUsed").isEqualTo(1);
 				List<String> resumed = starts.get(1);
@@ -4064,7 +4072,10 @@ public final class SessionRequestBrokerTest
 			{"codex", Platform.LINUX_X64, true, true},
 			{"codex", Platform.LINUX_ARM64, true, true},
 			{"codex", Platform.LINUX_X64, false, false},
-			{"claude", Platform.LINUX_X64, true, false},
+			{"claude", Platform.LINUX_X64, true, true},
+			{"claude", Platform.LINUX_X64, false, true},
+			{"claude", Platform.MACOS_ARM64, true, true},
+			{"claude", Platform.WINDOWS_X64, false, true},
 			{"codex", Platform.MACOS_ARM64, true, false},
 			{"codex", Platform.WINDOWS_X64, true, false}
 		};
@@ -4072,9 +4083,9 @@ public final class SessionRequestBrokerTest
 
 	/**
 	 * Verifies that a requested session is denied the requesting session's results folder as one path, with the CAT
-	 * plugin as read-only evidence, only if it is a Codex session on Linux whose runner has bubblewrap on its
-	 * {@code PATH}, and is otherwise denied each file and directory of the folder except the plugin and the directories
-	 * that lead to it.
+	 * plugin as read-only evidence, if it is a Claude Code session or a Codex session on Linux whose runner has
+	 * bubblewrap on its {@code PATH}, and is otherwise denied each file and directory of the folder except the plugin
+	 * and the directories that lead to it.
 	 *
 	 * @param harness  the requested session's harness
 	 * @param platform the platform that the requested session runs on
@@ -4086,6 +4097,7 @@ public final class SessionRequestBrokerTest
 	public void resultsAccessByHarnessAndPlatform(String harness, Platform platform, boolean bwrap, boolean onePath)
 		throws IOException
 	{
+		// Requirement: R-I50
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
 		{
