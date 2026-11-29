@@ -1136,6 +1136,51 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Returns the options by which a command might name a process identifier.
+	 *
+	 * @return each option with its argument
+	 */
+	@DataProvider
+	public Object[][] processIdentifierOptions()
+	{
+		return new Object[][]{{"--pid"}, {"--process-id"}, {"--harness-pid"}};
+	}
+
+	/**
+	 * Verifies that a launch that names a process identifier as an option is refused as an unsupported option before
+	 * any request is written, because the request server finds the harness process itself and no command supplies one.
+	 *
+	 * @param option the option
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "processIdentifierOptions", expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = "Unsupported option: --(pid|process-id|harness-pid)")
+	public void refusesProcessIdentifierOption(String option) throws IOException
+	{
+		// Requirement: R-I35
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			String[] arguments = {"--project", fixture.project.toString(), "--model", "model-a", "--effort",
+				"effort-a", option, "4242"};
+			try
+			{
+				fixture.forward("harness-a", arguments, new StringReader(RECORDS), new ByteArrayOutputStream(),
+					"completed");
+			}
+			finally
+			{
+				try (Stream<Path> files = Files.list(fixture.requests))
+				{
+					requireThat(files.count(), "requests").isEqualTo(0);
+				}
+			}
+		}
+	}
+
+	/**
 	 * Returns launches that lack a model, an effort or both, each with the start of the refusal.
 	 *
 	 * @return the profile options of each launch and the refusal's expected start

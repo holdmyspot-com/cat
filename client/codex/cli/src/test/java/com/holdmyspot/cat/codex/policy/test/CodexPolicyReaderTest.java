@@ -601,6 +601,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void readsWindowsLaunchArguments() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I35
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -614,6 +615,33 @@ public final class CodexPolicyReaderTest
 				"sandbox_workspace_write.network_access=true", "summarize this");
 			requireThat(launched, "launched").isEqualTo(direct);
 			requireThat(launched.hosts(), "hosts").isEqualTo(HostAccess.ALL);
+		}
+	}
+
+	/**
+	 * Verifies that a session whose Codex process has no arguments that the system can report, as on Windows for a
+	 * process that it cannot open or read, is refused with the reason that CAT cannot read the process's command line,
+	 * as before.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesCodexWithoutArguments() throws IOException
+	{
+		// Requirement: R-I35
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.write("home/.codex/config.toml", LEGACY_WITH_NETWORK);
+			try
+			{
+				session.readWithoutArguments();
+				throw new AssertionError("The policy of a session without readable arguments was read");
+			}
+			catch (PolicyRefusal e)
+			{
+				requireThat(e.reason(), "reason").contains("cannot read the command line");
+			}
 		}
 	}
 

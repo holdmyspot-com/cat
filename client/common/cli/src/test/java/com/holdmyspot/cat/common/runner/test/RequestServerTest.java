@@ -48,6 +48,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.test.ExitedProcess;
 import java.io.ByteArrayOutputStream;
@@ -1459,6 +1460,77 @@ public final class RequestServerTest
 				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
 				requireThat(response.path("reason").asString(), "reason").contains("policy_bound");
 			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a request that names a process identifier, such as the harness process's, in
+	 * a field of its own, and starts no session for it, because the server finds the harness process only among its
+	 * own ancestors and no request supplies one.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesProcessIdentifierInRequest() throws IOException, InterruptedException
+	{
+		// Requirement: R-I35
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.child = _ ->
+			{
+				throw new AssertionError("The server started a session for a refused request");
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest().put("harness_pid", 4242));
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("harness_pid");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server takes the harness process only from the processes that run it: a process that is not
+	 * among them is refused whatever identifier a caller gives, and an ancestor of which the operating system reports
+	 * no start is refused as well, while an ancestor with a start gives the identity that pairs it.
+	 *
+	 * @throws PolicyRefusal if the identity of the ancestor cannot be found
+	 */
+	@Test
+	public void findsHarnessProcessOnlyAmongAncestors() throws PolicyRefusal
+	{
+		// Requirement: R-I35
+		List<ProcessDescription> ancestors = List.of(
+			new ProcessDescription(4300, Optional.of("1731067201"), Optional.of("/bin/bash"), Optional.empty(),
+				Optional.of(List.of())),
+			new ProcessDescription(4210, Optional.empty(), Optional.of("/opt/harness/bin/harness"),
+				Optional.empty(), Optional.of(List.of())),
+			new ProcessDescription(4200, Optional.of("1731067200"), Optional.of("/opt/harness/bin/harness"),
+				Optional.empty(), Optional.of(List.of())));
+
+		requireThat(RequestServer.harnessIdentity(4200, ancestors), "identity").
+			isEqualTo(new ProcessIdentity(4200, "1731067200"));
+		for (long processId : new long[]{4999, 1})
+		{
+			try
+			{
+				RequestServer.harnessIdentity(processId, ancestors);
+				throw new AssertionError("The identity of a process outside the ancestors was returned: " + processId);
+			}
+			catch (PolicyRefusal e)
+			{
+				requireThat(e.reason(), "reason").contains(Long.toString(processId));
+			}
+		}
+		try
+		{
+			RequestServer.harnessIdentity(4210, ancestors);
+			throw new AssertionError("The identity of an ancestor without a start was returned");
+		}
+		catch (PolicyRefusal e)
+		{
+			requireThat(e.reason(), "reason").contains("4210");
 		}
 	}
 

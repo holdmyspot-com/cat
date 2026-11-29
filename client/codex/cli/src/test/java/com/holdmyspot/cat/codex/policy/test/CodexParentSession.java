@@ -234,6 +234,26 @@ public final class CodexParentSession
 	}
 
 	/**
+	 * Reads the policy of the session's main thread when the system reports no arguments for the Codex process, as it
+	 * does for a process that it cannot open or read.
+	 *
+	 * @return the policy
+	 * @throws IOException   if a file cannot be read
+	 * @throws PolicyRefusal if the reader refuses
+	 */
+	public ParentPolicy readWithoutArguments() throws IOException, PolicyRefusal
+	{
+		List<ProcessDescription> ancestors = List.of(
+			new ProcessDescription(101, Optional.empty(), Optional.of("C:\\Windows\\System32\\cmd.exe"),
+				Optional.empty(), Optional.of(List.of("/c", "hook"))),
+			new ProcessDescription(102, Optional.empty(), Optional.of("C:\\Codex\\codex.exe"), Optional.empty(),
+				Optional.empty()));
+		Map<String, String> environment = Map.of("HOME", home.toString(), "TMPDIR", root.resolve("tmp").toString());
+		return reader().read(new CodexSession(ancestors, environment, home, project, transcript, SESSION_ID),
+			Optional.empty());
+	}
+
+	/**
 	 * Reads the policy of one of the session's threads when Codex runs with some arguments.
 	 *
 	 * @param threadId  the thread that asks, or empty for the main thread

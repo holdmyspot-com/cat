@@ -45,7 +45,7 @@ public final class HarnessProcessesTest
 	@Test
 	public void reportsLongLinuxCommandLine() throws IOException
 	{
-		// Requirement: R-I11
+		// Requirement: R-I11, R-I35
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path processFolder = cleanup.add(Files.createTempDirectory("cat-proc-"));
@@ -74,7 +74,7 @@ public final class HarnessProcessesTest
 	@Test
 	public void noArgumentsWithoutLinuxCommandLine() throws IOException
 	{
-		// Requirement: R-I11
+		// Requirement: R-I11, R-I35
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path processFolder = cleanup.add(Files.createTempDirectory("cat-proc-"));
@@ -98,6 +98,7 @@ public final class HarnessProcessesTest
 	@Test
 	public void reportsLinuxStartFromBootAndTicks() throws IOException
 	{
+		// Requirement: R-I35
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			ProcessFolder folder = new ProcessFolder(cleanup.add(Files.createTempDirectory("cat-proc-")), 1_794_069_622);
@@ -120,6 +121,7 @@ public final class HarnessProcessesTest
 	@Test
 	public void noStartWithoutLinuxStat() throws IOException
 	{
+		// Requirement: R-I35
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			ProcessFolder folder = new ProcessFolder(cleanup.add(Files.createTempDirectory("cat-proc-")), 1_794_069_622);

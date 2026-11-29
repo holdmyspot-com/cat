@@ -63,6 +63,7 @@ public final class CodexServedSessionTest
 	@Test
 	public void identifiesSessionAndHarnessProcess() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I35
 		try (Fixture fixture = new Fixture())
 		{
 			fixture.rollout("", "");
@@ -95,6 +96,7 @@ public final class CodexServedSessionTest
 	@Test
 	public void identifiesSessionOnWindows() throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I35
 		try (Fixture fixture = new Fixture())
 		{
 			fixture.rollout("", "");
@@ -138,6 +140,7 @@ public final class CodexServedSessionTest
 	@Test
 	public void refusesSessionWithoutCodexProcess() throws IOException
 	{
+		// Requirement: R-I35
 		try (Fixture fixture = new Fixture())
 		{
 			fixture.rollout("", "");
