@@ -23,6 +23,11 @@ import java.util.TreeSet;
  * of every other character, a name that stops before the readable name ends, and a name that continues past the
  * readable name. A pattern that names a folder also denies what is inside it. Claude Code matches names
  * case-insensitively, so a name is denied unless it differs from a readable name only by case.
+ * <p>
+ * Claude Code reads an escaped backslash in a pattern as a wildcard that matches every name that begins as the pattern
+ * does, which would deny the readable paths, so no pattern holds one. A name whose character after a readable name's
+ * stem is a backslash is denied by a range of the backslash and its three neighbors in the alphabet, and is left
+ * uncovered only when one of those neighbors is the next character of a readable name.
  */
 public final class ReadDenialGlobs
 {
@@ -157,6 +162,17 @@ public final class ReadDenialGlobs
 			ranges.append((char) first);
 			if (last > first)
 				ranges.append('-').append((char) last);
+		}
+		// Claude Code reads an escaped backslash as a wildcard for every name that begins as the pattern does, so a
+		// backslash is named only by the range that holds it and the three characters that are its neighbors
+		if (single.contains((int) '\\'))
+		{
+			single.remove(Integer.valueOf('\\'));
+			if (single.containsAll(List.of((int) '[', (int) ']', (int) '^')))
+			{
+				single.removeAll(List.of((int) '[', (int) ']', (int) '^'));
+				patterns.add(stem + "[[-^]*");
+			}
 		}
 		for (int character : single)
 		{

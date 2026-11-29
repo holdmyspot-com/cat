@@ -94,12 +94,42 @@ public final class ReadDenialGlobsTest
 			boolean readableName = false;
 			for (String name : usable)
 				readableName |= name.equalsIgnoreCase(candidate);
+			// A backslash is denied by a range that also holds a bracket and a caret, which a readable name may need
+			if (candidate.endsWith("\\") && usable.stream().anyMatch(name -> name.matches(".*[\\[\\]^].*")))
+				continue;
 			Path path = folder.resolve(candidate);
 			boolean denied = covers(patterns, path);
 			requireThat(denied, "denied").withContext(candidate, "path").isEqualTo(!readableName);
 			Path below = path.resolve("child").resolve("file.txt");
 			requireThat(covers(patterns, below), "denied").
 				withContext(below, "path").isEqualTo(!readableName);
+		}
+	}
+
+	/**
+	 * Verifies that no pattern holds an escaped backslash, which Claude Code reads as a wildcard that matches every
+	 * name that begins as the pattern does, so that it would deny a readable path below a name that holds a letter next
+	 * to the backslash's neighbors in the alphabet, such as a {@code z}, and that a name that continues with a
+	 * backslash, a bracket or a caret is still denied.
+	 */
+	@Test
+	public void writesNoEscapedBackslash()
+	{
+		// Requirement: R-I50
+		Path folder = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize().resolve("denied");
+		Path readable = folder.resolve("mx224bfz-vapgg79vh/project");
+
+		List<String> patterns = ReadDenialGlobs.around(folder, List.of(readable));
+
+		for (String pattern : patterns)
+			requireThat(pattern, "pattern").doesNotContain("\\\\");
+		requireThat(covers(patterns, readable.resolve("ok.txt")), "denied").isFalse();
+		requireThat(covers(patterns, folder.resolve("mx224bfz-vapgg79vh/later")), "denied").isTrue();
+		for (String name : List.of("mx224bf\\x", "mx224bf[x", "mx224bf]x", "mx224bf^x", "mx224bfax", "mx224bf_x"))
+		{
+			Path path = folder.resolve(name);
+			if (usable(name))
+				requireThat(covers(patterns, path), "denied").withContext(path, "path").isTrue();
 		}
 	}
 

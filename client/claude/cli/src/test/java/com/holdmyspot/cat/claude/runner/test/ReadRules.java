@@ -121,7 +121,7 @@ final class ReadRules
 				case '[' ->
 				{
 					int end = pattern.indexOf(']', index);
-					expression.append('[').append(units(pattern.substring(index + 1, end))).append(']');
+					expression.append('[').append(units(pattern.substring(index + 1, end)).replace("[", "\\[")).append(']');
 					index = end;
 				}
 				default -> expression.append(Pattern.quote(canonical(String.valueOf(character))));
