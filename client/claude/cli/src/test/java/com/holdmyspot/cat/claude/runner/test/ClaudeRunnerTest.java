@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.installer.Integration;
 import com.holdmyspot.cat.claude.layout.ClaudeInstallation;
@@ -2451,6 +2452,55 @@ public final class ClaudeRunnerTest
 			{
 				// The artifact does not exist, so the launch stops after the check that this test shows is skipped
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose parent has a sandbox is checked for a sandbox that can start, unlike the launch of
+	 * a parent without one, and is refused before it creates a nested session or starts Claude Code where it cannot
+	 * have one: on native Windows, where Claude Code has no sandbox, with the reason that names the parent's sandbox,
+	 * WSL2 and Codex, however its settings are written; elsewhere, for the cause in its settings. The launch's platform
+	 * is the host's, so the Windows reason is checked on a Windows host.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test
+	public void refusesChildWhereNoSandboxExists() throws IOException
+	{
+		// Requirement: R-I43
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-sandboxed-parent-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project/.claude"));
+			Files.writeString(project.resolve("settings.json"), """
+				{"env": {"TMPDIR": "/%s"}}
+				""".formatted("t".repeat(100)));
+			Path results = root.resolve("results");
+			Path started = root.resolve("claude-started");
+			Path executable = marker(root, started);
+			Path home = SourceHomes.create(root, "source");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false);
+			requireThat(bound.sandboxed(), "sandboxed").isTrue();
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
+					List.of(), manager, executable.toString(), Map.of("PATH", ""), "sonnet", "low", null, false, List.of(),
+					List.of(), "", false, 0, bound, _ ->
+					{
+					}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, SourceHomes.keyHelper(home)));
+
+			if (Platform.current().isWindows())
+			{
+				requireThat(refusal.getMessage(), "message").contains("Claude Code has no sandbox on native Windows").
+					contains("parent").contains("Codex").contains("WSL2");
+			}
+			else
+				requireThat(refusal.getMessage(), "message").contains("env.TMPDIR").contains("101 bytes");
+			requireThat(Files.exists(started), "claudeStarted").isFalse();
+			requireThat(Files.exists(results), "results").isFalse();
 		}
 	}
 

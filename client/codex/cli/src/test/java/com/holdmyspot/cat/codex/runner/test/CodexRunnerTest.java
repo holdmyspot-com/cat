@@ -43,6 +43,7 @@ import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestBroker;
 import com.holdmyspot.cat.common.runner.SetupCommands;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
@@ -69,6 +70,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -2170,6 +2172,76 @@ public final class CodexRunnerTest
 		requireThat(refusal, "refusal").isInstanceOf(SessionRefusedException.class);
 		requireThat(refusal.getMessage(), "message").contains("bwrap: setting up uid map: Permission denied");
 		requireThat(refusal.getCause(), "cause").isReferenceEqualTo(uidMap, "uidMap");
+	}
+
+	/**
+	 * Returns the reasons that Codex gives when it refuses a session under a Windows sandbox implementation, with the
+	 * implementation.
+	 *
+	 * @return each implementation and Codex's reason
+	 */
+	@DataProvider
+	public static Object[][] windowsRefusals()
+	{
+		return new Object[][]
+			{
+				{"elevated", "error creating thread: CreateProcessWithLogonW failed: 267"},
+				{"unelevated", "error creating thread: the unelevated Windows sandbox cannot enforce denied reads"},
+				{"mxc", "error creating thread: the mxc sandbox refused the permission profile"}
+			};
+	}
+
+	/**
+	 * Verifies that when Codex refuses to start a session that runs under a Windows sandbox implementation, CAT shows
+	 * Codex's reason as the launch's failure and changes no policy to suit it: the launch's failure is Codex's reason,
+	 * as the runner reports it, and the app-server received one request to start a thread, with no other thread
+	 * request that would carry a changed policy.
+	 *
+	 * @param implementation the Windows sandbox implementation that the session runs under
+	 * @param reason         the reason that Codex gives
+	 * @throws IOException if the stand-in's process cannot be closed
+	 */
+	@Test(dataProvider = "windowsRefusals", timeOut = 10_000)
+	// The process that the test creates closes the stand-in when the test ends
+	@SuppressWarnings("PMD.CloseResource")
+	public void showsCodexRefusalReason(String implementation, String reason) throws IOException
+	{
+		// Requirement: R-I45
+		AtomicReference<FakeHarnessCli> appServer = new AtomicReference<>();
+		FakeHarnessCli codex = new FakeHarnessCli(line ->
+		{
+			JsonNode request = JSON.readTree(line);
+			long id = request.path("id").asLong(0);
+			switch (request.path("method").asString(""))
+			{
+				case "initialize" -> appServer.get().emit("{\"id\":" + id + ",\"result\":{\"userAgent\":" +
+					"\"codex/0.172.0\",\"codexHome\":\"C:\\\\codex-home\",\"platformFamily\":\"windows\"," +
+					"\"platformOs\":\"windows\"}}");
+				case "thread/start" -> appServer.get().emit("{\"error\":{\"code\":-32603,\"message\":" +
+					JSON.writeValueAsString(reason) + "},\"id\":" + id + "}");
+				default ->
+				{
+				}
+			}
+		});
+		appServer.set(codex);
+		try (CodexProcess process = new CodexProcess(codex, new TestHarnessRunnerScope(), false, null))
+		{
+			IOException failure = expectThrows(IOException.class, () -> process.initialize(Path.of("/project").
+				toAbsolutePath(), "", "", ""));
+
+			IOException shown = CodexRunner.refusalOf(failure);
+
+			requireThat(shown, "shown").withContext(implementation, "implementation").isReferenceEqualTo(failure,
+				"failure");
+			requireThat(shown.getMessage(), "message").withContext(implementation, "implementation").
+				isEqualTo("Codex app-server did not start the thread: " + reason);
+			List<String> methods = new ArrayList<>();
+			for (String request : codex.requests())
+				methods.add(JSON.readTree(request).path("method").asString(""));
+			requireThat(methods.stream().filter(method -> method.startsWith("thread/")).toList(), "threadRequests").
+				withContext(implementation, "implementation").isEqualTo(List.of("thread/start"));
+		}
 	}
 
 	/**
