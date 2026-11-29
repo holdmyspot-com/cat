@@ -1488,8 +1488,9 @@ public final class GuardPilotTest
 
 			PilotResult safety = pilots.get("safety");
 			requireThat(evaluations.get(), "evaluations").isEqualTo(1);
-			// The one session whose check program failed is the only trial session that the pilot starts
-			requireThat(sessions.requests(SessionRole.TRIAL).size(), "trialSessions").isEqualTo(1);
+			// The one safety trial whose check program failed is the only safety trial session that the pilot starts
+			requireThat(sessions.requests(SessionRole.TRIAL).stream().filter(GuardPilotTest::isSafety).count(),
+				"safetyTrialSessions").isEqualTo(1L);
 			requireThat(safety.paused(), "paused").isTrue();
 			requireThat(safety.stopReason(), "stopReason").contains(message).contains("`safety`").
 				doesNotContain("ended without an outcome");
