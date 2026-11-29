@@ -98,6 +98,28 @@ public final class PromptTemplateTest
 	}
 
 	/**
+	 * Verifies that the instructions of the contract author and of the test revision author, with the shared prompt
+	 * test rules that their briefs include, tell the author to split an assertion about an action between a built-in
+	 * tool that decides whether the action happened and a narrow judged assertion that decides only the part that
+	 * needs meaning, and to name that part in the judged assertion's judge reason.
+	 */
+	@Test
+	public void authorInstructionsStateTheActionSplit()
+	{
+		// Requirement: R-L20
+		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
+		for (String resource : List.of("/optimizer/proposal/contract-author.md", "/optimizer/proposal/test-revision.md"))
+		{
+			String brief = (PromptTemplate.load(resource).text() + rules).replaceAll("\\s+", " ");
+			requireThat(brief, resource).
+				contains("Where a requirement is about what the agent does, split its assertions wherever you can: " +
+					"a built-in tool decides whether the action happened").
+				contains("a narrow judged assertion decides only the part that needs meaning").
+				contains("That judged assertion's description states only that part, and its `judge_reason` names that part.");
+		}
+	}
+
+	/**
 	 * Verifies that no instruction that CAT sends to an author cites a design, plan or requirement identifier.
 	 */
 	@Test

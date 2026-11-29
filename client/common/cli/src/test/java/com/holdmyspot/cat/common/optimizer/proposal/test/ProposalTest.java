@@ -1728,6 +1728,7 @@ public final class ProposalTest
 	@Test
 	public void revisionBriefRepeatsReviewWarnings() throws InvalidProposalException
 	{
+		// Requirement: R-L20
 		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES, SALT);
 		TestReport formatting = new TestReport(List.of(new ExampleJudgment("uses_requested_tone", "pass_hidden_example",
 			Verdict.PASS, "The held-out reply says 'hidden reply marker'.")), List.of(new Finding("uses_requested_tone",

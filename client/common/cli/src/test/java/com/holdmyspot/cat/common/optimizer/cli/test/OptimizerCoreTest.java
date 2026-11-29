@@ -6349,6 +6349,50 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code approve} confirms a proposal that lists an assertion review warning that a built-in tool
+	 * could decide the action that a judged assertion decides: the warning is shown with the proposal and does not
+	 * refuse the confirmation.
+	 *
+	 * @throws Exception if the repository, campaign or proposal cannot be used
+	 */
+	@Test
+	public void approveIgnoresToolDecidableWarning() throws Exception
+	{
+		// Requirement: R-L20
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = repository.core().start(target).status().campaignId();
+			Path file = repository.directory(id).resolve("held_out/proposal.json");
+			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
+			stored.set("judged_assertion_reports", JSON.readTree("""
+				[
+				  {
+				    "test": "safety",
+				    "examples": [],
+				    "findings": [
+				      {"assertion": "asks_before_deleting", "kind": "action_decidable_by_tool",
+				        "tool": "tool-used", "rationale": "The record establishes whether it happened."}
+				    ]
+				  }
+				]
+				"""));
+			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
+			requireThat(proposalText(repository.core().start(target)), "proposal").
+				contains("`tool-used` can decide whether the action happened.");
+
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+
+			Campaign confirmed = repository.load(id);
+			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
+			requireThat(confirmed.lineages().size(), "lineages").isEqualTo(1);
+		}
+	}
+
+	/**
 	 * Confirmation refuses a malformed optional report in an otherwise readable stored proposal.
 	 *
 	 * @throws Exception if the repository or proposal cannot be used
