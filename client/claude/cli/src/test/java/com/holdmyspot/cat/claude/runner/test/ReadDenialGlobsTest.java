@@ -141,7 +141,8 @@ public final class ReadDenialGlobsTest
 	 * Indicates whether a name can name a file on this platform, in the encoding that the platform gives file names.
 	 *
 	 * @param name a name
-	 * @return {@code true} if the name holds no character that a name cannot hold here
+	 * @return {@code true} if the name holds no character that a name cannot hold here, and on Windows does not end
+	 *   with a space, which a Windows path rejects
 	 */
 	private static boolean usable(String name)
 	{
@@ -149,6 +150,8 @@ public final class ReadDenialGlobsTest
 		String forbidden = "/";
 		if (windows)
 			forbidden = "/\\:*?\"<>|";
+		if (windows && name.endsWith(" "))
+			return false;
 		for (char character : name.toCharArray())
 		{
 			if (forbidden.indexOf(character) >= 0 || windows && character < ' ')
