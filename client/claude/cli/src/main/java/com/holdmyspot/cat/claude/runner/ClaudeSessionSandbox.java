@@ -165,8 +165,7 @@ public final class ClaudeSessionSandbox
 		if (platform.isWindows())
 		{
 			return Optional.of(START_PREFIX + "its parent runs in a sandbox, and " + NO_WINDOWS_SANDBOX + ", so the " +
-				"session's commands would reach further than its parent's. Start the session from Claude Code or Codex " +
-				"inside WSL2, or start a Codex session instead. " + WSL_INSTALL);
+				"session's commands would reach further than its parent's. Start a Codex session instead.");
 		}
 		int limit = MACOS_FOLDER_LIMIT;
 		if (platform.isLinux())

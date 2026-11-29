@@ -406,14 +406,14 @@ public final class ClaudeSessionSandboxTest
 	/**
 	 * Verifies that on native Windows, where Claude Code has no sandbox, a session whose parent has one is refused
 	 * whatever else holds, because a session without one would reach further than its parent, and that the reason
-	 * says so and names where Claude Code has a sandbox.
+	 * says so, names the harness that has a sandbox there and does not send the user to WSL2.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
 	public void refusesSandboxedChildOnNativeWindows() throws IOException
 	{
-		// Requirement: R-I42, R-I43
+		// Requirement: R-I42, R-I43, R-I44
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Programs programs = new Programs(cleanup);
@@ -421,7 +421,7 @@ public final class ClaudeSessionSandboxTest
 			{
 				requireThat(programs.refusal(platform).orElseThrow(), platform.name()).
 					contains("Claude Code has no sandbox on native Windows").contains("parent").contains("Codex").
-					contains("WSL2");
+					doesNotContain("WSL");
 			}
 		}
 	}
