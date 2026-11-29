@@ -114,6 +114,7 @@ make_native()
 	done
 }
 
+# Requirement: R-I20
 @test "the newest successful push run of the release commit is the one that Release uses" {
 	{
 		build_run 100 push completed success "${FULL_COMMIT}" "${REPOSITORY}"
@@ -125,6 +126,7 @@ make_native()
 	[ "${output}" = "300" ]
 }
 
+# Requirement: R-I20
 @test "a passing run on a pull request is never used, even for the release commit" {
 	build_run 100 pull_request completed success "${FULL_COMMIT}" "${REPOSITORY}" | runs_to "${RUNS}"
 	run select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
@@ -133,6 +135,7 @@ make_native()
 	[[ "${output}" == *"run 100 (pull_request, completed, success)"* ]]
 }
 
+# Requirement: R-I20
 @test "a failed run and a running run are listed as the reason there is no Build to use" {
 	{
 		build_run 100 push completed failure "${FULL_COMMIT}" "${REPOSITORY}"
@@ -145,6 +148,7 @@ make_native()
 	[[ "${output}" == *"run Release again"* ]]
 }
 
+# Requirement: R-I20
 @test "a passing run of another commit or of another repository is not used" {
 	{
 		build_run 100 push completed success "fedcba9876543210fedcba9876543210fedcba98" "${REPOSITORY}"
@@ -156,6 +160,7 @@ make_native()
 	[[ "${output}" != *"run 100"* ]]
 }
 
+# Requirement: R-I20
 @test "a commit that no Build ran for is refused with the next step" {
 	runs_to "${RUNS}" < /dev/null
 	run select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
@@ -165,12 +170,14 @@ make_native()
 	[[ "${output}" == *"does not rebuild"* ]]
 }
 
+# Requirement: R-I20
 @test "a run with exactly the five platform artifacts is accepted" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64
 	run check_build_artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 0 ]
 }
 
+# Requirement: R-I20
 @test "test reports of a failed attempt are not counted among the platform artifacts" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 \
 		test-reports-windows-x64
@@ -178,6 +185,7 @@ make_native()
 	[ "${status}" -eq 0 ]
 }
 
+# Requirement: R-I20
 @test "an expired platform artifact is refused with advice to re-run the Build" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64:expired cat-macos-arm64 cat-windows-x64
 	run check_build_artifacts 7 "${ARTIFACTS}"
@@ -186,6 +194,7 @@ make_native()
 	[[ "${output}" == *"Re-run Build run 7"* ]]
 }
 
+# Requirement: R-I20
 @test "a platform whose Build job uploaded nothing is refused by name" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-arm64 cat-windows-x64
 	run check_build_artifacts 7 "${ARTIFACTS}"
@@ -194,6 +203,7 @@ make_native()
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY"* ]]
 }
 
+# Requirement: R-I20
 @test "an artifact of a platform that CAT does not release is refused" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 cat-freebsd-x64
 	run check_build_artifacts 7 "${ARTIFACTS}"
@@ -201,12 +211,14 @@ make_native()
 	[[ "${output}" == *"cat-freebsd-x64"* ]]
 }
 
+# Requirement: R-I20
 @test "the archives of a complete Build are accepted" {
 	make_native
 	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 0 ]
 }
 
+# Requirement: R-I20
 @test "an archive stamped with another commit is refused naming its platform and harness" {
 	make_native
 	make_archive "${NATIVE}/cat-macos-arm64" codex macos-arm64 "1.0+bfedcba987654" "${KEY}"
@@ -218,6 +230,7 @@ make_native()
 	[[ "${output}" == *"1.0+b${COMMIT}"* ]]
 }
 
+# Requirement: R-I20
 @test "archives built for another version than the tag's are refused" {
 	make_native
 	run verify_packages "${NATIVE}" "v1.1" "${COMMIT}" "${KEY}"
@@ -226,12 +239,14 @@ make_native()
 	[[ "${output}" == *"v1.1"* ]]
 }
 
+# Requirement: R-I20
 @test "a tag that is not a version is refused before any archive is read" {
 	run verify_packages "${NATIVE}" "release-1" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"release-1"* ]]
 }
 
+# Requirement: R-I20
 @test "an archive that changed after its checksum was written is refused" {
 	make_native
 	make_archive "${NATIVE}/cat-linux-arm64" claude linux-arm64 "1.0+b${COMMIT}" "${KEY}"
@@ -242,6 +257,7 @@ make_native()
 	[[ "${output}" == *"SHA256SUMS.txt"* ]]
 }
 
+# Requirement: R-I20
 @test "an archive whose default policy trusts no key is refused" {
 	make_native
 	make_archive "${NATIVE}/cat-windows-x64" claude windows-x64 "1.0+b${COMMIT}" ""
@@ -252,6 +268,7 @@ make_native()
 	[[ "${output}" == *"release public key"* ]]
 }
 
+# Requirement: R-I20
 @test "archives that hold another release key than the secret's are refused" {
 	make_native
 	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="
@@ -259,6 +276,7 @@ make_native()
 	[[ "${output}" == *"release public key"* ]]
 }
 
+# Requirement: R-I20
 @test "a platform that the Build did not upload is refused" {
 	make_native
 	rm -rf -- "${NATIVE}/cat-macos-x64"
@@ -267,6 +285,7 @@ make_native()
 	[[ "${output}" == *"cat-macos-x64"* ]]
 }
 
+# Requirement: R-I20
 @test "an artifact with a file besides its four is refused" {
 	make_native
 	printf 'extra' > "${NATIVE}/cat-linux-x64/notes.txt"
@@ -276,6 +295,7 @@ make_native()
 	[[ "${output}" == *"notes.txt"* ]]
 }
 
+# Requirement: R-I20
 @test "a fragment that names another commit is refused" {
 	make_native
 	refresh_platform linux-arm64 "fedcba987654"
@@ -285,6 +305,7 @@ make_native()
 	[[ "${output}" == *"fedcba987654"* ]]
 }
 
+# Requirement: R-I20
 @test "a fragment whose digest differs from its archive is refused" {
 	make_native
 	jq '.assets[0].sha256 = ("0" * 64)' "${NATIVE}/cat-linux-x64/cat-release-assets-linux-x64.json" \
@@ -295,6 +316,38 @@ make_native()
 	[[ "${output}" == *"cat-release-assets-linux-x64.json"* ]]
 }
 
+# Requirement: R-I20
+@test "an artifact that lacks one of its four files is refused" {
+	make_native
+	rm -- "${NATIVE}/cat-macos-arm64/cat-codex-macos-arm64-v1.0.tar.gz"
+	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"cat-macos-arm64"* ]]
+	[[ "${output}" == *"but it holds:"* ]]
+	# The archive's name appears once, in the list of the files that the artifact must hold, and not in the list of
+	# the files that it holds
+	[ "$(grep -c 'cat-codex-macos-arm64-v1.0.tar.gz' <<< "${output}")" -eq 1 ]
+}
+
+# Requirement: R-I20
+@test "an archive whose default policy lists the release key and another key is refused" {
+	make_native
+	local staging="${BATS_TEST_TMPDIR}/extra-key"
+	local top="cat-claude-linux-x64-${TAG}"
+	mkdir -p "${staging}"
+	tar -xzf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}"
+	jq --arg key "${KEY}" '{format: 1, keys: [{id: "cat-release", ed25519_x509_base64: $key},
+		{id: "other", ed25519_x509_base64: "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="}]}' \
+		> "${staging}/${top}/bin/conf/installer/default-policy.json"
+	tar -czf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}" "${top}"
+	refresh_platform linux-x64 "${COMMIT}"
+	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"${top}.tar.gz"* ]]
+	[[ "${output}" == *"release public key"* ]]
+}
+
+# Requirement: R-I20
 @test "the public key derived from a signing key is one line of base64 that decodes to an Ed25519 key" {
 	local private_key="${BATS_TEST_TMPDIR}/private.pem"
 	openssl genpkey -algorithm ed25519 -out "${private_key}"
@@ -305,12 +358,14 @@ make_native()
 	[ "$(printf '%s' "${output}" | base64 -d | wc -c | tr -d ' ')" -eq 44 ]
 }
 
+# Requirement: R-I20
 @test "an empty signing key is refused" {
 	CAT_RELEASE_SIGNING_KEY="" run derive_public_key
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY is empty or unavailable"* ]]
 }
 
+# Requirement: R-I20
 @test "text that is not a private key is refused" {
 	CAT_RELEASE_SIGNING_KEY="not a key" run derive_public_key
 	[ "${status}" -eq 1 ]
