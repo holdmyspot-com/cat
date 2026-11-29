@@ -13499,7 +13499,7 @@ to session `01a16de4-2163-75d0-9e45-481a1850fb3e`.
 | 6. Slow-case record and the T3 replay cases in the final build | not run | The native T3 recordings and replays and the native T6 passed in both harnesses on 2026-11-23 (`temp/t3-role-capture-mxpI3v/`); the final clean build must include them, and its slow-case record must be refreshed. |
 | 7. `design.md` §11 and §12 reflect WI-0 results | blocked | P12 has installed Haiku evidence only; Opus, Sonnet and Fable need native trial evidence. P13 lacks Claude's observed effort. Every other premise row of §4 is not re-audited here. |
 | 7. Decisions changed during implementation are in `design.md` §13 | stale, with one audit | This audit read D177 to D197 against the implementation on `d05e202d6`: every decision has its row; the cross-references that were missing are added in this commit's `design.md` changes. D1 to D176 are not re-audited here, and D198 and D199 are being added. |
-| 7. §2 shows every work item done | blocked | Rows still open or naming live checks include WI-15, WI-70's rule step, WI-71, WI-96, WI-111, WI-120, WI-142, WI-145, WI-147, WI-148, WI-149, WI-159, WI-160, WI-163, WI-168 (its live checks), WI-174, and the live checks that WI-176 and WI-179 to WI-183 name. Gate 7 counts WI-54 as closed and WI-70's rule step and WI-71 as exceptions (user ruling, 2026-10-19); WI-148 runs after every §9 gate, so the gate cannot pass as worded until the user rules on it. |
+| 7. §2 shows every work item done | blocked | Rows still open or naming live checks include WI-15, WI-70's rule step, WI-71, WI-96, WI-111, WI-120, WI-142, WI-145, WI-147, WI-148, WI-149, WI-159, WI-160, WI-163, WI-168 (its live checks), WI-174, and the live checks that WI-176 and WI-179 to WI-183 name. Gate 7 counts WI-54 as closed and WI-70's rule step, WI-71 and WI-148 as exceptions (user rulings, 2026-10-19 and 2026-11-29); WI-148 is scheduled only after every §9 gate, so Gate 7 counts it as an exception too (user ruling, 2026-11-29). |
 | 8. Standalone codebase | not run | Runs only after gates 1 to 7 pass. |
 | Goal: failure-reporting runs reported for both harnesses | not run | They follow WI-15; the cases and fixtures are in the handoffs above, and any rule change waits for the user's approval. |
 
@@ -14109,8 +14109,11 @@ receipts, including the still-pending usage measurement. No inventory count pass
 	only Maven let six hook-launcher failures through (user ruling, 2026-11-29). The Windows Bats files and the macOS
 	runs stay with the hosted Build.
 2. **Traceability:**
-	- Every requirement ID in §3 appears in at least one `// Requirement:` tag in a test that ran and passed in the tier
-		its proof names. An agent checks this by extracting the IDs from this file and the tags from the sources and
+	- Every requirement ID in §3 appears in at least one `// Requirement:` tag in a Java test, a `# Requirement: R-Ixx` line
+		in a Bats test, or a probe record that cites the ID, that ran and passed in the tier its proof names (user ruling,
+		2026-11-29). Rows whose text starts "Superseded by" (R-I32, R-I33, R-I37 to R-I40 and any other) are left out; the
+		rows that replace them prove them. A clause that only a real Windows or macOS host can show is proved by tagged
+		tests in that platform's hosted Build jobs, and passes when Build is green. An agent checks this by extracting the IDs from this file and the tags from the sources and
 		test reports.
 	- No ID is untagged, and no tag names an unknown ID.
 	- Every E proof has a receipt from WI-15 or WI-149, as named by the requirement.
@@ -14123,7 +14126,7 @@ receipts, including the still-pending usage measurement. No inventory count pass
 	nonexistent directory, passes.
 7. **Documentation:** `design.md` §11 and §12 reflect the WI-0 results; decisions changed during implementation are
 	recorded in §13; this plan's §2 shows every work item done.
-8. **Standalone codebase:** after gates 1–7 pass, a last commit removes every `// Requirement:` tag, and a search of
+8. **Standalone codebase:** after gates 1–7 pass, a last commit removes every `// Requirement:` tag and every `# Requirement:` line of the Bats tests, and a search of
 	`client/`, `docs/` and `.cat/` finds no reference to `design.md`, this plan, `plan-history.md`, or their section
 	numbers and identifiers (§1).
 
