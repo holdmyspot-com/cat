@@ -85,6 +85,7 @@ public final class IntegrationTest
 	@Test
 	public void leavesClaudeCredentialFile() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(Files.createTempDirectory(testRoot(), "codex-uninstall-")).toRealPath();
@@ -107,6 +108,7 @@ public final class IntegrationTest
 	@Test
 	public void describesNoUnsearchedSecrets()
 	{
+		// Requirement: R-I18
 		requireThat(provider().describeUnsearchedUserSecrets(), "sentences").isEmpty();
 	}
 

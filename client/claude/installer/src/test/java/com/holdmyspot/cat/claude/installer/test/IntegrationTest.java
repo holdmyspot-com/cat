@@ -494,6 +494,7 @@ public final class IntegrationTest
 	@Test
 	public void removesClaudeCredentialFile() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(testDirectory()).toRealPath();
@@ -520,6 +521,7 @@ public final class IntegrationTest
 	@Test
 	public void removesNothingWithoutCredentialFile() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(testDirectory()).toRealPath();
@@ -536,6 +538,7 @@ public final class IntegrationTest
 	@Test
 	public void describesUnsearchedCredentialFile()
 	{
+		// Requirement: R-I18
 		String variable = Platform.current().homeVariable();
 
 		List<String> sentences = new Integration(Platform.current()).describeUnsearchedUserSecrets();

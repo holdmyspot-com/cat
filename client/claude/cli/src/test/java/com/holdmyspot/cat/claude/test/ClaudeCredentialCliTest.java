@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -67,6 +68,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void setSavesTokenFromInput() throws IOException, CredentialRefusedException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -90,6 +92,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void setPrintsJsonLine() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -135,8 +138,16 @@ public final class ClaudeCredentialCliTest
 		runs.add(new Object[]{" \r\n", Map.of(), List.of("set", "--home", "<home>")});
 		// A token of neither accepted form
 		runs.add(new Object[]{"sk-proj-fixture", Map.of(), List.of("set", "--home", "<home>")});
+		// More standard input than any token needs
+		runs.add(new Object[]{API_KEY + "a".repeat(ClaudeCredentialFile.MAXIMUM_BYTES), Map.of(),
+			List.of("set", "--home", "<home>")});
 		// A run in a nested session's environment, whose session must not choose what its parent's launches bill
 		runs.add(new Object[]{API_KEY, Map.of("CAT_NESTED_SESSION", "1"), List.of("set", "--home", "<home>")});
+		// The same in the environment of a nested session that may request sessions, for every form
+		runs.add(new Object[]{API_KEY, Map.of(SessionRequestAccess.REQUESTS_VARIABLE, "/requests"),
+			List.of("set", "--home", "<home>")});
+		runs.add(new Object[]{"", Map.of("CAT_NESTED_SESSION", "1"), List.of("status", "--home", "<home>")});
+		runs.add(new Object[]{"", Map.of("CAT_NESTED_SESSION", "1"), List.of("remove", "--home", "<home>")});
 		return runs.toArray(Object[][]::new);
 	}
 
@@ -153,6 +164,7 @@ public final class ClaudeCredentialCliTest
 	public void refusesBeforeAnyChange(String input, Map<String, String> environment, List<String> arguments)
 		throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -178,6 +190,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void statusReportsUsableAndAbsent() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -206,6 +219,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void statusReportsUnusableMode() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -232,6 +246,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void defaultHomeIgnoresClaudeConfigDir() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -254,6 +269,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void removeLeavesNoFile() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -279,6 +295,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void failedWriteExitsOne() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -306,6 +323,126 @@ public final class ClaudeCredentialCliTest
 			requireThat(result.stderr(), "stderr").contains(file.getParent().toString());
 			requireThat(Files.readAllBytes(file), "file").isEqualTo(earlier);
 			result.requireNoToken(SETUP_TOKEN);
+		}
+	}
+
+	/**
+	 * A {@code status} and a {@code remove} that find the file unreadable, or a folder that they cannot change, exit
+	 * with status 1, name the path and, for {@code remove}, leave the file.
+	 *
+	 * @throws IOException                if the fixture cannot be created or read
+	 * @throws CredentialRefusedException if the saved file is refused
+	 */
+	@Test
+	public void failedReadOrRemoveExitsOne() throws IOException, CredentialRefusedException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = home(cleanup);
+			run(Map.of(), API_KEY, "set", "--home", home.toString());
+			Path file = ClaudeCredentialFile.path(home);
+			if (!PortableFiles.hasModes(file.getParent()))
+			{
+				// A Windows test cannot make a file unreadable to its owner or a folder unchangeable
+				return;
+			}
+			Result unreadable;
+			try
+			{
+				Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("---------"));
+				unreadable = run(Map.of(), "", "status", "--home", home.toString());
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+			}
+			Result unchangeable;
+			try
+			{
+				Files.setPosixFilePermissions(file.getParent(), PosixFilePermissions.fromString("r-x------"));
+				unchangeable = run(Map.of(), "", "remove", "--home", home.toString());
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(file.getParent(), PosixFilePermissions.fromString("rwx------"));
+			}
+
+			requireThat(unreadable.status(), "unreadableStatus").withContext(unreadable.stdout(), "stdout").
+				withContext(unreadable.stderr(), "stderr").isEqualTo(1);
+			requireThat(unreadable.stderr(), "unreadableStderr").contains(file.toString());
+			requireThat(unchangeable.status(), "unchangeableStatus").withContext(unchangeable.stdout(), "stdout").
+				withContext(unchangeable.stderr(), "stderr").isEqualTo(1);
+			requireThat(unchangeable.stderr(), "unchangeableStderr").contains(file.toString());
+			requireThat(ClaudeCredentialFile.read(json, home).orElseThrow().token(), "token").isEqualTo(API_KEY);
+			unreadable.requireNoToken(API_KEY);
+			unchangeable.requireNoToken(API_KEY);
+		}
+	}
+
+	/**
+	 * Every form, without {@code --json}, prints a report that names the file's path and, for {@code set} and
+	 * {@code status}, the token's class, and no report holds the token.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void reportsNameClassAndPath() throws IOException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = home(cleanup);
+			String path = ClaudeCredentialFile.path(home).toString();
+
+			Result absent = run(Map.of(), "", "status", "--home", home.toString());
+			Result saved = run(Map.of(), SETUP_TOKEN, "set", "--home", home.toString());
+			Result usable = run(Map.of(), "", "status", "--home", home.toString());
+			Result removed = run(Map.of(), "", "remove", "--home", home.toString());
+
+			requireThat(absent.status(), "absentStatus").isEqualTo(2);
+			requireThat(absent.stdout() + absent.stderr(), "absent").contains(path);
+			requireThat(saved.stdout(), "saved").contains(path).contains("subscription");
+			requireThat(usable.status(), "usableStatus").isEqualTo(0);
+			requireThat(usable.stdout(), "usable").contains(path).contains("subscription");
+			requireThat(removed.status(), "removedStatus").isEqualTo(0);
+			requireThat(removed.stdout(), "removed").contains(path);
+			for (Result result : List.of(absent, saved, usable, removed))
+			{
+				result.requireNoToken(SETUP_TOKEN);
+				requireThat(result.stdout().contains("{"), "json").isFalse();
+			}
+		}
+	}
+
+	/**
+	 * A {@code set} and a {@code remove} whose {@code .cat/claude} folder is a symbolic link exit with status 2, name
+	 * the folder, and write and delete nothing through the link.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void linkedFolderExitsTwo() throws IOException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-credential-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home"));
+			Path elsewhere = Files.createDirectories(root.resolve("elsewhere"));
+			Path kept = Files.writeString(elsewhere.resolve(".credentials.json"), "kept");
+			Path folder = Files.createSymbolicLink(Files.createDirectories(home.resolve(".cat")).resolve("claude"),
+				elsewhere);
+
+			Result set = run(Map.of(), API_KEY, "set", "--home", home.toString());
+			Result remove = run(Map.of(), "", "remove", "--home", home.toString());
+
+			requireThat(set.status(), "setStatus").withContext(set.stderr(), "stderr").isEqualTo(2);
+			requireThat(set.stderr(), "setStderr").contains(folder.toString());
+			requireThat(remove.status(), "removeStatus").withContext(remove.stderr(), "stderr").isEqualTo(2);
+			requireThat(remove.stderr(), "removeStderr").contains(folder.toString());
+			requireThat(Files.readString(kept), "kept").isEqualTo("kept");
+			set.requireNoToken(API_KEY);
 		}
 	}
 

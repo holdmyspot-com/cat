@@ -736,6 +736,7 @@ public final class InvocationTest
 	@Test
 	public void uninstallsWithoutHomeVariable() throws IOException, TrustException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Installation installation = new Installation(cleanup.add(testDirectory("invocation-uninstall-no-home-")));

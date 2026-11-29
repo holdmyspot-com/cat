@@ -151,6 +151,7 @@ public final class UninstallTest
 	@Test(dataProvider = "dataDeletion")
 	public void removesUserSecrets(boolean deleteData) throws IOException, TrustException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("uninstall-secrets-")));
@@ -182,6 +183,7 @@ public final class UninstallTest
 	@Test(dataProvider = "dataDeletion")
 	public void uninstallsWithoutUserHome(boolean deleteData) throws IOException, TrustException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("uninstall-no-home-")));
@@ -216,6 +218,7 @@ public final class UninstallTest
 	@Test(dataProvider = "dataDeletion")
 	public void uninstallsWhatIsAlreadyGone(boolean deleteData) throws IOException, TrustException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("uninstall-gone-")));

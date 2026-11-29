@@ -21,9 +21,11 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -61,6 +63,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void pathIsInSourceHome()
 	{
+		// Requirement: R-I18
 		Path home = Path.of("/home/user").toAbsolutePath();
 
 		requireThat(ClaudeCredentialFile.path(home), "path").isEqualTo(home.resolve(".cat/claude/.credentials.json"));
@@ -95,6 +98,7 @@ public final class ClaudeCredentialFileTest
 	public void savesOwnerOnlyFile(String token, HostLogin loginClass) throws IOException,
 		CredentialRefusedException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -124,6 +128,44 @@ public final class ClaudeCredentialFileTest
 	}
 
 	/**
+	 * A save writes a JSON document of exactly the fields {@code format_version}, which is {@code 1}, and
+	 * {@code token}, and refuses a token that would make the file larger than {@value ClaudeCredentialFile#MAXIMUM_BYTES}
+	 * bytes, without creating the folder or the file.
+	 *
+	 * @throws IOException                if the file cannot be written or read
+	 * @throws CredentialRefusedException if the file refuses the token
+	 */
+	@Test
+	public void savesVersionedDocumentWithinSizeLimit() throws IOException, CredentialRefusedException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
+			Path other = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
+
+			ClaudeCredentialFile.save(json, home, SETUP_TOKEN, replacer);
+			String oversize = API_KEY + "a".repeat(ClaudeCredentialFile.MAXIMUM_BYTES);
+			try
+			{
+				ClaudeCredentialFile.save(json, other, oversize, replacer);
+				throw new AssertionError("The oversize token was saved");
+			}
+			catch (CredentialRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(String.valueOf(ClaudeCredentialFile.MAXIMUM_BYTES)).
+					doesNotContain(oversize);
+			}
+
+			JsonNode document = json.readTree(Files.readString(ClaudeCredentialFile.path(home)));
+			requireThat(document.propertyNames(), "fields").isEqualTo(Set.of("format_version", "token"));
+			requireThat(document.path("format_version").asInt(), "formatVersion").isEqualTo(1);
+			requireThat(document.path("token").asString(), "token").isEqualTo(SETUP_TOKEN);
+			requireThat(Files.exists(other.resolve(".cat"), NOFOLLOW_LINKS), "otherFolder").isFalse();
+		}
+	}
+
+	/**
 	 * Saving over an existing file replaces its token and reports the replacement.
 	 *
 	 * @throws IOException                if the file cannot be written or read
@@ -132,6 +174,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void replacesEarlierToken() throws IOException, CredentialRefusedException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -156,6 +199,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void failedSaveKeepsEarlierFile() throws IOException, CredentialRefusedException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -236,6 +280,7 @@ public final class ClaudeCredentialFileTest
 	@Test(dataProvider = "refusedTokens")
 	public void refusesTokenOfOtherForm(String token, List<String> words) throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -298,6 +343,7 @@ public final class ClaudeCredentialFileTest
 	@Test(dataProvider = "unusableContents")
 	public void refusesUnusableFile(String content, List<String> fault) throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -329,6 +375,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void refusesLinkedFolder() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -357,6 +404,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void refusesLinkedFile() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -383,6 +431,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void refusesFolderAsFile() throws IOException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -437,6 +486,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void removesFileAndEmptiedFolder() throws IOException, CredentialRefusedException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
@@ -459,6 +509,7 @@ public final class ClaudeCredentialFileTest
 	@Test
 	public void keepsFolderWithOtherFile() throws IOException, CredentialRefusedException
 	{
+		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
