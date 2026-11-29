@@ -69,6 +69,12 @@ public final class ReadDenialGlobsTest
 
 		List<String> patterns = ReadDenialGlobs.around(folder, readable);
 
+		// A platform whose file names cannot hold any of the names leaves no readable path, so nothing is denied
+		if (usable.isEmpty())
+		{
+			requireThat(patterns, "patterns").isEmpty();
+			return;
+		}
 		Set<String> candidates = new LinkedHashSet<>();
 		for (char character = 1; character < 0x7f; ++character)
 			candidates.add(String.valueOf(character));
@@ -171,11 +177,14 @@ public final class ReadDenialGlobsTest
 	 * Indicates whether a name can name a file on this platform, in the encoding that the platform gives file names.
 	 *
 	 * @param name a name
-	 * @return {@code true} if the name holds no character that a name cannot hold here, and on Windows does not end
-	 *   with a space, which a Windows path rejects
+	 * @return {@code true} if the name is not {@code .} or {@code ..}, which no entry is called and which a path
+	 *   resolves away, holds no character that a name cannot hold here, and on Windows does not end with a space, which
+	 *   a Windows path rejects
 	 */
 	private static boolean usable(String name)
 	{
+		if (name.equals(".") || name.equals(".."))
+			return false;
 		boolean windows = FileSystems.getDefault().getSeparator().equals("\\");
 		String forbidden = "/";
 		if (windows)
