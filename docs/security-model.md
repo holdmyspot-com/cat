@@ -554,7 +554,7 @@ a message that begins "CAT cannot start the request server:" and names each caus
 	variable assignment or with arguments, stays sandboxed. Run the absolute path that the message names as a command
 	of its own.
 - Codex 0.160.0 runs a command that a rule allows outside its sandbox only when the session's filesystem permissions
-	deny no reads ([openai/codex#38318](https://github.com/openai/codex/issues/38318)). When the permissions profile
+	deny no reads ([openai/codex#38318](https://github.com/openai/codex/issues/38318), an open issue, last confirmed on 0.160.0). When the permissions profile
 	denies any read, the message names the profile and each denied path and pattern. Remove those entries and start a
 	new Codex session.
 - A session of a CAT run, such as a trial, that runs the request server stays sandboxed: a run's Codex session always
@@ -605,7 +605,8 @@ Windows, or when the transcript of a Claude Code session holds Claude Code's rep
 (see [A Claude session whose sandbox does not start](#a-claude-session-whose-sandbox-does-not-start)). The request
 server also refuses each trial that the prompt optimizer requests from a session without a sandbox. On Windows, run
 prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.microsoft.com/windows/wsl/install)) or
-from Codex. CAT refuses check programs on native Windows in both harnesses and directs you to WSL2, so a campaign whose
+from Codex under `mxc` or `elevated`, because under `unelevated` a trial can read the held-out test cases (see
+[Sandboxes on native Windows](#sandboxes-on-native-windows)). CAT refuses check programs on native Windows in both harnesses and directs you to WSL2, so a campaign whose
 tests use a check program runs only inside WSL2 there.
 
 ### Sandboxes on native Windows
@@ -630,7 +631,9 @@ On native Windows, when the sandbox that Codex applies is not `mxc`, or CAT cann
 message and the `sandbox-status` skill's report recommend `mxc`, and CAT continues with the sandbox that
 Codex applies. A session start recommends nothing. CAT reads the sandbox for that recommendation from the configuration
 that Codex applies and does not probe the machine for it: the
-requirements' `[windows] require_mxc` gives `mxc`; otherwise the last `[windows] sandbox` among the machine-wide
+requirements' `[windows] require_mxc`, which CAT's own code reads as `mxc` (Codex's Windows page names only
+`prefer_mxc`, `allow_mxc` and `allowed_sandbox_implementations`, so CAT claims nothing more about what Codex does with
+it); otherwise the last `[windows] sandbox` among the machine-wide
 `config.toml`, your `config.toml`, the file of the profile that the session names
 ([profiles](https://learn.chatgpt.com/docs/config-file/config-advanced)) and the session's `-c` overrides, and Codex
 puts the profile below the project's `.codex/config.toml` and the `-c` overrides, a layer that CAT does not read; native
@@ -669,7 +672,8 @@ requests elevation"
 	[Codex's `mxc` notes](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/mxc-sandbox/README.md) say, and
 	connections to loopback addresses worked, which those notes also allow.
 - Listing a folder shows the names of the files in it that the commands may not read; their content stays unreadable.
-- Untested under `mxc`: CAT's launchers and Java runtime running inside it, and the request server, which runs outside
+- Untested under `mxc`: `mxc` on x64 Windows, the only Windows platform CAT supports, because all the evidence above
+	comes from ARM64; CAT's launchers and Java runtime running inside it, and the request server, which runs outside
 	the sandbox through the installer's rule; nested launches, two sessions at once, a standard local user and the end
 	of the harness; which sandbox Codex applies
 	for each combination of the settings above, and whether CAT's reading names the same one; the other forms of writing
@@ -679,7 +683,7 @@ requests elevation"
 	Credential Manager and the ChatGPT login.
 
 **`elevated`** runs commands as separate sandbox users that Codex creates in a setup that an administrator approves
-([Codex on Windows](https://learn.chatgpt.com/docs/windows/windows-sandbox#configure-a-legacy-fallback)). It starts each command
+([Codex on Windows](https://learn.chatgpt.com/docs/windows/windows-sandbox)). It starts each command
 runner with `CreateProcessWithLogonW`
 ([Codex's source](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/windows-sandbox-rs/src/elevated/runner_client.rs),
 [`CreateProcessWithLogonW`](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-createprocesswithlogonw)).
@@ -693,7 +697,7 @@ runner with `CreateProcessWithLogonW`
 	`codex sandbox` started Codex's managed network proxy there is not established.
 - On the hosted runner, every command of a session that CAT started failed with `CreateProcessWithLogonW failed: 267`,
 	Windows' "The directory name is invalid"
-	([system error codes](https://learn.microsoft.com/windows/win32/debug/system-error-codes--0-499-)). It happens when
+	([system error codes](https://learn.microsoft.com/windows/win32/debug/system-error-codes--0-499-)). In CAT's reproduction it happened only when
 	the session that starts the new one has used a folder that holds the new session's folder, such as the project that
 	holds `.cat\sessions\<uuid>\slots\<slot>`, and the new session's policy denies reading an ancestor of its working
 	folder. Codex then gave its sandbox group `CodexSandboxUsers` an inheriting write permission on the first folder and
@@ -702,12 +706,16 @@ runner with `CreateProcessWithLogonW`
 	that Codex passes to `CreateProcessWithLogonW`
 	([Codex's source](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/windows-sandbox-rs/src/acl.rs)).
 	That the logon fails for this reason is CAT's inference, and no log names the cause. The case that started differed
-	from the case that failed in one thing, an explicit allow entry for `CodexSandboxUsers` on the project folder. The
-	commands also ran without the first permission, without the denial of the ancestor, with only the entries beside the
-	chain denied, and with the project outside the denied folder. Commands on Linux and macOS do not fail this way. Whether
-	commands under `mxc` and `unelevated` do is untested.
+	from the case that failed in one thing, an explicit allow entry for `CodexSandboxUsers` on the project folder, but
+	its command ran in `C:\` rather than in its working folder. The commands also started without the first permission,
+	without the denial of the ancestor, with only the entries beside the chain denied, and with the project outside the
+	denied folder; some of those started in `C:\` as well, and others in their working folder. Linux and macOS do not
+	start commands through `CreateProcessWithLogonW`, so CAT does not expect the failure there (not checked). Whether
+	commands under `mxc` and `unelevated` fail this way is untested.
 
-	CAT no longer fails this way for the session that it starts in a fixed slot. Under `elevated` it denies the results
+	CAT no longer fails this way for the session that it starts in a fixed slot. The support is a hosted check that
+	reproduced the session's folders: a session denied only the entries beside the chain started, with its working
+	folder intact. Under `elevated` it denies the results
 	folder entry by entry instead of as one folder, so no ancestor of the session's working folder is denied. Each entry
 	that Codex denies is one that exists when the session starts: Codex denies through the entries that exist, so a file
 	that CAT created in the chain's folders later would be readable. CAT therefore writes the files that it replaces
@@ -737,7 +745,7 @@ runner with `CreateProcessWithLogonW`
 
 **`unelevated`** runs commands with a restricted token derived from your own user
 ([restricted tokens](https://learn.microsoft.com/windows/win32/secauthz/restricted-tokens)), and has weaker network
-isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/windows/windows-sandbox#configure-a-legacy-fallback)).
+isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/windows/windows-sandbox)).
 
 - It cannot deny reading a file, so Codex refuses a session or a command whose policy denies any read: "windows
 	unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed"
@@ -758,7 +766,9 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 ([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)), and a Codex session under full access mode
 (`danger-full-access`; Codex's page says "The agent runs without sandbox restrictions. This removes the filesystem and
 network boundaries", [Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)) or under the
-`--dangerously-bypass-approvals-and-sandbox` flag, run their commands with your permissions, unconfined. The sessions that CAT
+`--dangerously-bypass-approvals-and-sandbox` flag (alias `--yolo`; the table in
+[Codex's approvals and security](https://learn.chatgpt.com/docs/agent-approvals-security) lists it as "No sandbox; no
+approvals"), run their commands with your permissions, unconfined. The sessions that CAT
 starts for them run without a sandbox too, as [Which sandbox a session gets](#which-sandbox-a-session-gets) describes,
 and prompt optimization refuses to run there.
 

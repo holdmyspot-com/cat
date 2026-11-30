@@ -12,9 +12,11 @@ your own terminal, or at a Claude Code prompt after `! `. An AI agent follows th
 - The harness's program on your `PATH`: check with `claude --version` or `codex --version`.
 - Linux and macOS: `curl`, `tar`, and `sha256sum` or `shasum`. Windows: PowerShell 5.1 or later.
 - On native Windows, CAT's runners start sessions in both harnesses, each in the same type of sandbox as the session
-  that starts it. Claude Code has no sandbox there, so the sessions that a Claude Code session starts run without one,
+  that starts it. Claude Code has no sandbox there, so the sessions that a Claude Code session starts run without one, and a Codex
+  session that runs in a sandbox cannot start Claude Code sessions there, because they would have none,
   and prompt optimization, which needs a sandbox, runs only from Claude Code inside WSL2 (install your harness and CAT
-  there and follow the Linux steps) or from Codex, though CAT refuses check programs on native Windows in both harnesses and
+  there and follow the Linux steps) or from Codex under `mxc` or `elevated`, because under `unelevated` a trial can read
+  the held-out test cases, though CAT refuses check programs on native Windows in both harnesses and
   directs you to WSL2. Codex runs its sessions, and those that CAT starts for it, in the
   Windows sandbox that its configuration selects, or in none under full access mode, and CAT recommends `mxc`. See
   [Sandboxes on native Windows](security-model.md#sandboxes-on-native-windows) for what each one leaves open.
