@@ -31,8 +31,7 @@ import tools.jackson.databind.node.ObjectNode;
  * down to the working directory whose project the user's configuration trusts, the {@code -c} overrides, the
  * machine-wide {@code managed_config.toml} and, on macOS, the managed preferences. Tables merge key by key, and any
  * other value, an array included, replaces the lower layers'. A relative path in a file is relative to the file's
- * folder, and one in an override to the working directory. CAT does not know what a relative path in the managed
- * preferences is relative to.
+ * folder, one in an override to the working directory, and one in the managed preferences to Codex's home.
  * <p>
  * The session then selects its sandbox one of two ways. {@code --sandbox}, or the highest layer that sets
  * {@code sandbox_mode} and no {@code default_permissions}, selects the legacy mode, whose grants are the working
@@ -97,7 +96,7 @@ final class CodexResolvedWrites
 	 *
 	 * @param source the file or override that holds it, as a setting names it
 	 * @param values the content
-	 * @param base   the folder that a relative path in it is relative to, or null if Codex has none
+	 * @param base   the folder that a relative path in it is relative to
 	 * @param flags  {@code true} if the layer holds a {@code -c} override
 	 */
 	record Layer(String source, ObjectNode values, Path base, boolean flags)
@@ -324,8 +323,8 @@ final class CodexResolvedWrites
 		try
 		{
 			Optional<CodexManagedPreferences.Layer> preferences = CodexManagedPreferences.read(session.managedPreferences());
-			// Codex has no folder that a relative path in this layer is relative to
-			preferences.ifPresent(layer -> upper.add(new Layer(layer.file().toString(), layer.values(), null, false)));
+			preferences.ifPresent(layer -> upper.add(new Layer(layer.file().toString(), layer.values(), codexHome,
+				false)));
 		}
 		catch (CodexManagedPreferences.Unreadable _)
 		{
@@ -837,8 +836,6 @@ final class CodexResolvedWrites
 			Path path = Path.of(text);
 			if (path.isAbsolute())
 				return path.normalize();
-			if (base == null)
-				throw new Unresolvable(text + " is relative, and CAT does not know what it is relative to");
 			return base.resolve(path).normalize();
 		}
 		catch (InvalidPathException e)

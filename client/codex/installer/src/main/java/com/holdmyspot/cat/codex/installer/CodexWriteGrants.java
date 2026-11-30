@@ -181,22 +181,43 @@ public final class CodexWriteGrants
 	}
 
 	/**
-	 * Returns the files in which a platform delivers Codex's managed configuration. Windows delivers none in files, so
-	 * there the list is empty.
+	 * Returns the files in which a platform delivers Codex's managed configuration, in the order that macOS searches the
+	 * preferences of {@code com.openai.codex}: the user's managed preferences, the machine's managed preferences, the
+	 * user's per-host preferences, the user's preferences and the machine's preferences. Windows delivers none in files,
+	 * so there the list is empty.
 	 *
-	 * @param user the name of the user that runs Codex
+	 * @param user     the name of the user that runs Codex
+	 * @param userHome the user's home folder
 	 * @return the files
-	 * @throws NullPointerException if {@code user} is null
+	 * @throws NullPointerException if any argument is null
 	 */
-	public static List<Path> managedPreferences(String user)
+	public static List<Path> managedPreferences(String user, Path userHome)
 	{
 		requireThat(user, "user").isNotNull();
-		Path folder = Path.of("/Library/Managed Preferences");
-		if (!folder.isAbsolute())
+		requireThat(userHome, "userHome").isNotNull();
+		Path managed = Path.of("/Library/Managed Preferences");
+		if (!managed.isAbsolute())
 			return List.of();
-		if (user.isBlank() || user.contains("/"))
-			return List.of(folder.resolve("com.openai.codex.plist"));
-		return List.of(folder.resolve("com.openai.codex.plist"), folder.resolve(user).resolve("com.openai.codex.plist"));
+		String name = "com.openai.codex.plist";
+		List<Path> files = new ArrayList<>();
+		if (!user.isBlank() && !user.contains("/"))
+			files.add(managed.resolve(user).resolve(name));
+		files.add(managed.resolve(name));
+		try (DirectoryStream<Path> perHost = Files.newDirectoryStream(userHome.resolve("Library/Preferences/ByHost"),
+			"com.openai.codex.*.plist"))
+		{
+			List<Path> found = new ArrayList<>();
+			perHost.forEach(found::add);
+			found.sort(null);
+			files.addAll(found);
+		}
+		catch (IOException _)
+		{
+			// Most Macs have no per-host preferences, and a folder that cannot be listed holds none that CAT can read
+		}
+		files.add(userHome.resolve("Library/Preferences").resolve(name));
+		files.add(Path.of("/Library/Preferences").resolve(name));
+		return files;
 	}
 
 	/**
@@ -430,7 +451,7 @@ public final class CodexWriteGrants
 			if (managed.isPresent())
 				addFile(managed.get(), launchKnown, system);
 			managedPreferences.ifPresent(preferences -> layers.add(new Layer(preferences.file().toString(),
-				preferences.values(), launchKnown, null)));
+				preferences.values(), launchKnown, session.codexHome())));
 		}
 
 		/**

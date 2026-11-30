@@ -6,6 +6,7 @@ import com.holdmyspot.cat.codex.installer.CodexWriteGrants;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Launch;
 import com.holdmyspot.cat.codex.installer.CodexWriteGrants.Session;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WriteGrant;
@@ -289,25 +290,28 @@ public final class CodexManagedPreferencesTest
 	}
 
 	/**
-	 * A relative {@code writable_roots} entry of the property list has no folder that it is relative to, and CAT does
-	 * not know how Codex reads it, so it is no certain grant.
+	 * A relative {@code writable_roots} entry of the property list is relative to Codex's home, as Codex resolves it,
+	 * and a {@code ~/} entry is relative to the user's home, and both are certain grants.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void relativeManagedRootIsPossible() throws IOException
+	public void relativeManagedRootIsRelativeToCodexHome() throws IOException
 	{
 		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
 			Path preferences = fixture.writePlist("com.openai.codex.plist", "sandbox_mode = \"workspace-write\"\n" +
-				"[sandbox_workspace_write]\nwritable_roots = [\"relative-tools\"]\n");
+				"[sandbox_workspace_write]\nwritable_roots = [\"relative-tools\", \"~/home-tools\"]\n");
 
 			SandboxWrites writes = CodexWriteGrants.read(fixture.known(List.of(preferences)));
 
-			Path relative = fixture.project.resolve("relative-tools");
-			requireThat(fixture.grantAt(writes, relative).possible(), "possible").isTrue();
+			requireThat(fixture.grantAt(writes, fixture.codexHome.resolve("relative-tools")).possible(), "relative").
+				isFalse();
+			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("home-tools")).possible(), "home").isFalse();
+			requireThat(fixture.hasGrantAt(writes, fixture.project.resolve("relative-tools")), "workingDirectory").
+				isFalse();
 		}
 	}
 
@@ -409,14 +413,14 @@ public final class CodexManagedPreferencesTest
 	}
 
 	/**
-	 * The user's own property list and the machine's both hold a managed layer: CAT does not know which of the two
-	 * Codex applies, so when they differ it says that it could not read them and names both files, and when they
-	 * agree it reads the layer.
+	 * Codex reads the layer with {@code CFPreferencesCopyAppValue}, which takes the first file in macOS's search order
+	 * that holds the key: a file that holds none passes to the next one, a file that holds a layer hides the later
+	 * ones, and a later file is not read once an earlier one answers.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void twoDifferentManagedLayersCannotBeOrdered() throws IOException
+	public void firstFileThatHoldsTheLayerWins() throws IOException
 	{
 		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -424,26 +428,87 @@ public final class CodexManagedPreferencesTest
 			Fixture fixture = new Fixture(cleanup);
 			Path first = fixture.root.resolve("first-tools");
 			Path second = fixture.root.resolve("second-tools");
+			Path empty = fixture.write(fixture.preferences.resolve("empty.plist"),
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict/></plist>\n");
+			Path absent = fixture.preferences.resolve("absent.plist");
 			Path machine = fixture.writePlist("com.openai.codex.plist", "sandbox_mode = \"workspace-write\"\n" +
 				"[sandbox_workspace_write]\nwritable_roots = [" + toml(first) + "]\n");
 			Path user = fixture.writePlist("user/com.openai.codex.plist", "sandbox_mode = \"workspace-write\"\n" +
 				"[sandbox_workspace_write]\nwritable_roots = [" + toml(second) + "]\n");
+			Path malformed = fixture.write(fixture.preferences.resolve("malformed.plist"), "not a property list");
 
-			SandboxWrites different = CodexWriteGrants.read(fixture.known(List.of(machine, user)));
+			SandboxWrites winner = CodexWriteGrants.read(fixture.known(List.of(absent, empty, machine, user, malformed)));
 
-			String problems = String.join("\n", different.problems());
-			requireThat(problems, "problems").contains("could not read").contains(machine.toString()).
-				contains(user.toString());
-			requireThat(different.grants().stream().noneMatch(grant -> !grant.possible() && (grant.path().equals(first) ||
-				grant.path().equals(second))), "certain").isTrue();
+			requireThat(fixture.grantAt(winner, first).possible(), "first").isFalse();
+			requireThat(fixture.hasGrantAt(winner, second), "second").isFalse();
+			requireThat(winner.problems(), "problems").isEmpty();
 
-			fixture.writePlist("user/com.openai.codex.plist", "sandbox_mode = \"workspace-write\"\n" +
-				"[sandbox_workspace_write]\nwritable_roots = [" + toml(first) + "]\n");
+			SandboxWrites fallback = CodexWriteGrants.read(fixture.known(List.of(absent, empty, user, machine)));
 
-			SandboxWrites same = CodexWriteGrants.read(fixture.known(List.of(machine, user)));
+			requireThat(fixture.grantAt(fallback, second).possible(), "fallbackSecond").isFalse();
+			requireThat(fixture.hasGrantAt(fallback, first), "fallbackFirst").isFalse();
+		}
+	}
 
-			requireThat(fixture.grantAt(same, first).possible(), "firstPossible").isFalse();
-			requireThat(same.problems(), "problems").isEmpty();
+	/**
+	 * The files that Codex's preference lookup reads, in the order that macOS searches them: the user's managed
+	 * preferences, the machine's managed preferences, the user's per-host preferences, the user's preferences and the
+	 * machine's preferences.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void listsPreferenceFilesInSearchOrder() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path byHost = fixture.userHome.resolve("Library/Preferences/ByHost");
+			Files.createDirectories(byHost);
+			Path hostB = Files.createFile(byHost.resolve("com.openai.codex.B0B0.plist"));
+			Path hostA = Files.createFile(byHost.resolve("com.openai.codex.A0A0.plist"));
+			Files.createFile(byHost.resolve("com.example.other.A0A0.plist"));
+
+			List<Path> files = CodexWriteGrants.managedPreferences("someone", fixture.userHome);
+
+			if (Platform.current().isWindows())
+			{
+				requireThat(files, "files").isEmpty();
+				return;
+			}
+			requireThat(files, "files").isEqualTo(List.of(
+				Path.of("/Library/Managed Preferences/someone/com.openai.codex.plist"),
+				Path.of("/Library/Managed Preferences/com.openai.codex.plist"),
+				hostA, hostB,
+				fixture.userHome.resolve("Library/Preferences/com.openai.codex.plist"),
+				Path.of("/Library/Preferences/com.openai.codex.plist")));
+		}
+	}
+
+	/**
+	 * Whitespace around the base64 text, as an administrator's tool may leave in the value, is ignored, as Codex trims
+	 * the value before it decodes it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void ignoresWhitespaceAroundTheEncodedLayer() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n");
+			Path preferences = fixture.write(fixture.preferences.resolve("com.openai.codex.plist"),
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>" +
+					"<key>config_toml_base64</key><string>\n\t  " + base64(RECORDED_TOML) + " \r\n</string>" +
+					"</dict></plist>\n");
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known(List.of(preferences)));
+
+			requireThat(fixture.hasGrantAt(writes, fixture.slashTmp), "slashTmp").isFalse();
+			requireThat(writes.problems(), "problems").isEmpty();
 		}
 	}
 

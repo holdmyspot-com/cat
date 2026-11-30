@@ -770,7 +770,7 @@ public final class CodexWriteGrantsTest
 	@Test
 	public void managedPreferencesSuitThisPlatform()
 	{
-		List<Path> files = CodexWriteGrants.managedPreferences("someone");
+		List<Path> files = CodexWriteGrants.managedPreferences("someone", Path.of(System.getProperty("java.io.tmpdir")));
 
 		for (Path file : files)
 			requireThat(file, "file").isAbsolute();

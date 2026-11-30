@@ -92,36 +92,27 @@ final class CodexManagedPreferences
 	}
 
 	/**
-	 * Reads the layer from the files that macOS delivers the managed preferences in. A file that does not exist, or
-	 * that holds no layer because it has no {@code config_toml_base64}, adds nothing. When two files hold a layer and
-	 * the layers differ, CAT does not know which of them Codex applies.
+	 * Reads the layer from the files that macOS delivers the preferences in, as Codex does with
+	 * {@code CFPreferencesCopyAppValue}: the first file that holds the key answers, and later files are not read. A file
+	 * that does not exist, or that has no {@code config_toml_base64}, passes to the next one.
 	 *
-	 * @param files the files, which are absent on a platform that has no managed preferences
+	 * @param files the files in macOS's search order, which are absent on a platform that has no preferences
 	 * @return the layer, or empty if no file holds one
 	 * @throws NullPointerException if {@code files} is null
-	 * @throws Unreadable           if a file exists and CAT cannot read the layer from it, or two files hold different
-	 *                              layers
+	 * @throws Unreadable           if a file that is read exists and CAT cannot read the layer from it
 	 */
 	static Optional<Layer> read(List<Path> files) throws Unreadable
 	{
 		requireThat(files, "files").isNotNull();
-		Layer first = null;
 		for (Path file : files)
 		{
 			if (!Files.isRegularFile(file))
 				continue;
 			Optional<ObjectNode> values = readFile(file);
-			if (values.isEmpty())
-				continue;
-			if (first == null)
-				first = new Layer(file, values.get());
-			else if (!first.values().equals(values.get()))
-			{
-				throw new Unreadable("CAT could not read " + first.file() + " and " + file + ", because both hold " +
-					"a managed configuration and they differ, so it cannot tell which one Codex applies");
-			}
+			if (values.isPresent())
+				return Optional.of(new Layer(file, values.get()));
 		}
-		return Optional.ofNullable(first);
+		return Optional.empty();
 	}
 
 	/**

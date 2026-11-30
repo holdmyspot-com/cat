@@ -362,9 +362,9 @@ public final class CodexIntegration implements HarnessIntegration
 		Path folder = Path.of("/tmp");
 		if (folder.isAbsolute())
 			slashTmp = Optional.of(folder);
-		return CodexWriteGrants.read(new CodexWriteGrants.Session(systemFolder,
-			CodexWriteGrants.managedPreferences(System.getProperty("user.name", "")), home, userHome, workingDirectory,
-			System.getenv(), slashTmp, Optional.empty(), List.of()));
+		List<Path> preferences = CodexWriteGrants.managedPreferences(System.getProperty("user.name", ""), userHome);
+		return CodexWriteGrants.read(new CodexWriteGrants.Session(systemFolder, preferences, home, userHome,
+			workingDirectory, System.getenv(), slashTmp, Optional.empty(), List.of()));
 	}
 
 	/**
