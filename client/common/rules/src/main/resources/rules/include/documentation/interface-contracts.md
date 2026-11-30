@@ -72,6 +72,16 @@ When an input, selected option, or operation determines a fixed value, threshold
 or timing that changes an observable result, failure, or state, state it exactly and explain its relationship to the
 affected behavior. Do not replace an exact caller-visible condition with a generic label.
 
+When an operation can discard or replace existing state, such as a cleanup, an overwrite, a migration, or a reset,
+document the condition that triggers it, the affected state, and the resulting state. Do not describe only the
+successful end state when that hides a loss of data or another consequential side effect. When an operation is allowed
+only under a declaration, policy, or precondition, state the observable outcome when the condition is not met. Do not
+leave the reader to infer whether the operation is rejected, ignored, or resolved by a default.
+
+When a command or its help supports distinct modes, defaults, or argument forms that behave differently, show one
+concrete invocation for each mode and state its effect. Do not rely only on compact optional or alternative syntax
+when the reader would have to infer which value selects which behavior or what omitting an argument does.
+
 Describe a callable's meaningful input-to-output behavior, not incidental implementation mechanics. Keep
 mechanism-specific rationale in implementation comments when maintainers need it but callers do not.
 

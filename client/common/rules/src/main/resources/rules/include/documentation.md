@@ -32,6 +32,11 @@ needed to use the interface correctly.
 This boundary does not exclude purpose, context, definitions, rationale, or examples that help the intended reader
 understand the documented contract without exposing replaceable implementation choices.
 
+When an abstract description leaves a behavior, constraint, or decision unclear, use the shortest concrete example
+that demonstrates it. Give the representative input or state, the observable result without the behavior, and the
+resulting form or invariant. Do not rely only on a label such as “safe” or “normalized” when an example states the
+consequence directly.
+
 When a comment or documentation explains a local representation of an external actor, resource, or boundary, name both
 the represented role and the concrete value or scope that models it. At a lifecycle transition, identify the actor, the
 resource it owns or affects, the statement or scope that performs the transition, and the resulting effect. Do not

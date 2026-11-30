@@ -187,6 +187,34 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that documentation states what an operation that discards state or needs a precondition does, shows
+	 * one invocation per command mode, uses a short example for an unclear label, and lets an audience find every
+	 * entry, update and exit action, with the existing documentation routes loading each rule.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void documentationStatesConsequences() throws IOException
+	{
+		String contracts = "rules/include/documentation/interface-contracts.md";
+		requireThat(bundled(contracts), contracts).
+			contains("document the condition that triggers it, the affected state, and the resulting state").
+			contains("state the observable outcome when the condition is not met").
+			contains("concrete invocation for each mode and state its effect");
+		String documentation = "rules/include/documentation.md";
+		requireThat(bundled(documentation), documentation).
+			contains("use the shortest");
+		String standalone = "rules/include/documentation/standalone-documents.md";
+		requireThat(bundled(standalone), standalone).
+			contains("find every entry, update, and exit or").
+			contains("install, upgrade, and uninstall");
+		String routing = "rules/include/common/rule-routing/documentation.md";
+		requireThat(bundled(routing), routing).
+			contains("lazy load `../../documentation/interface-contracts.md`").
+			contains("lazy load `../../documentation/standalone-documents.md`");
+	}
+
+	/**
 	 * Verifies that a date or time that an agent writes for a file, name, identifier, or log uses ISO 8601, including
 	 * its basic format where a name cannot hold a colon, with the existing timezone route loading the rule.
 	 *

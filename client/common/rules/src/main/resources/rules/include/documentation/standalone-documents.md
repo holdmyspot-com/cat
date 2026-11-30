@@ -31,6 +31,12 @@ specification, and link to it only when the first audience needs to reach it. St
 that the reader needs as its consequence for them, not as the mechanism that provides it: for example, that the agent
 can update CAT without asking, not which settings entries allow it.
 
+Before publishing a workflow for an audience, verify that the audience can find every entry, update, and exit or
+recovery action without leaving its own documents for another audience's. For an installation workflow, those
+actions are install, upgrade, and uninstall. Do not invent a stage the workflow does not have. When one document
+serves more than one audience, label and separate their flows before their commands, and put developer-only,
+local-build, and test alternatives in developer documentation unless ordinary users are meant to use them.
+
 Apply the same boundary to overviews, release notes, and changelogs. Describe the current reader-visible change and its
 consequence; omit editing history, prior presentation, capture or rendering process, extraction provenance, and other
 implementation details unless they change a reader's decision, action, right, obligation, or ability to verify a
