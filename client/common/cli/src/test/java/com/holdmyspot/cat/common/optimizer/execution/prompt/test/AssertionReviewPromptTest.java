@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionReviewPrompt;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 
@@ -59,6 +60,26 @@ public final class AssertionReviewPromptTest
 		requireThat(prompt, "prompt").contains("`check-program checks/<file>`").
 			contains("no built-in tool above observes the fact that shows the action happened").
 			contains("`tool-used <tool> [<input-regex>]`");
+	}
+
+	/**
+	 * Checks that the review prompt tells the reviewer that every row carries every key that the result schema requires,
+	 * the {@code tool} key included, and that a row whose decision no tool makes sets it to null, because a reply
+	 * that omits the key is discarded as a whole.
+	 */
+	@Test
+	public void requiresEveryRowKeyIncludingNullTool()
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		JsonNode rowSchema = json.readTree(AssertionReview.resultSchema()).get("properties").get("reviews").get("items");
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-review.md").fill(Map.of(
+			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
+		JsonNode required = rowSchema.get("required");
+		requireThat(required.size(), "requiredKeys").isEqualTo(4);
+		for (JsonNode key : required)
+			requireThat(prompt, "prompt").contains("`" + key.asString() + "`");
+		requireThat(prompt, "prompt").contains("Every row carries all four keys").
+			contains("set `tool` to null").contains("`no_finding` rows included");
 	}
 
 	/**

@@ -37,10 +37,13 @@ agent. When no built-in tool above observes the fact that shows the action happe
 from the trial's final project, activity and replies, such as a configuration file that parses and names a new
 service or an edit that leaves every other entry of a file as it was; report `action_decidable_by_tool` with
 `check-program checks/<file>` in `tool`. When a built-in tool above decides it, put that tool with representative
-arguments in `tool`. Quote arguments containing spaces and use placeholders for values that vary by case. For every other decision put null in `tool`.
+arguments in `tool`. Quote arguments containing spaces and use placeholders for values that vary by case. For every
+other decision, `no_finding` included, set `tool` to null.
 
 Return one JSON object matching the result schema. Include one row for each judged assertion and give the concrete
-reason for its decision. Cite a statement, requirement, or evidence boundary as needed. Mechanical assertions supply
+reason for its decision. Cite a statement, requirement, or evidence boundary as needed. Every row carries all four
+keys: `assertion_id`, `kind`, `rationale` and `tool`. A row that omits `tool` makes the whole review invalid, so
+write `"tool": null` in every row that no tool decides, `no_finding` rows included. Mechanical assertions supply
 context and receive no rows.
 
 ## Result schema
