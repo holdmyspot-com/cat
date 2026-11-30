@@ -1,4 +1,4 @@
-# Timezones for Times
+# Dates, Times and Time Zones
 
 ## Design Goals
 
