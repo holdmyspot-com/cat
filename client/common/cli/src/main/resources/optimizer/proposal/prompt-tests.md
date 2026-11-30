@@ -284,13 +284,42 @@ judged assertion.
 	- `project/`, the trial's final project;
 	- `initial/`, the project as it was when the trial started;
 	- `activity.json`, the trial's activity in the format of the example files above, whichever harness ran the trial,
-		with that harness's own tool names. An `entries` record has one `type`: `tool` (every tool call of the main agent
-		and of each child, with its complete `input`, its `exit_status` where the harness reports one and its complete
-		`output`), `command_end`, `hook`, `assistant` (with `position`, `text` and the `questions` it asked) or
-		`child_event` (with `child`, `name`, `kind` of `STARTED`, `SENT`, `RECEIVED` or `ENDED`, and `text`), in the
-		harness's order. `received` holds every tool result as an agent received it;
+		with that harness's own tool names, and described under **Activity format** below. An `entries` record has one
+		`type`: `tool` (every tool call of the main agent and of each child, with its complete `input`, its
+		`exit_status` where the harness reports one and its complete `output`), `command_end`, `hook`, `assistant`
+		(with `position`, `text` and the `questions` it asked) or `child_event` (with `child`, `name`, `kind` of
+		`STARTED`, `SENT`, `RECEIVED` or `ENDED`, and `text`), in the harness's order. `received` holds every tool
+		result as an agent received it;
 	- `replies.json`, one array per turn holding that turn's messages in order, ending with its final response;
 	- `checks/`, a copy of the test's `checks/` directory, from which the program runs.
+- **Activity format.** An example `activity.json` must have the form that CAT writes for a trial, because a program
+	that passes an example in another form fails every trial. Every record's `entry` has the one-based `turn` and the
+	`agent` that made it.
+	- **Agents.** The main agent is named `root` on both harnesses. A child is named by its child identity: the `child`
+		of the `child_event` that starts it, which is the thread identifier of a Codex child and the identifier of the
+		`Agent` call that started a Claude Code child. A child's entries carry its child identity as `agent`.
+	- **Assistant entries.** An `assistant` entry of `root` marks a position only: its `text` is the empty string, and
+		its `position` is the one-based count of the main agent's messages in the turn. The text of that message is in
+		`replies.json`, which lists the main agent's messages of each turn that have text, in order, and ends with its
+		final response. The message of the entry at `position` P of turn T is element P of the array for turn T, except
+		that a Codex message with no text takes a position without an element. So the final reply is the last message
+		of the turn's array, and a program finds a reply's text in `replies.json`, never in an entry of `root`. A
+		child's `assistant` entries carry the message's complete text. `questions` lists the questions that the message
+		asked the user, and Claude Code always records it as empty.
+	- **Child events.** A `child_event` has the `agent` that started the child, sent it a message or received its
+		message, the `child` identity, a `name`, a `kind` and a `text`.
+		- Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`, and follows
+			the starting agent's `tool` entry for the `Agent` call. `RECEIVED` holds the report of a child that the call
+			waited for, as `text`, with the `name` of its `STARTED`. `ENDED` appears only for a child that ran in the
+			background, and its `text` holds the lines `Status: <status>` and `Summary: <summary>` that Claude Code
+			reported. Claude Code records no `SENT`.
+		- Codex: `STARTED`, `SENT` and `ENDED` have an empty `text`, because Codex records a child's assignment and every
+			message sent to it only in encrypted form. The `child` is the child's thread identifier and the `name` its agent
+			path, which is empty if Codex gave none. `STARTED` is followed by a `tool` entry of the starting agent whose `tool` is `spawn_agent`, with an empty
+			`input` and `output` and a null `exit_status`. `SENT` is a message that an agent sent to a child that it
+			started. A child's result reaches the main agent as `RECEIVED`: it has `root` as its `agent`, the child's agent
+			path as `name` and the message as `text`, and it follows the main agent's item that completed most recently
+			before the message arrived.
 - **Environment.** Only `CAT_CHECK_INPUT`, `CAT_CHECK_SCRATCH`, which names the scratch directory, `HOME`, `TMPDIR`,
 	`TMP` and `TEMP`, which name it too, `TZ=UTC` and `LC_ALL=C.UTF-8`. CAT deletes the scratch directory after the run.
 - **Sandbox.** The program has no network, writes only its scratch directory and cannot read held-out content. CAT
@@ -310,6 +339,9 @@ judged assertion.
 	holds a placeholder; an assertion without a passing example for each boundary class or without a failing example;
 	and a program that fails or errs on a passing example, passes a failing example or differs between its two runs. It
 	refuses `on_tool_failure: judge` with `evidence_scope: response`, because the program reads more than the replies.
+	CAT refuses an example `activity.json` that names an agent that is neither `root` nor the `child` of a
+	`child_event`, or whose `root` `assistant` entry has text, and the refusal tells you to name the main agent `root`
+	and write its text in `replies.json`.
 	An edit to a file of `checks/` or `examples/` revises the test, and CAT runs its examples again.
 
 ### Assertion examples
@@ -328,7 +360,9 @@ leave it unchanged. Optional `activity.json` holds CAT's version 1 activity form
 `format_version` of 1, an `entries` array of records with `type` and `entry` fields, and a `received` array of tool
 results as strings. For a tool call, use `type: tool` and give the entry `turn` (one-based), `agent`, `tool`,
 `input`, boolean `command`, integer or null `exit_status`, `output` and a string array `running`. Omit
-`activity.json` for no activity. Use directories and regular files throughout.
+`activity.json` for no activity. Write it in the form of **Activity format** above: the main agent is `root` and its
+`assistant` entries have empty text, with its reply text in `replies.json`. Use directories and regular files
+throughout.
 
 CAT fills placeholders in example file names and UTF-8 contents with the first matching case in `values.json`
 for a passing example and the first case in the file for a failing example. CAT refuses a reply tool that fails a

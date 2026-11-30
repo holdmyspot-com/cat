@@ -98,6 +98,36 @@ public final class PromptTemplateTest
 	}
 
 	/**
+	 * Verifies that the shared prompt test rules describe {@code activity.json} as CAT writes it on both harnesses: the
+	 * main agent is named {@code root}, its assistant entries mark a position with empty text while the reply text is in
+	 * {@code replies.json}, a child's entries are named by its child identity, and each child event kind carries what
+	 * each harness records, including the empty text of Codex starts, sent messages and ends and a child's result
+	 * arriving as {@code RECEIVED}.
+	 */
+	@Test
+	public void authorInstructionsDescribeActivity()
+	{
+		// Requirement: R-L22
+		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
+		String activity = section(rules, "### Check programs").replaceAll("\\s+", " ");
+		requireThat(activity, "activity").
+			contains("The main agent is named `root`").
+			contains("An `assistant` entry of `root` marks a position only: its `text` is the empty string").
+			contains("The text of that message is in `replies.json`").
+			contains("never in an entry of `root`").
+			contains("A child's entries carry its child identity as `agent`").
+			contains("Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`").
+			contains("`RECEIVED` holds the report of a child that the call waited for").
+			contains("`ENDED` appears only for a child that ran in the background").
+			contains("Claude Code records no `SENT`").
+			contains("Codex: `STARTED`, `SENT` and `ENDED` have an empty `text`").
+			contains("it has `root` as its `agent`, the child's agent path as `name` and the message as `text`").
+			contains("`spawn_agent`").
+			contains("CAT refuses an example `activity.json` that names an agent that is neither `root` nor the `child` " +
+				"of a `child_event`, or whose `root` `assistant` entry has text");
+	}
+
+	/**
 	 * Verifies that the instructions of the contract author and of the test revision author, with the shared prompt
 	 * test rules that their briefs include, tell the author to split an assertion about an action between a built-in
 	 * tool that decides whether the action happened and a narrow judged assertion that decides only the part that
