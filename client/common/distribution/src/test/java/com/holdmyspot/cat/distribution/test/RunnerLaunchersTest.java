@@ -648,6 +648,27 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that the bundled rule on expensive runs starts a counting run only after every known change has landed,
+	 * until then allows only checks that can find new defects, and checks free disk space before a run starts.
+	 *
+	 * @throws IOException if the rule cannot be read
+	 */
+	@Test
+	public void expensiveRunsStartAfterFreeze() throws IOException
+	{
+		List<URL> rules = resources("rules/include/common/expensive-verification-runs.md");
+		requireThat(rules, "rules").size().isEqualTo(1);
+		String text = read(rules.getFirst()).replaceAll("\\s+", " ");
+		requireThat(text, "expensive-verification-runs.md").
+			contains("Start a run whose result counts only for the final artifact, such as an acceptance or " +
+				"certification run, after every change that you know of has landed and the tree is frozen").
+			contains("run only checks that can find a defect that no earlier run found, such as a scenario that has " +
+				"never passed, and say why the counting run waits").
+			contains("Compare the free disk space with what the run will write, such as clones, build output and " +
+				"logs, and free space first when it is short");
+	}
+
+	/**
 	 * Returns the names of launchers.
 	 *
 	 * @param launchers the launchers

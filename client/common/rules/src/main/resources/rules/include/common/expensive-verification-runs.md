@@ -12,8 +12,10 @@
 <!-- A long live check was handed to an agent before anyone had launched it once; it failed on a missing file or a
      permission that a minute of trial would have shown. -->
 - A long live check or end-to-end run, started by the agent or handed to another agent, starts only after a minute-long
-	preflight has shown that it launches and can read and write what it needs, so a missing file, an unreadable input or a
-	refused permission costs a minute and not the run.
+	preflight has shown that it launches and can read and write what it needs, so a missing file, an unreadable input, a
+	refused permission or a full disk costs a minute and not the run.
+- A run whose result counts only for the final artifact starts after that artifact is final, so that its time is not
+	spent on a revision that a known change replaces.
 - An expensive run is started with the inputs that its question needs, and a wrong input is found when the run starts
 	instead of when it ends.
 <!-- Finished work was pushed only after the remaining items were done, so a hosted job that waits long for a scarce
@@ -92,6 +94,8 @@ environment that will run it, under its user, sandbox and working directory:
 - Open every input file the run reads, and confirm that every file the run or its brief names exists at the path given.
 - Confirm that the permissions and the sandbox allow each operation the run performs, such as the writes, processes and
 	network hosts that it needs.
+- Compare the free disk space with what the run will write, such as clones, build output and logs, and free space first
+	when it is short.
 
 Fix a failure before starting the run or handing it over. Run the preflight yourself before the handoff, not as the
 agent's first act, and tell the agent what it showed. When the agent's environment differs from the one that you checked
@@ -109,6 +113,10 @@ earlier revision run only a quick check, such as a lint or repository check, and
 next action. A change that is only possible, or whose necessity this run would settle, does not replace the revision,
 and neither does a task that requires a run of the revision as it stands. Do not start a run on a revision that is
 already superseded. Verify the replacement itself for a gate that requires evidence for that revision.
+
+Start a run whose result counts only for the final artifact, such as an acceptance or certification run, after every
+change that you know of has landed and the tree is frozen. Until then run only checks that can find a defect that no
+earlier run found, such as a scenario that has never passed, and say why the counting run waits.
 
 When the build or workflow must pass on several targets, such as platforms, runners or jobs, and one target is much
 slower or has scarcer capacity than the others, choose when to start it from whether a failure on another target is
