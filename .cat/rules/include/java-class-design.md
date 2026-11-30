@@ -20,7 +20,7 @@ a superseded API contract.
 ### External Tool Access
 
 Implement an external-tool access boundary with a focused `ProcessBuilder` access class. It owns the command, working
-directory, environment, process lifecycle, output handling, and tool-specific failures. Keep CAT policy and
+directory, environment, process lifecycle, output handling, and tool-specific failures. Keep this project's policy and
 interpretation outside that class. Apply the same implementation boundary to test fixtures unless process behavior is
 the test subject.
 

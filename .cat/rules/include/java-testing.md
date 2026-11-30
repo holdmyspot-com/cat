@@ -15,7 +15,7 @@ assertion helpers. Assert observable values and behavior, not merely that a resu
 Document every test method with the behavior it verifies.
 
 A harness CLI, such as `claude` or `codex`, is a dependency that needs a live account: replace it with a test double,
-and use CAT's real classes for everything else.
+and use this project's real classes for everything else.
 
 ### Exceptions
 
@@ -34,8 +34,8 @@ installer, and shell bootstrap; where that interface starts a harness, substitut
 
 No Java test, including an opt-in integration test, may invoke a Runner implementation, packaged runner or launcher,
 native harness process, or model. When a test verifies evaluator, CLI, policy, persistence, or status behavior, inject
-typed static evidence at the evaluator boundary. No Bats test may start a real harness or model either. Test how CAT
-reads a harness's output against output recorded from that harness, with its source and version documented.
+typed static evidence at the evaluator boundary. No Bats test may start a real harness or model either. Test how this
+project reads a harness's output against output recorded from that harness, with its source and version documented.
 
 Do not disable or narrow configured test parallelism for a class, method, group, suite, or invocation. In particular,
 do not use TestNG `singleThreaded = true` or any equivalent serial-execution annotation or configuration. When a test

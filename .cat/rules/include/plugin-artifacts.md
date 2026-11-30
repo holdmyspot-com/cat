@@ -25,14 +25,14 @@ plugin through its documented lifecycle so that it populates the cache from the 
 or validate a cache entry as evidence of a source change; a source file, partial build, or manually changed cache does
 not establish that the installed plugin contains the change.
 
-When developing CAT and a task requires a CAT helper CLI, do not treat its absence from `PATH` as evidence that it is
-unavailable. Build the distribution, then run the launcher from
-`client/common/distribution/target/runtime/<harness>/bin/<command>`. For an installed plugin, the selected harness wrapper
-must resolve that harness's native plugin-root value and supply the launcher path. Before reporting a helper unavailable,
-inspect the distribution's declared launchers and the harness-specific installed location. When a workflow consumes both
-a shipped prompt and a helper launcher, record one artifact revision that supplies both. After changing either source,
-rebuild or reinstall before invoking the workflow. Do not treat a cached prompt, a similarly named installed plugin, or
-a successful launcher invocation as evidence that both contracts are current.
+When developing this project and a task requires one of its helper CLIs, do not treat its absence from `PATH` as
+evidence that it is unavailable. Build the distribution, then run the launcher from
+`client/common/distribution/target/runtime/<harness>/bin/<command>`. For an installed plugin, the selected harness
+wrapper must resolve that harness's native plugin-root value and supply the launcher path. Before reporting a helper
+unavailable, inspect the distribution's declared launchers and the harness-specific installed location. When a workflow
+consumes both a shipped prompt and a helper launcher, record one artifact revision that supplies both. After changing
+either source, rebuild or reinstall before invoking the workflow. Do not treat a cached prompt, a similarly named
+installed plugin, or a successful launcher invocation as evidence that both contracts are current.
 
 When a changed shipped command, hook, prompt, or configuration must be used immediately, run its selected build plan's
 declared command rather than a similar partial build. Then use the generated artifact at its actual launcher or harness

@@ -10,8 +10,9 @@
 
 First lazy load the `## Guidance` section of the shared plugin rule from the checkout at
 `${CAT_PROJECT_ROOT}/client/common/rules/src/main/resources/rules/include/common/prompt-vs-cli.md`. This applies the
-guidance from the version of CAT being developed. In CAT, put operations with deterministic, non-brittle contracts
-in Java CLI code under `client/**`. Shell and prompt instructions dispatch those operations through the CLI.
+guidance from the version of this project being developed. In this project, put operations with deterministic,
+non-brittle contracts in Java CLI code under `client/**`. Shell and prompt instructions dispatch those operations
+through the CLI.
 
 A prompt may invoke a public CLI operation. A CLI may construct a typed request for a runner and consume its retained
 result, but it must not start, configure, or communicate with a model. Only a focused Runner implementation may own a
@@ -37,12 +38,12 @@ operation from the owning package or module, not the public CLI parser.
 Test that the public entry point rejects an internal step before it creates files, starts a worker, or changes a record.
 
 Before leaving or returning an operation in a prompt file, build an exhaustive operation ledger covering its inputs,
-outputs, state transitions, validation, formatting, Git or filesystem work, subprocess construction, failure checks,
-and follow-up diagnosis. Classify every ledger item as CLI-owned or prompt-owned. Apply the shared rule and CAT's
-Java CLI requirement above, and record the reason for every prompt-owned operation. Reinspect the rendered prompt
-after either conversion and check every remaining prompt operation against its recorded reason. The CLI accepts the
-model's reviewed decisions as structured data. It must not infer topics, intent, names, or equivalence from prose,
-paths, regular expressions, or patch similarity.
+outputs, state transitions, validation, formatting, Git or filesystem work, subprocess construction, failure checks, and
+follow-up diagnosis. Classify every ledger item as CLI-owned or prompt-owned. Apply the shared rule and this project's
+Java CLI requirement above, and record the reason for every prompt-owned operation. Reinspect the rendered prompt after
+either conversion and check every remaining prompt operation against its recorded reason. The CLI accepts the model's
+reviewed decisions as structured data. It must not infer topics, intent, names, or equivalence from prose, paths,
+regular expressions, or patch similarity.
 
 For each extracted workflow, make the CLI own the complete mechanical transaction: capture authoritative state, derive
 safe values, validate preconditions and postconditions, preserve recovery evidence, execute deterministic steps in

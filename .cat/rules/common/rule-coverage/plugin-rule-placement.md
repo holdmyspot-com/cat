@@ -8,9 +8,10 @@
 ## Guidance
 
 Before placing guidance in a bundled plugin rule, test it against an unrelated end-user codebase. It must remain
-actionable without CAT's names, repository layout, workflow, commands, or implementation details. Generalize it when a
-shared engineering decision exists; otherwise place CAT-specific guidance, examples, routing, and procedures in this
-repository's `.cat/rules/` project rules. Do not make a plugin rule depend on a CAT project rule to become meaningful.
+actionable without this project's names, repository layout, workflow, commands, or implementation details. Generalize it
+when a shared engineering decision exists; otherwise place project-specific guidance, examples, routing, and procedures
+in this repository's `.cat/rules/` project rules. Do not make a plugin rule depend on a project rule to become
+meaningful.
 
 Generalize bundled rules across programming languages whenever the decision does not require one language's syntax,
 standard library, or toolchain. When a language-specific rule remains necessary, keep it out of `rules/common/` and

@@ -3,8 +3,8 @@
 ## Design Goals
 
 - Make local builds and tests reproducible with the repository's supported Maven entry points.
-- Keep CAT's supported build, test, serialization, and validation technologies consistent across maintained code and
-	tests.
+- Keep this project's supported build, test, serialization, and validation technologies consistent across maintained
+	code and tests.
 - Complete a population of isolated build snapshots efficiently without letting one snapshot's result alter another
 	snapshot's execution.
 
@@ -63,21 +63,20 @@ you report the result.
 
 When a workflow verifies two or more immutable snapshots, give each build isolated working, log, and temporary state
 with a cleanup owner; set `TMPDIR`, `TMP`, and `TEMP` to that snapshot's own temporary child before starting the build
-so native tools do not inherit `/tmp`. Give CAT's own build the JVM temporary directory as the Maven property
+so native tools do not inherit `/tmp`. Give this project's own build the JVM temporary directory as the Maven property
 `-Djava.io.tmpdir=<snapshot-temporary-child>`, which `client/pom.xml` forwards to the forked test JVMs, never through
-`JAVA_TOOL_OPTIONS`: the JVM then prints a notice on standard error that tests comparing that stream reject.
-Then schedule builds in parallel without fixing a batch size up front. Before concurrent admission, run one equivalent
-build alone and measure the peak aggregate resident physical memory of its complete process tree, including Maven,
-forked test JVMs, and native children. Until that terminal calibration exists, admit only that one build. Before
-allocating each new build worker, atomically acquire a reservation from a host-wide shared ledger that includes every
-active scheduler and nested instance. Admit the worker only when the current `MemAvailable`, less every held reservation
-and the candidate reservation, remains greater than 8 GiB. Reserve the calibrated whole-tree peak plus 25% for each
-build; do not substitute a parent Maven process's RSS for that peak. Release its reservation only after its terminal
-result is recorded. A calibration whose build passes but whose process tree yields no positive resident-set sample
-reports its build as passed, records no calibration and releases its reservation, so the next build of the family
-calibrates again. Before the same allocation, measure current host CPU utilization; when it is 95% or higher, do not
-allocate another worker until a fresh measurement is lower or an allocated worker reaches a terminal result. Also do
-not exceed the available CPU count. Do not wait for an earlier snapshot's result merely because acceptance is
-chronological; wait for every build's terminal result and accept the workflow only when every required snapshot passes.
-Keep builds sequential only when one build consumes another's output or any of them reads or writes shared mutable
-state.
+`JAVA_TOOL_OPTIONS`: the JVM then prints a notice on standard error that tests comparing that stream reject. Then
+schedule builds in parallel without fixing a batch size up front. Before concurrent admission, run one equivalent build
+alone and measure the peak aggregate resident physical memory of its complete process tree, including Maven, forked test
+JVMs, and native children. Until that terminal calibration exists, admit only that one build. Before allocating each new
+build worker, atomically acquire a reservation from a host-wide shared ledger that includes every active scheduler and
+nested instance. Admit the worker only when the current `MemAvailable`, less every held reservation and the candidate
+reservation, remains greater than 8 GiB. Reserve the calibrated whole-tree peak plus 25% for each build; do not
+substitute a parent Maven process's RSS for that peak. Release its reservation only after its terminal result is
+recorded. A calibration whose build passes but whose process tree yields no positive resident-set sample reports its
+build as passed, records no calibration and releases its reservation, so the next build of the family calibrates again.
+Before the same allocation, measure current host CPU utilization; when it is 95% or higher, do not allocate another
+worker until a fresh measurement is lower or an allocated worker reaches a terminal result. Also do not exceed the
+available CPU count. Do not wait for an earlier snapshot's result merely because acceptance is chronological; wait for
+every build's terminal result and accept the workflow only when every required snapshot passes. Keep builds sequential
+only when one build consumes another's output or any of them reads or writes shared mutable state.

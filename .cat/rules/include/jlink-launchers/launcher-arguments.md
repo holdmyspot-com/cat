@@ -2,7 +2,7 @@
 
 ## Design Goals
 
-- Keep every argument that reaches a CAT launcher on Windows the text its caller intended.
+- Keep every argument that reaches one of this project's launchers on Windows the text its caller intended.
 
 ## Guidance
 

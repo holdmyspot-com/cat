@@ -8,7 +8,7 @@
 ## Guidance
 
 When writing or changing Bash source code, including a function, a Bats test, or a Bats file, or documenting Bash
-functions, Bats tests, or Bash source code while maintaining CAT, lazy load
+functions, Bats tests, or Bash source code while maintaining this project, lazy load
 `${CAT_PROJECT_ROOT}/client/common/rules/src/main/resources/rules/include/bash/documentation.md`.
 
 When writing or editing documentation or help for an operation, command, option, or user-facing workflow, or when an

@@ -32,13 +32,13 @@ When writing or changing a file under `client/common/` or `.cat/rules/common/`, 
 one harness, designing common or harness-specific modules, or deciding whether code should be shared, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/architecture.md`.
 
-When deciding whether guidance that a confirmed failure involves is user-owned, treat CAT plugin source in this
+When deciding whether guidance that a confirmed failure involves is user-owned, treat the plugin source in this
 repository as user-owned guidance, because its user is that plugin's developer.
 
 Before saving a memory or recording a lesson, decide whom it serves. When it helps people who install CAT and work in
 their own projects, add it to CAT's shipped rules under `client/common/rules`, or to a harness's rules when only that
-harness is affected. Otherwise, when it helps developers working on CAT's own source, build, release, or tests, add it
-as a project rule under `.cat/rules/`. Save it as a memory only when neither applies.
+harness is affected. Otherwise, when it helps developers working on this project's own source, build, release, or tests,
+add it as a project rule under `.cat/rules/`. Save it as a memory only when neither applies.
 
 When creating or revising a Git commit message, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/commit-messages.md`.
 
@@ -57,7 +57,7 @@ When changing a plugin installer that migrates persisted plugin data or a runtim
 
 Before rebuilding, reinstalling, refreshing, publishing, or validating a plugin distribution or cache; before editing a
 file in an installed plugin cache or using a changed shipped command, hook, prompt, or configuration; or when a task
-needs a CAT helper CLI, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts.md`.
+needs one of this project's helper CLIs, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts.md`.
 
 When writing a path reference into a file that ships in a plugin artifact, such as plugin code, a skill, a hook, a
 launcher, or a packaged rule, or changing which files distribution assembly packages, lazy load
@@ -67,10 +67,11 @@ When changing a plugin-facing skill's description, or what a hook, launcher, or 
 including its output, response, or exit code, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts/harness-contracts.md`.
 
-Before pushing a CAT release tag, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md`.
+Before pushing a release tag, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md`.
 
-When writing code, a command, a hook, or a skill or rule instruction that passes an argument to a CAT launcher, lazy
-load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-arguments.md`.
+When writing code, a command, a hook, or a skill or rule instruction that passes an argument to this project's launcher,
+lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-arguments.md`.
 
-When evaluating or adopting a newly available Codex model, or changing CAT's Codex supported-model configuration or
-Codex-facing prompts or rules, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/codex/model-guidance-review.md`.
+When evaluating or adopting a newly available Codex model, or changing this project's Codex supported-model
+configuration or Codex-facing prompts or rules, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/codex/model-guidance-review.md`.

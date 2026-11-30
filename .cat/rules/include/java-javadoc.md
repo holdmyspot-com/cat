@@ -1,8 +1,8 @@
-## CAT Javadoc Conventions
+## Javadoc Conventions
 
 ## Design Goals
 
-- Apply CAT-specific Javadoc checks and companion-type conventions in addition to the portable plugin guidance.
+- Apply project-specific Javadoc checks and companion-type conventions in addition to the portable plugin guidance.
 - Let a reader scan a Javadoc comment's parameters and its exceptions as columns: within each group of `@param` tags and
 	each group of `@throws` tags, every description starts in the same column.
 

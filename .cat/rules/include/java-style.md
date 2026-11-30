@@ -12,10 +12,10 @@ Let Checkstyle and PMD enforce mechanical formatting. Apply these conventions wh
 
 - Follow `.editorconfig` for shared whitespace settings. When manually wrapping Java, follow the project's existing
 	surrounding style.
-- Source and configuration that CAT fully generates must follow the same applicable conventions as checked-in artifacts
-	of that type, including `.editorconfig` whitespace settings. Verify generated text whose formatting is semantically or
-	operationally relevant with an exact-output test. This does not require reformatting an artifact owned by an external
-	generator that CAT only patches.
+- Source and configuration that this project fully generates must follow the same applicable conventions as checked-in
+	artifacts of that type, including `.editorconfig` whitespace settings. Verify generated text whose formatting is
+	semantically or operationally relevant with an exact-output test. This does not require reformatting an artifact owned
+	by an external generator that this project only patches.
 - Use smart tabs; one tab represents two spaces. Do not align code with spaces.
 - Use Allman braces. Put `else`, `catch`, `finally`, and `do`/`while` continuations on a new line after the closing
 	brace.

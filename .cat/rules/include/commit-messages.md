@@ -4,8 +4,8 @@
 
 - Make every created or revised Git commit message identify its observable change without requiring readers to inspect
 	the diff.
-- Keep message wording and type classification consistent across CAT Git workflows without prescribing an unnecessary
-	grammatical style.
+- Keep message wording and type classification consistent across this project's Git workflows without prescribing an
+	unnecessary grammatical style.
 
 ## Guidance
 

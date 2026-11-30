@@ -33,10 +33,10 @@ namespace, so the launcher would fail. HotSpot shares a JVM's performance data t
 write the same file, so the launchers' JVM options include `-XX:+PerfDisableSharedMem`, which keeps that data inside the
 process. Do not hide part of the file system from a launcher or give one launcher a different template.
 
-A launcher's program downloads a release of CAT through the proxy that `HTTPS_PROXY` names, and a proxy that asks for a
-Basic login names it in the proxy URL. The JDK refuses to send a Basic login when it opens an HTTPS tunnel through a
-proxy unless the property `jdk.http.auth.tunneling.disabledSchemes` is empty, and without the login such a proxy
-answers 407, so the launchers' JVM options include `-Djdk.http.auth.tunneling.disabledSchemes=`, which clears the
+A launcher's program downloads a release of this project through the proxy that `HTTPS_PROXY` names, and a proxy that
+asks for a Basic login names it in the proxy URL. The JDK refuses to send a Basic login when it opens an HTTPS tunnel
+through a proxy unless the property `jdk.http.auth.tunneling.disabledSchemes` is empty, and without the login such a
+proxy answers 407, so the launchers' JVM options include `-Djdk.http.auth.tunneling.disabledSchemes=`, which clears the
 property. Do not remove it from the options or add `Basic` back to it. The download sends the login only to the proxy
 whose URL holds it.
 
@@ -49,12 +49,12 @@ output and exit status, with Java tests that call it directly.
 ## Launchers That Agents Run
 
 A plugin's top-level `bin/` folder holds only the launchers that agents run, such as `plugin-info`, `get-history` and
-`run-part`; hook launchers and the `java` wrapper stay in the plugin's `client/bin/`. `PluginArtifactBuilder` moves
-each launcher that `DistributionMain` lists as agent-run out of `client/bin/` with `PluginLaunchers.move`, which
-rewrites its path to `client/` relative to `bin/`, so `bin/<name>` starts the Java that `client/runtime-binding` names
-directly. Do not put a symbolic link or a forwarding script in `bin/` instead: Codex drops symbolic links when it
-installs a plugin, and a forwarding script adds a second launcher to keep in step. A moved batch launcher takes the
-extension `.cmd`, the name under which CAT's Windows rules tell agents to run it.
+`run-part`; hook launchers and the `java` wrapper stay in the plugin's `client/bin/`. `PluginArtifactBuilder` moves each
+launcher that `DistributionMain` lists as agent-run out of `client/bin/` with `PluginLaunchers.move`, which rewrites its
+path to `client/` relative to `bin/`, so `bin/<name>` starts the Java that `client/runtime-binding` names directly. Do
+not put a symbolic link or a forwarding script in `bin/` instead: Codex drops symbolic links when it installs a plugin,
+and a forwarding script adds a second launcher to keep in step. A moved batch launcher takes the extension `.cmd`, the
+name under which this project's Windows rules tell agents to run it.
 
 ## Windows Launchers
 
@@ -64,9 +64,9 @@ runs the POSIX launcher, so both must work there. Each batch launcher has the JV
 quotes every assignment of a folder, as in `set "CLIENT=%%~fI"`, because an unquoted `&` in a folder name, such as a
 user's name, ends the command there. Keep both launchers' JVM options in one constant.
 
-On Windows, the Codex plugin holds only the batch launchers. Codex runs commands in PowerShell, and CAT's skills name a
-launcher by its absolute path without an extension; PowerShell resolves that path to the POSIX launcher whenever it
-exists, cannot run it, and hands it to the program that Windows associates with the file.
+On Windows, the Codex plugin holds only the batch launchers. Codex runs commands in PowerShell, and this project's
+skills name a launcher by its absolute path without an extension; PowerShell resolves that path to the POSIX launcher
+whenever it exists, cannot run it, and hands it to the program that Windows associates with the file.
 `DistributionMain.writeCodexLaunchers` therefore writes no POSIX launchers there, and
 `codex-plugin-launchers-windows.bats` runs each launcher of the generated Windows plugin by that path from PowerShell.
 The Claude plugin keeps both launchers.
