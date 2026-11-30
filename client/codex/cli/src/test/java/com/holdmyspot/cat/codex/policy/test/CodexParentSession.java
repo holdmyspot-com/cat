@@ -345,6 +345,19 @@ public final class CodexParentSession
 	}
 
 	/**
+	 * Returns the recommendation of Codex's {@code mxc} Windows sandbox implementation for the session, when Codex
+	 * runs with some arguments.
+	 *
+	 * @param arguments the arguments of the Codex process after its executable
+	 * @return the recommendation, or empty off native Windows or when Codex applies {@code mxc}
+	 * @throws IOException if Codex's home cannot be resolved
+	 */
+	public Optional<String> sandboxRecommendation(String... arguments) throws IOException
+	{
+		return reader().sandboxRecommendation(session(arguments), platform);
+	}
+
+	/**
 	 * Returns the home folder of the session's user.
 	 *
 	 * @return the folder

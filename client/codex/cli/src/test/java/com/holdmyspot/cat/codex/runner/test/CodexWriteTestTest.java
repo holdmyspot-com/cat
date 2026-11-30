@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest.Selection;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest.Session;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -537,6 +539,79 @@ public final class CodexWriteTestTest
 			requireThat(none.stream().map(Writable::folder).toList(), "writableWithoutUncertain").isEqualTo(
 				List.of(certain));
 			requireThat(Files.exists(root.resolve("args.txt")), "codexStarted").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the user's configurations and machine-wide requirements under which CAT cannot tell which sandbox
+	 * implementation Codex applies on native Windows.
+	 *
+	 * @return each configuration and requirements, empty if absent
+	 */
+	@DataProvider
+	public static Object[][] implementationsThatCannotBeTold()
+	{
+		String mxc = "[windows]\nsandbox = \"mxc\"\n";
+		return new Object[][]{{mxc + "allow_mxc = true\n", ""}, {mxc + "[features]\nprefer_mxc = true\n", ""},
+			{"[windows]\nsandbox = \"elevated\"\n", "[windows]\nallow_mxc = true\n"},
+			{mxc, "[windows]\nallowed_sandbox_implementations = [\"elevated\", \"unelevated\"]\n"}};
+	}
+
+	/**
+	 * On native Windows, a folder that the reading leaves uncertain in a session whose implementation CAT cannot tell,
+	 * because the configuration sets {@code allow_mxc} or {@code prefer_mxc}, or the requirements set
+	 * {@code allow_mxc} or list {@code allowed_sandbox_implementations}, takes the write test's answer: a created file
+	 * makes it writable and a refused write drops it. The reading lists no problem for the implementation, and the
+	 * recommendation of {@code mxc} still says that CAT cannot tell.
+	 *
+	 * @param configuration the user's configuration
+	 * @param requirements  the machine-wide requirements
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "implementationsThatCannotBeTold")
+	public void unknownWindowsSandboxIsTested(String configuration,
+		String requirements) throws IOException
+	{
+		// Requirement: R-I57, R-I47
+		try (TestJvmScope scope = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+				scope.temporaryDirectory(), "codex-windows-")));
+			session.onWindows((key, name) -> Optional.empty());
+			Path allowed = session.folder("other/allowed");
+			Path refused = session.folder("other/refused");
+			Path allowedBin = Files.createDirectories(allowed.resolve("bin"));
+			Path refusedBin = Files.createDirectories(refused.resolve("bin"));
+			// Layers that disagree on the sandbox mode leave each configured root uncertain
+			session.write("home/.codex/config.toml", """
+				sandbox_mode = "read-only"
+				[profiles.dev]
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				writable_roots = [%s, %s]
+				""".formatted(CodexParentSession.toml(allowed), CodexParentSession.toml(refused)) + configuration);
+			if (!requirements.isEmpty())
+				session.writeSystem("requirements.toml", requirements);
+			SandboxWrites writes = session.readWideWrites("exec", "task");
+			requireThat(writes.problems(), "problems").isEmpty();
+			Path directory = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "codex-double-"));
+			Path codex = writeCodex(directory, printed(scope, new Created(allowedBin.toString(), "x", true),
+				new Refused(refusedBin.toString(), "Access is denied.")), "", 0);
+			Session windows = new Session(new Selection.Profile("windows-profile"), session.project(), List.of(),
+				Optional.empty());
+			String searchPath = allowedBin + File.pathSeparator + refusedBin;
+
+			List<Writable> found = WritablePathEntries.find(searchPath, session.project(), writes,
+				writeTest(scope, codex, windows, TIMEOUT));
+
+			requireThat(recordedFolders(directory), "folders").isEqualTo(List.of(allowedBin.toString(),
+				refusedBin.toString()));
+			requireThat(found.stream().map(Writable::folder).toList(), "writable").isEqualTo(List.of(allowedBin));
+			requireThat(found.getFirst().grant().possible(), "settled").isFalse();
+			requireThat(found.getFirst().couldNotTest(), "couldNotTest").isEmpty();
+			requireThat(session.sandboxRecommendation("exec", "task").orElse(""), "recommendation").
+				contains("CAT cannot tell which one Codex applies here").contains("[windows] sandbox = \"mxc\"");
 		}
 	}
 }
