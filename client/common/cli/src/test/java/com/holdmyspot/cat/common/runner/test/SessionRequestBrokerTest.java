@@ -801,7 +801,21 @@ public final class SessionRequestBrokerTest
 				broker.scan();
 				JsonNode response = fixture.await("outside");
 				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
-				requireThat(response.path("reason").asString(), "reason").contains("symbolic link");
+				String reason = response.path("reason").asString();
+				String prefix = "The request's project holds a symbolic link to ";
+				switch (kind)
+				{
+					case "missing" -> requireThat(reason, "reason").
+						isEqualTo(prefix + target + ", which does not exist");
+					case "denied", "inside_denied" ->
+					{
+						Path real = target.toRealPath();
+						requireThat(reason, "reason").isEqualTo(prefix + real + ", which the requesting session may " +
+							"not read because its sandbox denies " + secret);
+					}
+					default -> requireThat(reason, "reason").startsWith(prefix + target + ", which cannot be " +
+						"checked: ").contains("states no policy");
+				}
 			}
 		}
 	}
