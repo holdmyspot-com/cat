@@ -3,20 +3,26 @@ package com.holdmyspot.cat.common.installer.cli.internal.test;
 import static com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures.testDirectory;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessHarnessCli;
+import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.Test;
 
 /**
@@ -105,6 +111,68 @@ public final class ProcessHarnessCliTest
 					contains("input=" + (int) 'x').doesNotContain("diagnostic");
 			}
 		}
+	}
+
+	/**
+	 * A recorded Codex that npm installed runs as its native program, without the command prefix that starts npm's
+	 * batch file on Windows, with the variables that npm's launcher sets in place of the inherited ones, both when it
+	 * runs to its end and when it is started for a conversation.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void runsNativeProgramOfNpmCodex() throws IOException
+	{
+		// Requirement: R-I62
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("harness-cli-npm-")).toRealPath();
+			Path home = Files.createDirectory(root.resolve("home"));
+			Platform platform = Platform.current();
+			Path commands = root.resolve("npm");
+			Path packages = root.resolve("lib/node_modules");
+			if (platform.isWindows())
+				packages = commands.resolve("node_modules");
+			NpmInstalls.Codex codex = NpmInstalls.codex(commands, packages, platform);
+			List<String> recorded = List.of(codex.command().toString());
+			if (platform.isWindows())
+				recorded = List.of("C:\\Windows\\System32\\cmd.exe", "/d", "/s", "/c", codex.command().toString());
+			HarnessCommand command = new HarnessCommand(recorded, Map.of("CAT_TEST_VALUE", "recorded",
+				"CODEX_MANAGED_BY_PNPM", "1"));
+			AtomicReference<ProcessBuilder> request = new AtomicReference<>();
+			ProcessHarnessCli cli = ProcessHarnessCliSecrets.getProcessHarnessCliAccess().create(command, home,
+				builder ->
+				{
+					request.set(builder);
+					throw new IOException("not started");
+				});
+
+			expectThrows(IOException.class, () -> cli.run(List.of("plugin", "list")));
+			requireStartsNative(request.get(), codex, List.of("plugin", "list"));
+			expectThrows(IOException.class, () -> cli.start(List.of("app-server")));
+			requireStartsNative(request.get(), codex, List.of("app-server"));
+
+			Files.delete(codex.program());
+			IOException missing = expectThrows(IOException.class, () -> cli.run(List.of("--version")));
+			requireThat(missing.getMessage(), "missing").startsWith("Missing optional dependency @openai/codex-");
+		}
+	}
+
+	/**
+	 * Requires that a process request starts the native program of a Codex that npm installed.
+	 *
+	 * @param request   the process request
+	 * @param codex     the installation
+	 * @param arguments the arguments after the program
+	 */
+	private static void requireStartsNative(ProcessBuilder request, NpmInstalls.Codex codex, List<String> arguments)
+	{
+		List<String> expected = new ArrayList<>(List.of(codex.program().toString()));
+		expected.addAll(arguments);
+		requireThat(request.command(), "command").isEqualTo(expected);
+		Map<String, String> environment = request.environment();
+		requireThat(environment, "environment").isEqualTo(Map.of("CAT_TEST_VALUE", "recorded",
+			"CODEX_MANAGED_PACKAGE_ROOT", codex.root().toString(), "CODEX_MANAGED_BY_NPM", "1"));
 	}
 
 	/**

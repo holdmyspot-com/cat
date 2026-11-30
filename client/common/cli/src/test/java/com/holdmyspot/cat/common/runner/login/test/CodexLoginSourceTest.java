@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.login.LinuxSecretService;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
 import com.holdmyspot.cat.common.runner.login.MacosKeychain;
 import com.holdmyspot.cat.common.runner.login.WindowsCredentials;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -423,6 +424,50 @@ public final class CodexLoginSourceTest
 				() -> new MacosKeychain(Optional.empty(), Map.of(), MACOS, (_, _) -> new FixedProcess("", 0)).
 					read(codex));
 			requireThat(noCodex.getMessage(), "noCodex").contains(codex.toString());
+		}
+	}
+
+	/**
+	 * Verifies that on macOS the Keychain is read through the native program of a {@code codex} that npm installed,
+	 * with the variables that npm's launcher sets, and that a missing platform package is a refusal that says how to
+	 * reinstall Codex.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void macosAsksAppServerOfNpmCodex() throws IOException
+	{
+		// Requirement: R-I62
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("login-macos-npm-")).toRealPath();
+			Path codex = Files.createDirectory(root.resolve("codex-home"));
+			NpmInstalls.Codex npm = NpmInstalls.codex(root.resolve("bin"), root.resolve("lib/node_modules"), MACOS);
+			String token = LoginFixtures.accessToken("macos", LATER);
+			List<List<String>> commands = new ArrayList<>();
+			List<Map<String, String>> environments = new ArrayList<>();
+			MacosKeychain keychain = new MacosKeychain(Optional.of(npm.command()), Map.of("PATH", "/usr/bin"), MACOS,
+				(command, environment) ->
+				{
+					commands.add(command);
+					environments.add(environment);
+					return new FixedProcess("""
+						{"id":1,"result":{"userAgent":"codex"}}
+						{"id":2,"result":{"authMethod":"chatgpt","authToken":"%s","requiresOpenaiAuth":true}}
+						""".formatted(token), 0);
+				});
+
+			requireThat(keychain.read(codex).secret(), "secret").isEqualTo(token);
+			requireThat(commands.getFirst(), "appServer").isEqualTo(List.of(npm.program().toString(), "app-server"));
+			requireThat(environments.getFirst().get("CODEX_MANAGED_PACKAGE_ROOT"), "root").
+				isEqualTo(npm.root().toString());
+			requireThat(environments.getFirst().get("CODEX_MANAGED_BY_NPM"), "npm").isEqualTo("1");
+			requireThat(environments.getFirst().get("CODEX_HOME"), "codexHome").isEqualTo(codex.toString());
+
+			Files.delete(npm.program());
+			LoginRefusal missing = expectThrows(LoginRefusal.class, () -> keychain.read(codex));
+			requireThat(missing.getMessage(), "missing").contains("Missing optional dependency @openai/codex-darwin-arm64").
+				contains("npm install -g @openai/codex@latest");
 		}
 	}
 

@@ -3,6 +3,8 @@ package com.holdmyspot.cat.common.installer.cli.internal;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.HarnessExecutable;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
@@ -19,7 +21,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Runs the recorded harness program directly, without a shell, with exactly its recorded environment and the harness
- * home as its working directory.
+ * home as its working directory. A harness that npm installed runs as its native program, with the variables that npm's
+ * launcher sets.
  */
 public final class ProcessHarnessCli implements HarnessCli
 {
@@ -86,21 +89,20 @@ public final class ProcessHarnessCli implements HarnessCli
 	 * @param arguments the arguments after the recorded command prefix
 	 * @return the exit status and output
 	 * @throws NullPointerException  if {@code arguments} is null
-	 * @throws ProgramStartException if the process cannot be launched; the message is the launch failure's
+	 * @throws ProgramStartException if the process cannot be launched, or the harness is npm's launcher and its native
+	 *                               program is missing; the message is the failure's
 	 * @throws IOException           if the program does not finish in time or its output cannot be read
 	 */
 	@Override
 	public CommandResult run(List<String> arguments) throws IOException
 	{
 		requireThat(arguments, "arguments").isNotNull();
-		List<String> line = new ArrayList<>(command.command());
-		line.addAll(arguments);
-		ProcessBuilder builder = new ProcessBuilder(line).directory(home.toFile()).redirectErrorStream(true);
-		builder.environment().clear();
-		builder.environment().putAll(command.environment());
+		List<String> line;
 		Process started;
 		try
 		{
+			ProcessBuilder builder = builder(arguments).redirectErrorStream(true);
+			line = builder.command();
 			started = starter.start(builder);
 		}
 		catch (IOException e)
@@ -149,26 +151,48 @@ public final class ProcessHarnessCli implements HarnessCli
 	 * @param arguments the arguments after the recorded command prefix
 	 * @return the running process
 	 * @throws NullPointerException  if {@code arguments} is null
-	 * @throws ProgramStartException if the process cannot be launched; the message is the launch failure's
+	 * @throws ProgramStartException if the process cannot be launched, or the harness is npm's launcher and its native
+	 *                               program is missing; the message is the failure's
 	 */
 	@Override
 	public Process start(List<String> arguments) throws ProgramStartException
 	{
 		requireThat(arguments, "arguments").isNotNull();
-		List<String> line = new ArrayList<>(command.command());
-		line.addAll(arguments);
-		ProcessBuilder builder = new ProcessBuilder(line).directory(home.toFile()).
-			redirectError(ProcessBuilder.Redirect.DISCARD);
-		builder.environment().clear();
-		builder.environment().putAll(command.environment());
 		try
 		{
-			return starter.start(builder);
+			return starter.start(builder(arguments).redirectError(ProcessBuilder.Redirect.DISCARD));
 		}
 		catch (IOException e)
 		{
 			throw new ProgramStartException(e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * Returns the process request for the recorded command followed by arguments, with exactly the recorded environment
+	 * and the harness home as working directory. A recorded harness that npm installed starts as its native program,
+	 * without the prefix that runs npm's batch file on Windows, with the variables that npm's launcher sets, as
+	 * {@link HarnessExecutable} resolves it.
+	 *
+	 * @param arguments the arguments after the recorded command prefix
+	 * @return the process request
+	 * @throws IOException if the recorded harness is npm's launcher and its native program is missing, or cannot be
+	 *                     read
+	 */
+	private ProcessBuilder builder(List<String> arguments) throws IOException
+	{
+		HarnessExecutable program = HarnessExecutable.resolve(program(), Platform.current(), command.environment());
+		List<String> line = new ArrayList<>();
+		if (program.isNative())
+			line.addAll(command.command());
+		else
+			line.add(program.program().toString());
+		line.addAll(arguments);
+		ProcessBuilder builder = new ProcessBuilder(line).directory(home.toFile());
+		builder.environment().clear();
+		builder.environment().putAll(command.environment());
+		program.applyTo(builder.environment());
+		return builder;
 	}
 
 	/**

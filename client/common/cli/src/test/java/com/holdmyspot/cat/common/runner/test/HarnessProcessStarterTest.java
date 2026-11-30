@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.HarnessProcessStarter;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -72,6 +73,50 @@ public final class HarnessProcessStarterTest
 				requireThat(request.get().environment().get("PATH"), "path").isEqualTo(programs.toString());
 				requireThat(request.get().environment().get("PROBE_MARKER"), "marker").isEqualTo("only this value");
 				requireThat(result, "startedProcess").isEqualTo(process);
+			}
+		}
+	}
+
+	/**
+	 * Starts the native program of a Codex that npm installed, in place of npm's launcher, with the variables that the
+	 * launcher sets and the arguments unchanged.
+	 *
+	 * @throws IOException if the fixture cannot be written or the process request fails
+	 */
+	@Test
+	public void startsNativeProgramOfNpmCodex() throws IOException
+	{
+		// Requirement: R-I62
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ -> {}))
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "starter-npm-")).toRealPath();
+			Platform platform = Platform.current();
+			Path commands = root.resolve("npm");
+			Path packages = root.resolve("lib/node_modules");
+			if (platform.isWindows())
+				packages = commands.resolve("node_modules");
+			NpmInstalls.Codex codex = NpmInstalls.codex(commands, packages, platform);
+			Path project = Files.createDirectory(root.resolve("project"));
+			Map<String, String> environment = Map.of("PATH", commands.toString(), "CODEX_MANAGED_BY_BUN", "1");
+			AtomicReference<ProcessBuilder> request = new AtomicReference<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(
+				() -> {}, new ManualClock(Instant.EPOCH), builder ->
+				{
+					request.set(builder);
+					return process;
+				});
+
+			try (Process _ = HarnessProcessStarter.start(List.of("codex", "app-server"), project, environment,
+				executables))
+			{
+				requireThat(request.get().command(), "command").isEqualTo(
+					List.of(codex.program().toString(), "app-server"));
+				Map<String, String> started = platform.environment(request.get().environment());
+				requireThat(started.get("CODEX_MANAGED_PACKAGE_ROOT"), "root").isEqualTo(codex.root().toString());
+				requireThat(started.get("CODEX_MANAGED_BY_NPM"), "npm").isEqualTo("1");
+				requireThat(started.containsKey("CODEX_MANAGED_BY_BUN"), "bun").isFalse();
 			}
 		}
 	}

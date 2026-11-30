@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.cli.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
@@ -8,6 +9,8 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -16,6 +19,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
 
@@ -55,6 +59,43 @@ public final class HarnessVersionProcessTest
 			String version = HarnessVersion.read(programs.resolve("harness").toString(),
 				HarnessVersion.process(Yielding.executableFiles()));
 			requireThat(version, "version").isEqualTo("harness 1.2.3");
+		}
+	}
+
+	/**
+	 * Verifies that the launcher starts the native program of a Codex that npm installed, with the variables that npm's
+	 * launcher sets.
+	 *
+	 * @throws IOException if the test's files cannot be written
+	 */
+	@Test
+	public void startsNativeProgramOfNpmCodex() throws IOException
+	{
+		// Requirement: R-I62
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("version-npm-")).toRealPath();
+			Platform platform = Platform.current();
+			Path commands = root.resolve("npm");
+			Path packages = root.resolve("lib/node_modules");
+			if (platform.isWindows())
+				packages = commands.resolve("node_modules");
+			NpmInstalls.Codex codex = NpmInstalls.codex(commands, packages, platform);
+			AtomicReference<ProcessBuilder> request = new AtomicReference<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+				new ManualClock(Instant.EPOCH), builder ->
+				{
+					request.set(builder);
+					throw new IOException("not started");
+				});
+
+			expectThrows(IOException.class, () -> HarnessVersion.process(executables).run(
+				List.of(codex.command().toString(), "--version")));
+
+			requireThat(request.get().command(), "command").isEqualTo(List.of(codex.program().toString(),
+				"--version"));
+			requireThat(platform.environment(request.get().environment()).get("CODEX_MANAGED_PACKAGE_ROOT"), "root").
+				isEqualTo(codex.root().toString());
 		}
 	}
 

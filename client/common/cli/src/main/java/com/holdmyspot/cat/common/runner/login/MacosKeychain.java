@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.login;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -75,7 +76,8 @@ public final class MacosKeychain implements CodexKeyring
 	/**
 	 * Creates the keyring.
 	 *
-	 * @param codex       the user's signed {@code codex}, or empty if the server finds none
+	 * @param codex       the user's signed {@code codex}, or empty if the server finds none; a {@code codex} that npm
+	 *                    installed starts as its native program, as {@link HarnessExecutable} resolves it
 	 * @param environment the server's environment, which the app-server receives with {@code CODEX_HOME} set
 	 * @param platform    the platform, which spells the Codex folder's canonical path
 	 * @param programs    starts {@code security} and the app-server
@@ -193,7 +195,9 @@ public final class MacosKeychain implements CodexKeyring
 		Process process;
 		try
 		{
-			process = programs.start(List.of(codex.get().toString(), "app-server"), variables);
+			HarnessExecutable program = HarnessExecutable.resolve(codex.get(), platform, variables);
+			program.applyTo(variables);
+			process = programs.start(List.of(program.program().toString(), "app-server"), variables);
 		}
 		catch (IOException e)
 		{
