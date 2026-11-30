@@ -33,10 +33,13 @@
 		<!--
 			The options that every Surefire test JVM gets before the caller's. Without -XX:+PerfDisableSharedMem, each JVM
 			writes its performance counters to /tmp/hsperfdata_<user>/<pid>. Builds in separate PID namespaces that share
-			/tmp reuse PIDs, so two JVMs would overwrite each other's file. A module that sets its own argLine for Surefire
-			must start it with ${cat.test.jvm.options} ${argLine}.
+			/tmp reuse PIDs, so two JVMs would overwrite each other's file. The -Djava.io.tmpdir option gives each test JVM
+			the temporary directory of the Maven JVM, which is the one that the build's -Djava.io.tmpdir names. Surefire
+			sets a forked JVM's system properties after it starts, too late for Files.createTempDirectory, which reads the
+			directory once at startup. A module that sets its own argLine for Surefire must start it with
+			${cat.test.jvm.options} ${argLine}. The temporary directory's path must not contain a space.
 		-->
-		<cat.test.jvm.options>-XX:+PerfDisableSharedMem</cat.test.jvm.options>
+		<cat.test.jvm.options>-XX:+PerfDisableSharedMem -Djava.io.tmpdir=${java.io.tmpdir}</cat.test.jvm.options>
 		<checkstyle.version>14.4.0</checkstyle.version>
 		<commons-compress.version>1.28.0</commons-compress.version>
 		<exec-maven-plugin.version>3.6.4</exec-maven-plugin.version>

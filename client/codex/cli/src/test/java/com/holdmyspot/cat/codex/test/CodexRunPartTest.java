@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.CodexRunPart;
 import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.codex.secrets.CodexRunPartAccess;
 import com.holdmyspot.cat.codex.secrets.CodexRunPartSecrets;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import java.io.ByteArrayInputStream;
@@ -131,6 +132,8 @@ public final class CodexRunPartTest
 			Path config = temporary.resolve("config.toml");
 			Files.writeString(config, "tool_output_token_limit = 250\n");
 			Path project = Files.createDirectories(temporary.resolve("project"));
+			// A temporary directory inside a Git work tree must not make CAT add its ignore lines to the project
+			Files.writeString(project.resolve(SessionIgnore.FILE_NAME), SessionIgnore.BLOCK, UTF_8);
 			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
 			try (LiveOutput output = new LiveOutput())
 			{
