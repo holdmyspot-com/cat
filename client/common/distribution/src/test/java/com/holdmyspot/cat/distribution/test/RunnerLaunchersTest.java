@@ -344,6 +344,22 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that the bundled rule on running a harness says that a runner launch needs no sandbox and that only
+	 * prompt optimization does.
+	 *
+	 * @throws IOException if the rule cannot be read
+	 */
+	@Test
+	public void runnerRuleSaysLaunchNeedsNoSandbox() throws IOException
+	{
+		List<URL> rules = resources(HARNESS_RUNNERS_RULE);
+		requireThat(rules, "rules").size().isEqualTo(1);
+		String rule = read(rules.getFirst()).replaceAll("\\s+", " ");
+		requireThat(rule, "rule").contains("A runner launch needs no sandbox: only prompt optimization does, and it " +
+			"refuses to run without one.");
+	}
+
+	/**
 	 * Verifies that the bundled rule on running a harness has the agent decide whether it runs inside a nested session
 	 * before any step that applies only outside one, says that inside a nested session the agent neither selects an
 	 * artifact nor verifies one, and does not present the runner launchers beside the nested session's
