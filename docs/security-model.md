@@ -104,7 +104,11 @@ tested). A folder where the file was created is writable, a folder that refused 
 tested stays one that may be writable, with the setting and the cause named. CAT applies a denial only when it is certain
 of it. A session or an install that has no sandbox gets no such notice, because a missing sandbox
 already lets commands write anywhere: for Claude Code, no settings layer enables the sandbox, and for Codex, no
-configuration layer or command-line option sets a sandbox mode, or the mode is `danger-full-access`. It reports no
+configuration layer or command-line option names a sandbox mode or a permissions profile and the configuration above the
+projects does not trust the working folder, or the mode is `danger-full-access`. That is CAT's reading: when none names
+a mode and that configuration trusts the folder, CAT counts Codex's default workspace-write mode, which has a sandbox,
+and Codex's page says "The default permissions mode applies sandboxing automatically"
+([Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)). It reports no
 folder at all then, including the working folder and the temporary folders that a sandbox would let a command write,
 unless the layers disagree on whether a sandbox applies, in which case it still reports what may be writable. The
 skill's report names each folder and the setting
@@ -581,7 +585,11 @@ Windows:
 	sandbox (see [Sandboxes on native Windows](#sandboxes-on-native-windows)). On native Windows the configuration of a
 	Codex session that CAT starts holds the `[windows] sandbox`, `[windows] allow_mxc` and `[features] prefer_mxc` that
 	apply to the session that started it, from its configuration files, its profile and its `-c` overrides, so that Codex
-	picks the new session's implementation from the same settings. CAT never sets `mxc` itself.
+	picks the new session's implementation from the same settings. CAT never sets `mxc` itself. CAT refuses to start a
+	Codex child session on native Windows when no layer sets `[windows] sandbox` and the requirements set neither
+	`[windows] require_mxc` nor `allowed_sandbox_implementations`, and its message asks for `[windows] sandbox`. CAT's
+	reason is that Codex then runs the session read-only and rejects every command; that is CAT's understanding of
+	Codex, not a behaviour that CAT's checks verified.
 - A session in the other harness gets that harness's sandbox when the session that starts it has one, and none when it
 	has none. Claude Code has no sandbox on native Windows, so there CAT refuses to start a Claude Code session for a
 	Codex session that has a sandbox, because the new session's commands would reach further than its parent's.
@@ -604,16 +612,19 @@ when the request server reads the session as having no sandbox, when the session
 Windows, or when the transcript of a Claude Code session holds Claude Code's report that its sandbox failed to start
 (see [A Claude session whose sandbox does not start](#a-claude-session-whose-sandbox-does-not-start)). The request
 server also refuses each trial that the prompt optimizer requests from a session without a sandbox. On Windows, run
-prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.microsoft.com/windows/wsl/install)) or
-from Codex under `mxc` or `elevated`, because under `unelevated` a trial can read the held-out test cases (see
-[Sandboxes on native Windows](#sandboxes-on-native-windows)). CAT refuses check programs on native Windows in both harnesses and directs you to WSL2, so a campaign whose
-tests use a check program runs only inside WSL2 there.
+prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.microsoft.com/windows/wsl/install)).
+From Codex it runs in any of its Windows sandboxes, but use `mxc` or `elevated` (neither has yet run a prompt optimizer
+trial in CAT's checks), because under `unelevated` a trial can read the held-out test cases (see
+[Sandboxes on native Windows](#sandboxes-on-native-windows)). CAT refuses check programs on native Windows in both
+harnesses and directs you to WSL2, so a campaign whose tests use a check program runs only inside WSL2 there.
 
 ### Sandboxes on native Windows
 
 Codex has three Windows sandboxes, `mxc`, `elevated` and `unelevated`, which `[windows] sandbox` selects
-([Codex on Windows](https://learn.chatgpt.com/docs/windows/windows-sandbox)). CAT recommends `mxc`, which has the
-fewest known weaknesses of the three. To use it, add this to Codex's `config.toml`:
+([Codex on Windows](https://learn.chatgpt.com/docs/windows/windows-sandbox)). CAT recommends `mxc`, because Codex recommends it
+and in CAT's checks it kept connections to public addresses closed where `elevated` did not. It is not free of known
+weaknesses: under `mxc` an existing hard link let a command read a file whose reading the policy denies, which
+`elevated` refused. To use it, add this to Codex's `config.toml`:
 
 ```toml
 [windows]
@@ -672,7 +683,11 @@ requests elevation"
 	[Codex's `mxc` notes](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/mxc-sandbox/README.md) say, and
 	connections to loopback addresses worked, which those notes also allow.
 - Listing a folder shows the names of the files in it that the commands may not read; their content stays unreadable.
-- Untested under `mxc`: `mxc` on x64 Windows, the only Windows platform CAT supports, because all the evidence above
+- Reading a denied file through a file symlink, a junction or a directory symlink was refused, and so was writing
+	outside the session's folders through a file symlink or a junction.
+- Every observation above came from a command that `codex sandbox` ran under the profile of a session that CAT starts,
+	or from `codex exec` against a stub model, not from a session that CAT started.
+- Untested under `mxc`: a session that CAT starts, with its writes, reads, network and nested launches; `mxc` on x64 Windows, the only Windows platform CAT supports, because all the evidence above
 	comes from ARM64; CAT's launchers and Java runtime running inside it, and the request server, which runs outside
 	the sandbox through the installer's rule; nested launches, two sessions at once, a standard local user and the end
 	of the harness; which sandbox Codex applies
@@ -705,7 +720,10 @@ runner with `CreateProcessWithLogonW`
 	because the inherited one counts, so the nearer inherited denial keeps the sandbox user out of the working folder
 	that Codex passes to `CreateProcessWithLogonW`
 	([Codex's source](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/windows-sandbox-rs/src/acl.rs)).
-	That the logon fails for this reason is CAT's inference, and no log names the cause. The case that started differed
+	That the logon fails for this reason is CAT's inference, and no log names the cause. Whether the first failure, in
+	the original run of a session that CAT started, had the same cause is not established: the access lists that run
+	recorded had no denial on any folder of the slot chain, while the explanation above relies on an inherited denial
+	on an ancestor. The case that started differed
 	from the case that failed in one thing, an explicit allow entry for `CodexSandboxUsers` on the project folder, but
 	its command ran in `C:\` rather than in its working folder. The commands also started without the first permission,
 	without the denial of the ancestor, with only the entries beside the chain denied, and with the project outside the
@@ -713,15 +731,15 @@ runner with `CreateProcessWithLogonW`
 	start commands through `CreateProcessWithLogonW`, so CAT does not expect the failure there (not checked). Whether
 	commands under `mxc` and `unelevated` fail this way is untested.
 
-	CAT no longer fails this way for the session that it starts in a fixed slot. The support is a hosted check that
-	reproduced the session's folders: a session denied only the entries beside the chain started, with its working
-	folder intact. Under `elevated` it denies the results
+	CAT now denies only the entries beside the chain, the shape under which a hosted check that reproduced the
+	session's folders with Codex alone started with its working folder intact. A session that CAT itself starts this way
+	under `elevated` is untested. Under `elevated` it denies the results
 	folder entry by entry instead of as one folder, so no ancestor of the session's working folder is denied. Each entry
 	that Codex denies is one that exists when the session starts: Codex denies through the entries that exist, so a file
 	that CAT created in the chain's folders later would be readable. CAT therefore writes the files that it replaces
 	while a session runs, such as the nested session's manifest and turn checkpoint, in the nested session's `control`
 	folder, which exists, and is denied, before the session starts. What the session's commands can and cannot read
-	under `elevated` is then:
+	under `elevated` is then CAT's policy, untested in a session:
 
 	- Denied: the other entries of the results folder, the harness folders and nested sessions beside the session's, the
 		session's own `control`, `artifacts` and lock entries, and every file and folder that CAT denies elsewhere.
@@ -738,10 +756,10 @@ runner with `CreateProcessWithLogonW`
 	Codex home, and later sessions in other Codex homes failed with logon failure 1326, Windows' "The user name or
 	password is incorrect"
 	([system error codes](https://learn.microsoft.com/windows/win32/debug/system-error-codes--1300-1699-)).
-- Untested under `elevated`: whether a command can create a hard link; a fixed-slot session's own writes, its reads
-	beyond its control files, its network and its nested launches; a standard local user, whose Codex setup needs elevation; the machine-wide configuration and requirements
-	narrowing a session; a turn against a real model host; and the Windows sign-in paths, Credential Manager and the
-	ChatGPT login.
+- Untested under `elevated`: whether a command can create a hard link; whether a fixed-slot session starts, and its writes,
+	reads, network and nested launches; a standard local user, whose Codex setup needs elevation; the machine-wide configuration and requirements
+	narrowing a session that CAT starts (they narrowed the session that started it); a turn against a real model host;
+	and the Windows sign-in paths, Credential Manager and the ChatGPT login.
 
 **`unelevated`** runs commands with a restricted token derived from your own user
 ([restricted tokens](https://learn.microsoft.com/windows/win32/secauthz/restricted-tokens)), and has weaker network
@@ -759,7 +777,7 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 	takes from the session that started it, under the machine-wide configuration and requirements.
 - Writes, network and the nested launches of a session under `unelevated` are untested under CAT's policies, as are
 	whether Codex starts such a session and runs its commands, the machine-wide configuration and requirements narrowing
-	a session, a turn against a real model host, the Windows sign-in paths, the end of the harness, and a standard local
+	a session that CAT starts (they narrowed the session that started it), a turn against a real model host, the Windows sign-in paths, the end of the harness, and a standard local
 	user, whose child session failed to start in CAT's check ("failed to initialize sqlite state runtime").
 
 **No sandbox.** A Claude Code session on native Windows
