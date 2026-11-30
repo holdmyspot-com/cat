@@ -25,6 +25,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -448,7 +449,7 @@ public final class ClaudeWriteTestTest
 
 			fixture.test(claude, folders);
 
-			List<String> arguments = Files.readAllLines(claude.arguments(), UTF_8);
+			List<String> arguments = claude.recordedArguments();
 			int option = arguments.indexOf("--model");
 			requireThat(option, "option").isGreaterThanOrEqualTo(0);
 			requireThat(arguments.get(option + 1), "model").isEqualTo("haiku");
@@ -750,6 +751,25 @@ public final class ClaudeWriteTestTest
 		}
 
 		/**
+		 * Returns the environment of the double: the value that it records, the search path that the shell script or
+		 * batch file needs to find its tools, and the Windows system folder that the batch file needs.
+		 *
+		 * @return the environment
+		 */
+		private Map<String, String> environment()
+		{
+			Map<String, String> environment = new HashMap<>();
+			environment.put("CAT_DOUBLE_VALUE", "given");
+			String path = System.getenv("PATH");
+			if (path != null)
+				environment.put("PATH", path);
+			String systemRoot = System.getenv("SystemRoot");
+			if (systemRoot != null)
+				environment.put("SystemRoot", systemRoot);
+			return environment;
+		}
+
+		/**
 		 * Creates the write test.
 		 *
 		 * @param claude  the program to start
@@ -758,8 +778,8 @@ public final class ClaudeWriteTestTest
 		 */
 		ClaudeWriteProbe test(Path claude, Duration timeout)
 		{
-			return new ClaudeWriteProbe(claude, project, Map.of("CAT_DOUBLE_VALUE", "given"), launch, writeProbe(),
-				json, Yielding.executableFiles(), Yielding.waiting(), timeout);
+			return new ClaudeWriteProbe(claude, project, environment(), launch, writeProbe(), json,
+				Yielding.executableFiles(), Yielding.waiting(), timeout);
 		}
 
 		/**

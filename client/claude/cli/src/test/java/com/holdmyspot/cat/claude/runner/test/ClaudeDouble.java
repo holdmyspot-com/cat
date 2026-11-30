@@ -196,6 +196,21 @@ final class ClaudeDouble
 	}
 
 	/**
+	 * Returns the arguments that the double recorded. The batch file of Windows records them as one line, which has no
+	 * argument that holds a space in these tests, so it is split at its spaces.
+	 *
+	 * @return the arguments, in order
+	 * @throws IOException if the record cannot be read
+	 */
+	List<String> recordedArguments() throws IOException
+	{
+		String record = Files.readString(arguments(), UTF_8);
+		if (PortableFiles.hasModes(folder))
+			return record.lines().toList();
+		return List.of(record.strip().split("\\s+"));
+	}
+
+	/**
 	 * Returns the file that holds what the double read from its standard input.
 	 *
 	 * @return the file
@@ -258,7 +273,7 @@ final class ClaudeDouble
 		if (hangAfterOutput)
 			tail = "ping -n 60 127.0.0.1 >nul\r\n";
 		return Files.writeString(folder.resolve("claude.cmd"), "@echo off\r\n" + wait +
-			"more > \"" + input() + "\"\r\n" +
+			"findstr \"^\" > \"" + input() + "\"\r\n" +
 			"echo %*> \"" + arguments() + "\"\r\n" +
 			"cd > \"" + directory() + "\"\r\n" +
 			"echo %CAT_DOUBLE_VALUE%> \"" + value() + "\"\r\n" +
