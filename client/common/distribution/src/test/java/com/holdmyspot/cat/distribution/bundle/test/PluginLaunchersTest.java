@@ -85,7 +85,7 @@ public final class PluginLaunchersTest
 				contains("cat_launcher_java=$cat_launcher_runtime/bin/java.exe\n");
 			String batch = Files.readString(bin.resolve("read-part.cmd"));
 			requireThat(batch, "batchLauncher").
-				contains("\r\nendlocal & set \"JAVA_TOOL_OPTIONS=\" & set \"JDK_JAVA_OPTIONS=\" & " +
+				contains("\r\nendlocal & setlocal & set \"JAVA_TOOL_OPTIONS=\" & set \"JDK_JAVA_OPTIONS=\" & " +
 					"set \"_JAVA_OPTIONS=\" & set \"CLASSPATH=\" & set \"JLINK_VM_OPTIONS=\" & " +
 					"\"%JAVA%\" %CACHE% " + VM_OPTIONS + " --module-path \"%BIN%\\runtime\\modules\" " +
 					"--add-modules org.slf4j.nop -m app/example.Main %*\r\n").

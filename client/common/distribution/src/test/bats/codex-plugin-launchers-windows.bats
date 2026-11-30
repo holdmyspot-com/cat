@@ -23,6 +23,28 @@ load windows-helpers
 	[[ "${output//$'\r'/}" == "harness=codex"$'\n'* ]]
 }
 
+@test "a batch file that calls a Windows launcher keeps its own JVM option variables after the launcher returns" {
+	plugin="${TEST_ROOT}/called plugin"
+	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
+	[ -f "${plugin}/bin/bundled-runtime" ]
+	caller="${TEST_ROOT}/caller.cmd"
+	printf '%s\r\n' '@echo off' 'set "JAVA_TOOL_OPTIONS=-Dcaller.tool=1"' 'set "JDK_JAVA_OPTIONS=-Dcaller.jdk=1"' \
+		'set "_JAVA_OPTIONS=-Dcaller.legacy=1"' 'set "CLASSPATH=caller-classpath"' 'set "JLINK_VM_OPTIONS=-Dcaller.jlink=1"' \
+		'set "BIN=caller-bin"' 'set "JAVA=caller-java"' 'set "CACHE=caller-cache"' \
+		'call "%LAUNCHER%" > nul 2>&1' 'echo launcher=%ERRORLEVEL%' 'echo JAVA_TOOL_OPTIONS=%JAVA_TOOL_OPTIONS%' \
+		'echo JDK_JAVA_OPTIONS=%JDK_JAVA_OPTIONS%' 'echo _JAVA_OPTIONS=%_JAVA_OPTIONS%' 'echo CLASSPATH=%CLASSPATH%' \
+		'echo JLINK_VM_OPTIONS=%JLINK_VM_OPTIONS%' 'echo BIN=%BIN%' 'echo JAVA=%JAVA%' 'echo CACHE=%CACHE%' > "${caller}"
+
+	run --separate-stderr powershell_command '& cmd.exe /c $env:CALLER' "CALLER=$(cygpath -w "${caller}")" \
+		"LAUNCHER=$(cygpath -w "${plugin}/bin/plugin-info.cmd")" < /dev/null
+
+	[ "${status}" -eq 0 ]
+	expected=$'launcher=0\nJAVA_TOOL_OPTIONS=-Dcaller.tool=1\nJDK_JAVA_OPTIONS=-Dcaller.jdk=1\n'
+	expected+=$'_JAVA_OPTIONS=-Dcaller.legacy=1\nCLASSPATH=caller-classpath\nJLINK_VM_OPTIONS=-Dcaller.jlink=1\n'
+	expected+=$'BIN=caller-bin\nJAVA=caller-java\nCACHE=caller-cache'
+	[ "${output//$'\r'/}" == "${expected}" ]
+}
+
 @test "PowerShell runs each launcher of the Windows Codex plugin by its path without an extension" {
 	bin="${TEST_ROOT}/codex plugin/bin"
 	mkdir -p "${bin}/runtime/modules"

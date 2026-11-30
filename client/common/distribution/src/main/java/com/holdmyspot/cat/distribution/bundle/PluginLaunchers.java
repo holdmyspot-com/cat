@@ -235,11 +235,13 @@ public final class PluginLaunchers
 		if not exist "%%JAVA%%" goto fail
 		set "CACHE="
 		if exist "%%BIN%%\\%5$s" set CACHE="-XX:AOTCache=%%BIN%%\\%5$s"
-		rem Starting the program inside the setlocal scope would pass it this launcher's variables, so the line that
-		rem starts it first ends the scope, which restores the caller's environment, and then drops the JVM options.
-		rem cmd.exe replaces the variables of a line with their values before it runs any of the line.
-		endlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & set "CLASSPATH=" & \
-		set "JLINK_VM_OPTIONS=" & "%%JAVA%%" %%CACHE%% %2$s --module-path "%%BIN%%\\%6$s" %3$s%%*
+		rem Starting the program inside the first setlocal scope would pass it this launcher's variables, so the line that
+		rem starts it first ends that scope, which restores the caller's environment, and then opens a second scope that
+		rem drops the JVM options for the program alone. A caller that is a batch file gets its own values back when the
+		rem second scope ends with this file. cmd.exe replaces the variables of a line with their values before it runs
+		rem any of the line.
+		endlocal & setlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & \
+		set "CLASSPATH=" & set "JLINK_VM_OPTIONS=" & "%%JAVA%%" %%CACHE%% %2$s --module-path "%%BIN%%\\%6$s" %3$s%%*
 		exit /b %%ERRORLEVEL%%
 		:fail
 		setlocal EnableDelayedExpansion
