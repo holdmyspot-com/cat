@@ -84,4 +84,16 @@ public record InstallerState(Path directory)
 	{
 		return directory.resolve("pending-permissions");
 	}
+
+	/**
+	 * Returns the marker that an installer leaves when it activated a version but could not train its startup cache,
+	 * because the harness deleted the folder of the installer's runtime. Its presence alone asks the installer of the
+	 * activated version to train the cache the next time it completes an install; that installer deletes the marker.
+	 *
+	 * @return the marker path
+	 */
+	public Path pendingTraining()
+	{
+		return directory.resolve("pending-training");
+	}
 }

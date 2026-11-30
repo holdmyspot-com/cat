@@ -269,8 +269,37 @@ public final class UpdateEntriesTest
 			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
 			requireThat(fixture.started, "started").size().isEqualTo(1);
 			requireThat(result.path("message").stringValue(), "message").contains("harness-a refused installPermissions").
-				contains(fixture.installedCommand());
+				contains(fixture.installedCommand()).doesNotContain("the startup cache");
 			requireThat(fixture.registeredVersion(), "registered").isEqualTo(PluginArchive.VERSION);
+		}
+	}
+
+	/**
+	 * When the harness deleted the running installer's folder and the run of the installed version's installer fails,
+	 * the update also tells the user that the data migrations, the startup cache and the approval of CAT's hooks, which
+	 * the running installer left to that run, are not made, and names the command that completes the installation. A
+	 * failed run after an update that kept the running installer's folder says none of this, because that installer
+	 * made them.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void deletedFolderFailedRunNamesCompletion() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-deleted-failed-")));
+			fixture.old.deletingReplaced();
+			fixture.installed.fail("installPermissions");
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
+			String message = update.result().path("message").stringValue();
+			requireThat(message, "message").contains("the startup cache").contains("To complete the installation of CAT").
+				contains(fixture.installedCommand());
 		}
 	}
 

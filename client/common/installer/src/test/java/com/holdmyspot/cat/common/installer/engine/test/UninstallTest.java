@@ -81,6 +81,30 @@ public final class UninstallTest
 	}
 
 	/**
+	 * Uninstall removes the marker that asks the installer of an activated version to train its startup cache, so
+	 * that installing CAT again does not train a cache for a version that an earlier installation activated.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void removesPendingTraining() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("uninstall-training-")));
+			Path marker = Files.createDirectories(fixture.data.resolve("state/harness-a")).resolve("pending-training");
+			Files.write(marker, new byte[0]);
+
+			UpdateResult result = fixture.uninstaller(new RecordingIntegration()).uninstall(false).outcome();
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.UNINSTALLED);
+			requireThat(Files.exists(marker, NOFOLLOW_LINKS), "marker").isFalse();
+		}
+	}
+
+	/**
 	 * With data deletion, uninstall still removes the permission entries that the plugin data records, lets the
 	 * harness delete the plugin data as its uninstall does, and leaves no plugin data behind.
 	 *

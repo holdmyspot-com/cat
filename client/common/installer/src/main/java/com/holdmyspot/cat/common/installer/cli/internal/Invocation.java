@@ -663,7 +663,8 @@ public final class Invocation
 			PluginVersion running = PluginVersion.parse(locations.image().getFileName().toString());
 			PluginVersion installed = PluginVersion.parse(result.version().orElseThrow());
 			if (!installed.equals(running))
-				result = writeInstalledEntries(result, managed, arguments, running, installed);
+				result = writeInstalledEntries(result, managed, arguments, running, installed,
+					!Files.isDirectory(locations.image()));
 		}
 		result = program.report(result, locations.policy());
 		return print(result, arguments, locations);
@@ -674,21 +675,25 @@ public final class Invocation
 	 * path of its launcher and with the install's arguments, except that they name the installed release, so that a
 	 * release published in between cannot make that run install again. The running installer's code wrote the
 	 * settings entries, and an older build's code may write entries that the installed version no longer writes; the
-	 * installed version's installer finds its version active and rewrites every entry with its own code. That run asks
-	 * no question, so what the user decided during the install stands. The harness lock is free by then, so that run
-	 * takes it.
+	 * installed version's installer finds its version active and rewrites every entry with its own code. Where the
+	 * harness deleted the running installer's folder while it registered the version, the running installer could
+	 * start no process, so it left the data migrations, the startup cache and the approval of CAT's hooks to that
+	 * run, which reports whether it wrote the cache. That run asks no question, so what the user decided during the
+	 * install stands. The harness lock is free by then, so that run takes it.
 	 *
 	 * @param update    the outcome of the install, which activated {@code installed}
 	 * @param managed   the checked installation
 	 * @param arguments the validated install operation
 	 * @param running   the plugin version of the running installer
 	 * @param installed the plugin version that the install activated
+	 * @param deleted   true if the harness deleted the running installer's version folder, so that the running
+	 *                  installer left the data migrations, the startup cache and the approval of CAT's hooks to that run
 	 * @return the install's outcome together with the outcome of that run, or, when that run fails, a failure that
-	 * 	names the command that writes the installed version's entries
+	 * 	names the command that completes the installed version's installation
 	 * @throws TrustException if the installed version's release is not a release version
 	 */
 	private UpdateResult writeInstalledEntries(UpdateResult update, Managed managed, Arguments arguments,
-		PluginVersion running, PluginVersion installed) throws TrustException
+		PluginVersion running, PluginVersion installed, boolean deleted) throws TrustException
 	{
 		Path folder = managed.session().integration().installation(managed.home()).versionFolder(installed);
 		List<String> line = installArguments(arguments, ReleaseVersion.parse(installed.release()).tag());
@@ -705,8 +710,9 @@ public final class Invocation
 			{
 				return new UpdateResult(update.result(), update.harness(), update.version(), update.previousVersion(),
 					update.message() + " The installer of CAT " + installed + " then rewrote the settings entries " +
-						"and reported: " + sentence(reported), update.paths(), update.consistent(), update.keyIds(),
-					update.aotCache(), update.exitDeletions());
+						"and reported: " + sentence(reported), update.paths(),
+					update.consistent(), update.keyIds(), reportedStartupCache(run.output()).or(update::aotCache),
+					update.exitDeletions());
 			}
 			reason = "It exited with status " + run.exitCode() + " and reported: " + reported;
 		}
@@ -724,11 +730,18 @@ public final class Invocation
 		}
 		if (arguments.json())
 			command.add("--json");
+		String consequence = "they are still those that CAT " + running + " wrote";
+		String purpose = "write the entries of CAT " + installed;
+		if (deleted)
+		{
+			consequence += ", and the data migrations, the startup cache and the approval of CAT's hooks, which CAT " +
+				running + "'s installer left to it because the harness deleted CAT " + running + "'s folder, are not made";
+			purpose = "complete the installation of CAT " + installed;
+		}
 		return new UpdateResult(Result.FAILED, update.harness(), update.version(), update.previousVersion(),
 			update.message() + " The installer of CAT " + installed + " could not rewrite the settings entries, so " +
-				"they are still those that CAT " + running + " wrote. " + sentence(reason) + " To write the entries " +
-				"of CAT " + installed + ", run: " + command, update.paths(), update.consistent(), update.keyIds(),
-			update.aotCache(), update.exitDeletions());
+				consequence + ". " + sentence(reason) + " To " + purpose + ", run: " + command, update.paths(),
+			update.consistent(), update.keyIds(), update.aotCache(), update.exitDeletions());
 	}
 
 	/**
@@ -772,6 +785,27 @@ public final class Invocation
 		if (text.isEmpty())
 			return "nothing";
 		return text;
+	}
+
+	/**
+	 * Returns whether the result that an installer printed says that it wrote the startup cache.
+	 *
+	 * @param output the installer's standard output
+	 * @return the result's {@code aot_cache}, or empty when the output holds no result or the result states none
+	 */
+	private Optional<Boolean> reportedStartupCache(String output)
+	{
+		try
+		{
+			JsonNode written = mapper.readTree(output.strip()).path("aot_cache");
+			if (written.isBoolean())
+				return Optional.of(written.booleanValue());
+		}
+		catch (JacksonException _)
+		{
+			// The output is no result, so it states nothing about the cache
+		}
+		return Optional.empty();
 	}
 
 	/**

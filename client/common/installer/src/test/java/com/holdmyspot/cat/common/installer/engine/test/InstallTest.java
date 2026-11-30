@@ -88,7 +88,8 @@ public final class InstallTest
 			{
 			}, Duration.ZERO, true);
 
-			UpdateResult result = engine.install("v1.1", fixture.request(fixture.root.resolve("download/plugin")));
+			UpdateResult result = engine.install("v1.1",
+				fixture.request(Files.createDirectories(fixture.root.resolve("download/plugin"))));
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.INSTALLED);

@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.installer.engine.UpdateResult;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -98,11 +99,20 @@ final class EngineFixture
 	 *
 	 * @param tag the release tag, or null for the latest release
 	 * @return the outcome
-	 * @throws TrustException if the test policy is invalid
+	 * @throws UncheckedIOException if the download's plugin folder cannot be created
+	 * @throws TrustException       if the test policy is invalid
 	 */
 	UpdateResult install(String tag) throws TrustException
 	{
-		return install(tag, root.resolve("download/plugin"));
+		// The running installer's folder exists, which the harness may delete while it registers the release
+		try
+		{
+			return install(tag, Files.createDirectories(root.resolve("download/plugin")));
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**

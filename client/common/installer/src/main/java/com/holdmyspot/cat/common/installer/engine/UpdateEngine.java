@@ -48,8 +48,9 @@ import java.util.function.BooleanSupplier;
  * verifies final permissions before retiring obsolete entries. The final permission entries name the
  * installer in that folder. Those entries are the ones that the running installer's code writes; where the install
  * activated another version, the installer then runs that version's installer, which rewrites them with its own code
- * and, where the harness deleted the running installer's folder while it registered the version, asks the harness
- * for the approval of CAT's hooks, which the running installer can no longer do.
+ * and, where the harness deleted the running installer's folder while it registered the version, also runs the data
+ * migrations, trains the startup cache and asks the harness for the approval of CAT's hooks, which start processes
+ * that the running installer can no longer start.
  * Every install that succeeds, including one that finds the harness up to date, then deletes the version folders
  * other than the active version's, the one that it replaced and the running installer's. Nothing in the version folder
  * that the running installer belongs to is moved, replaced or deleted, and the policy is never written.
@@ -559,9 +560,9 @@ public final class UpdateEngine
 	/**
 	 * Completes an install of the build that the harness already has, without asking the harness to install anything:
 	 * installs the provider's companion files from the build's version folder, runs the data migrations that an
-	 * earlier install left pending, and brings the permission and sandbox entries in line with the harness
-	 * configuration, which may have changed since the last install. A change that needs the user's permission is
-	 * refused when the user withholds it.
+	 * earlier install left pending, trains the startup cache that an installer that could not train it left to this
+	 * install, and brings the permission and sandbox entries in line with the harness configuration, which may have
+	 * changed since the last install. A change that needs the user's permission is refused when the user withholds it.
 	 *
 	 * @param request the harness and the running installer's plugin folder
 	 * @param home    the protected harness home
@@ -592,6 +593,7 @@ public final class UpdateEngine
 				return result(Result.REFUSED, active.version(), null, consentRequest.get().question(), List.of());
 		}
 		PluginInstall steps = new PluginInstall(integration, session.cli(), session.replacer(), waiting);
+		Optional<Boolean> startupCache = Optional.empty();
 		PluginInstall.InstalledEntries entries;
 		try
 		{
@@ -599,6 +601,12 @@ public final class UpdateEngine
 				PluginInstall.installer(versionFolder, windows));
 			activation.installCompanions(home, versionFolder);
 			migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
+			// The installer that activated this build could not train its cache and left it to this run
+			if (Files.exists(state.pendingTraining(), NOFOLLOW_LINKS))
+			{
+				startupCache = Optional.of(trainer.train(versionFolder));
+				Files.deleteIfExists(state.pendingTraining());
+			}
 			entries = steps.installEntries(policy.command(integration.harness()).orElseThrow().environment(), home,
 				PluginInstall.installer(versionFolder, windows), installation,
 				request.others(), request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
@@ -609,8 +617,9 @@ public final class UpdateEngine
 		}
 		FolderRetention retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
 			active.plugin(), request.image());
-		return result(Result.UP_TO_DATE, active.version(), null, retention.append(entries.withNotices(
-			"CAT is up to date.")), List.of()).withExitDeletions(retention.exitDeletions());
+		return withStartupCache(result(Result.UP_TO_DATE, active.version(), null, retention.append(
+			entries.withNotices("CAT is up to date.")), List.of()), startupCache).
+			withExitDeletions(retention.exitDeletions());
 	}
 
 	/**
@@ -654,7 +663,9 @@ public final class UpdateEngine
 	 * to, and a change that needs the user's permission when the user withholds it, then writes the marketplace, asks
 	 * the harness to install the version, installs the provider's companion files from the version folder, runs the
 	 * data migrations that the release registers after the recorded data version and records each, trains its startup
-	 * cache and rewrites the permission entries.
+	 * cache and rewrites the permission entries. Where the harness deleted the running installer's folder while it
+	 * registered the version, the installer starts no process, so it leaves the migrations, the training and the
+	 * approval of CAT's hooks to the installer of the installed version.
 	 *
 	 * @param tree    the validated plugin tree, which this method does not change
 	 * @param plugin  the plugin version that the tree states
@@ -698,7 +709,7 @@ public final class UpdateEngine
 				return result(Result.REFUSED, active.version(), null, consentRequest.get().question(), List.of());
 		}
 		PluginInstall steps = new PluginInstall(integration, session.cli(), session.replacer(), waiting);
-		boolean startupCache;
+		Optional<Boolean> startupCache;
 		PluginInstall.InstalledEntries entries;
 		try
 		{
@@ -706,12 +717,25 @@ public final class UpdateEngine
 				PluginInstall.installer(versionFolder, windows));
 			steps.deliver(home, tree, plugin);
 			activation.installCompanions(home, versionFolder);
-			migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
-			startupCache = trainer.train(versionFolder);
 			// A harness may have deleted the running installer's folder while it registered the version, and the
-			// runtime that lost its folder can start no process, so the installed version's installer asks instead
-			if (!Files.isDirectory(request.image()))
+			// runtime that lost its folder can start no process, so the installer of the installed version, which
+			// the update then runs, runs the data migrations, trains the startup cache and asks the harness for the
+			// approval of CAT's hooks. What it needs only exists once the harness has registered the version: the
+			// version folder that the cache is trained in and the hooks that the harness lists, and the data
+			// migrations change data that the earlier version cannot read.
+			if (Files.isDirectory(request.image()))
+			{
+				migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
+				startupCache = Optional.of(trainer.train(versionFolder));
+				Files.deleteIfExists(state.pendingTraining());
+			}
+			else
+			{
+				migration.leaveScriptsToInstalledRelease();
+				StateFiles.write(state.pendingTraining(), new byte[0]);
+				startupCache = Optional.empty();
 				steps = steps.withoutHookTrust();
+			}
 			entries = steps.installEntries(policy.command(integration.harness()).orElseThrow().environment(), home,
 				PluginInstall.installer(versionFolder, windows), installation,
 				request.others(), request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
@@ -724,11 +748,27 @@ public final class UpdateEngine
 			active.plugin(), request.image());
 		if (active.version() == null)
 		{
-			return result(Result.INSTALLED, plugin.toString(), null, retention.append(entries.withNotices(
-				"CAT was installed.")), List.of()).withAotCache(startupCache).withExitDeletions(retention.exitDeletions());
+			return withStartupCache(result(Result.INSTALLED, plugin.toString(), null, retention.append(
+				entries.withNotices("CAT was installed.")), List.of()), startupCache).
+				withExitDeletions(retention.exitDeletions());
 		}
-		return result(Result.UPDATED, plugin.toString(), active.version(), retention.append(entries.withNotices(
-			"CAT was updated.")), List.of()).withAotCache(startupCache).withExitDeletions(retention.exitDeletions());
+		return withStartupCache(result(Result.UPDATED, plugin.toString(), active.version(), retention.append(
+			entries.withNotices("CAT was updated.")), List.of()), startupCache).
+			withExitDeletions(retention.exitDeletions());
+	}
+
+	/**
+	 * Returns an outcome with the result of training the startup cache, when the installer trained it.
+	 *
+	 * @param outcome      the outcome
+	 * @param startupCache whether the cache was written, or empty when the installer did not train it
+	 * @return the outcome
+	 */
+	private static UpdateResult withStartupCache(UpdateResult outcome, Optional<Boolean> startupCache)
+	{
+		if (startupCache.isEmpty())
+			return outcome;
+		return outcome.withAotCache(startupCache.get());
 	}
 
 	/**
