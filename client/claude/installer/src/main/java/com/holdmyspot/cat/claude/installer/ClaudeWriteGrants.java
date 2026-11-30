@@ -13,12 +13,9 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -55,6 +52,10 @@ import tools.jackson.databind.json.JsonMapper;
  * settings, apart from the {@code allowManaged...Only} restrictions, which bind whichever source sets them. Claude
  * Code reads the property list of the user before the one of the device and stops at the first one that it can
  * read, so a list that it can read decides even when it holds no settings.
+ * <p>
+ * A setting of the wrong type is read as Claude Code reads it, which {@link ClaudeSettingsDocument} describes. Claude
+ * Code takes such a settings file out of effect, apart from a managed one, so that no layer holds its settings, and
+ * the reading has no value of the wrong type to guess at.
  */
 public final class ClaudeWriteGrants
 {
@@ -647,7 +648,8 @@ public final class ClaudeWriteGrants
 				for (String name : settings.propertyNames())
 				{
 					if (!META_SETTINGS.contains(name))
-						return new Layer(Scope.MANAGED, source.toString(), settings, null, true);
+						return new Layer(Scope.MANAGED, source.toString(),
+							ClaudeSettingsDocument.accept(settings, true).orElseThrow(), null, true);
 				}
 				return null;
 			}
@@ -682,7 +684,8 @@ public final class ClaudeWriteGrants
 				JsonNode settings = parse(value, source);
 				if (settings != null)
 				{
-					layers.add(new Layer(Scope.FLAG, source, settings, null, true));
+					ClaudeSettingsDocument.accept(settings, false).ifPresent(accepted ->
+						layers.add(new Layer(Scope.FLAG, source, accepted, null, true)));
 				}
 				return;
 			}
@@ -785,7 +788,8 @@ public final class ClaudeWriteGrants
 				if (settings == null)
 					return;
 			}
-			into.add(new Layer(scope, file.toString(), settings, root, certain));
+			ClaudeSettingsDocument.accept(settings, scope == Scope.MANAGED).ifPresent(accepted ->
+				into.add(new Layer(scope, file.toString(), accepted, root, certain)));
 		}
 
 		/**
@@ -847,30 +851,27 @@ public final class ClaudeWriteGrants
 			{
 				boolean untrusted = (layer.scope() == Scope.PROJECT || layer.scope() == Scope.LOCAL) && projectRestricted;
 				boolean notManaged = managedRulesOnly && layer.scope() != Scope.MANAGED;
-				for (String entry : grantStrings(layer, "sandbox", "filesystem", "allowWrite"))
+				for (String entry : strings(layer, "sandbox", "filesystem", "allowWrite"))
 				{
 					addEntry(entry, Syntax.SANDBOX, layer, "sandbox.filesystem.allowWrite in " + layer.source(),
-						layer.certain() && !untrusted && isList(layer, "sandbox", "filesystem", "allowWrite"));
+						layer.certain() && !untrusted);
 				}
-				for (String entry : grantStrings(layer, "permissions", "additionalDirectories"))
+				for (String entry : strings(layer, "permissions", "additionalDirectories"))
 				{
 					addEntry(entry, Syntax.SANDBOX, layer, "permissions.additionalDirectories in " + layer.source(),
-						layer.certain() && !notManaged && isList(layer, "permissions", "additionalDirectories"));
+						layer.certain() && !notManaged);
 				}
-				for (String rule : grantStrings(layer, "permissions", "allow"))
+				for (String rule : strings(layer, "permissions", "allow"))
 				{
 					Optional<String> specifier = specifier(rule, "Edit");
 					if (specifier.isPresent())
 					{
 						addEntry(specifier.get(), Syntax.RULE, layer, "permissions.allow in " + layer.source(),
-							layer.certain() && !notManaged && !untrusted && isList(layer, "permissions", "allow"));
+							layer.certain() && !notManaged && !untrusted);
 					}
 				}
 			}
-			Map<Layer, Optional<Boolean>> lifted = new IdentityHashMap<>();
-			for (Layer layer : layers)
-				lifted.put(layer, grantBool(layer, "sandbox", "filesystem", "disabled"));
-			Decision filesystemLifted = decide(lifted::get);
+			Decision filesystemLifted = decide(layer -> bool(layer, "sandbox", "filesystem", "disabled"));
 			if (filesystemLifted.mayBeTrue())
 			{
 				for (Path root : FileSystems.getDefault().getRootDirectories())
@@ -1212,27 +1213,22 @@ public final class ClaudeWriteGrants
 		 *
 		 * @param layer the layer
 		 * @param keys  the keys that lead to the setting
-		 * @return the value, or a missing node if the layer does not set it or a level on the way is not an object
+		 * @return the value, or a missing node if the layer does not set it
 		 */
 		private JsonNode at(Layer layer, String... keys)
 		{
 			JsonNode node = layer.settings();
-			for (int i = 0; i < keys.length; ++i)
+			for (String key : keys)
 			{
-				node = node.path(keys[i]);
-				if (node.isMissingNode() || node.isNull())
+				node = node.path(key);
+				if (node.isNull())
 					return MAPPER.missingNode();
-				if (i < keys.length - 1 && !node.isObject())
-				{
-					wrongType(layer, Arrays.copyOf(keys, i + 1), "an object");
-					return MAPPER.missingNode();
-				}
 			}
 			return node;
 		}
 
 		/**
-		 * Returns the strings that a setting lists. A single string counts as a list of one.
+		 * Returns the strings that a setting lists.
 		 *
 		 * @param layer the layer
 		 * @param keys  the keys that lead to the setting
@@ -1240,130 +1236,13 @@ public final class ClaudeWriteGrants
 		 */
 		private List<String> strings(Layer layer, String... keys)
 		{
-			JsonNode node = at(layer, keys);
-			if (node.isMissingNode())
-				return List.of();
-			if (node.isString())
-				return List.of(node.stringValue());
-			if (!node.isArray())
-			{
-				wrongType(layer, keys, "a list");
-				return List.of();
-			}
 			List<String> strings = new ArrayList<>();
-			for (JsonNode element : node.values())
+			for (JsonNode element : at(layer, keys).values())
 			{
 				if (element.isString())
 					strings.add(element.stringValue());
-				else
-					wrongType(layer, keys, "a list of strings");
 			}
 			return strings;
-		}
-
-		/**
-		 * Returns a setting that grants folders, for a reading of the grants.
-		 *
-		 * @param layer the layer
-		 * @param keys  the keys that lead to the setting
-		 * @return the value, a missing node if the layer does not set it, or {@code null} if a level on the way is not an
-		 *   object, after granting every folder as a possible grant of the setting
-		 */
-		private JsonNode grantNode(Layer layer, String... keys)
-		{
-			JsonNode node = layer.settings();
-			for (int i = 0; i < keys.length; ++i)
-			{
-				node = node.path(keys[i]);
-				if (node.isMissingNode() || node.isNull())
-					return MAPPER.missingNode();
-				if (i < keys.length - 1 && !node.isObject())
-				{
-					grantAnyFolder(layer, keys);
-					return null;
-				}
-			}
-			return node;
-		}
-
-		/**
-		 * Returns the strings that a setting that grants folders lists. A single string counts as a list of one. A value
-		 * or an element of another type may name any folder, so it grants every folder as a possible grant of the setting.
-		 *
-		 * @param layer the layer
-		 * @param keys  the keys that lead to the setting
-		 * @return the strings
-		 */
-		private List<String> grantStrings(Layer layer, String... keys)
-		{
-			JsonNode node = grantNode(layer, keys);
-			if (node == null || node.isMissingNode())
-				return List.of();
-			if (node.isString())
-				return List.of(node.stringValue());
-			if (!node.isArray())
-			{
-				grantAnyFolder(layer, keys);
-				return List.of();
-			}
-			List<String> strings = new ArrayList<>();
-			boolean unreadable = false;
-			for (JsonNode element : node.values())
-			{
-				if (element.isString())
-					strings.add(element.stringValue());
-				else
-					unreadable = true;
-			}
-			if (unreadable)
-				grantAnyFolder(layer, keys);
-			return strings;
-		}
-
-		/**
-		 * Returns the value of a Boolean setting that lifts the sandbox's limit on folders. A value of another type may
-		 * lift it, so it grants every folder as a possible grant of the setting.
-		 *
-		 * @param layer the layer
-		 * @param keys  the keys that lead to the setting
-		 * @return the value, or empty if the layer does not set it or sets it to another type
-		 */
-		private Optional<Boolean> grantBool(Layer layer, String... keys)
-		{
-			JsonNode node = grantNode(layer, keys);
-			if (node == null || node.isMissingNode())
-				return Optional.empty();
-			if (node.isBoolean())
-				return Optional.of(node.booleanValue());
-			grantAnyFolder(layer, keys);
-			return Optional.empty();
-		}
-
-		/**
-		 * Grants every folder as a possible grant of a setting that CAT cannot read, because a value of a type that it
-		 * does not know may name any folder.
-		 *
-		 * @param layer the layer that holds the setting
-		 * @param keys  the keys that lead to the setting
-		 */
-		private void grantAnyFolder(Layer layer, String[] keys)
-		{
-			String setting = String.join(".", keys) + " in " + layer.source() + " (a value that CAT cannot read)";
-			for (Path root : FileSystems.getDefault().getRootDirectories())
-				grant(root, setting, true);
-		}
-
-		/**
-		 * Indicates whether a setting that lists strings is given as a list, which is the form that the release
-		 * documents, rather than as a single string.
-		 *
-		 * @param layer the layer
-		 * @param keys  the keys that lead to the setting
-		 * @return {@code false} if the layer gives a single string
-		 */
-		private boolean isList(Layer layer, String... keys)
-		{
-			return !at(layer, keys).isString();
 		}
 
 		/**

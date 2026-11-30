@@ -462,81 +462,6 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
-	 * A grant whose value is a single string instead of a list is still a possible grant.
-	 *
-	 * @throws IOException if the test filesystem cannot be used
-	 */
-	@Test
-	public void readsSingleStringAsPossibleGrant() throws IOException
-	{
-		// Requirement: R-I27
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup);
-			Path tools = fixture.root.resolve("tools");
-			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
-				"{\"allowWrite\":" + Fixture.json(tools) + "}}}");
-
-			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
-
-			requireThat(fixture.grantAt(writes, tools).possible(), "possible").isTrue();
-			requireThat(writes.problems(), "problems").isEmpty();
-		}
-	}
-
-	/**
-	 * A setting that grants folders and holds a value of the wrong type, or a list with an element of the wrong type, may
-	 * grant any folder: every folder is a possible grant that names the setting and the file, and the setting is not
-	 * listed as something that CAT could not read.
-	 *
-	 * @param settings the content of the settings file
-	 * @param setting  the setting that holds the value of the wrong type
-	 * @throws IOException if the test filesystem cannot be used
-	 */
-	@Test(dataProvider = "grantsOfTheWrongType")
-	public void reportsGrantOfTheWrongTypeAsPossible(String settings, String setting) throws IOException
-	{
-		// Requirement: R-I27
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup);
-			Path file = fixture.config.resolve("settings.json");
-			fixture.write(file, settings);
-
-			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
-
-			WriteGrant grant = fixture.grantAt(writes, fixture.root.getRoot());
-			requireThat(grant.possible(), "possible").withContext(settings, "settings").isTrue();
-			requireThat(grant.setting(), "setting").withContext(settings, "settings").contains(setting).
-				contains(file.toString());
-			requireThat(String.join("\n", writes.problems()), "problems").withContext(settings, "settings").
-				doesNotContain(setting);
-		}
-	}
-
-	/**
-	 * Returns the settings that give a grant a value of the wrong type.
-	 *
-	 * @return each content of a settings file, and the setting that holds the value
-	 */
-	@DataProvider
-	public static Object[][] grantsOfTheWrongType()
-	{
-		String enabled = "\"sandbox\":{\"enabled\":true";
-		return new Object[][]
-			{
-				{"{" + enabled + ",\"filesystem\":{\"allowWrite\":5}}}", "sandbox.filesystem.allowWrite"},
-				{"{" + enabled + ",\"filesystem\":{\"allowWrite\":[\"/a\",{\"b\":1}]}}}",
-					"sandbox.filesystem.allowWrite"},
-				{"{" + enabled + ",\"filesystem\":\"all\"}}", "sandbox.filesystem.allowWrite"},
-				{"{" + enabled + "},\"permissions\":{\"additionalDirectories\":{\"a\":1}}}",
-					"permissions.additionalDirectories"},
-				{"{" + enabled + "},\"permissions\":{\"allow\":true}}", "permissions.allow"},
-				{"{" + enabled + ",\"filesystem\":{\"disabled\":\"yes\"}}}", "sandbox.filesystem.disabled"}
-			};
-	}
-
-	/**
 	 * A path that starts with {@code ~} but not with {@code ~/}, and a path with {@code $VAR}, are ordinary relative
 	 * paths: they name a folder below the scope's folder, as certain grants, and not another user's home folder.
 	 *
@@ -907,6 +832,352 @@ public final class ClaudeWriteGrantsTest
 				Optional.empty()));
 
 			requireThat(writes.denials(), "denials").doesNotContain(tools);
+		}
+	}
+
+	/**
+	 * Claude Code takes a user, project, local or command line settings file whose sandbox or permission settings hold
+	 * a value that its schema rejects out of effect as a whole, so nothing in the file counts: not its grants, not its
+	 * denials and not the sandbox it enables. A user's settings that enable the sandbox keep their grants, and nothing
+	 * is left uncertain or listed as unreadable.
+	 *
+	 * @param settings the content of the project's settings file
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "rejectedSettings")
+	public void skipsSettingsFileWithRejectedValue(String settings) throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path mine = fixture.root.resolve("mine");
+			Path tools = fixture.root.resolve("tools");
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + Fixture.json(mine) + "]}}}");
+			fixture.write(fixture.project.resolve(".claude/settings.json"), settings.replace("TOOLS",
+				Fixture.json(tools)));
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(writes, mine).possible(), "mine").withContext(settings, "settings").isFalse();
+			requireThat(fixture.grants(writes, tools), "tools").withContext(settings, "settings").isEmpty();
+			requireThat(fixture.grants(writes, fixture.root.getRoot()), "root").withContext(settings, "settings").
+				isEmpty();
+			requireThat(writes.denials(), "denials").withContext(settings, "settings").
+				doesNotContain(tools.resolve("secret"));
+			requireThat(writes.problems(), "problems").withContext(settings, "settings").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns settings that Claude Code's schema rejects, each with a grant of {@code TOOLS} that is not in effect.
+	 *
+	 * @return each content of a project's settings file
+	 */
+	@DataProvider
+	public static Object[][] rejectedSettings()
+	{
+		String grant = "\"allowWrite\":[TOOLS]";
+		return new Object[][]
+			{
+				{"{\"sandbox\":{\"filesystem\":{\"allowWrite\":5}}}"},
+				{"{\"sandbox\":{\"filesystem\":{\"allowWrite\":TOOLS}}}"},
+				{"{\"sandbox\":{\"filesystem\":{\"allowWrite\":[TOOLS,{\"b\":1}]}}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + ",\"denyWrite\":\"x\"}}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + ",\"denyWrite\":[7]}}}"},
+				{"{\"sandbox\":{\"enabled\":\"yes\",\"filesystem\":{" + grant + "}}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + ",\"disabled\":\"yes\"}}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "},\"allowUnsandboxedCommands\":0}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "}},\"permissions\":{\"additionalDirectories\":{\"a\":1}}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "}},\"permissions\":{\"additionalDirectories\":[TOOLS,3]}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "}},\"permissions\":{\"allow\":true}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "}},\"permissions\":{\"deny\":\"Edit(//x)\"}}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "}},\"permissions\":[]}"},
+				{"{\"sandbox\":{\"filesystem\":{" + grant + "}},\"allowManagedPermissionRulesOnly\":\"yes\"}"},
+				{"{\"sandbox\":{\"network\":{\"allowManagedDomainsOnly\":\"yes\"},\"filesystem\":{" + grant + "}}}"},
+				{"{\"sandbox\":{\"filesystem\":\"all\",\"enabled\":true}}"},
+				{"{\"sandbox\":\"all\",\"permissions\":{\"additionalDirectories\":[TOOLS]}}"}
+			};
+	}
+
+	/**
+	 * A settings file that Claude Code takes out of effect adds nothing in any scope that is not managed: not the
+	 * sandbox that it enables and not its grants, whichever file holds it.
+	 *
+	 * @param scope the file that holds the rejected value
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "settingsFiles")
+	public void skipsRejectedFileInEveryScope(String scope) throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			String settings = "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" + Fixture.json(tools) +
+				"],\"denyWrite\":5}}}";
+			Launch launch = Fixture.NO_OPTIONS;
+			switch (scope)
+			{
+				case "user" -> fixture.write(fixture.config.resolve("settings.json"), settings);
+				case "project" -> fixture.write(fixture.project.resolve(".claude/settings.json"), settings);
+				case "local" -> fixture.write(fixture.project.resolve(".claude/settings.local.json"), settings);
+				case "file" ->
+				{
+					Path file = fixture.write(fixture.root.resolve("flags/flag.json"), settings);
+					launch = new Launch(List.of(), Optional.of(file.toString()), Optional.empty(), List.of(), false);
+				}
+				case "json" -> launch = new Launch(List.of(), Optional.of(settings), Optional.empty(), List.of(), false);
+				default -> throw new AssertionError(scope);
+			}
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known(launch));
+
+			requireThat(writes.grants(), "grants").withContext(scope, "scope").isEmpty();
+			requireThat(writes.problems(), "problems").withContext(scope, "scope").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns the settings files that are not managed.
+	 *
+	 * @return each file's scope
+	 */
+	@DataProvider
+	public static Object[][] settingsFiles()
+	{
+		return new Object[][]{{"user"}, {"project"}, {"local"}, {"file"}, {"json"}};
+	}
+
+	/**
+	 * A permission rule of the wrong type is dropped by Claude Code and the rest of the file stays in effect, in a
+	 * scope that is not managed: the other rules count and nothing is left uncertain.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void dropsPermissionRuleOfTheWrongType() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			String secret = Fixture.ruleSpelling(tools.resolve("secret"));
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true},\"permissions\":" +
+				"{\"allow\":[5,\"Edit(" + Fixture.ruleSpelling(tools) + ")\",null],\"deny\":[{\"a\":1},\"Edit(" +
+				secret + ")\"]}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(writes, tools).possible(), "tools").isFalse();
+			requireThat(fixture.grants(writes, fixture.root.getRoot()), "root").isEmpty();
+			requireThat(writes.denials(), "denials").contains(tools.resolve("secret"));
+			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * In managed settings, Claude Code ignores a setting of the wrong type and keeps the rest of the document: a grant
+	 * list that is not a list gives nothing, and the sandbox that the document enables stays on.
+	 *
+	 * @param filesystem the {@code sandbox} setting of the managed document
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "ignoredManagedSettings")
+	public void ignoresManagedSettingOfTheWrongType(String filesystem) throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"), filesystem.replace("TOOLS",
+				Fixture.json(tools)));
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+
+			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").withContext(filesystem,
+				"settings").isFalse();
+			requireThat(fixture.grants(writes, tools), "tools").withContext(filesystem, "settings").isEmpty();
+			requireThat(fixture.grants(writes, fixture.root.getRoot()), "root").withContext(filesystem, "settings").
+				isEmpty();
+			requireThat(writes.problems(), "problems").withContext(filesystem, "settings").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns managed settings that hold a value of the wrong type, which Claude Code ignores.
+	 *
+	 * @return each content of a managed settings file
+	 */
+	@DataProvider
+	public static Object[][] ignoredManagedSettings()
+	{
+		return new Object[][]
+			{
+				{"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":5}}}"},
+				{"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":TOOLS}}}"},
+				{"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[3,{\"b\":1}]}}}"},
+				{"{\"sandbox\":{\"enabled\":true,\"filesystem\":\"all\"}}"},
+				{"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"disabled\":\"yes\",\"allowWrite\":[3]}}}"},
+				{"{\"sandbox\":{\"enabled\":\"yes\",\"filesystem\":{\"allowWrite\":5}}}"},
+				{"{\"sandbox\":{\"enabled\":true},\"permissions\":{\"allow\":\"Edit(//x)\"}}"},
+				{"{\"sandbox\":{\"enabled\":true},\"permissions\":{\"additionalDirectories\":{\"a\":1}}}"}
+			};
+	}
+
+	/**
+	 * In managed settings, Claude Code drops the entries of a grant list that are not strings and keeps the others.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void keepsStringEntriesOfManagedGrantList() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			Path more = fixture.root.resolve("more");
+			Path rules = fixture.root.resolve("rules");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + Fixture.json(tools) + ",5]}},\"permissions\":{\"additionalDirectories\":[" +
+				Fixture.json(more) + ",{\"a\":1}],\"allow\":[7,\"Edit(" + Fixture.ruleSpelling(rules) + ")\"]}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+
+			requireThat(fixture.grantAt(writes, tools).possible(), "tools").isFalse();
+			requireThat(fixture.grantAt(writes, more).possible(), "more").isFalse();
+			requireThat(fixture.grantAt(writes, rules).possible(), "rules").isFalse();
+			requireThat(fixture.grants(writes, fixture.root.getRoot()), "root").isEmpty();
+			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * In managed settings, a {@code denyWrite} that Claude Code cannot read in full withholds the {@code allowWrite} of
+	 * the same block, so that no grant is left that the denial might have limited, and the entries of the denial that it
+	 * can read still apply.
+	 *
+	 * @param denyWrite the {@code denyWrite} setting
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "unreadableDenials")
+	public void withholdsGrantsOfUnreadableDenial(String denyWrite) throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + Fixture.json(tools) + "],\"denyWrite\":" + denyWrite.replace("TOOLS",
+				Fixture.json(tools.resolve("secret"))) + "}}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+
+			requireThat(fixture.grants(writes, tools), "tools").withContext(denyWrite, "denyWrite").isEmpty();
+			requireThat(fixture.grants(writes, fixture.root.getRoot()), "root").withContext(denyWrite, "denyWrite").
+				isEmpty();
+			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").withContext(denyWrite,
+				"denyWrite").isFalse();
+			requireThat(writes.problems(), "problems").withContext(denyWrite, "denyWrite").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns {@code denyWrite} settings that Claude Code cannot read in full.
+	 *
+	 * @return each setting's content
+	 */
+	@DataProvider
+	public static Object[][] unreadableDenials()
+	{
+		return new Object[][]{{"\"x\""}, {"5"}, {"[7]"}, {"[TOOLS,7]"}};
+	}
+
+	/**
+	 * In managed settings, a {@code permissions.deny} that Claude Code cannot read at all withholds the permission
+	 * grants of the same block, and a list that it reads in part keeps its readable rules and withholds nothing.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void withholdsRulesOfUnreadableDeny() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path rules = fixture.root.resolve("rules");
+			Path more = fixture.root.resolve("more");
+			Path kept = fixture.root.resolve("kept");
+			Path sandboxWrite = fixture.root.resolve("sandbox-write");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			Path other = Files.createDirectories(fixture.root.resolve("other"));
+			String allow = "\"allow\":[\"Edit(" + Fixture.ruleSpelling(rules) + ")\"],\"additionalDirectories\":[" +
+				Fixture.json(more) + "]";
+			String sandbox = "\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				Fixture.json(sandboxWrite) + "]}}";
+			fixture.write(managed.resolve("managed-settings.json"), "{" + sandbox + ",\"permissions\":{" + allow +
+				",\"deny\":\"Edit(//x)\"}}");
+			fixture.write(other.resolve("managed-settings.json"), "{" + sandbox + ",\"permissions\":{" + allow +
+				",\"deny\":[5,\"Edit(" + Fixture.ruleSpelling(kept) + ")\"]}}");
+
+			SandboxWrites unreadable = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+			SandboxWrites partial = ClaudeWriteGrants.read(fixture.known(List.of(other)));
+
+			requireThat(fixture.grants(unreadable, rules), "rules").isEmpty();
+			requireThat(fixture.grants(unreadable, more), "more").isEmpty();
+			requireThat(fixture.grantAt(unreadable, sandboxWrite).possible(), "sandboxWrite").isFalse();
+			requireThat(fixture.grantAt(partial, rules).possible(), "partialRules").isFalse();
+			requireThat(fixture.grantAt(partial, more).possible(), "partialMore").isFalse();
+			requireThat(partial.denials(), "partialDenials").contains(kept);
+			requireThat(unreadable.problems(), "unreadableProblems").isEmpty();
+			requireThat(partial.problems(), "partialProblems").isEmpty();
+		}
+	}
+
+	/**
+	 * In managed settings, Claude Code reads the strings {@code "true"} and {@code "false"} of a Boolean setting that it
+	 * can restrict as that Boolean, and any other value as the restrictive one: the sandbox is on, and the filesystem is
+	 * not lifted.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void readsManagedBooleanRestrictively() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			Path off = Files.createDirectories(fixture.root.resolve("off"));
+			Path words = Files.createDirectories(fixture.root.resolve("words"));
+			fixture.write(managed.resolve("managed-settings.json"),
+				"{\"sandbox\":{\"enabled\":\"yes\",\"filesystem\":{\"disabled\":\"yes\"}}}");
+			fixture.write(off.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":\"false\"}}");
+			fixture.write(words.resolve("managed-settings.json"),
+				"{\"sandbox\":{\"enabled\":\"true\",\"filesystem\":{\"disabled\":\"false\"}}}");
+
+			SandboxWrites restrictive = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+			SandboxWrites disabled = ClaudeWriteGrants.read(fixture.known(List.of(off)));
+			SandboxWrites spelled = ClaudeWriteGrants.read(fixture.known(List.of(words)));
+
+			requireThat(fixture.grantAt(restrictive, fixture.project).possible(), "restrictive").isFalse();
+			requireThat(fixture.grants(restrictive, fixture.root.getRoot()), "restrictiveRoot").isEmpty();
+			requireThat(disabled.grants(), "disabled").isEmpty();
+			requireThat(fixture.grantAt(spelled, fixture.project).possible(), "spelled").isFalse();
+			requireThat(fixture.grants(spelled, fixture.root.getRoot()), "spelledRoot").isEmpty();
+			requireThat(restrictive.problems(), "problems").isEmpty();
 		}
 	}
 

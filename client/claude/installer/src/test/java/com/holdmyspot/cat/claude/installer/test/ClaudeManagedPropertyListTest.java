@@ -467,6 +467,44 @@ public final class ClaudeManagedPropertyListTest
 	}
 
 	/**
+	 * A managed property list stays in effect when it holds a value of the wrong type, and Claude Code reads the value
+	 * as a managed setting: a {@code sandbox.enabled} that is not a Boolean is true, so the sandbox is in effect, and a
+	 * {@code denyWrite} that is not a list withholds the {@code allowWrite} of its block.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void normalizesManagedPropertyList() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.deviceList, Fixture.XML_HEADER + "<plist version=\"1.0\"><dict><key>sandbox</key>" +
+				"<dict><key>enabled</key><string>yes</string><key>filesystem</key><dict><key>allowWrite</key><array>" +
+				"<string>~/enabled-by-text</string></array></dict></dict></dict></plist>");
+
+			SandboxWrites enabled = ClaudeWriteGrants.read(fixture.session(List.of(fixture.userList,
+				fixture.deviceList)));
+
+			requireThat(fixture.grantAt(enabled, fixture.userHome.resolve("enabled-by-text")).possible(), "enabled").
+				isFalse();
+			requireThat(enabled.problems(), "enabledProblems").isEmpty();
+
+			fixture.write(fixture.deviceList, Fixture.XML_HEADER + "<plist version=\"1.0\"><dict><key>sandbox</key>" +
+				"<dict><key>enabled</key><true/><key>filesystem</key><dict><key>allowWrite</key><array>" +
+				"<string>~/withheld</string></array><key>denyWrite</key><string>~/denied</string></dict></dict>" +
+				"</dict></plist>");
+
+			SandboxWrites withheld = ClaudeWriteGrants.read(fixture.session(List.of(fixture.userList,
+				fixture.deviceList)));
+
+			requireThat(fixture.grants(withheld, fixture.userHome.resolve("withheld")), "withheld").isEmpty();
+			requireThat(withheld.problems(), "withheldProblems").isEmpty();
+		}
+	}
+
+	/**
 	 * The folders and the session of one test.
 	 */
 	private static final class Fixture
