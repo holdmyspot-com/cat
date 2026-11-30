@@ -32,7 +32,8 @@ When the change is meant to speed up a slow build or workflow, locate where its 
 	every shard needs once, in a producer job whose outputs the shards download (see `build-caching.md`). A final job
 	merges the shards' reports and runs any gate or comparison once, so that it checks what it checked before. When you
 	split the work into shards, lazy load `./shard-coverage.md` for the coverage check that this final job also runs.
-	Pick the shard count from the step's measured duration and a target duration per shard, counting each shard's
+	Aim for a target job duration of about 30 minutes, including compile, cache restore and tests. Split a job that
+	exceeds it, up to the cap, estimating from a recent comparable run's step durations and counting each shard's
 	repeated setup, which raises total machine minutes while it lowers elapsed time. Cap the count at the platform's
 	concurrent runner limit, because shards beyond it only wait in the queue, as scarce runners such as hosted macOS
 	often do.

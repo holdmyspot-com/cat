@@ -48,6 +48,10 @@ public final class CiRuleAdoptionTest
 	 * The bundled rule on runner disk space, relative to the class path.
 	 */
 	private static final String DISK_SPACE = "rules/include/common/runner-disk-space.md";
+	/**
+	 * The bundled rule on performance changes, relative to the class path.
+	 */
+	private static final String PERFORMANCE_CHANGES = "rules/include/common/performance-changes.md";
 
 	/** Creates a test instance. */
 	public CiRuleAdoptionTest()
@@ -175,6 +179,40 @@ public final class CiRuleAdoptionTest
 			contains("Never remove the toolchain or SDK that the job selects");
 		String routing = bundled(BUILD_ROUTING);
 		requireThat(routing, BUILD_ROUTING).contains("lazy load `../runner-disk-space.md`");
+	}
+
+	/**
+	 * Verifies that a compiled-state cache is keyed on the steps and inputs that produce its output and not on the
+	 * whole workflow file, and that a step that changes the cached output still belongs in the key.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void cacheKeyCoversProducingSteps() throws IOException
+	{
+		String rule = bundled(BUILD_CACHING);
+		requireThat(rule, BUILD_CACHING).
+			contains("not on the whole workflow file").
+			contains("so that an unrelated step edit does not force a cold build").
+			contains("A step that changes the cached output belongs in the key").
+			doesNotContain("and the workflow definition itself");
+	}
+
+	/**
+	 * Verifies that splitting a slow job into shards is driven by a target job duration of about 30 minutes, capped
+	 * at the concurrent runner limit and estimated from a recent comparable run's step durations.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void shardCountFollowsTargetJobDuration() throws IOException
+	{
+		String rule = bundled(PERFORMANCE_CHANGES);
+		requireThat(rule, PERFORMANCE_CHANGES).
+			contains("target job duration of about 30 minutes, including compile, cache restore and tests").
+			contains("Split a job that exceeds it, up to the cap").
+			contains("estimating from a recent comparable run's step durations").
+			contains("Cap the count at the platform's concurrent runner limit");
 	}
 
 	/**

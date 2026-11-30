@@ -55,8 +55,12 @@ repetitions to fetch. Rebuild only when a determining input above changes.
 When you define a cache's key yourself, such as a hosted workflow's cache of compiled dependencies, make the key cover
 every input that can change the cached output, such as the lockfile, the toolchain and any applied patches. Also:
 
-- Include every committed input that can change the cached outputs, such as build configuration files, vendored or
-	patched trees, and the workflow definition itself.
+- Include every committed input that can change the cached outputs, such as build configuration files, dependency
+	manifests and lock files, vendored or patched trees, build flags and the target.
+- Key a compiled-state cache on the workflow steps and inputs that produce the cached output, not on the whole workflow
+	file, so that an unrelated step edit does not force a cold build. A step that changes the cached output belongs in
+	the key, such as one that applies a patch, selects the toolchain or sets a build flag; a stale key that omits it
+	serves wrong outputs.
 - When the machine supplies the toolchain and the build does not pin it, include the machine image or the toolchain and
 	SDK versions in the key, such as a compiler's install path and SDK version. A pinned toolchain needs only its pinned
 	version.
