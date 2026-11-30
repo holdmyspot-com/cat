@@ -3,6 +3,9 @@ paths:
   - "client/common/distribution/src/main/java/**/PluginLaunchers.java"
   - "client/common/distribution/src/main/java/**/DistributionMain.java"
   - "client/common/distribution/src/main/java/**/PluginArtifactBuilder.java"
+  - "client/common/distribution/src/main/java/**/InstallerLaunchers.java"
+  - "client/**/src/main/resources/hooks/*.sh"
+  - "client/codex/plugin/src/main/resources/bin/run-part-overrides/*"
   - "client/**/*.bats"
 ---
 # Jlink Launchers
@@ -12,6 +15,8 @@ paths:
 - Let every program that a generated jlink launcher starts name any file, whatever the caller's locale.
 - Give every program the same view of the file system as its caller, so files it writes for a later call or reads on the
 	caller's behalf are where the caller expects them.
+- Give every program the environment, working directory, arguments, standard streams and exit status that its caller
+	gave the launcher, so a script runs the program as it would run the command itself.
 - Test the launcher template that all jlink launchers share once, rather than once for each program or harness.
 - Start every program on Windows with the same JVM options and the same arguments as on Linux and macOS.
 
@@ -25,6 +30,17 @@ already UTF-8, the launcher keeps the caller's locale. Otherwise it saves the ca
 
 When changing how the launcher template saves or sets the caller's locale, or how a program receives its arguments on
 Windows, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/programs.md`.
+
+A launcher keeps its own working values out of the program's environment and out of its caller's. For the general
+guidance, lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/launcher-environment.md`. This project's launchers name
+their internal variables `cat_launcher_*` and never export them; the prefix is reserved for the launcher, and the hook
+scripts and the Codex `run-part-overrides/rg` shim follow it. The POSIX launchers discard `JAVA_TOOL_OPTIONS`,
+`JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`, `CLASSPATH` and `JLINK_VM_OPTIONS`, so the program does not receive them. The batch
+launcher ends its first `setlocal` scope on the line that starts Java and clears those variables in a second scope for
+the program alone, so a batch caller keeps its variables. `jlink-launchers.bats` and `installer-launcher.bats` run the
+launchers with the names that the templates used before the prefix, such as `bin` and `java`, exported, and check that
+the program receives the caller's values; `codex-plugin-launchers-windows.bats` checks that a batch caller keeps its
+own values after the launcher returns.
 
 Every jlink launcher runs Java directly, sharing the caller's file system, including `/tmp`. Do not start Java through
 Bubblewrap or another sandbox: inside a sandboxed agent session, such as Claude Code's, Bubblewrap cannot create another
