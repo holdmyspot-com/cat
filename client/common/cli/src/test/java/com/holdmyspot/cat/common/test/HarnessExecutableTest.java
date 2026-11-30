@@ -9,9 +9,11 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -131,6 +133,34 @@ public final class HarnessExecutableTest
 			requireThat(relative.program(), "relative").isEqualTo(Path.of("codex"));
 			requireThat(missing.program(), "missing").isEqualTo(root.resolve("codex"));
 			requireThat(missing.variables(), "missingVariables").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a program that the user may run but not read starts as it was found, as it did before CAT read
+	 * programs to recognize npm's launchers.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void startsUnreadableProgramAsFound() throws IOException
+	{
+		// Requirement: R-I62
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no permission that allows running a file but not reading it");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("harness-executable-")).toRealPath();
+			Path program = NpmInstalls.writeNative(root.resolve("codex"));
+			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("--x------"));
+			if (Files.isReadable(program))
+				throw new SkipException("The user reads every file, as root does");
+
+			HarnessExecutable resolved = HarnessExecutable.resolve(program, Platform.LINUX_X64, Map.of());
+
+			requireThat(resolved.program(), "program").isEqualTo(program);
+			requireThat(resolved.isNative(), "isNative").isTrue();
+			requireThat(resolved.variables(), "variables").isEmpty();
 		}
 	}
 

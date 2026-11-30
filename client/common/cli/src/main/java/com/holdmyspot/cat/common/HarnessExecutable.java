@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -158,8 +159,8 @@ public final class HarnessExecutable
 	 * @param platform    the platform that runs the program
 	 * @param environment the environment of the process that starts the program, from which npm's launcher would tell
 	 *                    which package manager installed Codex
-	 * @return the program to start; a relative path, a path that does not exist and a native executable are started as
-	 *   they are
+	 * @return the program to start; a relative path, a path that does not exist, a file that the user may not read and
+	 *   a native executable are started as they are
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the program is Codex's npm launcher and the native program of its platform
 	 *                              package is missing, the message is Codex's own; if it is Claude Code's placeholder,
@@ -181,7 +182,16 @@ public final class HarnessExecutable
 		Path folder = program.toAbsolutePath().normalize().getParent();
 		if (isCodexScript(real))
 			return codex(real.getParent().getParent(), folder, platform, variables);
-		String head = head(real);
+		String head;
+		try
+		{
+			head = head(real);
+		}
+		catch (AccessDeniedException _)
+		{
+			// A program that the user may run but not read is not a script that a launcher starts
+			return asFound;
+		}
 		if (head.startsWith(CLAUDE_PLACEHOLDER))
 			throw claudePlaceholder(real);
 		// A native executable holds bytes that a script does not
