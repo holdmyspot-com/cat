@@ -1,13 +1,17 @@
 package com.holdmyspot.cat.common;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintStream;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
@@ -17,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.Supplier;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests whether a process can create files in folders, from inside whatever sandbox it runs in.
@@ -28,7 +33,9 @@ import java.util.function.Supplier;
  * created and could not delete is reported by name, so that the code that started the command, which runs outside
  * the sandbox, can delete it ({@link WriteProbeCleanup}).
  * <p>
- * Usage: {@code write-probe <folder>...}.
+ * Usage: {@code write-probe <folder>...} or {@code write-probe --stdin}. The second form reads one folder from each
+ * line of standard input, for a caller whose launcher cannot pass a folder's characters, such as {@code %} and
+ * {@code &} in a Windows batch file, as arguments.
  */
 public final class WriteProbeCommand
 {
@@ -37,7 +44,8 @@ public final class WriteProbeCommand
 	 */
 	public static final String NAME_PREFIX = ".cat-write-test-";
 	private static final int SUFFIX_BYTES = 16;
-	private static final String USAGE = "usage: write-probe <folder>...";
+	private static final String USAGE = "usage: write-probe <folder>... | write-probe --stdin";
+	private static final String STDIN_OPTION = "--stdin";
 	private final Supplier<String> suffixes;
 	private final Deleter deleter;
 
@@ -173,25 +181,80 @@ public final class WriteProbeCommand
 	}
 
 	/**
-	 * Tests each folder named by an argument and prints one line of JSON for each, in order.
+	 * Tests the folders that the arguments name, or that standard input holds, and prints one line of JSON for each, in
+	 * order.
 	 *
-	 * @param args the folders
+	 * @param args the folders, or {@code --stdin}
 	 */
 	public static void main(String[] args)
 	{
 		args = CommandLineArguments.recover(args);
-		if (args.length == 0)
+		int exit;
+		try (JvmScope scope = new MainJvmScope(Platform.current().environment(System.getenv()), Pause::sleeping);
+			PrintStream output = new PrintStream(System.out, true, UTF_8))
 		{
-			System.err.println(USAGE);
-			System.exit(1);
+			exit = run(List.of(args), System.in, output, System.err, scope.json());
 		}
-		List<Path> folders = new ArrayList<>(args.length);
-		for (String argument : args)
-			folders.add(Path.of(argument));
-		try (JvmScope scope = new MainJvmScope(Platform.current().environment(System.getenv()), Pause::sleeping))
+		if (exit != 0)
+			System.exit(exit);
+	}
+
+	/**
+	 * Tests the folders that the arguments name, or that standard input holds, and prints one line of JSON for each, in
+	 * order.
+	 *
+	 * @param arguments the folders, or the single argument {@code --stdin}, which reads one folder from each line of
+	 *                  {@code input}, in UTF-8, and skips a blank line
+	 * @param input     standard input
+	 * @param output    receives the results
+	 * @param error     receives the usage when the arguments are not valid
+	 * @param json      the JSON mapper
+	 * @return the exit status: 0 if the folders were tested, 1 if the arguments name no folder, or mix {@code --stdin}
+	 *         with folders
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static int run(List<String> arguments, InputStream input, PrintStream output, PrintStream error,
+		JsonMapper json)
+	{
+		requireThat(arguments, "arguments").isNotNull();
+		requireThat(input, "input").isNotNull();
+		requireThat(output, "output").isNotNull();
+		requireThat(error, "error").isNotNull();
+		requireThat(json, "json").isNotNull();
+		List<Path> folders = new ArrayList<>();
+		if (arguments.equals(List.of(STDIN_OPTION)))
 		{
-			for (WriteProbeResult result : create().probe(folders))
-				System.out.println(result.toLine(scope.json()));
+			try
+			{
+				for (String line : new String(input.readAllBytes(), UTF_8).lines().toList())
+				{
+					if (!line.isBlank())
+						folders.add(Path.of(line));
+				}
+			}
+			catch (IOException e)
+			{
+				error.println("write-probe: cannot read the folders from standard input: " + e.getMessage());
+				return 1;
+			}
+			catch (InvalidPathException e)
+			{
+				error.println("write-probe: not a folder name: " + e.getMessage());
+				return 1;
+			}
 		}
+		else
+		{
+			if (arguments.isEmpty() || arguments.contains(STDIN_OPTION))
+			{
+				error.println(USAGE);
+				return 1;
+			}
+			for (String argument : arguments)
+				folders.add(Path.of(argument));
+		}
+		for (WriteProbeResult result : create().probe(folders))
+			output.println(result.toLine(json));
+		return 0;
 	}
 }

@@ -14,7 +14,10 @@ import com.holdmyspot.cat.common.WriteProbeResult;
 import com.holdmyspot.cat.common.WriteProbeResult.Created;
 import com.holdmyspot.cat.common.WriteProbeResult.Refused;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -350,6 +353,83 @@ public final class WriteProbeCommandTest
 			requireThat(Files.exists(unrelated), "unrelated").isTrue();
 			requireThat(Files.exists(outside), "outside").isTrue();
 			requireThat(Files.exists(left), "left").isFalse();
+		}
+	}
+
+	/**
+	 * With {@code --stdin}, the command tests the folders that it reads from standard input, one for each line, and
+	 * prints one result for each, in order. A blank line names no folder, and a Windows line ending is no part of a
+	 * folder's name, so a batch launcher that cannot take a folder's characters as an argument loses none of them.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void readsFoldersFromStandardInput() throws IOException
+	{
+		// Requirement: R-I56
+		try (TestJvmScope scope = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "probe-stdin-"));
+			Path first = Files.createDirectory(root.resolve("first 100% & more"));
+			Path second = Files.createDirectory(root.resolve("second"));
+			Path missing = root.resolve("missing");
+			String input = first + "\r\n\n" + second + "\n" + missing;
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			int exit = WriteProbeCommand.run(List.of("--stdin"), new ByteArrayInputStream(input.getBytes(UTF_8)),
+				new PrintStream(output, true, UTF_8), new PrintStream(error, true, UTF_8), scope.json());
+
+			requireThat(exit, "exit").isEqualTo(0);
+			requireThat(error.toString(UTF_8), "error").isEmpty();
+			List<WriteProbeResult> results = WriteProbeResult.parse(scope.json(), output.toString(UTF_8));
+			requireThat(results, "results").size().isEqualTo(3);
+			requireThat(((Created) results.get(0)).folder(), "first").isEqualTo(first.toString());
+			requireThat(((Created) results.get(0)).deleted(), "firstDeleted").isTrue();
+			requireThat(((Created) results.get(1)).folder(), "second").isEqualTo(second.toString());
+			requireThat(((Refused) results.get(2)).folder(), "missing").isEqualTo(missing.toString());
+			try (Stream<Path> entries = Files.list(first))
+			{
+				requireThat(entries.toList(), "entriesAfter").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Folders on the command line still work, and a command line that mixes {@code --stdin} with folders, or names no
+	 * folder at all, is refused with the usage and tests nothing.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesAnAmbiguousOrEmptyCommandLine() throws IOException
+	{
+		// Requirement: R-I56
+		try (TestJvmScope scope = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "probe-usage-"));
+			byte[] input = (folder + "\n").getBytes(UTF_8);
+
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+			int exit = WriteProbeCommand.run(List.of(folder.toString()), new ByteArrayInputStream(input),
+				new PrintStream(output, true, UTF_8), new PrintStream(error, true, UTF_8), scope.json());
+			requireThat(exit, "argumentExit").isEqualTo(0);
+			requireThat(((Created) WriteProbeResult.parse(scope.json(), output.toString(UTF_8)).getFirst()).folder(),
+				"argumentFolder").isEqualTo(folder.toString());
+
+			for (List<String> arguments : List.<List<String>>of(List.of(), List.of("--stdin", folder.toString())))
+			{
+				output.reset();
+				error.reset();
+				exit = WriteProbeCommand.run(arguments, new ByteArrayInputStream(input),
+					new PrintStream(output, true, UTF_8), new PrintStream(error, true, UTF_8), scope.json());
+				requireThat(exit, "refusedExit").isEqualTo(1);
+				requireThat(output.toString(UTF_8), "refusedOutput").isEmpty();
+				requireThat(error.toString(UTF_8), "usage").contains("usage: write-probe");
+			}
 		}
 	}
 }
