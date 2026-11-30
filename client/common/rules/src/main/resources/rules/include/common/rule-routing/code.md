@@ -8,6 +8,9 @@
 
 ## Guidance
 
+When writing or changing code, comments, tests, commit messages or shipped text while a planning document that the
+project does not ship describes the work, lazy load `../planning-references.md`.
+
 When writing or changing a boolean expression that contains a negation, or that compares a boolean test with a boolean
 literal such as `true` or `false`, lazy load `../boolean-negation.md`.
 

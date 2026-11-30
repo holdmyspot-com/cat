@@ -32,6 +32,10 @@ When selecting or running checks that exercise different behaviors after the sam
 When measuring or reducing a unit test's runtime, or deciding whether a costly test fixture is needed, lazy load
 `testing/unit-runtime.md` before choosing which test work to keep.
 
+Test a requirement through its outcome, using the project's real classes as collaborators. Replace a dependency with a
+fake, stub, mock, or scripted fixture only when the real one is slow, needs a live account or service, or cannot run
+in the test.
+
 When a test replaces a collaborator, external program, or process with a fake, stub, mock, or scripted fixture, lazy
 load `testing/test-doubles.md` before writing or accepting its assertions.
 

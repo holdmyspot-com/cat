@@ -30,6 +30,10 @@ while you have one, after you merge a clone's or worktree's changes, when a step
 work, and before you hand back your result or send your final reply, lazy load
 `../temporary-resources/agent-cleanup.md`.
 
+Before you start a command that may take longer than the shell tool's default time limit, when the harness moves a
+running command into the background, and before you hand back your result or send your final reply, lazy load
+`../background-commands.md`.
+
 Before you start or request a new agent session yourself, for example to test a plugin or a fresh installation in a
 separate session, including from inside a nested session, lazy load `../harness-runners.md`.
 

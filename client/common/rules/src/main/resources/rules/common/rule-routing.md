@@ -190,7 +190,8 @@ session, or when defining or changing a resumable workflow's controller or its s
 `../include/common/execution-lifecycle.md`.
 
 Before running a command that prints another process's command line, such as `ps -ef`, `ps -o args`, `pgrep -a`, or a
-read of `/proc/<pid>/cmdline`, lazy load `../include/common/process-command-lines.md`.
+read of `/proc/<pid>/cmdline`, or before stopping a process, lazy load
+`../include/common/process-command-lines.md`.
 
 Before copying, moving, linking, or writing a credential file, such as a token, a key, `auth.json`, or
 `.credentials.json`, to another location, or printing an environment value or a file that may hold a credential, such as
