@@ -5,6 +5,7 @@ paths:
   - "client/common/distribution/src/main/java/**/PluginArtifactBuilder.java"
   - "client/common/distribution/src/main/java/**/InstallerLaunchers.java"
   - "client/**/src/main/resources/hooks/*.sh"
+  - "client/**/src/main/resources/hooks/*.cmd"
   - "client/codex/plugin/src/main/resources/bin/run-part-overrides/*"
   - "client/**/*.bats"
 ---
@@ -33,8 +34,9 @@ Windows, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/progr
 
 A launcher keeps its own working values out of the program's environment and out of its caller's. For the general
 guidance, lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/launcher-environment.md`. This project's launchers name
-their internal variables `cat_launcher_*` and never export them; the prefix is reserved for the launcher, and the hook
-scripts and the Codex `run-part-overrides/rg` shim follow it. The POSIX launchers discard `JAVA_TOOL_OPTIONS`,
+their internal variables `cat_launcher_*` and never export them; the prefix is reserved for the launcher, and the POSIX
+hook scripts and the Codex `run-part-overrides/rg` shim follow it; the batch hook launchers keep their variables
+in a `setlocal` scope instead. The POSIX launchers discard `JAVA_TOOL_OPTIONS`,
 `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`, `CLASSPATH` and `JLINK_VM_OPTIONS`, so the program does not receive them. The batch
 launcher ends its first `setlocal` scope on the line that starts Java and clears those variables in a second scope for
 the program alone, so a batch caller keeps its variables. `jlink-launchers.bats` and `installer-launcher.bats` run the
