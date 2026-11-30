@@ -143,9 +143,9 @@ first, and `1` otherwise.
 
 With either launcher, `--install-cat` also installs CAT in the requested session, and each `--plugin` installs that
 plugin directory. A prompt file must not be a symbolic link, and a plugin must contain none. In the project, a symbolic
-link whose target lies inside the project stays a link, and the session gets a read-only copy of the file or folder that
-any other link points to, and the launch fails if the session changes such a copy; a link whose target is missing or
-that you may not read is refused. The launcher leaves out the files that the sandbox hides behind the null device, so
+link whose target lies inside the project stays a link, and any other link reaches the requested session as a link to
+a copy of its target, which a session in a sandbox may read and may not write; a link whose target is missing or that
+you may not read is refused. The launcher leaves out the files that the sandbox hides behind the null device, so
 the requested session sees the project as the session does.
 
 When a launcher exits with status `2`, report its reason, or the response's `reason`, which names the options with
