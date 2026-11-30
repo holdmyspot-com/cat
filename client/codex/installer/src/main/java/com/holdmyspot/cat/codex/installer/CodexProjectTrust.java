@@ -1,4 +1,4 @@
-package com.holdmyspot.cat.codex.policy;
+package com.holdmyspot.cat.codex.installer;
 
 import java.io.IOException;
 import java.nio.file.Files;
