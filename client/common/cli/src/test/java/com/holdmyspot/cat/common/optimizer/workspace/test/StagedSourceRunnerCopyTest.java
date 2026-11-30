@@ -138,11 +138,13 @@ public final class StagedSourceRunnerCopyTest
 
 				Path copy = accepted.directory().resolve("project");
 				Map<Path, FileEntry> entries = InventoryScanner.scan(copy, Set.of()).entries();
-				requireThat(entries.values().stream().filter(SymbolicLink.class::isInstance).toList(), "links").isEmpty();
-				requireThat(entries.get(Path.of("alias.md")), "fileLink").isEqualTo(file("prompt"));
-				requireThat(entries.get(Path.of("docs/a.md")), "directoryLink").isEqualTo(file("rule a"));
-				requireThat(entries.get(Path.of("shared.md")), "externalLink").isEqualTo(file("shared"));
-				requireThat(entries.get(Path.of("ext-dir/x.md")), "externalDirectoryLink").isEqualTo(file("external x"));
+				// Links stay links: the runner leaves a link to the staged source's read-only copy as it is
+				requireThat(entries.get(Path.of("alias.md")) instanceof SymbolicLink, "fileLink").isTrue();
+				requireThat(Files.readString(copy.resolve("alias.md")), "throughFileLink").isEqualTo("prompt");
+				requireThat(Files.readString(copy.resolve("docs/a.md")), "directoryLink").isEqualTo("rule a");
+				requireThat(Files.readString(copy.resolve("shared.md")), "externalLink").isEqualTo("shared");
+				requireThat(Files.readString(copy.resolve("ext-dir/x.md")), "externalDirectoryLink").
+					isEqualTo("external x");
 				requireThat(entries.get(Path.of("fixtures/data.txt")), "fixture").isEqualTo(file("fixture data"));
 				requireThat(Files.exists(copy.resolve(".cat/sessions")), "sessionDirectories").isFalse();
 			}

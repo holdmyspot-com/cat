@@ -37,7 +37,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +44,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -556,8 +556,8 @@ public final class NestedSessionManager
 
 	/**
 	 * Returns the directory of a nested session that holds the read-only copies of the targets of the project's symbolic
-	 * links outside the project, each copy in a folder of its own beside the project. The directory exists only in a
-	 * nested session whose copied project has such a link.
+	 * links outside the project that a request's archive carries, each copy in a folder of its own beside the project.
+	 * The directory exists only in a nested session that a request created from such a project.
 	 *
 	 * @param sessionFolder the nested session's directory
 	 * @return the nested session's {@code link-targets} directory
@@ -1361,10 +1361,10 @@ public final class NestedSessionManager
 	/**
 	 * Copies project files into an owned nested session without source Git metadata or the placeholders that the sandbox
 	 * lays over files that the session may not read. A symbolic link whose target stays inside the project stays a link
-	 * with the same target; any other link stays a link too, retargeted to a read-only copy of the file or directory tree
-	 * that it leads to, which lies in a folder of its own in the nested session's {@link #linkTargets(Path) link-targets}
-	 * directory beside the project and which the nested session records so that {@link #changedLinkCopies(NestedSession)}
-	 * can tell whether its session changed the copy.
+	 * with the same target; any other link stays a link too, to the real file or directory that it leads to, so that the
+	 * nested session reaches its target as its parent does. The target is not copied. A nested session whose harness
+	 * sandboxes it reads the target and may not write it, as {@link #outsideLinkTargets(Path)} lists it for the
+	 * harness; a nested session without a sandbox reaches the target as its parent does.
 	 *
 	 * @param source the source project directory
 	 * @param nestedSession the owned nested session
@@ -1379,13 +1379,11 @@ public final class NestedSessionManager
 	/**
 	 * Copies project files into an owned nested session without source Git metadata or the placeholders that the sandbox
 	 * lays over files that the session may not read. A symbolic link whose target stays inside the project stays a link
-	 * with the same target. Any other link stays a link too, with a relative target that leads to a copy of the file or
-	 * directory tree that the original leads to. The copy lies in its own folder of the nested session's {@link
-	 * #linkTargets(Path) link-targets} directory, named by how many copies precede it, and is read-only as {@link
-	 * PortableFiles#setReadOnly(Path)} makes it, so that the nested session can neither change the target nor change its
-	 * copy. The project's link therefore still leaves the project, as the original does. The nested session records each
-	 * copy's paths, types, modes and file digests in its own directory, where its session may not write, so that {@link
-	 * #changedLinkCopies(NestedSession)} can tell whether the session changed a copy anyway.
+	 * with the same target. Any other link stays a link too, with the absolute real path of the file or directory that
+	 * it leads to as its target, except a link that leaves the project only to come back to a file of it, whose target
+	 * is the same file of the copy. The nested session therefore reaches an outside target as its parent does: where its
+	 * harness sandboxes it, the sandbox lets it read the target and not write it, as {@link #outsideLinkTargets(Path)}
+	 * lists it for the harness, and where it has no sandbox, nothing stops it writing the target.
 	 *
 	 * @param source        the source project directory
 	 * @param nestedSession the owned nested session
@@ -1394,8 +1392,8 @@ public final class NestedSessionManager
 	 *                      the copy leaves out no file.
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the source is not a real directory, a symbolic link in it leads to a missing,
-	 *                              unreadable or hidden target, to a directory that holds the project, or to neither a
-	 *                              file nor a directory, or copying fails
+	 *                              unreadable or hidden target, to a directory that holds the project or the results
+	 *                              folder, or to neither a file nor a directory, or copying fails
 	 */
 	public void copyProject(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
@@ -1406,116 +1404,113 @@ public final class NestedSessionManager
 		if (Files.isSymbolicLink(normalized) || !Files.isDirectory(normalized, NOFOLLOW_LINKS))
 			throw new IOException("Project source is not a real directory");
 		Path destination = nestedSession.directory().resolve("project");
-		Path linkTargets = linkTargets(nestedSession.directory());
 		Path gitMetadata = normalized.toRealPath().resolve(".git");
 		Path realRoot = root.toRealPath();
 		Map<Path, Path> links = new LinkedHashMap<>();
-		List<Path> readOnlyDirectories = new ArrayList<>();
-		// The copy of each directory of a link's target, by its path in the project, and the folder of each copy's root
-		Map<Path, Path> copiedDirectories = new HashMap<>();
-		Map<Path, Path> copyFolders = new LinkedHashMap<>();
-		ProjectTree.copy(normalized, nullDevice, path -> path.equals(gitMetadata) || path.equals(realRoot),
+		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
+		ProjectTree.copy(normalized, nullDevice, path -> path.equals(gitMetadata) || path.equals(realRoot), true,
 			new ProjectTree.Writer()
 			{
 				@Override
 				public void directory(Path relative, Path directory, boolean copy) throws IOException
 				{
-					if (!copy)
-					{
-						Files.createDirectories(destination.resolve(relative));
-						return;
-					}
-					Path copied = Files.createDirectories(copyOf(relative));
-					copiedDirectories.put(relative, copied);
-					readOnlyDirectories.add(copied);
+					Files.createDirectories(destination.resolve(relative));
 				}
 
 				@Override
 				public void file(Path relative, Path file, boolean copy) throws IOException
 				{
-					if (!copy)
-					{
-						Files.copy(file, destination.resolve(relative), COPY_ATTRIBUTES);
-						return;
-					}
-					Path copied = copyOf(relative);
-					Files.copy(file, copied, COPY_ATTRIBUTES);
-					PortableFiles.setReadOnly(copied);
-				}
-
-				/**
-				 * Returns where a file or directory of a copy of a link's target goes. The root of a copy goes into a
-				 * folder of its own in {@code link-targets}, and the project's link to it leads there.
-				 *
-				 * @param relative its path relative to the project
-				 * @return the path in the nested session that holds its copy
-				 * @throws IOException if the {@code link-targets} directory cannot be created
-				 */
-				private Path copyOf(Path relative) throws IOException
-				{
-					// A copy's entries follow its root, and the project's own directory is never a copy
-					Path holder = copiedDirectories.get(relative.getParent());
-					if (holder != null)
-						return holder.resolve(relative.getFileName());
-					Path folder = Files.createDirectories(linkTargets).resolve(String.valueOf(copyFolders.size()));
-					copyFolders.put(relative, folder);
-					return folder;
+					Files.copy(file, destination.resolve(relative), COPY_ATTRIBUTES);
 				}
 
 				@Override
-				public void link(Path relative, Path target)
+				public void link(Path relative, Path target) throws IOException
 				{
-					links.put(destination.resolve(relative), target);
+					if (!target.isAbsolute())
+					{
+						links.put(destination.resolve(relative), target);
+						return;
+					}
+					if (realRoot.startsWith(target))
+					{
+						throw new IOException("The project's symbolic link " + relative + " points to " + target +
+							", which holds the results folder");
+					}
+					outsideLinks.put(destination.resolve(relative), target);
 				}
 			});
 		ProjectTree.createLinks(destination, "project", links, false);
-		// The copies exist, so that a link to a directory is created as one on Windows
-		List<Path> copies = new ArrayList<>();
-		for (Entry<Path, Path> copy : copyFolders.entrySet())
-		{
-			Path link = destination.resolve(copy.getKey());
-			Files.createSymbolicLink(link, link.getParent().relativize(copy.getValue()));
-			copies.add(nestedSession.directory().relativize(copy.getValue()));
-		}
-		// A directory becomes read-only only once nothing more is added to it
-		for (Path directory : readOnlyDirectories)
-			PortableFiles.setReadOnly(directory);
-		LinkCopies.write(nestedSession.directory(), copies, nestedSession.directory().resolve(LinkCopies.FILE_NAME));
+		// The targets exist, so that a link to a directory is created as one on Windows
+		for (Entry<Path, Path> link : outsideLinks.entrySet())
+			Files.createSymbolicLink(link.getKey(), link.getValue());
 	}
 
 	/**
-	 * Compares the read-only copies that {@link #copyProject(Path, NestedSession, Path)} made of the targets of the
-	 * project's links outside it with the record that it kept of them. Once the nested session's harness session has
-	 * ended, a change means that the session changed a copy, and the nested session's result rests on files that differ
-	 * from the targets. A nested session whose project was never copied has no copies.
+	 * Returns the real files and directories that the links of a nested session's project lead to outside it, which a
+	 * harness that sandboxes the nested session lets it read and denies it writing, so that the real files stay as they
+	 * are. A link that leads nowhere, or whose target holds the project, is left out.
 	 *
-	 * @param nestedSession the owned nested session
-	 * @return a diagnostic that names each changed path, or empty if no copy changed
-	 * @throws NullPointerException if {@code nestedSession} is null
-	 * @throws IOException          if the record is malformed or a copy cannot be read
+	 * @param project the nested session's project directory
+	 * @return the targets, each real and absolute and none below another, in a stable order
+	 * @throws NullPointerException if {@code project} is null
+	 * @throws IOException          if the project cannot be listed
 	 */
-	public Optional<String> changedLinkCopies(NestedSession nestedSession) throws IOException
+	public static List<Path> outsideLinkTargets(Path project) throws IOException
 	{
-		requireThat(nestedSession, "nestedSession").isNotNull();
-		Path record = nestedSession.directory().resolve(LinkCopies.FILE_NAME);
-		if (Files.notExists(record, NOFOLLOW_LINKS))
-			return Optional.empty();
-		return LinkCopies.changes(nestedSession.directory(), record);
+		requireThat(project, "project").isNotNull();
+		if (!Files.isDirectory(project, NOFOLLOW_LINKS))
+			return List.of();
+		Path realProject = project.toRealPath();
+		Path linkTargets = project.resolveSibling(RequestArchive.LINK_TARGETS);
+		if (Files.exists(linkTargets))
+			linkTargets = linkTargets.toRealPath();
+		Path requested = linkTargets;
+		Set<Path> targets = new TreeSet<>();
+		Files.walkFileTree(project, new SimpleFileVisitor<>()
+		{
+			@Override
+			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
+			{
+				if (!attributes.isSymbolicLink())
+					return CONTINUE;
+				Path target;
+				try
+				{
+					target = file.toRealPath();
+				}
+				catch (IOException _)
+				{
+					// A link that leads nowhere gives the session nothing to read
+					return CONTINUE;
+				}
+				// A request's archive puts the copies of its link targets in the session folder, which the session may read
+				if (!target.startsWith(realProject) && !target.startsWith(requested))
+					targets.add(target);
+				return CONTINUE;
+			}
+		});
+		List<Path> result = new ArrayList<>();
+		for (Path target : targets)
+		{
+			if (result.isEmpty() || !target.startsWith(result.getLast()))
+				result.add(target);
+		}
+		return result;
 	}
 
 	/**
 	 * Copies workspace files into the project of an owned nested session, on top of the files that {@link
 	 * #copyProject(Path, NestedSession)} copied. Nothing is replaced: a workspace file whose path exists in the project
-	 * already is refused, and so is one whose path is or lies below a link to a read-only copy of the target of a link
-	 * outside the project. A symbolic link is copied as a link with the same relative target and is never followed, so
-	 * that a link of a draft directory reaches the project file that it names. A workspace file that the sandbox has
-	 * replaced with a placeholder is left out.
+	 * already is refused, and so is one whose path is or lies below a link to a target outside the project. A symbolic
+	 * link is copied as a link with the same relative target and is never followed, so that a link of a draft
+	 * directory reaches the project file that it names. A workspace file that the sandbox has replaced with a
+	 * placeholder is left out.
 	 *
 	 * @param source the directory that holds the workspace files at their paths relative to the project root
 	 * @param nestedSession the owned nested session
 	 * @throws IOException if the source is not a real directory, contains a symbolic-link directory, contains a link
 	 *   whose target is absolute or lies outside the project, a workspace file's path exists in the project already or
-	 *   is or lies below a link to a read-only copy of a link's target, or copying fails
+	 *   is or lies below a link to a target outside the project, or copying fails
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession) throws IOException
 	{
@@ -1534,8 +1529,8 @@ public final class NestedSessionManager
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the source is not a real directory, contains a symbolic-link directory, contains
 	 *                              a link whose target is absolute or lies outside the project, a workspace file's path
-	 *                              exists in the project already or is or lies below a link to a read-only copy of a
-	 *                              link's target, or copying fails
+	 *                              exists in the project already or is or lies below a link to a target outside
+	 *                              the project, or copying fails
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
@@ -1546,7 +1541,7 @@ public final class NestedSessionManager
 		if (Files.isSymbolicLink(normalized) || !Files.isDirectory(normalized, NOFOLLOW_LINKS))
 			throw new IOException("Workspace source is not a real directory");
 		Path destination = nestedSession.directory().resolve("project");
-		Path linkTargets = linkTargets(nestedSession.directory());
+		Path realDestination = destination.toRealPath();
 		Files.walkFileTree(normalized, new SimpleFileVisitor<>()
 		{
 			@Override
@@ -1555,7 +1550,7 @@ public final class NestedSessionManager
 			{
 				if (Files.isSymbolicLink(directory))
 					throw new IOException("Workspace files contain a symbolic-link directory");
-				requireOutsideCopies(directory);
+				requireInsideProject(directory);
 				Path target = destination.resolve(normalized.relativize(directory));
 				if (Files.isSymbolicLink(target))
 					throw new IOException("The project holds a symbolic link where a workspace directory goes: " + target);
@@ -1569,7 +1564,7 @@ public final class NestedSessionManager
 			{
 				if (SandboxPlaceholders.isPlaceholder(file, attributes, nullDevice))
 					return CONTINUE;
-				requireOutsideCopies(file);
+				requireInsideProject(file);
 				Path copy = destination.resolve(normalized.relativize(file));
 				if (Files.isSymbolicLink(file))
 				{
@@ -1586,13 +1581,13 @@ public final class NestedSessionManager
 			}
 
 			/**
-			 * Refuses a workspace file or directory whose path in the project is or lies below a link to a read-only
-			 * copy of a link's target, which the nested session checks after its session for changes.
+			 * Refuses a workspace file or directory whose path in the project is or lies below a link to a target
+			 * outside the project, which the copy would write into the real target.
 			 *
 			 * @param path the workspace file or directory
 			 * @throws IOException if such a link holds its path in the project
 			 */
-			private void requireOutsideCopies(Path path) throws IOException
+			private void requireInsideProject(Path path) throws IOException
 			{
 				Path relative = normalized.relativize(path);
 				for (Path name = relative; name != null && !name.toString().isEmpty(); name = name.getParent())
@@ -1600,11 +1595,19 @@ public final class NestedSessionManager
 					Path link = destination.resolve(name);
 					if (!Files.isSymbolicLink(link))
 						continue;
-					Path target = link.getParent().resolve(Files.readSymbolicLink(link)).normalize();
-					if (target.startsWith(linkTargets))
+					Path target;
+					try
+					{
+						target = link.toRealPath();
+					}
+					catch (IOException _)
+					{
+						continue;
+					}
+					if (!target.startsWith(realDestination))
 					{
 						throw new IOException("The workspace file " + relative + " goes into " + name + ", a link to " +
-							"a read-only copy of the target of a symbolic link outside the project");
+							"a file or directory outside the project, which the copy would change");
 					}
 				}
 			}

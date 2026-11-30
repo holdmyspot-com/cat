@@ -15,7 +15,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
-import com.holdmyspot.cat.common.optimizer.inventory.TargetChange.TargetWrite;
+import com.holdmyspot.cat.common.optimizer.inventory.TargetChange;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.workspace.AuthoringCopies;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
@@ -25,6 +25,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.test.ProjectFixtures.Linked
 import com.holdmyspot.cat.common.test.FileTrees;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -70,18 +71,34 @@ public final class AuthoringCopyTest
 			FileInventory scan = copies.scan(first);
 			requireThat(scan.root(), "root").isEqualTo(first);
 			requireThat(scan.entries().get(Path.of("prompt.md")), "prompt").isEqualTo(file("edited"));
-			requireThat(scan.entries().get(Path.of("alias.md")), "fileLink").isEqualTo(file("edited"));
-			requireThat(scan.entries().get(Path.of("docs/a.md")), "directoryLink").isEqualTo(file("rule a"));
-			requireThat(scan.entries().get(Path.of("ext-dir/x.md")), "externalLink").isEqualTo(file("external x"));
-			requireThat(scan.entries().values().stream().filter(SymbolicLink.class::isInstance).toList(), "links").
-				isEmpty();
+			// Each link stays a link, and the external targets lie in read-only copies beside the authoring copy
+			requireThat(scan.entries().get(Path.of("alias.md")), "fileLink").
+				isEqualTo(new SymbolicLink(Path.of("prompt.md")));
+			requireThat(scan.entries().get(Path.of("docs")), "directoryLink").isEqualTo(new SymbolicLink(Path.of("rules")));
+			requireThat(scan.entries().get(Path.of("shared.md")) instanceof SymbolicLink, "externalFileLink").isTrue();
+			requireThat(Files.readString(first.resolve("alias.md"), UTF_8), "throughFileLink").isEqualTo("edited");
+			requireThat(Files.readString(first.resolve("docs/a.md"), UTF_8), "throughDirectoryLink").isEqualTo("rule a");
+			requireThat(Files.readString(first.resolve("ext-dir/x.md"), UTF_8), "throughExternalLink").
+				isEqualTo("external x");
+			Path copied = first.resolve("ext-dir/x.md").toRealPath();
+			requireThat(copied.startsWith(first.resolveSibling(first.getFileName() + "-copies").toRealPath()), "inCopies").
+				isTrue();
+			try
+			{
+				Files.writeString(first.resolve("shared.md"), "prompt author edit", UTF_8);
+				throw new AssertionError("A write to the copy of an external file succeeded");
+			}
+			catch (AccessDeniedException _)
+			{
+				// The copy is read-only
+			}
 			requireThat(scan.entries().containsKey(Path.of(".cat/sessions/state.json")), "sessionDirectories").isFalse();
 		}
 	}
 
 	/**
 	 * Verifies that scanning a copy before and after an edit captures the edit, and that an edit made at a link path
-	 * is reviewed as an edit of the link's resolved target.
+	 * is an edit of the link's target inside the project.
 	 *
 	 * @throws IOException if the fixture cannot be created, prepared or scanned
 	 */
@@ -102,14 +119,13 @@ public final class AuthoringCopyTest
 
 			InventoryDiff diff = InventoryDiff.between(before, after);
 			requireThat(diff.changes().stream().map(PathChange::path).toList(), "changedPaths").
-				isEqualTo(List.of(Path.of("docs/a.md"), Path.of("rules/c.md")));
+				isEqualTo(List.of(Path.of("rules/a.md"), Path.of("rules/c.md")));
 			EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("rules"), Path.of("prompt.md")), Set.of(),
 				project.tree().inventory());
 			AttemptReview review = diff.review(project.tree().inventory(), editableFiles);
 			requireThat(review.isPermitted(), "isPermitted").isTrue();
-			requireThat(review.changes().stream().anyMatch(change ->
-				change instanceof TargetWrite write && write.target().equals(Path.of("rules/a.md")) &&
-					write.after().equals(file("prompt author edit"))), "targetWritten").isTrue();
+			requireThat(review.changes().stream().map(TargetChange::target).toList(), "reviewed").
+				isEqualTo(List.of(Path.of("rules/a.md"), Path.of("rules/c.md")));
 		}
 	}
 

@@ -60,6 +60,31 @@ final class ProjectTree
 	 */
 	static void copy(Path project, Path nullDevice, Predicate<Path> excluded, Writer writer) throws IOException
 	{
+		copy(project, nullDevice, excluded, false, writer);
+	}
+
+	/**
+	 * Passes each entry of a project to a writer, as {@link #copy(Path, Path, Predicate, Writer)} does, except that a
+	 * link may stay a link to the real target that it leads to.
+	 *
+	 * @param project          the absolute, normalized project directory, which is not a symbolic link
+	 * @param nullDevice       the null device, which a sandbox mounts over each file that the session may not read; the
+	 *                         copy leaves out each file that is that device. Where it does not exist, as on Windows,
+	 *                         the copy leaves out no file.
+	 * @param excluded         indicates whether the copy leaves out a file or directory, with its contents, given its
+	 *                         real path; a link whose target lies at or below such a path is left out too
+	 * @param keepOutsideLinks {@code true} to pass a link whose target lies outside the project to the writer as a
+	 *                         link to the target's absolute real path, instead of as a copy of the target; a link
+	 *                         whose target is the project itself, reached through a path that leaves it, is passed as
+	 *                         a link with a relative target that leads to the same path in the copy
+	 * @param writer           writes the copy
+	 * @throws IOException if a link's target does not exist, cannot be read, is hidden by the sandbox, holds the
+	 *                     project or is neither a file nor a directory, if a directory tree that a link leads to holds
+	 *                     such a link or a link back into itself, or if the project cannot be read or the writer fails
+	 */
+	static void copy(Path project, Path nullDevice, Predicate<Path> excluded, boolean keepOutsideLinks,
+		Writer writer) throws IOException
+	{
 		Path realProject = project.toRealPath();
 		Files.walkFileTree(project, new SimpleFileVisitor<>()
 		{
@@ -81,7 +106,7 @@ final class ProjectTree
 				if (excluded.test(realProject.resolve(relative)))
 					return CONTINUE;
 				if (attributes.isSymbolicLink())
-					copyLink(project, realProject, relative, nullDevice, excluded, writer);
+					copyLink(project, realProject, relative, nullDevice, excluded, keepOutsideLinks, writer);
 				else if (!SandboxPlaceholders.isPlaceholder(file, attributes, nullDevice))
 					writer.file(relative, file, false);
 				return CONTINUE;
@@ -97,11 +122,12 @@ final class ProjectTree
 	 * @param relative    the link's path relative to the project
 	 * @param nullDevice  the null device
 	 * @param excluded    indicates whether the copy leaves out a file or directory, given its real path
+	 * @param keepOutsideLinks whether a link to a target outside the project stays a link
 	 * @param writer      writes the copy
 	 * @throws IOException if the link cannot be copied
 	 */
 	private static void copyLink(Path project, Path realProject, Path relative, Path nullDevice,
-		Predicate<Path> excluded, Writer writer) throws IOException
+		Predicate<Path> excluded, boolean keepOutsideLinks, Writer writer) throws IOException
 	{
 		Path link = project.resolve(relative);
 		Path text = Files.readSymbolicLink(link);
@@ -118,6 +144,11 @@ final class ProjectTree
 		if (staysInside(project, link.getParent(), text))
 		{
 			writer.link(relative, text);
+			return;
+		}
+		if (keepOutsideLinks)
+		{
+			keepLink(project, realProject, relative, target, name + target, attributes, writer);
 			return;
 		}
 		try
@@ -137,6 +168,35 @@ final class ProjectTree
 		{
 			throw new IOException(name + target + ", which cannot be read: " + e.getFile(), e);
 		}
+	}
+
+	/**
+	 * Passes a symbolic link whose target leaves the project as text to a writer as a link.
+	 *
+	 * @param project     the absolute, normalized project directory
+	 * @param realProject the project directory's real path
+	 * @param relative    the link's path relative to the project
+	 * @param target      the real path of the link's target
+	 * @param description the start of a refusal, which names the link and its target
+	 * @param attributes  the target's attributes
+	 * @param writer      writes the copy
+	 * @throws IOException if the target holds the project or is neither a file nor a directory
+	 */
+	private static void keepLink(Path project, Path realProject, Path relative, Path target, String description,
+		BasicFileAttributes attributes, Writer writer) throws IOException
+	{
+		if (!attributes.isRegularFile() && !attributes.isDirectory())
+			throw new IOException(description + ", which is neither a file nor a directory");
+		if (realProject.startsWith(target))
+			throw new IOException(description + ", which holds the project");
+		if (target.startsWith(realProject))
+		{
+			// The target is a file of the project that the link reaches through a path outside it; the copy has its own
+			Path inside = project.resolve(realProject.relativize(target));
+			writer.link(relative, project.resolve(relative).getParent().relativize(inside));
+			return;
+		}
+		writer.link(relative, target);
 	}
 
 	/**

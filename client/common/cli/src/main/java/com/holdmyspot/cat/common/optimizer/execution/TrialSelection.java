@@ -60,7 +60,8 @@ public final class TrialSelection
 	 * Returns the files that load the prompt system into a trial: the prompt sources, the in-project loader
 	 * configuration, the project rules, the harness's instruction files in any directory and its top-level project
 	 * directories, the project files that plugin mappings write into trial plugins, the in-project dependents and the
-	 * files that the contract declares the target refers to. A trial's project holds no other file of the candidate; a
+	 * files that the contract declares the target refers to, which a session receives as read-only copies. A trial's
+ * project holds no other file of the candidate; a
 	 * prompt test links any other file that its trials need, such as an ignored file.
 	 *
 	 * @param harness the harness that runs the trials
@@ -84,7 +85,8 @@ public final class TrialSelection
 			if (dependent.location() == Dependent.Location.PROJECT)
 				roots.add(dependent.path());
 		}
-		return new SourceSelection(roots, Set.copyOf(harness.instructionFiles()), List.of());
+		return new SourceSelection(roots, Set.copyOf(harness.instructionFiles()), List.of(),
+			Set.copyOf(contract.referencedFiles()));
 	}
 
 	/**
@@ -111,7 +113,7 @@ public final class TrialSelection
 			if (dependent.location() == Dependent.Location.PROJECT)
 				roots.add(dependent.path());
 		}
-		return new SourceSelection(roots, initial.names(), List.of());
+		return new SourceSelection(roots, initial.names(), List.of(), Set.copyOf(contract.referencedFiles()));
 	}
 
 	/**

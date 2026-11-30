@@ -127,6 +127,21 @@ public interface WorkspacePort
 	Path prepareAuthoringCopy(Overlay working) throws IOException;
 
 	/**
+	 * Prepares a copy of the working candidate for a prompt author session in which some project files are links to
+	 * read-only copies, so that the session cannot change them.
+	 *
+	 * @param working  the working candidate's overlay on the fork
+	 * @param readOnly the project files that the session receives as read-only copies, relative to the project
+	 * @return the directory that the prompt author edits
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the copy cannot be prepared
+	 */
+	default Path prepareAuthoringCopy(Overlay working, Set<Path> readOnly) throws IOException
+	{
+		return prepareAuthoringCopy(working);
+	}
+
+	/**
 	 * Scans an authoring copy after its prompt author session ends.
 	 *
 	 * @param copy a directory that {@link #prepareAuthoringCopy(Overlay)} returned

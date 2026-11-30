@@ -116,8 +116,8 @@ public final class LinkReportTest
 
 	/**
 	 * Verifies that the report over a nested session's project copy lists a link to a file outside the project, as the
-	 * original project's does. The nested session keeps the link, retargeted to a read-only copy beside the project,
-	 * so the report names the link, the copy as its target outside the project, and the read-only limit.
+	 * original project's does. The nested session keeps the link to the real file, so the report names the link, the
+	 * real file as its target outside the project, and the read-only limit.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -137,8 +137,7 @@ public final class LinkReportTest
 			manager.copyProject(source.getParent(), nestedSession);
 			Path project = nestedSession.directory().toRealPath().resolve("project");
 			Path copy = project.resolve("docs/rules.md").toRealPath();
-			requireThat(copy.getParent(), "copyFolder").isEqualTo(NestedSessionManager.linkTargets(nestedSession.directory()).
-				toRealPath());
+			requireThat(copy, "target").isEqualTo(root.resolve("rules.md"));
 
 			FileInventory inventory = InventoryScanner.scan(project, Set.of(copy));
 			LinkReport report = LinkReport.of(inventory,

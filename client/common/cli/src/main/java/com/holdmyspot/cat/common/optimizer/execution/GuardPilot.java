@@ -659,7 +659,8 @@ public final class GuardPilot
 		}
 		Set<Path> selectedRoots = new HashSet<>(selection.roots());
 		selectedRoots.add(target);
-		SourceSelection controlSelection = new SourceSelection(selectedRoots, selection.names(), selection.patterns());
+		SourceSelection controlSelection = new SourceSelection(selectedRoots, selection.names(), selection.patterns(),
+			selection.copies());
 		Set<Path> controlExcluded = new HashSet<>(excluded);
 		controlExcluded.remove(target);
 		Path source = workspace.stage(control, controlExcluded, controlSelection);

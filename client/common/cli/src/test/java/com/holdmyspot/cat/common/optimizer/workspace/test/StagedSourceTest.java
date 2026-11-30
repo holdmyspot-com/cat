@@ -39,6 +39,7 @@ import com.holdmyspot.cat.common.secrets.ForkTreeSecrets;
 import com.holdmyspot.cat.common.test.ProgramFixture;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -179,13 +180,14 @@ public final class StagedSourceTest
 	}
 
 	/**
-	 * Verifies that every link becomes a regular copy of its resolved target, as the target stands in the candidate,
-	 * including links to directories and to external files.
+	 * Verifies that every link stays a link, so that a trial sees the project as production does: a link inside the
+	 * project keeps its target, and a link to an external file or directory leads to a copy of the target in a
+	 * directory beside the staged source, whose copy holds the content that the fork recorded.
 	 *
 	 * @throws IOException if the fixture cannot be created or staged
 	 */
 	@Test
-	public void replacesEveryLinkWithCopyOfItsTarget() throws IOException
+	public void keepsLinksAndLeadsExternalLinksToCopies() throws IOException
 	{
 		// Requirement: R-W5
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -199,25 +201,35 @@ public final class StagedSourceTest
 			Path staged = sources.stage(overlay, Set.of());
 
 			Map<Path, FileEntry> entries = InventoryScanner.scan(staged, Set.of()).entries();
-			requireThat(entries.values().stream().filter(SymbolicLink.class::isInstance).toList(), "links").isEmpty();
-			requireThat(entries.get(Path.of("alias.md")), "fileLink").isEqualTo(file("edited"));
-			requireThat(entries.get(Path.of("docs/a.md")), "directoryLink").isEqualTo(file("rule a"));
-			requireThat(entries.containsKey(Path.of("docs/b.md")), "deletedThroughDirectoryLink").isFalse();
-			requireThat(entries.get(Path.of("shared.md")), "externalFileLink").isEqualTo(file("shared"));
-			requireThat(entries.get(Path.of("ext-dir/x.md")), "externalDirectoryLink").isEqualTo(file("external x"));
-			requireThat(entries.get(Path.of("ext-dir/y.md")), "externalDirectoryLinkSibling").
-				isEqualTo(file("external y"));
+			for (String link : List.of("alias.md", "docs", "shared.md", "ext-dir"))
+				requireThat(entries.get(Path.of(link)) instanceof SymbolicLink, link + "IsLink").isTrue();
+			requireThat(Files.readSymbolicLink(staged.resolve("alias.md")), "aliasTarget").isEqualTo(Path.of("prompt.md"));
+			requireThat(Files.readSymbolicLink(staged.resolve("docs")), "docsTarget").isEqualTo(Path.of("rules"));
+			requireThat(Files.readString(staged.resolve("alias.md"), UTF_8), "fileLink").isEqualTo("edited");
+			requireThat(Files.readString(staged.resolve("docs/a.md"), UTF_8), "directoryLink").isEqualTo("rule a");
+			requireThat(Files.exists(staged.resolve("docs/b.md")), "deletedThroughDirectoryLink").isFalse();
+			requireThat(Files.readString(staged.resolve("shared.md"), UTF_8), "externalFileLink").isEqualTo("shared");
+			requireThat(Files.readString(staged.resolve("ext-dir/x.md"), UTF_8), "externalDirectoryLink").
+				isEqualTo("external x");
+			requireThat(Files.readString(staged.resolve("ext-dir/y.md"), UTF_8), "externalDirectoryLinkSibling").
+				isEqualTo("external y");
+			// The external targets lie in the copies directory beside the staged source, not at the live paths
+			Path copies = staged.resolveSibling(staged.getFileName() + "-copies").toRealPath();
+			requireThat(staged.resolve("shared.md").toRealPath().startsWith(copies), "externalFileCopy").isTrue();
+			requireThat(staged.resolve("ext-dir").toRealPath().startsWith(copies), "externalDirectoryCopy").isTrue();
+			requireThat(staged.resolve("docs").toRealPath().startsWith(staged.toRealPath()), "internalLink").isTrue();
 		}
 	}
 
 	/**
-	 * Verifies that a write through a staged link path changes only the staged copy, never the project, the fork
-	 * storage or a live external target.
+	 * Verifies that a staged copy of an external file is read-only, so that a write through a staged link path fails and
+	 * changes neither the copy, the project, the fork storage nor a live external target, while a link inside the
+	 * project still reaches the project's own editable file.
 	 *
 	 * @throws IOException if the fixture cannot be created or staged
 	 */
 	@Test
-	public void stagedLinkWritesReachNoLiveTarget() throws IOException
+	public void stagedExternalCopiesAreReadOnly() throws IOException
 	{
 		// Requirement: R-W5
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -226,16 +238,32 @@ public final class StagedSourceTest
 			StagedSources sources = new StagedSources(project.tree(), project.campaign().resolve("staged"));
 			Path staged = sources.stage(Overlay.of(project.tree().inventory()), Set.of());
 
-			Files.writeString(staged.resolve("shared.md"), "trial write", UTF_8);
+			for (String path : List.of("shared.md", "ext-dir/x.md"))
+			{
+				try
+				{
+					Files.writeString(staged.resolve(path), "trial write", UTF_8);
+					throw new AssertionError("A write to " + path + " succeeded");
+				}
+				catch (AccessDeniedException _)
+				{
+					// The copy is read-only
+				}
+			}
 			Files.writeString(staged.resolve("alias.md"), "trial write", UTF_8);
 
+			requireThat(Files.readString(staged.resolve("shared.md"), UTF_8), "copy").isEqualTo("shared");
+			requireThat(Files.readString(staged.resolve("ext-dir/x.md"), UTF_8), "directoryCopy").isEqualTo("external x");
 			requireThat(Files.readString(project.external().resolve("shared.md"), UTF_8), "liveExternal").
 				isEqualTo("shared");
-			requireThat(Files.readString(staged.resolve("prompt.md"), UTF_8), "stagedTarget").isEqualTo("prompt");
 			requireThat(Files.readString(project.base().resolve("prompt.md"), UTF_8), "project").isEqualTo("prompt");
 			requireThat(Files.readString(ForkTreeSecrets.getForkTreeAccess().
 				physical(project.tree(), Path.of("prompt.md")), UTF_8),
 				"forkStorage").isEqualTo("prompt");
+			// The staged source and its copies still delete although the copies are read-only
+			sources.delete(Overlay.of(project.tree().inventory()).identity());
+			requireThat(Files.exists(staged), "stagedExists").isFalse();
+			requireThat(Files.exists(staged.resolveSibling(staged.getFileName() + "-copies")), "copiesExist").isFalse();
 		}
 	}
 
@@ -288,10 +316,10 @@ public final class StagedSourceTest
 				isEqualTo(Set.of(Path.of("prompt.md"), Path.of("rules/a.md"), Path.of("rules/b.md")));
 			Map<Path, FileEntry> entries = InventoryScanner.scan(staged, Set.of()).entries();
 			requireThat(entries.get(Path.of("prompt.md")), "target").isEqualTo(file(""));
-			requireThat(entries.get(Path.of("alias.md")), "fileLink").isEqualTo(file(""));
+			requireThat(Files.readString(staged.resolve("alias.md"), UTF_8), "fileLink").isEqualTo("");
 			requireThat(entries.get(Path.of("rules/a.md")), "otherPromptFile").isEqualTo(file("rule a"));
-			requireThat(entries.get(Path.of("docs/b.md")), "directoryLink").isEqualTo(file("rule b"));
-			requireThat(entries.get(Path.of("shared.md")), "externalFileLink").isEqualTo(file("shared"));
+			requireThat(Files.readString(staged.resolve("docs/b.md"), UTF_8), "directoryLink").isEqualTo("rule b");
+			requireThat(Files.readString(staged.resolve("shared.md"), UTF_8), "externalFileLink").isEqualTo("shared");
 			requireThat(entries.get(Path.of(ProgramFixture.name("run"))), "executable").
 				isEqualTo(file(ProgramFixture.TEXT, EXECUTABLE));
 			requireThat(entries.get(Path.of(".cat/rules/r.md")), "catRule").isEqualTo(file("cat rule"));
@@ -364,9 +392,8 @@ public final class StagedSourceTest
 			Path expected = project.campaign().resolve("staged").resolve(overlay.identity().hex());
 			for (Future<Path> request : requests)
 				requireThat(request.get(), "staged").isEqualTo(expected);
-			requireThat(InventoryScanner.scan(expected, Set.of()).entries().get(Path.of("docs/a.md")), "linkCopy").
-				isEqualTo(file("rule a"));
-			requireThat(childCount(project.campaign().resolve("staged")), "directories").isEqualTo(1L);
+			requireThat(Files.readString(expected.resolve("docs/a.md"), UTF_8), "throughLink").isEqualTo("rule a");
+			requireThat(sourceCount(project.campaign().resolve("staged")), "directories").isEqualTo(1L);
 		}
 	}
 
@@ -501,8 +528,18 @@ public final class StagedSourceTest
 			Path staged = sources.stage(Overlay.of(tree.inventory()), Set.of(), selection);
 
 			Path declared = staged.resolve("docs/reply-rules.md");
-			requireThat(Files.isSymbolicLink(declared), "declaredIsLink").isFalse();
+			// The declared file is a link to a read-only copy of the file that the fork recorded
+			requireThat(Files.isSymbolicLink(declared), "declaredIsLink").isTrue();
 			requireThat(Files.readString(declared, UTF_8), "declared").isEqualTo("reply rules");
+			try
+			{
+				Files.writeString(declared, "trial write", UTF_8);
+				throw new AssertionError("A write to the declared file succeeded");
+			}
+			catch (AccessDeniedException _)
+			{
+				// The copy is read-only
+			}
 			requireThat(Files.exists(staged.resolve("docs/tone.md"), LinkOption.NOFOLLOW_LINKS),
 				"undeclaredStaged").isFalse();
 			requireThat(Files.readString(staged.resolve("prompt.md"), UTF_8), "prompt").
@@ -920,6 +957,23 @@ public final class StagedSourceTest
 		try (Stream<Path> children = Files.list(directory))
 		{
 			return children.count();
+		}
+	}
+
+	/**
+	 * Counts the staged sources of a directory, which are the entries other than the copies directories beside them.
+	 *
+	 * @param directory the directory, which may not exist
+	 * @return the number of staged sources, or 0 if the directory does not exist
+	 * @throws IOException if the directory cannot be read
+	 */
+	private static long sourceCount(Path directory) throws IOException
+	{
+		if (Files.notExists(directory))
+			return 0;
+		try (Stream<Path> children = Files.list(directory))
+		{
+			return children.filter(child -> !child.getFileName().toString().endsWith("-copies")).count();
 		}
 	}
 }

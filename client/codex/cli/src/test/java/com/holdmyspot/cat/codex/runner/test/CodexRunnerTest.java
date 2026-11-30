@@ -1412,15 +1412,15 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Verifies that on Linux a session whose project links to a file outside it reads the nested session's link-targets
-	 * directory, which holds the read-only copy that the link leads to, without writing it: the permission profile grants
-	 * it as read-only and never as writable, and the bubblewrap around the app-server mounts it back read-only, never
-	 * writable, inside the results folder that it hides.
+	 * Verifies that on Linux a session whose project links to a file outside it reads that real file without writing it,
+	 * although a directory that the caller denies holds it: the permission profile grants it as read-only and never as
+	 * writable, and the bubblewrap around the app-server mounts it back read-only, never writable, inside the
+	 * directory that it hides.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void readsLinkTargetsWithoutWritingThem() throws IOException
+	public void readsLinkTargetsNeverWrites() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1443,10 +1443,13 @@ public final class CodexRunnerTest
 			Path configuration = nestedSession.directory().resolve("home/config.toml");
 			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
 				nestedSession.directory().resolve("project"));
-			Path linkTargets = NestedSessionManager.linkTargets(nestedSession.directory()).toRealPath();
+			Path linkTargets = base.resolve("notes.md").toRealPath();
+			requireThat(NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project")),
+				"outsideTargets").isEqualTo(List.of(linkTargets));
 
-			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(), List.of(),
-				Platform.LINUX_X64, Map.of("PATH", bin.toString()), null, CodexRunner.appServerCommand("codex", false));
+			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
+				List.of(base), Platform.LINUX_X64, Map.of("PATH", bin.toString()), null,
+				CodexRunner.appServerCommand("codex", false));
 
 			List<String> command = sandbox.command();
 			requireThat(command.get(0), "bubblewrap").isEqualTo(bwrap.toAbsolutePath().normalize().toString());

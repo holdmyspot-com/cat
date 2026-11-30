@@ -1190,22 +1190,25 @@ public final class CodexRunner
 
 	/**
 	 * Returns the completed files and directories that a session may read but not change: the caller's read-only
-	 * evidence, the nested session's link-targets directory if the nested session has one, which holds the copies that
-	 * the project's links to targets outside it lead to, and the nested session's responses directory when the session
-	 * may request sessions, so that a link that the session plants there cannot redirect the runner's answers.
+	 * evidence, the real files and directories that the links of the nested session's project lead to outside it, the
+	 * nested session's link-targets directory if the nested session has one, which holds the copies that a request
+	 * archive carried, and the nested session's responses directory when the session may request sessions, so that a
+	 * link that the session plants there cannot redirect the runner's answers.
 	 *
 	 * @param nestedSession    the session's nested session
 	 * @param readOnlyEvidence the completed evidence directories and files that the caller lets the session read
 	 * @param requestAccess    the session's access to requested sessions, or {@code null} if it may request none
 	 * @return the files and directories
 	 * @throws NullPointerException if {@code nestedSession} or {@code readOnlyEvidence} are null
+	 * @throws IOException          if the nested session's project cannot be listed
 	 */
 	public static List<Path> sessionReadOnly(NestedSession nestedSession, List<Path> readOnlyEvidence,
-		SessionRequestAccess requestAccess)
+		SessionRequestAccess requestAccess) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		List<Path> result = new ArrayList<>(readOnlyEvidence);
+		result.addAll(NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project")));
 		Path linkTargets = NestedSessionManager.linkTargets(nestedSession.directory());
 		if (Files.isDirectory(linkTargets))
 			result.add(linkTargets);

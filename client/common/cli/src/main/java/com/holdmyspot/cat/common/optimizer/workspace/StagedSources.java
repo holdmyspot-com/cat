@@ -29,8 +29,10 @@ import java.util.function.Predicate;
  * A staged source holds the fork's recorded files, including the participating ignored and external files, with the
  * candidate's overlay applied and the paths that the caller excludes left out. A caller can
  * also select the files that a source holds, so that a trial receives only those. Every symbolic
- * link is replaced by a copy of its resolved target, so a trial write through a link reaches only the trial's copy.
- * CAT's session directories are excluded. A staged source is a cache that is rebuilt from the overlay when needed.
+ * link stays a link, and its target is staged too. A target outside the project, and each selected file that the
+ * selection names as a read-only copy, lies in a directory beside the source, and the session's sandbox denies it
+ * writes. CAT's session directories are excluded. A staged source is a cache that is rebuilt from the overlay when
+ * needed.
  * <p>
  * Concurrent requests from any threads or processes for one candidate, with the same excluded paths and selection,
  * return the same staged source. A reader in any process finds a staged source absent or complete, except while
@@ -60,6 +62,10 @@ public final class StagedSources
 	 * files that it selects.
 	 */
 	private static final String EXCLUSION_SEPARATOR = "-";
+	/**
+	 * Ends the name of the directory that holds the copies that a staged source's links lead to.
+	 */
+	private static final String COPIES_SUFFIX = "-copies";
 	private final ForkTree tree;
 	private final Path storage;
 
@@ -142,10 +148,27 @@ public final class StagedSources
 			return directory;
 		Dereferenced files = Dereferenced.of(candidate.snapshot());
 		files.requireResolvable();
-		Predicate<Path> kept = file -> excluded.stream().noneMatch(file::startsWith) &&
-			selection.map(chosen -> chosen.selects(file)).orElse(true);
-		FileTree.build(directory, partial -> files.writeTo(tree, candidate, partial, kept));
+		Predicate<Path> allowed = file -> excluded.stream().noneMatch(file::startsWith);
+		Predicate<Path> kept = file -> allowed.test(file) && selection.map(chosen -> chosen.selects(file)).orElse(true);
+		Path copies = copiesOf(directory);
+		LinkedTree linked = LinkedTree.of(candidate.snapshot(), directory, copies, kept,
+			selection.map(SourceSelection::copies).orElse(Set.of()));
+		// The copies come first, so that no reader finds a source whose links lead nowhere
+		if (linked.hasCopies() && !Files.isDirectory(copies))
+			FileTree.build(copies, partial -> linked.writeCopies(tree, candidate, partial));
+		FileTree.build(directory, partial -> linked.writeProject(tree, candidate, partial));
 		return directory;
+	}
+
+	/**
+	 * Returns the directory that holds the read-only copies that a staged source's links lead to.
+	 *
+	 * @param source a staged source
+	 * @return the directory beside the source, whose name begins with the source's name
+	 */
+	private static Path copiesOf(Path source)
+	{
+		return source.resolveSibling(source.getFileName() + COPIES_SUFFIX);
 	}
 
 	/**

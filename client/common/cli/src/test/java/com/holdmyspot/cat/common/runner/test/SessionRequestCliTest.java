@@ -373,28 +373,24 @@ public final class SessionRequestCliTest
 			requireThat(Files.readString(copy.resolve("tree/a.md")), "a").isEqualTo("a");
 			requireReadOnlyCopies(copy);
 
-			// The runner copies the extracted project into the nested session, whose project links to read-only copies of the
-			// targets beside it, which the runner checks for changes
+			// The runner copies the extracted project into the nested session, whose project links to the copies beside the
+			// extracted project as they are, and the harness's sandbox lets the session read and not write them
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			manager.copyProject(copy, nestedSession);
 			Path sessionProject = nestedSession.directory().resolve("project");
-			Path sessionLinkTargets = NestedSessionManager.linkTargets(nestedSession.directory()).toRealPath();
 			for (String name : List.of("notes.md", "tree"))
 			{
 				requireThat(Files.isSymbolicLink(sessionProject.resolve(name)), name + "InSession").isTrue();
-				requireThat(sessionProject.resolve(name).toRealPath().startsWith(sessionLinkTargets),
-					name + "InSessionLinkTargets").isTrue();
+				requireThat(sessionProject.resolve(name).toRealPath().startsWith(linkTargets), name + "InLinkTargets").
+					isTrue();
 			}
-			requireReadOnlyCopies(sessionProject);
-			requireThat(manager.changedLinkCopies(nestedSession), "unchanged").isEmpty();
-			Path changedCopy = sessionProject.resolve("tree/a.md").toRealPath();
-			PortableFiles.clearReadOnly(changedCopy);
-			Files.writeString(changedCopy, "changed");
-			requireThat(manager.changedLinkCopies(nestedSession).orElseThrow(), "changed").
-				contains("link-targets/" + sessionLinkTargets.relativize(changedCopy).toString().replace('\\', '/') +
-					" (content changed, made writable)");
+			requireThat(Files.exists(nestedSession.directory().resolve("link-targets")), "sessionLinkTargets").isFalse();
+			List<Path> sandboxTargets = NestedSessionManager.outsideLinkTargets(sessionProject);
+			requireThat(sandboxTargets, "sandboxTargets").size().isEqualTo(2);
+			for (Path target : sandboxTargets)
+				requireThat(target.startsWith(linkTargets), target + "InLinkTargets").isTrue();
 			requireThat(Files.readString(root.resolve("outside/notes.md")), "target").isEqualTo("notes");
 			requireThat(Files.readString(outside.resolve("a.md")), "treeTarget").isEqualTo("a");
 			manager.fail(nestedSession, "test cleanup");
@@ -499,7 +495,6 @@ public final class SessionRequestCliTest
 				}
 			}
 			requireThat(Files.exists(inputs.resolve("link-targets")), "linkTargets").isFalse();
-			requireThat(manager.changedLinkCopies(nestedSession), "changedLinkCopies").isEmpty();
 			manager.fail(nestedSession, "test cleanup");
 			manager.deleteSession(nestedSession);
 			TemporaryDirectories.deleteRecursively(inputs);

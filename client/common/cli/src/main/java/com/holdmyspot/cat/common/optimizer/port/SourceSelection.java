@@ -22,11 +22,15 @@ import java.util.regex.PatternSyntaxException;
  * @param names    file names without a directory, such as {@code AGENTS.md}
  * @param patterns glob patterns relative to the project, with {@code /} separators, in the syntax of
  *                 {@link FileSystems#getDefault()}'s {@code glob:} matcher
+ * @param copies   the files, relative to the project, that a session receives as read-only copies even though they
+ *                 lie inside the project, such as the files that a contract declares its target refers to. The
+ *                 source holds each at its path as a link to a copy that the session's runner makes read-only. Each is
+ *                 also selected, whether or not a root, name or pattern selects it.
  */
-public record SourceSelection(Set<Path> roots, Set<String> names, List<String> patterns)
+public record SourceSelection(Set<Path> roots, Set<String> names, List<String> patterns, Set<Path> copies)
 {
 	/**
-	 * Creates a selection.
+	 * Creates a selection that holds no read-only copies.
 	 *
 	 * @param roots    paths relative to the project
 	 * @param names    file names without a directory, such as {@code AGENTS.md}
@@ -36,11 +40,36 @@ public record SourceSelection(Set<Path> roots, Set<String> names, List<String> p
 	 * @throws IllegalArgumentException if a root is absolute, a name is blank or contains {@code /} or {@code \}, or a
 	 *                                  pattern starts with {@code /} or is not a valid glob
 	 */
+	public SourceSelection(Set<Path> roots, Set<String> names, List<String> patterns)
+	{
+		this(roots, names, patterns, Set.of());
+	}
+
+	/**
+	 * Creates a selection.
+	 *
+	 * @param roots    paths relative to the project
+	 * @param names    file names without a directory, such as {@code AGENTS.md}
+	 * @param patterns glob patterns relative to the project, with {@code /} separators, in the syntax of
+	 *                 {@link FileSystems#getDefault()}'s {@code glob:} matcher
+	 * @param copies   the project files that a session receives as read-only copies
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a root or a copy is absolute, a name is blank or contains {@code /} or
+	 *                                  {@code \}, or a pattern starts with {@code /} or is not a valid glob
+	 */
 	public SourceSelection
 	{
 		requireThat(roots, "roots").isNotNull();
 		requireThat(names, "names").isNotNull();
 		requireThat(patterns, "patterns").isNotNull();
+		requireThat(copies, "copies").isNotNull();
+		Set<Path> normalizedCopies = new TreeSet<>();
+		for (Path copy : copies)
+		{
+			requireThat(PortablePaths.isRooted(copy), "isRooted(copy)").withContext(copy, "copy").isFalse();
+			normalizedCopies.add(copy.normalize());
+		}
+		copies = Set.copyOf(normalizedCopies);
 		Set<Path> normalized = new TreeSet<>();
 		for (Path root : roots)
 		{
@@ -76,7 +105,7 @@ public record SourceSelection(Set<Path> roots, Set<String> names, List<String> p
 	 * Returns the selection with more patterns.
 	 *
 	 * @param added the patterns to add
-	 * @return a selection with this selection's roots and names, and its patterns followed by {@code added}
+	 * @return a selection with this selection's roots, names and copies, and its patterns followed by {@code added}
 	 * @throws NullPointerException     if {@code added} is null
 	 * @throws IllegalArgumentException if an added pattern starts with {@code /} or is not a valid glob
 	 */
@@ -87,19 +116,21 @@ public record SourceSelection(Set<Path> roots, Set<String> names, List<String> p
 			return this;
 		List<String> combined = new ArrayList<>(patterns);
 		combined.addAll(added);
-		return new SourceSelection(roots, names, combined);
+		return new SourceSelection(roots, names, combined, copies);
 	}
 
 	/**
 	 * Indicates whether the selection holds a file.
 	 *
 	 * @param file a path relative to the project
-	 * @return {@code true} if {@code file} is at or below a root, has one of the names, or matches a pattern
+	 * @return {@code true} if {@code file} is at or below a root, is a copy, has one of the names, or matches a pattern
 	 * @throws NullPointerException if {@code file} is null
 	 */
 	public boolean selects(Path file)
 	{
 		requireThat(file, "file").isNotNull();
+		if (copies.contains(file))
+			return true;
 		for (Path root : roots)
 		{
 			if (file.startsWith(root))
@@ -120,7 +151,7 @@ public record SourceSelection(Set<Path> roots, Set<String> names, List<String> p
 	/**
 	 * Returns a text that two selections share exactly when they hold the same files of every fork.
 	 *
-	 * @return the sorted roots, the sorted names and the patterns, one per line
+	 * @return the sorted roots, the sorted names, the patterns and the sorted copies, one per line
 	 */
 	public String describe()
 	{
@@ -131,6 +162,8 @@ public record SourceSelection(Set<Path> roots, Set<String> names, List<String> p
 			lines.add("name " + name);
 		for (String pattern : new TreeSet<>(patterns))
 			lines.add("pattern " + pattern);
+		for (Path copy : new TreeSet<>(copies))
+			lines.add("copy " + PortablePaths.text(copy));
 		return lines.toString();
 	}
 }

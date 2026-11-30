@@ -162,6 +162,68 @@ public final class ClaudeConnectionSettingsTest
 	}
 
 	/**
+	 * Lets the session read the real files and directories that its project's links lead to outside it, through the file
+	 * tools and the commands, and lets neither write them: the file tools' edit rules and the sandbox's write denials
+	 * name each target, no write path holds one, and the commands still cannot leave the sandbox.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void permitsOnlyReadsOfOutsideLinkTargets() throws IOException
+	{
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-outside-link-permissions-")).toRealPath();
+			Path notes = Files.writeString(Files.createDirectories(root.resolve("outside")).resolve("notes.md"), "notes");
+			Path tree = Files.createDirectories(root.resolve("outside/tree"));
+			Path project = Files.createDirectories(root.resolve("session/project"));
+			Files.createSymbolicLink(project.resolve("notes.md"), notes);
+			Files.createSymbolicLink(project.resolve("tree"), tree);
+			Files.createSymbolicLink(project.resolve("inside.md"), Path.of("own.md"));
+			Files.writeString(project.resolve("own.md"), "own");
+			Path destination = root.resolve("isolated/settings.json");
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
+				root.resolve("session/claude"), root.resolve("session/home"), List.of(), root.resolve("session"), List.of(),
+				"", null, project);
+			JsonNode settings = scope.json().readTree(Files.readString(destination));
+
+			List<String> grants = strings(settings.path("permissions").path("allow"));
+			List<String> denials = strings(settings.path("permissions").path("deny"));
+			List<String> deniedWrites = strings(settings.path("sandbox").path("filesystem").path("denyWrite"));
+			for (Path target : List.of(notes, tree))
+			{
+				String pattern = "/" + ClaudeConnectionSettings.rulePath(target);
+				requireThat(grants, "grants").contains("Read(" + pattern + ")").contains("Read(" + pattern + "/**)");
+				requireThat(denials, "denials").contains("Edit(" + pattern + ")").contains("Edit(" + pattern + "/**)");
+				requireThat(deniedWrites, "deniedWrites").contains(target.toString());
+				for (String grant : grants)
+				{
+					if (grant.startsWith("Edit(") || grant.startsWith("Write("))
+						requireThat(grant, "writeGrant").doesNotContain(pattern);
+				}
+				for (String writable : strings(settings.path("sandbox").path("filesystem").path("allowWrite")))
+				{
+					requireThat(target.startsWith(Path.of(writable)) || Path.of(writable).startsWith(target), "writable").
+						withContext(writable, "path").isFalse();
+				}
+				for (String denied : strings(settings.path("sandbox").path("filesystem").path("denyRead")))
+					requireThat(target.startsWith(Path.of(denied)), "readDenied").withContext(denied, "path").isFalse();
+			}
+			// A link inside the project is the project's own file, which the session may write
+			requireThat(grants, "grants").doesNotContain("Read(/" + ClaudeConnectionSettings.rulePath(
+				project.resolve("own.md")) + ")");
+			requireThat(denials, "denials").doesNotContain("Edit(/" + ClaudeConnectionSettings.rulePath(
+				project.resolve("own.md")) + ")");
+			// The commands cannot run outside the sandbox that holds the denials
+			requireThat(settings.path("sandbox").path("enabled").asBoolean(), "sandboxEnabled").isTrue();
+			requireThat(settings.path("sandbox").path("failIfUnavailable").asBoolean(), "failIfUnavailable").isTrue();
+			requireThat(settings.path("sandbox").path("allowUnsandboxedCommands").asBoolean(true),
+				"unsandboxedCommands").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that the parent process's Claude credential variables and configuration directory reach no nested
 	 * Claude process, whose credential comes from its source home, while the parent's subagent settings do.
 	 */

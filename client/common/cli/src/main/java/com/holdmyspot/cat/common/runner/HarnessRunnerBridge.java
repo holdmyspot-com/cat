@@ -203,7 +203,6 @@ public final class HarnessRunnerBridge
 			turnMode = TurnMode.STANDARD;
 		// Why the last turn failed, if the bridge kept serving after it failed
 		AtomicReference<IOException> failedTurn = new AtomicReference<>();
-		boolean copiesChecked = false;
 		try
 		{
 			try (LiveNestedSession session = starter.start();
@@ -441,17 +440,8 @@ public final class HarnessRunnerBridge
 					throw e;
 				}
 			}
-			if (manager != null)
-			{
-				// The session has ended, so the copies are as it left them; it may not end the nested session with a result
-				// that rests on changed copies
-				copiesChecked = true;
-				Optional<String> changes = manager.changedLinkCopies(nestedSession);
-				if (changes.isPresent())
-					throw new IOException(changes.get());
-				if (suspension == null)
-					manager.markCompleted(nestedSession);
-			}
+			if (manager != null && suspension == null)
+				manager.markCompleted(nestedSession);
 			if (suspension != null)
 			{
 				output.write(suspension + "\n");
@@ -465,14 +455,11 @@ public final class HarnessRunnerBridge
 			endTurn(activeTurn, activeTurnThread);
 			if (manager != null && nestedSession != null && recordsEnd && (!resumes || harnessSessionRecorded.get()))
 			{
-				IOException failure = e;
-				if (!copiesChecked)
-					failure = withChangedLinkCopies(manager, nestedSession, e);
-				String diagnostic = failure.getMessage();
+				String diagnostic = e.getMessage();
 				if (diagnostic == null)
-					diagnostic = failure.getClass().getSimpleName();
+					diagnostic = e.getClass().getSimpleName();
 				manager.fail(nestedSession, diagnostic);
-				throw failure;
+				throw e;
 			}
 			throw e;
 		}
@@ -504,37 +491,6 @@ public final class HarnessRunnerBridge
 			nativeRoot = Optional.of(transcript.getFileName().toString());
 		}
 		return RetainedTrialPrefix.capture(session.nestedSession().directory(), turn, nativeRoot, links);
-	}
-
-	/**
-	 * Adds to the failure of a nested session whose session has ended any change that the session made to the read-only
-	 * copies of the targets of the project's links outside it, so that the nested session's diagnostic names each changed
-	 * path whatever else failed.
-	 *
-	 * @param manager       the lifecycle manager
-	 * @param nestedSession the failed nested session
-	 * @param failure       why the nested session failed
-	 * @return {@code failure}, or a failure that names the changed copies and is caused by {@code failure}
-	 */
-	private static IOException withChangedLinkCopies(NestedSessionManager manager, NestedSession nestedSession,
-		IOException failure)
-	{
-		Optional<String> changes;
-		try
-		{
-			changes = manager.changedLinkCopies(nestedSession);
-		}
-		catch (IOException e)
-		{
-			failure.addSuppressed(e);
-			return failure;
-		}
-		if (changes.isEmpty())
-			return failure;
-		String reason = failure.getMessage();
-		if (reason == null)
-			reason = failure.getClass().getSimpleName();
-		return new IOException(changes.get() + " The nested session also failed: " + reason, failure);
 	}
 
 	/**

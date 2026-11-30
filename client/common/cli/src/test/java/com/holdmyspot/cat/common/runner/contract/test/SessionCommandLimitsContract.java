@@ -322,31 +322,29 @@ public abstract class SessionCommandLimitsContract
 	}
 
 	/**
-	 * Verifies that the session's commands may read the nested session's {@code link-targets} directory and the copy that
-	 * the session's project links to there, and may not write them: no path that the sandbox lets the commands write lies
-	 * in the directory or holds it.
+	 * Verifies that the session's commands may read the real file that the session's project links to outside it, and may
+	 * not write it: no path that the sandbox lets the commands write holds the file or lies in it, and the target is
+	 * among the paths that the sandbox keeps read-only.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void commandsReadButDoNotWriteLinkTargets() throws IOException
+	public void commandsReadNotWriteLinkedFiles() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = fixture(cleanup);
 			Limits limits = limits(fixture, 0);
-			Path linkTargets = NestedSessionManager.linkTargets(fixture.nestedSession().directory());
-			requireThat(linkTargets, "linkTargets").isDirectory();
 			Path link = fixture.nestedSession().directory().resolve("project/notes.md");
 			requireThat(Files.isSymbolicLink(link), "linkIsLink").isTrue();
-			requireThat(link.toRealPath().startsWith(linkTargets.toRealPath()), "linkLeadsToLinkTargets").isTrue();
-			requireThat(readable(limits, linkTargets), "readable").withContext(limits, "limits").isTrue();
+			Path real = link.toRealPath();
+			requireThat(real.startsWith(fixture.nestedSession().directory().toRealPath()), "targetIsReal").isFalse();
+			requireThat(readable(limits, real), "targetReadable").withContext(limits, "limits").isTrue();
 			requireThat(readable(limits, link), "linkReadable").withContext(limits, "limits").isTrue();
-			Path real = linkTargets.toRealPath();
 			for (Path writable : realPaths(limits.writable()))
 			{
 				requireThat(writable.startsWith(real) || real.startsWith(writable), "writable").
-					withContext(writable, "path").withContext(real, "linkTargets").isFalse();
+					withContext(writable, "path").withContext(real, "target").isFalse();
 			}
 		}
 	}
@@ -594,7 +592,7 @@ public abstract class SessionCommandLimitsContract
 				root.resolve("results"), Clock.systemUTC(),
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
-			// The session's project links to a file outside it, so the nested session holds a read-only copy of that file
+			// The session's project links to a file outside it, which the session reads and may not write
 			Path source = Files.createDirectories(root.resolve("source"));
 			Files.writeString(root.resolve("notes.md"), "notes");
 			Files.createSymbolicLink(source.resolve("notes.md"), Path.of("../notes.md"));

@@ -313,8 +313,10 @@ public final class ClaudeConnectionSettings
 	 * command outside it and exclude no command from it.
 	 * <p>
 	 * The file tools may read, and no setting lets them or the commands write, the session folder's {@code link-targets}
-	 * directory and its descendants, which hold the read-only copies that the project's links to targets outside it
-	 * lead to.
+	 * directory and its descendants, which hold the read-only copies that a request archive carried, and the real files
+	 * and directories that the project's links lead to outside it, which {@link
+	 * NestedSessionManager#outsideLinkTargets(Path)} lists. The file tools' edit rules and the sandbox's write denials
+	 * name each such target, so a session that its sandbox confines reads the target and cannot write it.
 	 *
 	 * @param scope                    services shared for the runner process lifetime
 	 * @param source                   the host Claude settings file
@@ -637,16 +639,23 @@ public final class ClaudeConnectionSettings
 		// folder that holds a requester's requested sessions, leaves out what the session's commands read besides their
 		// write roots: the evidence, the link targets and the responses to the requests that they make. The Read rules
 		// below deny what appears in the folder later, which Claude Code applies to the commands as well.
+		// The real files and directories that the project's links lead to outside it are read and never written
+		List<Path> linkTargets = List.of();
+		if (project != null)
+			linkTargets = NestedSessionManager.outsideLinkTargets(project);
 		List<Path> readable = new ArrayList<>(readOnlyEvidence);
 		readable.add(NestedSessionManager.linkTargets(sessionFolder));
+		readable.addAll(linkTargets);
 		if (sandboxed && requestAccess != null)
 			readable.add(requestAccess.responses());
 		ChildPolicy sandboxPolicy = policy.leavingReadable(readable);
 		List<Path> unwritable = new ArrayList<>();
 		for (Path directory : ClaudeRunner.evidenceDirectories(readOnlyEvidence))
 			unwritable.add(RealPaths.resolve(directory.toAbsolutePath().normalize()));
+		List<Path> unwritableInSandbox = new ArrayList<>(unwritable);
+		unwritableInSandbox.addAll(linkTargets);
 		if (confined)
-			putSandbox(settings, sandboxPolicy, implicitWrites, unwritable);
+			putSandbox(settings, sandboxPolicy, implicitWrites, unwritableInSandbox);
 		else if (sandboxed)
 			settings.putObject("sandbox").put("enabled", false);
 		if (!promptCacheTtl.isEmpty())
@@ -667,6 +676,11 @@ public final class ClaudeConnectionSettings
 		// The project's links to targets outside it lead to the copies in the nested session's link-targets directory,
 		// which the file tools read through the links; no rule or sandbox path lets the session write there
 		grants.add("Read(" + rulePattern(NestedSessionManager.linkTargets(sessionFolder)) + "/**)");
+		for (Path target : linkTargets)
+		{
+			grants.add("Read(" + rulePattern(target) + ")");
+			grants.add("Read(" + rulePattern(target) + "/**)");
+		}
 		// A session whose role offers only reading tools has no command to run and requests no session
 		if (sandboxed && requestAccess != null)
 		{
@@ -684,6 +698,7 @@ public final class ClaudeConnectionSettings
 			carvedOut.add(RealPaths.resolve(path.toAbsolutePath().normalize()));
 		denyReadRules(settings, policy.readDenials(), carvedOut);
 		denyEditRules(settings, unwritable);
+		denyTargetEdits(settings, linkTargets);
 		if (!sandboxed)
 			denyMcpTools(settings);
 		excludeInstructionsAbove(settings, isolationRoot);
@@ -1525,6 +1540,33 @@ public final class ClaudeConnectionSettings
 			String rule = "Edit(" + rulePattern(directory) + "/**)";
 			if (existing.add(rule))
 				permissionDenials.add(rule);
+		}
+	}
+
+	/**
+	 * Denies the isolated instance's file tools editing the real files and directories that its project's links lead to
+	 * outside it, so that a file tool cannot change them through the link or at the target's own path.
+	 *
+	 * @param settings the isolated settings
+	 * @param targets  the real files and directories
+	 */
+	private static void denyTargetEdits(ObjectNode settings, List<Path> targets)
+	{
+		assert settings != null;
+		assert targets != null;
+		if (targets.isEmpty())
+			return;
+		ArrayNode permissionDenials = array(permissions(settings), "deny");
+		Set<String> existing = new HashSet<>();
+		for (JsonNode denial : permissionDenials)
+			existing.add(denial.asString());
+		for (Path target : targets)
+		{
+			for (String rule : List.of("Edit(" + rulePattern(target) + ")", "Edit(" + rulePattern(target) + "/**)"))
+			{
+				if (existing.add(rule))
+					permissionDenials.add(rule);
+			}
 		}
 	}
 

@@ -4,7 +4,6 @@ package com.holdmyspot.cat.common.runner.test;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
 import com.holdmyspot.cat.common.optimizer.execution.contract.test.CheckProgramFixtures;
@@ -12,7 +11,6 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
-import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -623,68 +621,6 @@ public final class HarnessRunnerBridgeTest
 		}
 
 	/**
-	 * Supplies changes that a session makes to the read-only copies that stand in for its project's symbolic links to
-	 * targets outside the project, each with how the nested session's diagnostic names the changed path.
-	 *
-	 * @return the change and the named path with how it changed, where {@code <notes>} stands for the folder of the
-	 *   copy that {@code notes.md} leads to and {@code <tree>} for the folder of the one that {@code tree} leads to
-	 */
-	@DataProvider
-	public Object[][] linkCopyChanges()
-	{
-		return new Object[][]{
-			{"edit_after_making_writable", "<notes> (content changed, made writable)"},
-			{"make_writable", "<notes> (made writable)"},
-			{"delete_and_recreate", "<tree>/a.md (content changed, made writable)"},
-			{"replace_by_directory", "<tree>/a.md (replaced by a directory)"},
-			{"add_to_directory", "<tree>/added.md (added)"},
-			{"delete", "<tree>/a.md (removed)"}};
-	}
-
-	/**
-	 * Verifies that a nested session whose session changes a read-only copy that stands in for a project link to a target
-	 * outside the project fails: the bridge fails with a diagnostic that names the changed path and says that it is a
-	 * copy of a link target outside the project that the session changed, the nested session's manifest records the
-	 * failure, and no receipt is written.
-	 *
-	 * @param change   the session's change
-	 * @param expected the changed path and how the diagnostic names its change, as {@link #linkCopyChanges()} gives it
-	 * @throws IOException if fixture I/O fails
-	 */
-	@Test(dataProvider = "linkCopyChanges")
-	public void failsWhenSessionChangedLinkCopy(String change, String expected) throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			LinkedNestedSession fixture = new LinkedNestedSession(cleanup);
-			String named = expected.replace("<notes>", fixture.copyName("notes.md")).
-				replace("<tree>", fixture.copyName("tree"));
-			Turn turn = Turn.replies("done").withCheckpoint(printed ->
-			{
-				if (printed == 0)
-					changeLinkCopy(fixture.project(), change);
-			});
-			try (ScriptedProcess process = new ScriptedProcess(List.of(turn), new ArrayList<>());
-				StringReader input = new StringReader("{\"type\":\"turn\",\"prompt\":\"first\"}\n" +
-					"{\"type\":\"complete\"}\n"))
-			{
-				HarnessRunnerBridge.serve(() -> new LiveNestedSession(fixture.nestedSession(), process,
-					new TestHarnessRunnerScope()), fixture.manager(), fixture.options(), JsonMapper.builder().build(),
-					Yielding.fileReplacer(), input, new StringWriter());
-				throw new AssertionError("The nested session whose session changed a copy completed");
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "diagnostic").contains(named).
-					contains("The session changed read-only copies of symbolic link targets outside the project");
-			}
-			requireThat(Files.readString(fixture.nestedSession().directory().resolve("control/session.json")), "manifest").
-				contains("\"failed\"").contains(named);
-			requireThat(Files.exists(fixture.receipt()), "receipt").isFalse();
-		}
-	}
-
-	/**
 	 * Writes the root and child transcript files for one turn's snapshot.
 	 *
 	 * @param rootTranscript  the root transcript file
@@ -765,52 +701,14 @@ public final class HarnessRunnerBridgeTest
 	}
 
 	/**
-	 * Verifies that a nested session that fails for another reason after its session changed a read-only copy that stands
-	 * in for a project link to a target outside the project names the changed copy as well as the other reason: here the
-	 * harness exits during the turn.
-	 *
-	 * @throws IOException if fixture I/O fails
-	 */
-	@Test
-	public void namesChangedLinkCopyOfFailedSession() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			LinkedNestedSession fixture = new LinkedNestedSession(cleanup);
-			String changed = fixture.copyName("notes.md") + " (content changed, made writable)";
-			Turn turn = Turn.exits(143, "partial harness event").withCheckpoint(printed ->
-			{
-				if (printed == 0)
-					changeLinkCopy(fixture.project(), "edit_after_making_writable");
-			});
-			try (ScriptedProcess process = new ScriptedProcess(List.of(turn), new ArrayList<>());
-				StringReader input = new StringReader("{\"type\":\"turn\",\"prompt\":\"first\"}\n" +
-					"{\"type\":\"complete\"}\n"))
-			{
-				HarnessRunnerBridge.serve(() -> new LiveNestedSession(fixture.nestedSession(), process,
-					new TestHarnessRunnerScope()), fixture.manager(), fixture.options(), JsonMapper.builder().build(),
-					Yielding.fileReplacer(), input, new StringWriter());
-				throw new AssertionError("The nested session whose harness exited completed");
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "diagnostic").contains(changed).contains("exit status 143");
-			}
-			requireThat(Files.readString(fixture.nestedSession().directory().resolve("control/session.json")), "manifest").
-				contains("\"failed\"").contains(changed);
-			requireThat(Files.exists(fixture.receipt()), "receipt").isFalse();
-		}
-	}
-
-	/**
-	 * Verifies that a nested session whose session leaves the read-only copies of its project's links to targets outside
-	 * the project unchanged completes and writes its receipt, although the session changed a file of the project that a
-	 * link to a target inside the project leads to, and a file of the project's own.
+	 * Verifies that a nested session whose project holds links to targets outside it completes and writes its receipt,
+	 * although the session changed a file of the project that a link to a target inside the project leads to, and a
+	 * file of the project's own.
 	 *
 	 * @throws IOException if the bridge fails
 	 */
 	@Test
-	public void completesSessionWithUnchangedLinkCopies() throws IOException
+	public void completesSessionWithOutsideLinks() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -840,51 +738,10 @@ public final class HarnessRunnerBridgeTest
 	}
 
 	/**
-	 * Makes one change that a session may make to the read-only copies of its project's links to targets outside the
-	 * project, first making writable what the change needs, as a session that undoes the protection would.
-	 *
-	 * @param project the nested session's project
-	 * @param change  the change, as {@link #linkCopyChanges()} names it
-	 * @throws IOException if the change fails
-	 */
-	private static void changeLinkCopy(Path project, String change) throws IOException
-	{
-		// The project's links lead to the copies, which the session changes where they are
-		Path notes = project.resolve("notes.md").toRealPath();
-		Path tree = project.resolve("tree").toRealPath();
-		Path file = tree.resolve("a.md");
-		switch (change)
-		{
-			case "edit_after_making_writable" ->
-			{
-				PortableFiles.clearReadOnly(notes);
-				Files.writeString(notes, "changed");
-			}
-			case "make_writable" -> PortableFiles.clearReadOnly(notes);
-			case "add_to_directory" ->
-			{
-				PortableFiles.clearReadOnly(tree);
-				Files.writeString(tree.resolve("added.md"), "added");
-			}
-			case "delete_and_recreate", "replace_by_directory", "delete" ->
-			{
-				PortableFiles.clearReadOnly(tree);
-				PortableFiles.clearReadOnly(file);
-				Files.delete(file);
-				if (change.equals("delete_and_recreate"))
-					Files.writeString(file, "other");
-				else if (change.equals("replace_by_directory"))
-					Files.createDirectory(file);
-			}
-			default -> throw new AssertionError(change);
-		}
-	}
-
-	/**
 	 * A managed nested session whose project the runner copied from a project with symbolic links: {@code notes.md} and
-	 * {@code tree} lead to a file and a directory outside the project, so the project's links lead to read-only copies
-	 * of them beside it, and {@code docs/guide.md} leads to {@code shared/guide.md} inside it. Its options name a
-	 * transcript and a receipt.
+	 * {@code tree} lead to a file and a directory outside the project, which the project's links reach as they are,
+	 * and {@code docs/guide.md} leads to {@code shared/guide.md} inside it. Its options name a transcript and a
+	 * receipt.
 	 *
 	 * @param manager       the nested session's manager
 	 * @param nestedSession the nested session
@@ -945,27 +802,6 @@ public final class HarnessRunnerBridgeTest
 				root.resolve("results"), root, "model-a", "effort-a", root.resolve("evidence/transcript.jsonl"),
 				root.resolve("evidence/receipt.json"), false, false, 1, List.of(), List.of(), null, List.of(), 0, null,
 				0, null, null, null, null, null, false, null, null), root.resolve("evidence/receipt.json"));
-		}
-
-		/**
-		 * Returns the name that the nested session's record gives the copy that a link of the nested session's project
-		 * leads to.
-		 *
-		 * @param link the link's path relative to the project
-		 * @return the copy's path relative to the nested session's directory, with {@code /} between names
-		 * @throws UncheckedIOException if the link cannot be resolved
-		 */
-		String copyName(String link)
-		{
-			try
-			{
-				Path relative = nestedSession.directory().toRealPath().relativize(project.resolve(link).toRealPath());
-				return relative.toString().replace(relative.getFileSystem().getSeparator(), "/");
-			}
-			catch (IOException e)
-			{
-				throw new UncheckedIOException(e);
-			}
 		}
 
 		/**

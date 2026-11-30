@@ -15,7 +15,6 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
@@ -38,11 +37,9 @@ import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -1356,8 +1353,7 @@ public final class NestedSessionManagerTest
 	/**
 	 * Verifies that a symbolic link whose target resolves inside the project, through a chain of links too, is copied
 	 * as a link with the same relative target that resolves inside the copy, and that a link whose target leaves the
-	 * project before it comes back is kept as a link to a read-only copy beside the project, since a link with its
-	 * target would resolve outside the copy.
+	 * project before it comes back is a link to the same file of the copy, not to the source project's file.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -1391,23 +1387,22 @@ public final class NestedSessionManagerTest
 			}
 			requireThat(Files.readString(copy.resolve("chain")), "chain").isEqualTo("guide");
 			requireThat(Files.isSymbolicLink(copy.resolve("back")), "backIsLink").isTrue();
-			requireThat(copy.resolve("back").toRealPath().startsWith(NestedSessionManager.linkTargets(
-				nestedSession.directory()).toRealPath()), "backLeadsToLinkTargets").isTrue();
+			requireThat(copy.resolve("back").toRealPath(), "backTarget").isEqualTo(copy.resolve("shared/guide.md"));
 			requireThat(Files.readString(copy.resolve("back")), "back").isEqualTo("guide");
+			requireThat(NestedSessionManager.outsideLinkTargets(copy), "outsideTargets").isEmpty();
 		}
 	}
 
 	/**
-	 * Verifies that a symbolic link whose target lies outside the project stays a link in the project copy, with a
-	 * relative target that leads to a read-only copy of the target's file or directory tree, links inside that tree
-	 * included, in a folder of its own in the nested session's link-targets directory beside the project: a write to a
-	 * copied file fails, adding a file to a copied directory fails where the file system records POSIX permissions, the
-	 * target stays unchanged, a change to a copy is found, and the nested session still deletes.
+	 * Verifies that a symbolic link whose target lies outside the project stays a link in the project copy, to the real
+	 * file or directory that it leads to, and that nothing is copied: the nested session has no link-targets directory
+	 * and no record of copies, the real targets stay unchanged, the links' targets are listed for the harness's sandbox,
+	 * and the nested session still deletes.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
 	@Test
-	public void projectCopyLinksOutsideTargetsToCopies() throws IOException
+	public void projectCopyKeepsOutsideLinks() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1421,6 +1416,7 @@ public final class NestedSessionManagerTest
 			Files.createSymbolicLink(project.resolve("notes.md"), Path.of("../outside/notes.md"));
 			Files.createSymbolicLink(Files.createDirectories(project.resolve("docs")).resolve("tree"),
 				outside.toAbsolutePath());
+			Files.createSymbolicLink(project.resolve("again.md"), Path.of("notes.md"));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
@@ -1428,145 +1424,70 @@ public final class NestedSessionManagerTest
 			manager.copyProject(project, nestedSession);
 
 			Path copy = nestedSession.directory().resolve("project");
-			Path linkTargets = NestedSessionManager.linkTargets(nestedSession.directory());
 			Path notesLink = copy.resolve("notes.md");
 			Path treeLink = copy.resolve("docs/tree");
-			for (Path link : List.of(notesLink, treeLink))
-			{
-				requireThat(Files.isSymbolicLink(link), link + "IsLink").isTrue();
-				requireThat(Files.readSymbolicLink(link).isAbsolute(), link + "TargetIsAbsolute").isFalse();
-				// Each copy lies in a folder of its own, a child of link-targets, that the link leads to
-				requireThat(link.toRealPath().getParent(), link + "Folder").isEqualTo(linkTargets.toRealPath());
-			}
-			requireThat(notesLink.toRealPath(), "notesFolder").isNotEqualTo(treeLink.toRealPath());
+			requireThat(Files.isSymbolicLink(notesLink), "notesIsLink").isTrue();
+			requireThat(Files.isSymbolicLink(treeLink), "treeIsLink").isTrue();
+			requireThat(Files.readSymbolicLink(notesLink), "notesTarget").isEqualTo(notes.toRealPath());
+			requireThat(Files.readSymbolicLink(treeLink), "treeTarget").isEqualTo(outside.toRealPath());
 			requireThat(Files.readString(notesLink), "notes").isEqualTo("notes");
-			requireThat(treeLink, "tree").isDirectory();
 			requireThat(Files.readString(treeLink.resolve("a.md")), "a").isEqualTo("a");
-			requireThat(Files.isSymbolicLink(treeLink.resolve("inner.md")), "innerIsLink").isFalse();
 			requireThat(Files.readString(treeLink.resolve("inner.md")), "inner").isEqualTo("notes");
-			for (Path file : List.of(notesLink, treeLink.resolve("a.md"), treeLink.resolve("inner.md")))
-			{
-				try
-				{
-					Files.writeString(file, "changed");
-					throw new AssertionError("A write to the copy of " + file + " succeeded");
-				}
-				catch (AccessDeniedException _)
-				{
-					// The copy is read-only
-				}
-			}
-			if (PortableFiles.hasModes(copy))
-			{
-				try
-				{
-					Files.writeString(treeLink.resolve("added.md"), "added");
-					throw new AssertionError("Adding a file to the copied directory succeeded");
-				}
-				catch (AccessDeniedException _)
-				{
-					// The copied directory is read-only
-				}
-			}
-			requireThat(Files.readString(notes), "target").isEqualTo("notes");
-			requireThat(Files.readString(outside.resolve("a.md")), "treeTarget").isEqualTo("a");
-			requireThat(Files.exists(outside.resolve("added.md")), "addedToTarget").isFalse();
-
-			// The copy of a link inside the copied tree belongs to the tree's copy, and a change to it is found
-			requireThat(manager.changedLinkCopies(nestedSession), "unchanged").isEmpty();
-			String treeCopy = copyName(nestedSession, treeLink);
-			String notesCopy = copyName(nestedSession, notesLink);
-			Path inner = treeLink.resolve("inner.md").toRealPath();
-			PortableFiles.clearReadOnly(inner);
-			Files.writeString(inner, "changed");
-			requireThat(manager.changedLinkCopies(nestedSession).orElseThrow(), "changed").
-				contains(treeCopy + "/inner.md (content changed, made writable)").doesNotContain(notesCopy + " (");
-			if (PortableFiles.hasModes(copy))
-			{
-				// A mode change that leaves the copy read-only for its owner is a change too
-				Path copiedNotes = notesLink.toRealPath();
-				String before = PosixFilePermissions.toString(Files.getPosixFilePermissions(copiedNotes));
-				Files.setPosixFilePermissions(copiedNotes, PosixFilePermissions.fromString("r-x------"));
-				requireThat(manager.changedLinkCopies(nestedSession).orElseThrow(), "modeChanged").
-					contains(notesCopy + " (mode changed from " + before + " to r-x------)");
-				// A copy that its owner may no longer read is a change too, rather than a failure to compare
-				Path copiedFile = treeLink.resolve("a.md").toRealPath();
-				Files.setPosixFilePermissions(copiedFile, PosixFilePermissions.fromString("---------"));
-				if (!Files.isReadable(copiedFile))
-				{
-					requireThat(manager.changedLinkCopies(nestedSession).orElseThrow(), "unreadable").
-						contains(treeCopy + "/a.md (made unreadable, mode changed from ");
-				}
-			}
+			// A link through an outside link reaches the same real file, which the sandbox lists once
+			requireThat(copy.resolve("again.md").toRealPath(), "again").isEqualTo(notes.toRealPath());
+			requireThat(Files.exists(NestedSessionManager.linkTargets(nestedSession.directory())), "linkTargets").
+				isFalse();
+			requireThat(Files.exists(nestedSession.directory().resolve("link-copies.jsonl")), "record").isFalse();
+			requireThat(NestedSessionManager.outsideLinkTargets(copy), "sandboxTargets").
+				isEqualTo(List.of(notes.toRealPath(), outside.toRealPath()));
 
 			manager.fail(nestedSession, "test cleanup");
 			manager.deleteSession(nestedSession);
 			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isFalse();
+			requireThat(Files.readString(notes), "targetAfterDelete").isEqualTo("notes");
+			requireThat(Files.readString(outside.resolve("a.md")), "treeAfterDelete").isEqualTo("a");
 		}
 	}
 
 	/**
-	 * Returns the name that the nested session's record gives the copy that a link of its project leads to.
-	 *
-	 * @param nestedSession the nested session
-	 * @param link          the project's link
-	 * @return the copy's path relative to the nested session's directory, with {@code /} between names
-	 * @throws IOException if the link cannot be resolved
-	 */
-	private static String copyName(NestedSession nestedSession, Path link) throws IOException
-	{
-		Path relative = nestedSession.directory().toRealPath().relativize(link.toRealPath());
-		return relative.toString().replace(relative.getFileSystem().getSeparator(), "/");
-	}
-
-	/**
-	 * Verifies that the diagnostic of changed copies of link targets outside the project names the first changed paths
-	 * and counts the rest, so that a session that changes many files cannot make the nested session's diagnostic
-	 * unbounded.
+	 * Verifies that a link to a directory that holds the results folder is refused, since the nested session would
+	 * reach the other nested sessions through it.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
 	@Test
-	public void countsChangedLinkCopiesBeyondThoseNamed() throws IOException
+	public void projectCopyRefusesLinkToResults() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
-			Files.createDirectories(root.resolve("outside/tree"));
 			Path project = Files.createDirectories(root.resolve("project"));
-			Files.createSymbolicLink(project.resolve("tree"), Path.of("../outside/tree"));
+			Files.createSymbolicLink(project.resolve("everything"), root.toAbsolutePath());
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
-			manager.copyProject(project, nestedSession);
-			Path tree = nestedSession.directory().resolve("project/tree").toRealPath();
-			PortableFiles.clearReadOnly(tree);
-			for (int index = 10; index < 35; ++index)
-				Files.writeString(tree.resolve("added-" + index + ".md"), "added");
 
-			String diagnostic = manager.changedLinkCopies(nestedSession).orElseThrow();
-
-			// Where directories have modes, making the copied directory writable is a change too
-			int changes = 25;
-			if (PortableFiles.hasModes(tree))
-				++changes;
-			String copyName = copyName(nestedSession, nestedSession.directory().resolve("project/tree"));
-			requireThat(diagnostic, "diagnostic").contains(copyName + "/added-10.md (added)").
-				doesNotContain(copyName + "/added-34.md").endsWith(", and " + (changes - 20) + " more. The nested " +
-					"session fails, because its result would rest on files that differ from the targets.");
+			try
+			{
+				manager.copyProject(project, nestedSession);
+				throw new AssertionError("The link was copied");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains("symbolic link everything ");
+			}
 		}
 	}
 
 	/**
-	 * Verifies that a workspace file whose path lies in a read-only copy of a link's target outside the project is
-	 * refused, so that the nested session's check of the copies cannot take the workspace's file for a change by the
-	 * session.
+	 * Verifies that a workspace file whose path lies below a link to a target outside the project is refused, since
+	 * the copy would write the real target.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
 	@Test
-	public void refusesWorkspaceFileInLinkCopy() throws IOException
+	public void refusesWorkspaceFileBelowOutsideLink() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1583,14 +1504,13 @@ public final class NestedSessionManagerTest
 			try
 			{
 				manager.copyWorkspace(root.resolve("workspace"), nestedSession);
-				throw new AssertionError("A workspace file went into a copy of a link's target");
+				throw new AssertionError("A workspace file went below a link to a real directory");
 			}
 			catch (IOException e)
 			{
-				requireThat(e.getMessage(), "refusal").contains("read-only copy of the target of a symbolic link");
+				requireThat(e.getMessage(), "refusal").contains("a link to a file or directory outside the project");
 			}
-			requireThat(Files.exists(nestedSession.directory().resolve("project/tree/added.md")), "added").isFalse();
-			requireThat(manager.changedLinkCopies(nestedSession), "changes").isEmpty();
+			requireThat(Files.exists(root.resolve("outside/tree/added.md")), "added").isFalse();
 		}
 	}
 

@@ -20,7 +20,6 @@ import com.holdmyspot.cat.common.optimizer.workspace.test.ContractWorkspace;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashSet;
@@ -236,7 +235,7 @@ public final class WorkspaceContract
 	}
 
 	/**
-	 * Checks that staged aliases use candidate bytes at their destinations and become regular files.
+	 * Checks that staged aliases use candidate bytes at their destinations.
 	 *
 	 * @throws IOException if staging fails
 	 */
@@ -246,9 +245,9 @@ public final class WorkspaceContract
 		subject.changeLiveLinkTargets();
 		WorkspacePort port = subject.port();
 		Path staged = port.stage(candidate, Set.of());
-		requireStagedRegularFile(staged.resolve(ContractWorkspace.FILE_ALIAS));
-		requireStagedRegularFile(staged.resolve(ContractWorkspace.CHAINED_ALIAS));
-		requireStagedRegularFile(staged.resolve(ContractWorkspace.DIRECTORY_ALIAS).
+		requireStagedFile(staged.resolve(ContractWorkspace.FILE_ALIAS));
+		requireStagedFile(staged.resolve(ContractWorkspace.CHAINED_ALIAS));
+		requireStagedFile(staged.resolve(ContractWorkspace.DIRECTORY_ALIAS).
 			resolve(ContractWorkspace.DIRECTORY_TARGET.getFileName()));
 		requireThat(subject.stagedContent(staged, ContractWorkspace.FILE_ALIAS), "fileAlias").
 			isEqualTo("recorded source");
@@ -259,17 +258,17 @@ public final class WorkspaceContract
 			isEqualTo("candidate directory target");
 		if (Files.getFileStore(staged).supportsFileAttributeView("posix"))
 		{
-			requireThat(Files.getPosixFilePermissions(staged.resolve(ContractWorkspace.FILE_ALIAS),
-				LinkOption.NOFOLLOW_LINKS), "fileAliasMode").isEqualTo(
+			requireThat(Files.getPosixFilePermissions(staged.resolve(ContractWorkspace.FILE_ALIAS)), "fileAliasMode").
+				isEqualTo(
 				PosixFilePermissions.fromString("rw-r--r--"));
 		}
 
 		Path selected = port.stage(candidate, Set.of(),
 			new SourceSelection(Set.of(ContractWorkspace.FILE_ALIAS, ContractWorkspace.CHAINED_ALIAS,
 				ContractWorkspace.DIRECTORY_ALIAS), Set.of(), List.of()));
-		requireStagedRegularFile(selected.resolve(ContractWorkspace.FILE_ALIAS));
-		requireStagedRegularFile(selected.resolve(ContractWorkspace.CHAINED_ALIAS));
-		requireStagedRegularFile(selected.resolve(ContractWorkspace.DIRECTORY_ALIAS).
+		requireStagedFile(selected.resolve(ContractWorkspace.FILE_ALIAS));
+		requireStagedFile(selected.resolve(ContractWorkspace.CHAINED_ALIAS));
+		requireStagedFile(selected.resolve(ContractWorkspace.DIRECTORY_ALIAS).
 			resolve(ContractWorkspace.DIRECTORY_TARGET.getFileName()));
 		requireThat(subject.stagedContent(selected, ContractWorkspace.FILE_ALIAS), "selectedAlias").
 			isEqualTo("recorded source");
@@ -327,14 +326,14 @@ public final class WorkspaceContract
 	}
 
 	/**
-	 * Checks that staging writes a regular file at a destination without retaining a symbolic link.
+	 * Checks that a staged destination leads to a regular file, whether the staged source keeps a symbolic link there
+	 * or holds the file itself.
 	 *
 	 * @param file the staged destination
 	 * @throws IOException if the destination cannot be inspected
 	 */
-	private static void requireStagedRegularFile(Path file) throws IOException
+	private static void requireStagedFile(Path file) throws IOException
 	{
-		requireThat(Files.isSymbolicLink(file), "symbolicLink").isFalse();
 		requireThat(file, "file").isRegularFile();
 	}
 

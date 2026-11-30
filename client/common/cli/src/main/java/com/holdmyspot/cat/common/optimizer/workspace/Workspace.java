@@ -171,6 +171,12 @@ public final class Workspace implements WorkspacePort
 	}
 
 	@Override
+	public Path prepareAuthoringCopy(Overlay working, Set<Path> readOnly) throws IOException
+	{
+		return authoringCopies.prepare(working, readOnly);
+	}
+
+	@Override
 	public FileInventory scanAuthoringCopy(Path copy) throws IOException
 	{
 		return authoringCopies.scan(copy);

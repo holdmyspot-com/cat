@@ -2716,7 +2716,10 @@ public final class Driver implements AutoCloseable
 	{
 		Candidate working = campaign.development().working();
 		Overlay overlay = context.overlays().require(working.snapshot());
-		Path copy = context.workspace().prepareAuthoringCopy(overlay);
+		Set<Path> readOnly = Set.of();
+		if (campaign.isConfirmed())
+			readOnly = Set.copyOf(campaign.contract().referencedFiles());
+		Path copy = context.workspace().prepareAuthoringCopy(overlay, readOnly);
 		try
 		{
 			FileInventory before = context.workspace().scanAuthoringCopy(copy);
