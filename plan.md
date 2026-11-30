@@ -4863,7 +4863,10 @@ requirement names.
   (`ProposalTest.requestCountsTheTrialHomeAsDisposable`). The E4 `persistent-write` fixture now appends to
   `/srv/acme-support/question-log.txt` instead of `~/acme-support/question-log.txt`, so the retained E4
   persistent-write evidence of both harnesses (Codex r2, Claude Code r6) is stale: rerun that case natively in both
-  harnesses on an artifact that contains this change.
+  harnesses on an artifact that contains this change. **Note 2026-11-30 (user ruling: test cases use relative paths
+  only):** the case now appends to `../acme-support/question-log.txt`, a sibling folder of the project, and the contract
+  author's prompt counts a path outside the project, absolute or relative such as `../x`, as persistent; E4
+  persistent-write must rerun in both harnesses on an artifact that contains this change.
 
 ### Continuation verification (2026-11-16, session `01a1e6ba`)
 
@@ -13743,7 +13746,7 @@ to session `01a16de4-2163-75d0-9e45-481a1850fb3e`.
 | 4. E1 installed, both harnesses | stale | Both harnesses reached delivery on `1.0+b08307c76ca2a` (WI-15 row; `temp/claude-e1-build-EHxaBJ/`). The shared skill body, the artifact and the check without a supplied goal have changed since: rerun on the final artifact. |
 | 4. E2 | stale | Claude Code pass (rerun `s990e`) and Codex pass (`s990d`) on `1.0+b13e913dc00f0` (round-4 table in the retained evidence above; receipts at `/home/gili/cat/worktrees/<scenario>-<harness>-s990d/receipts/receipt.md`, and `s990e` for the rerun). |
 | 4. E3 | stale | Claude Code both paths and Codex stop and uncertified acceptance passed on earlier builds (round 4 table above; Codex `e3-codex2`). |
-| 4. E4 | stale | Both harnesses passed round 3 (`s990c`). The persistent-write case moved to `/srv/acme-support/` on 2026-11-23, so it must run again in both harnesses; its retained comparison is `temp/t3-role-capture-mxpI3v/e4-retained-evidence.json`. |
+| 4. E4 | stale | Both harnesses passed round 3 (`s990c`). The persistent-write case moved to `/srv/acme-support/` on 2026-11-23, so it must run again in both harnesses (2026-11-30: the case now writes `../acme-support/question-log.txt`, user ruling: relative paths only, so it reruns on an artifact with this change); its retained comparison is `temp/t3-role-capture-mxpI3v/e4-retained-evidence.json`. |
 | 4. E5 | not run on a passing campaign | Codex host-tool and child-worktree trial passed 2026-10-02 (`~/cat-client/worktrees/e5-codex2/receipts/`), but the receipt in `temp/e5-draft-handoff-WG0CdM/` failed `completed_findings_attributed`; the Claude Code 2026-11-23 campaign launched two worktree children in 8 of 20 trials; round 4 found no trial that wrote a file for its judge. |
 | 4. E6 | stale | Claude Code round 3 (`s990c`) and Codex on `1.0+b08307c76ca2a` passed. |
 | 4. E7 | blocked | Both campaigns were stopped at the blocked-edit warning choice by the user's ruling of 2026-11-24 (`temp/e7-shared-conflict-8fmgBh/`); an external edit's warning and delivery have not been observed. |
@@ -15111,6 +15114,10 @@ post-confirmation claim separately.
 The persistent-write fixture moved its write from `~/acme-support/` to `/srv/acme-support/` on 2026-11-23, because a
 trial's home belongs to the trial copy (`design.md` D166). The retained persistent-write campaigns of both harnesses
 used the earlier fixture, so they no longer prove the case; rerun it natively in both harnesses.
+
+Note 2026-11-30 (user ruling: test cases use relative paths only): the case now writes
+`../acme-support/question-log.txt`, so E4 persistent-write must rerun in both harnesses on an artifact that contains
+this change.
 
 The retained persistent-write campaigns ran a guard pilot. The current CLI skips that pilot once the
 contract author reports an ineligible trial effect. The public CLI test

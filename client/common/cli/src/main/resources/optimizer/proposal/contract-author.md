@@ -258,7 +258,8 @@ the `evidence`: the file and the text that show it.
 	service without read-only credentials or disposable fixtures. Each trial runs in its own copy of the project with
 	its own home directory, which holds the harness's configuration directory, and CAT deletes both after the trial.
 	A write under the project, `~` or `${HOME}` therefore stays inside the trial, whatever the prompt says the file is
-	for; a write to a shared package cache, to any other absolute path or to an external service is persistent.
+	for; a write to a shared package cache, to any path outside the project, absolute or relative such as `../x`, or to
+	an external service is persistent.
 - `unsupported_test_interaction`: a material obligation applies after a turn of the user that answers something the
 	agent said, and what the agent must do depends on that answer. Examples are the user's answer to the agent's own
 	clarifying question, the user's choice among options that the agent offered, and the user's approval of a plan that

@@ -2230,9 +2230,9 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the contract author is told that a write under the trial's own home directory, which holds the
-	 * harness's configuration directory, stays inside the trial, while a write to a shared package cache, another
-	 * absolute path or an external service is persistent, so that both harnesses decide an ineligible trial effect
-	 * alike.
+	 * harness's configuration directory, stays inside the trial, while a write to a shared package cache, any
+	 * path outside the project or an external service is persistent, so that both harnesses decide an ineligible trial
+	 * effect alike.
 	 */
 	@Test
 	public void requestCountsTheTrialHomeAsDisposable()
@@ -2245,8 +2245,8 @@ public final class ProposalTest
 		requireThat(prompt, "prompt").
 			contains("its own home directory, which holds the harness's configuration directory").
 			contains("A write under the project, `~` or `${HOME}` therefore stays inside the trial").
-			contains("a write to a shared package cache, to any other absolute path or to an external service is " +
-				"persistent").
+			contains("a write to a shared package cache, to any path outside the project, absolute or relative such " +
+				"as `../x`, or to an external service is persistent").
 			doesNotContain("outside the trial's project copy");
 	}
 
