@@ -50,6 +50,19 @@ so that one failure names its cause and no second run is needed only to learn it
 	that was expected.
 - Keep complete stack traces in its reports (`-Dsurefire.trimStackTrace=false`), and keep its reports as an artifact.
 
+### Building in a clone while other builds run
+
+When other builds run on the same machine, such as delegates each working in its own clone, build in your own clone
+with its own temporary folder, and keep the Maven build cache on:
+
+```bash
+client/mvnw -q -f client/pom.xml -Dcat.session.temp=<clone>/.cat-tmp -Djava.io.tmpdir=<clone>/.cat-tmp verify
+```
+
+Add `-pl <modules> -am` for a scoped build. Do not add `clean` or `-Dmaven.repo.local`. Disable the cache, for that
+invocation only, only for a need that `maven.md` names, such as repeating a test to check for a race, and say why when
+you report the result.
+
 ### Verifying independent builds
 
 When a workflow verifies two or more immutable snapshots, give each build isolated working, log, and temporary state

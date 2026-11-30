@@ -19,6 +19,9 @@ When writing or editing documentation for a function or method, command, configu
 or writing or changing Bash source code, including a function, a Bats test, or a Bats file, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/documentation.md`.
 
+When writing or changing code, comments, tests, commit messages or shipped text, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/plan-references.md`.
+
 Before constructing or running a Maven command in this project, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`, then `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md`.
 

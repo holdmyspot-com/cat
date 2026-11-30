@@ -17,6 +17,9 @@ assertion helpers. Assert observable values and behavior, not merely that a resu
 
 Document every test method with the behavior it verifies.
 
+Test a requirement through its outcome, using CAT's real classes. Replace only a third-party program that is slow or
+needs a live account, such as a harness CLI, with a test double, and do not test the third-party program itself.
+
 ### Exceptions
 
 For an expected exception, use TestNG's `expectedExceptions` and, when relevant, `expectedExceptionsMessageRegExp`. The
