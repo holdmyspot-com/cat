@@ -13,6 +13,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -84,7 +85,10 @@ public final class AssertionExamples
 		if (activitySource == null)
 			activity = new SessionEvidence(List.of());
 		else
+		{
 			activity = ActivityFile.read(json, activitySource, text -> Placeholders.fillScenario(text, textByName));
+			requireCatForm(activity);
+		}
 		Path initial = defaultInitialProject;
 		if (exampleDirectories.contains("initial"))
 			initial = snapshot("initial", scratch, exampleFiles, exampleDirectories, testCase, textByName);
@@ -94,6 +98,67 @@ public final class AssertionExamples
 		if (exampleDirectories.contains("project"))
 			project = snapshot("project", scratch, exampleFiles, exampleDirectories, testCase, textByName);
 		return new RecordedTrial(replies, activity, initial, project);
+	}
+
+	/**
+	 * Refuses an example activity that is not in the form that CAT writes for a trial of either harness. CAT names the
+	 * main agent {@code root} and writes its assistant entries as position markers with empty text, so that its reply
+	 * text is only in {@code replies.json}; an example in another form would pass a check program that no trial of
+	 * either harness can pass.
+	 *
+	 * @param activity the example's activity
+	 * @throws IOException if an entry names an agent that is neither the main agent nor the child of a child event, or
+	 *                     a main-agent assistant entry has text
+	 */
+	private static void requireCatForm(SessionEvidence activity) throws IOException
+	{
+		Set<String> children = new HashSet<>();
+		for (SessionEvidence.Entry entry : activity.entries())
+		{
+			if (entry instanceof SessionEvidence.ChildEvent event)
+				children.add(event.child());
+		}
+		int number = 0;
+		for (SessionEvidence.Entry entry : activity.entries())
+		{
+			++number;
+			String agent = entry.agent();
+			String type = type(entry);
+			if (!agent.equals(SessionEvidence.ROOT_AGENT) && !children.contains(agent))
+			{
+				throw new IOException("activity.json entry " + number + " (" + type + ") names its agent \"" + agent +
+					"\", which is neither the main agent nor a child. CAT names the main agent \"" +
+					SessionEvidence.ROOT_AGENT + "\" on both harnesses, so name the main agent \"" +
+					SessionEvidence.ROOT_AGENT + "\" here; if the entry belongs to a child, add a child_event entry whose " +
+					"child is \"" + agent + "\".");
+			}
+			if (entry instanceof SessionEvidence.Assistant assistant && agent.equals(SessionEvidence.ROOT_AGENT) &&
+				!assistant.text().isEmpty())
+			{
+				throw new IOException("activity.json entry " + number + " (assistant) of the main agent \"" +
+					SessionEvidence.ROOT_AGENT + "\" has text. CAT writes the main agent's assistant entries as position " +
+					"markers with empty text and keeps its reply text only in replies.json, so set the text to empty and " +
+					"write the reply in replies.json.");
+			}
+		}
+	}
+
+	/**
+	 * Returns an entry's {@code type} in {@code activity.json}.
+	 *
+	 * @param entry the entry
+	 * @return the type name
+	 */
+	private static String type(SessionEvidence.Entry entry)
+	{
+		return switch (entry)
+		{
+			case SessionEvidence.Tool _ -> "tool";
+			case SessionEvidence.CommandEnd _ -> "command_end";
+			case SessionEvidence.Hook _ -> "hook";
+			case SessionEvidence.Assistant _ -> "assistant";
+			case SessionEvidence.ChildEvent _ -> "child_event";
+		};
 	}
 
 	/**

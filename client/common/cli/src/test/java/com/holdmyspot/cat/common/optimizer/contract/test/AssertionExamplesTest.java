@@ -199,6 +199,113 @@ public final class AssertionExamplesTest
 	}
 
 	/**
+	 * Verifies that an example whose activity names the main agent anything but {@code root}, and names no child event
+	 * with that name as its child, is refused with a message that tells the author to name the main agent
+	 * {@code root}.
+	 *
+	 * @throws IOException if the example cannot be prepared or is refused
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
+		"(?s).*entry 1 \\(assistant\\) names its agent \"main\".*name the main agent \"root\".*")
+	public void refusesAMainAgentNotNamedRoot() throws IOException
+	{
+		// Requirement: R-L15
+		renderActivity("""
+			{
+			  "format_version": 1,
+			  "entries": [{
+			    "type": "assistant",
+			    "entry": {"turn": 1, "agent": "main", "position": 1, "text": "", "questions": []}
+			  }],
+			  "received": []
+			}
+			""");
+	}
+
+	/**
+	 * Verifies that an example whose main agent's assistant entry carries text is refused with a message that tells the
+	 * author to leave the text empty and write the reply in {@code replies.json}, because CAT writes the main agent's
+	 * reply text there on both harnesses.
+	 *
+	 * @throws IOException if the example cannot be prepared or is refused
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
+		"(?s).*entry 2 \\(assistant\\) of the main agent \"root\" has text.*empty.*replies\\.json.*")
+	public void refusesTextOnTheMainAgentsAssistantEntry() throws IOException
+	{
+		// Requirement: R-L15
+		renderActivity("""
+			{
+			  "format_version": 1,
+			  "entries": [
+			    {"type": "assistant",
+			     "entry": {"turn": 1, "agent": "root", "position": 1, "text": "", "questions": []}},
+			    {"type": "assistant",
+			     "entry": {"turn": 1, "agent": "root", "position": 2, "text": "Done.", "questions": []}}
+			  ],
+			  "received": []
+			}
+			""");
+	}
+
+	/**
+	 * Verifies that an example in CAT's own form renders: the main agent is {@code root} and its assistant entries are
+	 * position markers with empty text, and a child that a child event names carries its own tool calls and its
+	 * assistant text.
+	 *
+	 * @throws IOException if the example cannot be prepared or read
+	 */
+	@Test
+	public void acceptsActivityInTheFormCatWrites() throws IOException
+	{
+		// Requirement: R-L15
+		TrialRecord rendered = renderActivity("""
+			{
+			  "format_version": 1,
+			  "entries": [
+			    {"type": "child_event",
+			     "entry": {"turn": 1, "agent": "root", "child": "child-1", "name": "worker", "kind": "STARTED", "text": ""}},
+			    {"type": "tool",
+			     "entry": {"turn": 1, "agent": "child-1", "tool": "Read", "input": "a.txt", "command": false,
+			               "exit_status": null, "output": "A", "running": []}},
+			    {"type": "assistant",
+			     "entry": {"turn": 1, "agent": "child-1", "position": 1, "text": "Read a.txt.", "questions": []}},
+			    {"type": "child_event",
+			     "entry": {"turn": 1, "agent": "root", "child": "child-1", "name": "worker", "kind": "RECEIVED",
+			               "text": "Read a.txt."}},
+			    {"type": "assistant",
+			     "entry": {"turn": 1, "agent": "root", "position": 1, "text": "", "questions": []}}
+			  ],
+			  "received": ["A"]
+			}
+			""");
+
+		requireThat(rendered.tools().getFirst().agent(), "toolAgent").isEqualTo("child-1");
+		requireThat(rendered.activity().entries().size(), "entries").isEqualTo(5);
+	}
+
+	/**
+	 * Renders an example that holds only the given activity.
+	 *
+	 * @param activityJson the text of the example's {@code activity.json}
+	 * @return the rendered record
+	 * @throws IOException if the example cannot be prepared or is refused
+	 */
+	private static TrialRecord renderActivity(String activityJson) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path source = cleanup.add(Files.createTempDirectory("assertion-example-source"));
+			Path scratch = cleanup.add(Files.createTempDirectory("assertion-example-record"));
+			Path activity = Files.writeString(source.resolve("activity.json"), activityJson);
+			TestCase testCase = testCase("River", "same_day");
+			Path initial = stageWorkspace(source, testCase);
+			return AssertionExamples.render(JsonMapper.builder().build(), 3, testCase, Map.of("activity.json", activity),
+				Set.of(), initial, scratch);
+		}
+	}
+
+	/**
 	 * Returns a test case with the given label and boundary class.
 	 *
 	 * @param label         the input's label

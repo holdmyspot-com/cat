@@ -193,6 +193,41 @@ public final class ContractCheckTest
 	}
 
 	/**
+	 * Verifies that {@code contract check} refuses a check-program example whose {@code activity.json} names the main
+	 * agent {@code main}, as CAT never does, and that its problem names the test, the assertion and the example and
+	 * tells the author to name the main agent {@code root}, without running the check program on the example.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void refusesActivityCatWouldNotWrite() throws IOException
+	{
+		// Requirement: R-L15
+		Path project = directories.add(Files.createTempDirectory("contract-check-activity-"));
+		Path contextFile = writeCheckProgramDraft(project);
+		Path example = project.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
+			resolve(".cat/tests/CLAUDE/plain_list/examples/keeps_requested_tone/pass_item_kind");
+		Files.writeString(example.resolve("activity.json"), """
+			{"format_version":1,"received":[],"entries":[
+			  {"type":"assistant","entry":{"turn":1,"agent":"main","position":1,"text":"A passing reply.","questions":[]}}
+			]}
+			""", UTF_8);
+		ScriptedCheckPrograms checkPrograms = new ScriptedCheckPrograms(Map.of(
+			"A passing reply.", ScriptedCheckPrograms.agreeing(CheckProgram.Outcome.PASS, "the passing example"),
+			"A failing reply.", ScriptedCheckPrograms.agreeing(CheckProgram.Outcome.FAIL, "the failing example")));
+
+		Report report = ContractToolSessions.check(json, contextFile, checkPrograms);
+
+		requireThat(report.output(), "output").startsWith("`contract check` found 1 problem(s):" +
+			System.lineSeparator() + "- Prompt test `plain_list`, assertion `keeps_requested_tone`, example " +
+			"`pass_item_kind`: activity.json entry 1 (assistant) names its agent \"main\"").
+			contains("name the main agent \"root\"");
+		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
+		requireThat(checkPrograms.calls().stream().map(ScriptedCheckPrograms.Call::runs).toList(), "runs").
+			isEqualTo(List.of(2));
+	}
+
+	/**
 	 * Writes a contract author session whose draft gives the first assertion of {@code plain_list} a check program,
 	 * with a passing example whose first reply is {@code A passing reply.} and a failing example whose first reply is
 	 * {@code A failing reply.}.
