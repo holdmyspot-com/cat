@@ -49,4 +49,7 @@ When writing or changing code that reads, copies, parses, or transforms a file, 
 operation does not bound, such as a log, export, journal, or user-supplied data, lazy load
 `../bounded-input-memory.md`.
 
+When writing or changing a shell, batch or PowerShell script that starts another program for its caller, such as a
+launcher, a wrapper, a shim or a hook script, lazy load `../launcher-environment.md`.
+
 When editing source code or configuration, lazy load `../semantic-blank-lines.md`.

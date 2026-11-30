@@ -88,6 +88,32 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that a script that starts a program for its caller keeps the program's environment equal to the caller's
+	 * apart from its intended changes, and that the code routing index loads the rule when such a script is written.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void launcherKeepsCallerEnvironment() throws IOException
+	{
+		String name = "rules/include/common/launcher-environment.md";
+		requireThat(bundled(name), name).
+			contains("the program's environment equals the caller's environment except for the changes the script " +
+				"exists to make").
+			contains("never give an internal variable a name the caller may export").
+			contains("reserved prefix").
+			contains("never export an internal variable").
+			contains("ends its setlocal scope before it starts the program").
+			contains("keep each intended removal scoped").
+			contains("exported by the caller with a value, with an empty value, and unset").
+			contains("every form of the script that the project ships").
+			doesNotContain("CAT");
+		String routing = bundled(CODE_ROUTING);
+		requireThat(routing, CODE_ROUTING).contains("lazy load `../launcher-environment.md`").
+			contains("starts another program for its caller");
+	}
+
+	/**
 	 * Verifies that input whose size is not bounded by the operation is processed with bounded working memory, without
 	 * naming a language's API, and that the code routing index loads the rule when such input is read.
 	 *
