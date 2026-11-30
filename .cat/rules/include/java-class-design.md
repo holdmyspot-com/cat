@@ -27,8 +27,7 @@ the test subject.
 ### Test-Support Ownership
 
 Place a Java helper used only by tests in its owning module's test source set. When multiple modules need that support,
-package it as a test-JAR and depend on it with test scope. Move it into main only after identifying an actual production
-consumer; do not promote it merely to make another module's tests compile.
+package it as a test-JAR and depend on it with test scope.
 
 ### Visibility and Dead Code
 

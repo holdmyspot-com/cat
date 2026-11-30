@@ -34,10 +34,6 @@ Treat linter errors (Checkstyle, PMD) the same as compiler errors — both must 
 When deciding whether verification must repeat an operation instead of reusing a cached result, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md`.
 
-**Fix ALL errors before rerunning the build.** If quiet output does not identify the needed next action, rerun the same
-command without `-q` to collect the missing diagnostics. Then apply all fixes across all files without intermediate
-recompilation. Run the build again only once all fixes have been applied.
-
 ### Fragile hosted builds
 
 A hosted build is fragile when it runs a test that is new or changed for a platform the local build cannot run, or a

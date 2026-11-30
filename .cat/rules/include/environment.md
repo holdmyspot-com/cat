@@ -20,9 +20,7 @@ values documented for their own process or receive the resolved value as an expl
 variable available in one harness process is available in another process merely because both participate in the same
 workflow.
 
-Pass resolved values through the owning scope. Do not call `System.getenv()` outside the harness process boundary or
-let unrelated code read CAT environment variables directly. Test each harness entry point with its native value alone,
-with a
+Pass resolved values through the owning scope. Test each harness entry point with its native value alone, with a
 matching `CAT_*` value, and with a conflicting `CAT_*` value; also verify that a missing native variable produces its
 actionable diagnostic. When a workflow spans more than one process context, test the variable where it is documented as
 present and where it is documented as absent, then verify the absent context uses its own native value or explicit

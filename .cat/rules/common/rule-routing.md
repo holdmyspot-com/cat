@@ -32,13 +32,6 @@ When writing or changing a file under `client/common/` or `.cat/rules/common/`, 
 one harness, designing common or harness-specific modules, or deciding whether code should be shared, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/architecture.md`.
 
-When applying a rule, convention, policy, migration, or systematic correction across existing artifacts, lazy load
-`${CAT_PROJECT_ROOT}/.cat/rules/include/rule-coverage.md`.
-
-When a proposed prevention, rule revision, or prompt-file change itself creates or preserves the wrong prevention for a
-reported failure, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/mistake-learning.md`. Analyze the reported
-operational failure first through the bundled Failure Prevention rule.
-
 When deciding whether guidance that a confirmed failure involves is user-owned, treat CAT plugin source in this
 repository as user-owned guidance, because its user is that plugin's developer.
 
@@ -56,12 +49,8 @@ When defining or changing a skill's frontmatter `description`, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/skill-routing.md`.
 
 When defining, writing, parsing, reading, or processing JSON, JSONL, or YAML that this project owns, including Markdown
-frontmatter, writing a key-value pair in project-owned Markdown, naming a regression scenario or its assertions, or
-handling independently handleable unbounded record or binary input, lazy load
-`${CAT_PROJECT_ROOT}/.cat/rules/include/data.md`.
-
-When writing, parsing, or displaying a date or time, including in a name or identifier, lazy load
-`${CAT_PROJECT_ROOT}/.cat/rules/include/dates-and-times.md`.
+frontmatter, writing a key-value pair in project-owned Markdown, or naming a regression scenario or its assertions, lazy
+load `${CAT_PROJECT_ROOT}/.cat/rules/include/data.md`.
 
 When changing a plugin installer that migrates persisted plugin data or a runtime assumption about that data, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-data-migration.md`.

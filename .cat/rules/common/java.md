@@ -51,9 +51,6 @@ returns `null`, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-strings.m
 When validating Java parameters or using Requirements.java APIs such as `requireThat()`, `that()`, or `checkIf()`, lazy
 load `${CAT_PROJECT_ROOT}/.cat/rules/include/requirements-api.md`.
 
-When defining CLI or hook output and error behavior, or writing CLI or hook code that writes to standard output or
-standard error, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/cli-output.md`.
-
 When declaring a Java type, constructor, method, field, or variable, changing its visibility or declared type, or
 writing Java code that starts an external tool, or when designing classes, interfaces, scopes, constructors, builders,
 method visibility, entrypoint classes, or business-logic boundaries, lazy load
@@ -76,6 +73,9 @@ When throwing, catching, declaring, or wrapping exceptions, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/java-exceptions.md`.
 
 When adding or changing logging, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/logging.md`.
+
+When writing, parsing, or formatting a date or time in Java code, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/dates-and-times.md`.
 
 When writing or changing Java tests, assertions, exception tests, test documentation, testability seams, clocks, or
 thread-related test behavior, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-testing.md`.
