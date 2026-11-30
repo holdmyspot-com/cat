@@ -245,9 +245,10 @@ public final class CodexPolicyReader
 			}
 		}
 		Optional<Path> slashTmp = Optional.ofNullable(systemFiles.slashTmp());
-		SandboxWrites writes = CodexWriteGrants.read(new CodexWriteGrants.Session(systemFiles.system(),
-			systemFiles.managedPreferences(), codexHome, session.accountHome(), session.cwd(), session.environment(),
-			slashTmp, launch, recorded));
+		List<Path> preferences = CodexWriteGrants.managedPreferences(System.getProperty("user.name", ""),
+			session.accountHome());
+		SandboxWrites writes = CodexWriteGrants.read(new CodexWriteGrants.Session(systemFiles.system(), preferences,
+			codexHome, session.accountHome(), session.cwd(), session.environment(), slashTmp, launch, recorded));
 		problems.addAll(writes.problems());
 		return new SandboxWrites(writes.grants(), writes.denials(), problems);
 	}
