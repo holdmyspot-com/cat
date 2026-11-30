@@ -381,6 +381,22 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that the routing table loads the auto-approval rule when a sandboxed command failed before it ran.
+	 *
+	 * @throws IOException if the rule cannot be read
+	 */
+	@Test
+	public void routingLoadsApprovalRuleOnStartFailure() throws IOException
+	{
+		List<URL> routing = resources("rules/common/rule-routing.md");
+		requireThat(routing, "routing").size().isEqualTo(1);
+		String text = read(routing.getFirst()).replaceAll("\\s+", " ");
+		requireThat(text, "rule-routing.md").
+			contains("When a Bash command run in the sandbox fails with a sandbox start error such as " +
+				"`bwrap: Can't get type of source`, lazy load `../include/common/auto-approval.md`.");
+	}
+
+	/**
 	 * Verifies that the bundled rule on running a harness has the agent decide whether it runs inside a nested session
 	 * before any step that applies only outside one, says that inside a nested session the agent neither selects an
 	 * artifact nor verifies one, and does not present the runner launchers beside the nested session's
