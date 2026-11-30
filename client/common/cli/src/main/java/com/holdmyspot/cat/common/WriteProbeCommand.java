@@ -80,6 +80,25 @@ public final class WriteProbeCommand
 	}
 
 	/**
+	 * Returns the path of the write-probe command of a plugin. On Windows the plugin holds only command launchers, so
+	 * the path is that of the {@code .cmd} launcher.
+	 *
+	 * @param plugin   the plugin's folder
+	 * @param platform the platform that runs the command
+	 * @return the path
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static Path program(Path plugin, Platform platform)
+	{
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		String name = "write-probe";
+		if (platform.isWindows())
+			name += ".cmd";
+		return plugin.resolve("bin").resolve(name);
+	}
+
+	/**
 	 * Returns a command whose names come from a secure random source and which deletes files from the file system.
 	 *
 	 * @return the command

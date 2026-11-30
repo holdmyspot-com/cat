@@ -3,6 +3,8 @@ package com.holdmyspot.cat.claude.runner;
 import static com.holdmyspot.cat.claude.ClaudePluginInfo.HARNESS_ID;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.claude.ClaudePathCheck;
+import com.holdmyspot.cat.claude.policy.ClaudeCommandSession;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReader;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
@@ -12,6 +14,8 @@ import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.WritablePathEntries;
+import com.holdmyspot.cat.common.WriteProbeCommand;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
@@ -24,7 +28,6 @@ import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
-import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -103,11 +106,7 @@ public final class ClaudeRequestServerCli
 				RequestServer.LoginServices.system(environment),
 				variables -> starter(scope, plugin, environment, variables),
 				new ProcessHandleTable(HarnessProcesses.system()),
-				Pause.sleeping(POLL), Platform.current(),
-				() ->
-				{
-					throw new SessionRefusedException("This request server does not report the sandbox status");
-				});
+				Pause.sleeping(POLL), Platform.current(), sandboxStatus(scope, plugin, environment));
 			Optional<RequestServer.ComparisonHost> comparison = comparisonHost(Platform.current(), environment);
 			status = HarnessRunnerOptions.reportingFailures(() -> RequestServer.serve(args, host, errors(), comparison),
 				errors());
@@ -133,6 +132,50 @@ public final class ClaudeRequestServerCli
 		if (platform.isWindows())
 			return Optional.empty();
 		return Optional.of(ClaudeCodexComparison.host(environment, platform));
+	}
+
+	/**
+	 * Returns what reports the sandbox of the Claude Code session that runs the server, for the {@code sandbox-status}
+	 * skill: for each request it finds the session as the server found it, reads its settings and command line, and
+	 * settles each uncertain folder on the server's {@code PATH}, which is that of the session's commands, by running
+	 * {@code claude -p} in the session's sandbox with the plugin's write-probe command. The test's {@code claude}
+	 * gets the server's environment without the harness markers, so that it starts as a session of its own.
+	 *
+	 * @param scope       the borrowed process scope, which runs the program and paces the deletion of what it left
+	 * @param plugin      this plugin's folder
+	 * @param environment the server's environment
+	 * @return the report's source
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static RequestServer.SandboxStatus sandboxStatus(JvmScope scope, Path plugin,
+		Map<String, String> environment)
+	{
+		requireThat(scope, "scope").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		Map<String, String> copy = Map.copyOf(environment);
+		Map<String, String> testEnvironment = Map.copyOf(ClaudeRunnerCli.MARKERS.without(copy));
+		Platform platform = Platform.current();
+		Path writeProbe = WriteProbeCommand.program(plugin, platform);
+		String userName = System.getProperty("user.name", "");
+		return () ->
+		{
+			JsonMapper json = scope.json();
+			ClaudeCommandSession found;
+			try
+			{
+				found = ClaudeCommandSession.find(copy, platform.homeDirectory(copy), userName,
+					HarnessProcesses.ancestorsOf(ProcessHandle.current()), json);
+			}
+			catch (PolicyRefusal e)
+			{
+				return WritablePathEntries.report(ClaudePolicyReader.HARNESS_NAME, List.of(),
+					List.of("CAT could not find this session: " + e.messageFor(ClaudePolicyReader.HARNESS_NAME)));
+			}
+			return ClaudePathCheck.report(copy, found.session(), HarnessProcesses.system(), platform,
+				(claude, launch, projectDirectory) -> new ClaudeWriteProbe(claude, projectDirectory, testEnvironment,
+					launch, writeProbe, json, scope.executableFiles(), scope.waiting(), ClaudeWriteProbe.DEFAULT_TIMEOUT));
+		};
 	}
 
 	/**
