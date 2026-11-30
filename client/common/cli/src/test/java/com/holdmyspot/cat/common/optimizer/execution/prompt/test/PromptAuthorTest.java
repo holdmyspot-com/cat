@@ -690,7 +690,7 @@ public final class PromptAuthorTest
 		// Requirement: R-W4
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")),
 			Set.of(Path.of(".claude/settings.json")));
-		List<BlockedEdit.Choice> choices = List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+		List<BlockedEdit.Choice> choices = List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
 			BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN);
 		List<BlockedEdit> declined = List.of(
 			new BlockedEdit("R1", Path.of("shared.md"), Path.of("/external/shared.md").toAbsolutePath(),

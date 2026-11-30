@@ -2125,7 +2125,7 @@ public final class StatusReportTest
 		Path link = Path.of("rules/shared.md");
 		Path target = Path.of("/external/shared.md").toAbsolutePath();
 		BlockedEdit warning = new BlockedEdit("R1", link, target, Limit.EXTERNAL_TARGET_READ_ONLY, List.of(
-				BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+				BlockedEdit.Choice.USE_EDITABLE_FILES, BlockedEdit.Choice.STOP_CAMPAIGN,
 				BlockedEdit.Choice.REVISE_CAMPAIGN));
 		Campaign campaign = confirmed().pending(new PendingDecision.BlockedEdits(List.of(warning))).build();
 
@@ -2135,7 +2135,7 @@ public final class StatusReportTest
 		requireThat(report.pending(), "pending").isNotNull().contains("R1");
 		requireThat(report.blockedEdits(), "blockedEdits").isEqualTo(List.of(warning));
 		requireThat(report.choices().stream().map(ChoiceItem::id).toList(), "choices").
-			isEqualTo(List.of("use_authorized_source", "stop"));
+			isEqualTo(List.of("use_editable_files", "stop"));
 		ObjectNode json = report.toJson(JsonMapper.builder().build());
 		JsonNode shown = json.path("blocked_edits").get(0);
 		requireThat(shown.path("requirement").asString(), "requirement").isEqualTo("R1");
@@ -2146,11 +2146,11 @@ public final class StatusReportTest
 		for (JsonNode choice : shown.path("choices"))
 			choices.add(choice.asString());
 		requireThat(choices, "warningChoices").
-			isEqualTo(List.of("use_authorized_source", "stop", "request-changes"));
+			isEqualTo(List.of("use_editable_files", "stop", "request-changes"));
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Blocked-edit warning: requirement R1 needs an edit at " + link + ", which resolves to " + target +
 				" (limit: external target read only); " +
-				"choices: use authorized source, stop, request-changes");
+				"choices: use editable files, stop, request-changes");
 	}
 
 	/**

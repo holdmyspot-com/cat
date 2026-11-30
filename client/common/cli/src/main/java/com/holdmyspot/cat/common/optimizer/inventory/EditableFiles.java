@@ -33,7 +33,7 @@ import java.util.TreeSet;
  */
 public final class EditableFiles
 {
-	private static final List<Choice> CHOICES = List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP_CAMPAIGN,
+	private static final List<Choice> CHOICES = List.of(Choice.USE_EDITABLE_FILES, Choice.STOP_CAMPAIGN,
 		Choice.REVISE_CAMPAIGN);
 
 	/**

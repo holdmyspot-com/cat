@@ -274,7 +274,7 @@ final class ReportJson
 	{
 		return switch (choice)
 		{
-			case USE_AUTHORIZED_SOURCE -> "use_authorized_source";
+			case USE_EDITABLE_FILES -> "use_editable_files";
 			case STOP_CAMPAIGN -> "stop";
 			case REVISE_CAMPAIGN -> "request-changes";
 		};

@@ -9145,7 +9145,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code decide use_authorized_source} answers a pending warning about an edit to an external file,
+	 * Verifies that {@code decide use_editable_files} answers a pending warning about an edit to an external file,
 	 * which is read-only, and records the warning as answered so that a later report of it asks the user nothing.
 	 * <p>
 	 * This test can take one second or longer when it runs first in its JVM: it starts and confirms a campaign, then
@@ -9155,7 +9155,7 @@ public final class OptimizerCoreTest
 	 * @throws Exception if the owned repository or store fails
 	 */
 	@Test
-	public void useAuthorizedSourceAnswersTheWarning() throws Exception
+	public void useEditableFilesAnswersTheWarning() throws Exception
 	{
 		// Requirement: R-W4
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -9165,7 +9165,7 @@ public final class OptimizerCoreTest
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Path target = Path.of("/external/shared.md").toAbsolutePath();
 			BlockedEdit warning = new BlockedEdit("R1", Path.of("shared.md"), target,
-				Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+				Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
 				BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN));
 			// The scripted contract author yields no supported output, which leaves a pending decision about it; clear
 			// the pending decisions so that the blocked-edit warning becomes the decision asked now
@@ -9177,9 +9177,9 @@ public final class OptimizerCoreTest
 				c.answeredWarnings(), c.testRevisions(), c.plugins());
 			Campaign warned = Transitions.apply(confirmed, new CampaignEvent.WarnBlockedEdits(List.of(warning)));
 			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).replaceSnapshot(warned);
-			requireThat(warned.choices(), "choices").isEqualTo(List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP));
+			requireThat(warned.choices(), "choices").isEqualTo(List.of(Choice.USE_EDITABLE_FILES, Choice.STOP));
 
-			CommandResult result = repository.core().decide(id, Choice.USE_AUTHORIZED_SOURCE, 0, 0);
+			CommandResult result = repository.core().decide(id, Choice.USE_EDITABLE_FILES, 0, 0);
 			requireThat(result.status().blockedEdits(), "warnings").isEmpty();
 			Campaign stored = repository.load(id);
 			requireThat(stored.pending(), "pending").isNull();

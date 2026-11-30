@@ -47,7 +47,7 @@ public record BlockedEdit(String requirement, Path path, Path target, Limit limi
 		/**
 		 * Satisfy the requirement through another source the campaign is already authorized to edit.
 		 */
-		USE_AUTHORIZED_SOURCE,
+		USE_EDITABLE_FILES,
 		/**
 		 * Stop the campaign.
 		 */

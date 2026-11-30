@@ -59,9 +59,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
  *                            project, keyed by the link's path; a link whose links form a cycle is absent
  * @param campaignEdits       the unified diff of prompt files from confirmation to the working candidate
- * @param answeredWarnings    the needed edits outside the editable files that the user declined by choosing to use an
- *                            authorized source, in the order they were answered; the prompt author is told not to
- *                            report them again
+ * @param answeredWarnings    the needed edits outside the editable files that the user declined by choosing to
+ *                            continue with the editable files, in the order they were answered; the prompt author is
+ *                            told not to report them again
  * @param earlierManifests    the manifests of the lineage's earlier prompt author attempts with their promotion
  *                            results, in the order CAT retained them
  * @param soundTests          the tests of the current lineage that a test revision reported sound, in report order;
@@ -88,8 +88,8 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	 * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
 	 *                            project, keyed by the link's path; a link whose links form a cycle is absent
 	 * @param campaignEdits       the unified diff since confirmation, empty if there are no prompt edits
-	 * @param answeredWarnings    the needed edits outside the editable files that the user declined by choosing to use an
-	 *                            authorized source, in the order they were answered
+	 * @param answeredWarnings    the needed edits outside the editable files that the user declined by choosing to
+	 *                            continue with the editable files, in the order they were answered
 	 * @param earlierManifests    the manifests of the lineage's earlier prompt author attempts with their promotion
 	 *                            results, in the order CAT retained them
 	 * @param soundTests          the tests of the current lineage that a test revision reported sound, in report

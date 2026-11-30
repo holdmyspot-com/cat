@@ -1095,9 +1095,9 @@ public final class Transitions
 
 	/**
 	 * Asks the user about reported edits outside the editable files. Warnings that the user already answered by
-	 * choosing to use an authorized source are dropped; if none remain, nothing is raised. The remaining warnings join
-	 * the pending warning decision in its place, after the warnings it already lists, or else form one new decision.
-	 * Each warning is listed once, in report order.
+	 * choosing to continue with the editable files are dropped; if none remain, nothing is raised. The remaining
+	 * warnings join the pending warning decision in its place, after the warnings it already lists, or else form one
+	 * new decision. Each warning is listed once, in report order.
 	 *
 	 * @param draft the state
 	 * @param warnings the reported warnings, in report order

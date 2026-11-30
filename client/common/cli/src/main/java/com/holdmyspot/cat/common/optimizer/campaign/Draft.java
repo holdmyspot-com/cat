@@ -176,7 +176,7 @@ final class Draft
 	 */
 	DeliveryRequest delivery;
 	/**
-	 * The warnings that the user answered by choosing to use an authorized source, each once, in answer order.
+	 * The warnings that the user answered by choosing to continue with the editable files, each once, in answer order.
 	 */
 	final List<BlockedEdit> answeredWarnings;
 	/**

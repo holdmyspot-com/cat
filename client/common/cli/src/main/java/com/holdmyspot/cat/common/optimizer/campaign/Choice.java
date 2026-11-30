@@ -71,7 +71,7 @@ public enum Choice
 	/**
 	 * Continue development within the confirmed editable files, leaving the warned edit unmade.
 	 */
-	USE_AUTHORIZED_SOURCE,
+	USE_EDITABLE_FILES,
 	/**
 	 * Select a numbered resolution of the first unanswered conflict and revise once every conflict has an answer.
 	 */

@@ -8040,7 +8040,7 @@ public final class DriverTest
 			});
 			PendingDecision.BlockedEdits warnings = new PendingDecision.BlockedEdits(List.of(
 				new BlockedEdit("r2", link, target, Limit.EXTERNAL_TARGET_READ_ONLY, List.of(
-					BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+					BlockedEdit.Choice.USE_EDITABLE_FILES, BlockedEdit.Choice.STOP_CAMPAIGN,
 					BlockedEdit.Choice.REVISE_CAMPAIGN))));
 			try (Driver driver = harness.open())
 			{
@@ -8050,7 +8050,7 @@ public final class DriverTest
 				requireThat(harness.campaign().pending(), "pending").isEqualTo(warnings);
 				requireThat(result.status().blockedEdits(), "reported").isEqualTo(warnings.warnings());
 				requireThat(harness.campaign().choices(), "choices").
-					isEqualTo(List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP));
+					isEqualTo(List.of(Choice.USE_EDITABLE_FILES, Choice.STOP));
 			}
 			// A restart between the warning and the choice keeps the decision and starts nothing
 			int sessions = harness.sessions().sessions().size();
@@ -8064,7 +8064,7 @@ public final class DriverTest
 			}
 			try (Driver driver = harness.open())
 			{
-				driver.apply(CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
+				driver.apply(CampaignEvent.Choose.of(Choice.USE_EDITABLE_FILES));
 				requireThat(harness.campaign().pending(), "answered").isNull();
 				Campaign promoted = harness.runUntil(driver, state -> state.development().working().number() == 2);
 				FileEntry prompt = harness.overlays().require(promoted.development().working().snapshot()).snapshot().
@@ -8136,8 +8136,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a prompt author started after the user answered a blocked-edit warning by using an authorized source
-	 * is given that warning, so that it is told the user declined the edit.
+	 * Verifies that a prompt author started after the user answered a blocked-edit warning by continuing with the
+	 * editable files is given that warning, so that it is told the user declined the edit.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -8149,7 +8149,7 @@ public final class DriverTest
 		{
 			BlockedEdit warning = new BlockedEdit("r2", Path.of("shared.md"),
 				Path.of("/external/shared.md").toAbsolutePath(), Limit.EXTERNAL_TARGET_READ_ONLY,
-				List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+				List.of(BlockedEdit.Choice.USE_EDITABLE_FILES, BlockedEdit.Choice.STOP_CAMPAIGN,
 				BlockedEdit.Choice.REVISE_CAMPAIGN));
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				authoring().answered(warning).build());

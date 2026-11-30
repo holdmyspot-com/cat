@@ -769,7 +769,8 @@ public final class Builder
 	}
 
 	/**
-	 * Records a warning that the user answered by choosing to use an authorized source, behind those added before.
+	 * Records a warning that the user answered by choosing to continue with the editable files, behind those added
+	 * before.
 	 *
 	 * @param value the warning
 	 * @return this builder

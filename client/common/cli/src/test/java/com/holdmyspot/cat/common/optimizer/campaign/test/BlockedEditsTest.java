@@ -24,7 +24,7 @@ public final class BlockedEditsTest
 	private static final Path TARGET = Path.of("/external/shared.md").toAbsolutePath();
 	private static final Path OTHER_TARGET = Path.of("/external/other.md").toAbsolutePath();
 	private static final List<BlockedEdit.Choice> CHOICES = List.of(
-		BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+		BlockedEdit.Choice.USE_EDITABLE_FILES, BlockedEdit.Choice.STOP_CAMPAIGN,
 		BlockedEdit.Choice.REVISE_CAMPAIGN);
 
 	/**
@@ -47,7 +47,8 @@ public final class BlockedEditsTest
 	}
 
 	/**
-	 * Verifies that a warning becomes the pending decision and offers only using an authorized source and stopping.
+	 * Verifies that a warning becomes the pending decision and offers only continuing with the editable files and
+	 * stopping.
 	 */
 	@Test
 	public void warningAwaitsTheUser()
@@ -60,31 +61,31 @@ public final class BlockedEditsTest
 
 		requireThat(warned.pending(), "pending").isEqualTo(new PendingDecision.BlockedEdits(warnings));
 		requireThat(warned.choices(), "choices").
-			containsExactly(List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP));
+			containsExactly(List.of(Choice.USE_EDITABLE_FILES, Choice.STOP));
 	}
 
 	/**
-	 * Verifies that using an authorized source answers the decision, records its warning as answered and leaves the
-	 * rest of the campaign unchanged.
+	 * Verifies that continuing with the editable files answers the decision, records its warning as answered and leaves
+	 * the rest of the campaign unchanged.
 	 */
 	@Test
-	public void useAuthorizedSourceContinuesUnchanged()
+	public void useEditableFilesContinuesUnchanged()
 	{
 		// Requirement: R-W4
 		Campaign campaign = new Builder().confirmed().working(1).build();
 		BlockedEdit warning = readOnly("shared.md", TARGET);
 		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(warning)));
 
-		Campaign answered = Transitions.apply(warned, CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
+		Campaign answered = Transitions.apply(warned, CampaignEvent.Choose.of(Choice.USE_EDITABLE_FILES));
 
 		requireThat(answered, "answered").isEqualTo(new Builder().confirmed().working(1).answered(warning).build());
 	}
 
 	/**
-	 * Verifies that using an authorized source answers every pending warning at once.
+	 * Verifies that continuing with the editable files answers every pending warning at once.
 	 */
 	@Test
-	public void useAuthorizedSourceAnswersEveryWarning()
+	public void useEditableFilesAnswersEveryWarning()
 	{
 		// Requirement: R-W4
 		BlockedEdit first = readOnly("shared.md", TARGET);
@@ -92,7 +93,7 @@ public final class BlockedEditsTest
 		Campaign campaign = new Builder().confirmed().working(1).
 			pending(new PendingDecision.BlockedEdits(List.of(first, second))).build();
 
-		Campaign answered = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
+		Campaign answered = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.USE_EDITABLE_FILES));
 
 		requireThat(answered.pending(), "pending").isNull();
 		requireThat(answered.lifecycle(), "lifecycle").isEqualTo(Lifecycle.ACTIVE);

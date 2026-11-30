@@ -3926,7 +3926,7 @@ wants a prompt file improved until it is certified. The host agent:
 | `status` | Reports a campaign, or a target's campaign or certification record, without changing it. | — |
 | `approve` | Confirms the presented proposal with a certification scope, which freezes the contract and the judge, and begins measuring. | `confirm` |
 | `request-changes` | Sends the user's feedback to the contract author, which revises the stored proposal or, for a confirmed campaign, its contract ([§7](#7-campaign-lifecycle)). | `revise` |
-| `decide` | Records the user's answer where the campaign asks for one, such as `retry`, `stop`, `use_authorized_source` or `resolution_<n>`. | `choose` |
+| `decide` | Records the user's answer where the campaign asks for one, such as `retry`, `stop`, `use_editable_files` or `resolution_<n>`. | `choose` |
 | `stop` | Ends the campaign, keeping its history and spent allowance ([§7](#7-campaign-lifecycle)). | `cancel` |
 
 A former name is refused and is not an alias: `prompt-optimizer run <campaign>` changes nothing, prints the

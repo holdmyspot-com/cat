@@ -46,8 +46,8 @@ import java.util.Set;
  * @param delivery the candidate that the campaign decided to deliver, or {@code null} if none
  * @param optimization the retained prompt author and minimality evidence
  * @param answeredWarnings the warnings about edits outside the editable files that the user answered by choosing to
- *   use an authorized source, each once, in the order they were answered; a later warning equal to one of them raises
- *   no decision
+ *   continue with the editable files, each once, in the order they were answered; a later warning equal to one of
+ *   them raises no decision
  * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported sound
  * @param plugins the trial plugins that every trial installs, in configuration order; empty until {@code start} has
  *   built them and copied their bases
@@ -108,7 +108,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 * @param delivery the candidate that the campaign decided to deliver, or {@code null} if none
 	 * @param optimization the retained prompt author and minimality evidence
 	 * @param answeredWarnings the warnings about edits outside the editable files that the user answered by choosing
-	 *   to use an authorized source, each once, in the order they were answered
+	 *   to continue with the editable files, each once, in the order they were answered
 	 * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported
 	 *   sound
 	 * @param plugins the trial plugins that every trial installs, in configuration order; empty until {@code start}
@@ -625,7 +625,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 				if (acceptable)
 					choices.add(Choice.ACCEPT_WITHOUT_CERTIFICATION);
 			}
-			case PendingDecision.BlockedEdits _ -> choices.add(Choice.USE_AUTHORIZED_SOURCE);
+			case PendingDecision.BlockedEdits _ -> choices.add(Choice.USE_EDITABLE_FILES);
 			case PendingDecision.TestRevisionBlocked blocked ->
 			{
 				if (!blocked.proposedChange().isBlank())

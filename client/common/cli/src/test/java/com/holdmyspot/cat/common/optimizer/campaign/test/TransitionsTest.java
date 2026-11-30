@@ -1338,7 +1338,7 @@ public final class TransitionsTest
 	private static BlockedEdit externalWarning(String link)
 	{
 		return new BlockedEdit("R1", Path.of(link), Path.of("/external").toAbsolutePath().resolve(link),
-			Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+			Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
 				BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN));
 	}
 
@@ -1363,8 +1363,8 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Verifies that once the user answers a warning by using an authorized source, the same warning reported again
-	 * raises no decision.
+	 * Verifies that once the user answers a warning by continuing with the editable files, the same warning reported
+	 * again raises no decision.
 	 */
 	@Test
 	public void answeredWarningRaisesNothing()
@@ -1373,7 +1373,7 @@ public final class TransitionsTest
 		BlockedEdit shared = externalWarning("shared.md");
 		Campaign campaign = Transitions.apply(new Builder().confirmed().working(1).build(),
 			new CampaignEvent.WarnBlockedEdits(List.of(shared)));
-		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
+		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.USE_EDITABLE_FILES));
 
 		Campaign warnedAgain = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(shared, shared)));
 

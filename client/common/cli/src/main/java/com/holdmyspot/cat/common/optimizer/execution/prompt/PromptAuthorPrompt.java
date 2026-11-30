@@ -176,7 +176,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	/**
 	 * Returns the edits outside the editable files that the user declined as a Markdown list.
 	 *
-	 * @param warnings the warnings that the user answered by using an authorized source, in the order answered
+	 * @param warnings the warnings that the user answered by continuing with the editable files, in the order answered
 	 * @return one {@code - requirement <requirement>: <path> -> <target> (<limit>)} line per warning in order, without
 	 *   {@code -> <target>} when the path is not a link, or {@code - none} if there are none
 	 */

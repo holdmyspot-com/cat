@@ -720,7 +720,7 @@ public abstract class CampaignStoreContract
 	}
 
 	/**
-	 * The warnings that the user answered by using an authorized source, including one whose link forms a cycle,
+	 * The warnings that the user answered by continuing with the editable files, including one whose link forms a cycle,
 	 * survive a reload in answer order.
 	 *
 	 * @throws IOException if the store fails
@@ -731,7 +731,7 @@ public abstract class CampaignStoreContract
 		// Requirement: R-W4
 		try (StoreFixture fixture = open())
 		{
-			List<BlockedEdit.Choice> choices = List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+			List<BlockedEdit.Choice> choices = List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
 				BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN);
 			Campaign campaign = new Builder().header(header("campaign-answered")).confirmed().working(1).
 				answered(new BlockedEdit("R1", Path.of("docs/reply-rules.md"),
@@ -1568,10 +1568,10 @@ public abstract class CampaignStoreContract
 			pending(new PendingDecision.FailuresNotReproduced(1)).
 			pending(new PendingDecision.BlockedEdits(List.of(
 				new BlockedEdit("R1", Path.of("rules/shared.md"), Path.of("/external/shared.md").toAbsolutePath(),
-					Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+					Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
 						BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN)),
 				new BlockedEdit("R2", Path.of("rules/loop.md"), Path.of("rules/loop.md"), Limit.LINK_CYCLE,
-					List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+					List.of(BlockedEdit.Choice.USE_EDITABLE_FILES, BlockedEdit.Choice.STOP_CAMPAIGN,
 						BlockedEdit.Choice.REVISE_CAMPAIGN))))).
 			pending(new PendingDecision.TestRevisionBlocked("safety",
 				PendingDecision.TestRevisionBlocked.Reason.REQUIREMENT_CHANGE, "r2 names no observable outcome.",

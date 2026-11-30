@@ -123,7 +123,7 @@ public final class EditableFilesTest
 			"prompts/shared.md", link("/external/shared.md"),
 			"/external/shared.md", file("shared")));
 		EditableFiles editableFiles = promptEditableFiles(fork);
-		List<Choice> withoutEdit = List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP_CAMPAIGN, Choice.REVISE_CAMPAIGN);
+		List<Choice> withoutEdit = List.of(Choice.USE_EDITABLE_FILES, Choice.STOP_CAMPAIGN, Choice.REVISE_CAMPAIGN);
 
 		for (Operation operation : Operation.values())
 		{

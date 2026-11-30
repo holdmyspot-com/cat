@@ -225,8 +225,8 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		`--review-point <N>`. A review point is the trial count at which the campaign next pauses the entry's category
 		for review.
 	- For a blocked edit, an entry of `blocked_edits`, show its `requirement`, `path`, `target` and `limit`. Pass
-		`use_authorized_source` and `stop` as `decide <campaign> <choice>`, and `request-changes` as
-		`request-changes <campaign> <feedback>` with the user's words.
+		`use_editable_files` (continue with the editable files) and `stop` as `decide <campaign> <choice>`, and
+		`request-changes` as `request-changes <campaign> <feedback>` with the user's words.
 	- For a conflict pause, the choices are the conflict's resolutions and `stop`. Mark the entry whose `recommended` is
 		true as recommended and show its `reason`. The user may also describe another resolution; pass it as
 		`request-changes <campaign> <feedback>`.

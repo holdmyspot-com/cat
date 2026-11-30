@@ -895,8 +895,8 @@ public final class CommandsTest
 		{
 			Project project = Project.create(cleanup);
 			StringBuilder output = new StringBuilder();
-			requireThat(project.run(List.of("decide", "c1", "use_authorized_source"), output), "exit").isEqualTo(1);
-			requireThat(project.calls, "calls").isEqualTo(List.of("decide c1 USE_AUTHORIZED_SOURCE 0 0"));
+			requireThat(project.run(List.of("decide", "c1", "use_editable_files"), output), "exit").isEqualTo(1);
+			requireThat(project.calls, "calls").isEqualTo(List.of("decide c1 USE_EDITABLE_FILES 0 0"));
 		}
 	}
 
@@ -915,7 +915,7 @@ public final class CommandsTest
 			int choiceExit = project.run(List.of("decide", "c1", "authorize_target", "--target", "/external/shared.md"),
 				choiceOutput);
 			StringBuilder optionOutput = new StringBuilder();
-			int optionExit = project.run(List.of("decide", "c1", "use_authorized_source", "--target",
+			int optionExit = project.run(List.of("decide", "c1", "use_editable_files", "--target",
 				"/external/shared.md"), optionOutput);
 
 			requireThat(choiceExit, "choiceExit").isEqualTo(2);
