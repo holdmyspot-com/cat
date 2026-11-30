@@ -1395,29 +1395,30 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
-	 * Verifies that a SessionStart whose configuration gives a grant a value of the wrong type tells the user that the
-	 * folder on {@code PATH} may be writable and names the setting, instead of saying that it could not check.
+	 * Verifies that a SessionStart whose configuration gives a grant a value of the wrong type reports no folder of
+	 * {@code PATH} for it and does not say that it could not check, because Codex rejects such a value when it loads
+	 * the configuration, so the session would not start and grants nothing.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void warnsOfPossibleFolderForWrongTypeGrant() throws IOException
+	public void reportsNoFolderForWrongTypeGrant() throws IOException
 	{
 		// Requirement: R-I27
+		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			writeReadingGuidance(plugin);
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
 			Path bin = Files.createDirectories(session.folder("other/tools").resolve("bin"));
-			Path configuration = session.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n" +
+			session.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n" +
 				"[sandbox_workspace_write]\nwritable_roots = \"/some/folder\"\n");
 
 			HookResult result = invokeInSandbox(event(session.project()), session, plugin, bin);
 
-			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").contains(bin.toString()).
-				contains("may be writable").contains("sandbox_workspace_write.writable_roots").
-				contains(configuration.toString()).doesNotContain("could not check").doesNotContain("could not read");
+			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").
+				doesNotContain(bin.toString()).doesNotContain("could not check").doesNotContain("could not read");
 		}
 	}
 
@@ -1558,7 +1559,7 @@ public final class CodexSessionStartHookTest
 	/**
 	 * Verifies that a denial keeps a folder of {@code PATH} out of the warning only when CAT is certain of it: a folder
 	 * in the {@code .git} folder that Codex protects inside a root that the user's configuration grants is not
-	 * reported, and one inside a root that only a project's configuration, which Codex may not apply, grants still is.
+	 * reported, and one inside a root that only a pattern may grant still is.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -1577,9 +1578,9 @@ public final class CodexSessionStartHookTest
 				"writable_roots = [" + CodexParentSession.toml(certain.folder("other/tools")) + "]\n");
 			CodexParentSession uncertain = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-hook")));
 			Path uncertainBin = Files.createDirectories(uncertain.folder("other/maybe").resolve(".git/bin"));
-			uncertain.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n");
-			uncertain.write("project/.codex/config.toml", "[sandbox_workspace_write]\nwritable_roots = [" +
-				CodexParentSession.toml(uncertain.folder("other/maybe")) + "]\n");
+			uncertain.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = [" +
+				CodexParentSession.toml(uncertain.folder("other/maybe") + "/*") + "]\n");
 
 			HookResult denied = invokeInSandbox(event(certain.project()), certain, plugin, certainBin);
 			HookResult possible = invokeInSandbox(event(uncertain.project()), uncertain, plugin, uncertainBin);

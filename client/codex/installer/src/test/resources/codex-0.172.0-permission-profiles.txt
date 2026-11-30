@@ -1,0 +1,470 @@
+# What Codex 0.172.0 (codex-cli 0.172.0) does with a permissions profile, as observed by running
+#   codex sandbox -P <profile> -C <project> -- <command that creates a file in each folder below>
+# with a Codex home that holds only the configuration of the case. HOME was the folder that "home" names.
+#
+# Folders (each exists; "sub" is inside "extra"): project (the working directory), other, extra, sub, extra2,
+# home (the user's home folder), homex and homey (inside home).
+# In a configuration, @OTHER@, @EXTRA@, @SUB@ and @EXTRA2@ stand for the absolute path of those folders.
+#
+# A case is: "case <name>", an optional "select <profile>" (default dev), an optional "posix-only", "config" and its
+# lines, then one result
+#   writable <folders>   the commands could create a file in exactly these folders among the ones that the case lists
+#   not-writable <folders>
+#   rejected             Codex refused to start the command, naming the configuration, so nothing is granted
+# and "end". A case that is "posix-only" depends on how a POSIX system reads a path that starts with two slashes.
+
+case root-read-only
+config
+[permissions.dev.filesystem]
+":root" = "read"
+not-writable project other extra
+end
+
+case workspace-roots-map
+config
+[permissions.dev]
+workspace_roots = { "@EXTRA@" = true }
+[permissions.dev.filesystem]
+":root" = "read"
+":workspace_roots" = { "." = "write" }
+writable project extra
+not-writable other
+end
+
+case workspace-roots-false
+config
+[permissions.dev]
+workspace_roots = { "@EXTRA@" = false }
+[permissions.dev.filesystem]
+":root" = "read"
+":workspace_roots" = { "." = "write" }
+writable project
+not-writable extra
+end
+
+case workspace-roots-array
+config
+[permissions.dev]
+workspace_roots = ["@EXTRA@"]
+[permissions.dev.filesystem]
+":root" = "read"
+":workspace_roots" = { "." = "write" }
+rejected
+end
+
+case workspace-roots-tilde
+config
+[permissions.dev]
+workspace_roots = { "~/x" = true }
+[permissions.dev.filesystem]
+":root" = "read"
+":workspace_roots" = { "." = "write" }
+writable project homex
+not-writable home homey
+end
+
+case absolute-with-double-slash
+posix-only
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"/@EXTRA@" = "write"
+writable extra sub
+not-writable project other
+end
+
+case tilde-slash
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"~/x" = "write"
+writable homex
+not-writable home homey
+end
+
+case tilde-alone
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"~" = "write"
+writable home homex homey
+end
+
+case tilde-subpath
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"~" = { "y" = "write" }
+writable homey
+not-writable home homex
+end
+
+case tilde-user
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"~root/x" = "write"
+rejected
+end
+
+case variable
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"$HOME/x" = "write"
+rejected
+end
+
+case relative-key
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"rel" = "write"
+rejected
+end
+
+case glob-star-write
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/*" = "write"
+rejected
+end
+
+case glob-question-write
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/x?" = "write"
+rejected
+end
+
+case glob-subpath-write
+config
+[permissions.dev.filesystem]
+":root" = "read"
+":workspace_roots" = { "**/*.rs" = "write" }
+rejected
+end
+
+case glob-deny
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@" = { "**/*.env" = "none" }
+not-writable project extra
+end
+
+case glob-subtree
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/**" = "write"
+writable extra sub
+not-writable project other
+end
+
+case glob-subtree-subpath
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@" = { "sub/**" = "write" }
+writable sub
+not-writable extra
+end
+
+case access-deny
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@OTHER@" = "deny"
+not-writable other
+end
+
+case access-none
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@OTHER@" = "none"
+not-writable other
+end
+
+case access-unknown
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@OTHER@" = "bogus"
+rejected
+end
+
+case access-capitalised
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@OTHER@" = "Write"
+rejected
+end
+
+case access-unknown-in-subpath
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@OTHER@" = { "a" = "bogus" }
+rejected
+end
+
+case subpath-parent-reference
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@" = { "../other" = "write" }
+rejected
+end
+
+case write-with-denied-subpath
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@" = { "." = "write", "sub" = "none" }
+writable extra
+not-writable sub
+end
+
+case unknown-special-path
+config
+[permissions.dev.filesystem]
+":root" = "read"
+":bogus" = "write"
+not-writable project other extra
+end
+
+case extends-workspace
+config
+[permissions.dev]
+extends = ":workspace"
+[permissions.dev.filesystem]
+"@EXTRA@" = "write"
+writable project extra sub
+not-writable other
+end
+
+case extends-read-only
+config
+[permissions.dev]
+extends = ":read-only"
+[permissions.dev.filesystem]
+"@EXTRA@" = "write"
+writable extra sub
+not-writable project other
+end
+
+case extends-user-profile
+config
+[permissions.base.filesystem]
+":root" = "read"
+"@EXTRA@" = "write"
+[permissions.dev]
+extends = "base"
+[permissions.dev.filesystem]
+"@EXTRA2@" = "write"
+writable extra sub extra2
+not-writable project other
+end
+
+case child-read-over-parent-write
+config
+[permissions.base.filesystem]
+":root" = "read"
+"@EXTRA@" = "write"
+[permissions.dev]
+extends = "base"
+[permissions.dev.filesystem]
+"@EXTRA@" = "read"
+not-writable extra sub
+end
+
+case child-subpath-replaces-parent-string
+config
+[permissions.base.filesystem]
+":root" = "read"
+"@EXTRA@" = "write"
+[permissions.dev]
+extends = "base"
+[permissions.dev.filesystem]
+"@EXTRA@" = { "sub" = "read" }
+not-writable extra sub
+end
+
+case child-string-replaces-parent-subpaths
+config
+[permissions.base.filesystem]
+":root" = "read"
+"@EXTRA@" = { "sub" = "write" }
+[permissions.dev]
+extends = "base"
+[permissions.dev.filesystem]
+"@EXTRA@" = "read"
+not-writable extra sub
+end
+
+case undefined-profile
+config
+[permissions.other.filesystem]
+":root" = "read"
+rejected
+end
+
+case unselected-profile-with-a-rejected-path
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@" = "write"
+[permissions.other.filesystem]
+"rel" = "write"
+writable extra
+not-writable project other
+end
+
+case built-in-workspace
+select :workspace
+config
+x = 1
+writable project
+not-writable other extra
+end
+
+case built-in-read-only
+select :read-only
+config
+x = 1
+not-writable project other extra
+end
+
+case writable-roots-of-the-wrong-type
+config
+[sandbox_workspace_write]
+writable_roots = "/a"
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case writable-roots-element-of-the-wrong-type
+config
+[sandbox_workspace_write]
+writable_roots = [7]
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case exclude-setting-of-the-wrong-type
+config
+[sandbox_workspace_write]
+exclude_slash_tmp = "yes"
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case workspace-write-table-of-the-wrong-type
+config
+sandbox_workspace_write = "x"
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case sandbox-mode-of-the-wrong-type
+config
+sandbox_mode = 5
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case sandbox-mode-unknown
+config
+sandbox_mode = "bogus"
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case network-of-the-wrong-type
+config
+[permissions.dev]
+network = 5
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case filesystem-of-the-wrong-type
+config
+[permissions.dev]
+filesystem = "write"
+rejected
+end
+
+case workspace-roots-of-the-wrong-type
+config
+[permissions.dev]
+workspace_roots = 5
+[permissions.dev.filesystem]
+":root" = "read"
+rejected
+end
+
+case glob-scan-max-depth
+config
+[permissions.dev.filesystem]
+":root" = "read"
+glob_scan_max_depth = 3
+not-writable project other extra
+end
+
+case glob-bracket-write
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/[ab]" = "write"
+rejected
+end
+
+case glob-before-subtree
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/*/sub/**" = "write"
+rejected
+end
+
+case glob-double-star-in-the-middle
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/**/sub" = "write"
+rejected
+end
+
+case brace-is-not-a-glob
+config
+[permissions.dev.filesystem]
+":root" = "read"
+"@EXTRA@/{a,b}" = "write"
+not-writable project other extra sub
+end
+
+case parent-and-child-subpaths-merge
+config
+[permissions.base.filesystem]
+":root" = "read"
+"@EXTRA@" = { "sub" = "write" }
+[permissions.dev]
+extends = "base"
+[permissions.dev.filesystem]
+"@EXTRA@" = { "zzz" = "read" }
+writable sub
+not-writable extra
+end

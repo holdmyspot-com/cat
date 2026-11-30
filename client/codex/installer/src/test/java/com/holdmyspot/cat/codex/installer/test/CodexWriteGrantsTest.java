@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Optional;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -208,7 +209,7 @@ public final class CodexWriteGrantsTest
 				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools) + "]\n");
 			fixture.write(fixture.project.resolve(".codex/config.toml"), "sandbox_mode = \"workspace-write\"\n");
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+			SandboxWrites writes = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
 
 			requireThat(fixture.grantAt(writes, tools).possible(), "tools").isTrue();
 			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").isTrue();
@@ -240,8 +241,9 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * The machine-wide configuration, the managed configuration and the file of the named profile are read like the
-	 * user's, and each grant names its own file.
+	 * The machine-wide configuration, the file of the named profile and the managed configuration are read like the
+	 * user's, each replaces the {@code writable_roots} of the layers below it, and the grant names the file of the layer
+	 * that wins.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -250,6 +252,7 @@ public final class CodexWriteGrantsTest
 	{
 		// Requirement: R-I28
 		// Requirement: R-I26
+		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
@@ -257,28 +260,35 @@ public final class CodexWriteGrantsTest
 			Path managed = fixture.root.resolve("managed-tools");
 			Path profile = fixture.root.resolve("profile-tools");
 			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n");
-			fixture.write(fixture.systemFolder.resolve("config.toml"), "[sandbox_workspace_write]\n" +
-				"writable_roots = [" + Fixture.toml(system) + "]\n");
-			fixture.write(fixture.systemFolder.resolve("managed_config.toml"), "[sandbox_workspace_write]\n" +
-				"writable_roots = [" + Fixture.toml(managed) + "]\n");
-			fixture.write(fixture.codexHome.resolve("dev.config.toml"), "[sandbox_workspace_write]\n" +
-				"writable_roots = [" + Fixture.toml(profile) + "]\n");
+			Path systemFile = fixture.write(fixture.systemFolder.resolve("config.toml"),
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(system) + "]\n");
 			Launch launch = new Launch(List.of(), Optional.of("dev"), Optional.empty(), false, List.of(), false);
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known(launch));
+			SandboxWrites bySystem = CodexWriteGrants.read(fixture.known(launch));
 
-			requireThat(fixture.grantAt(writes, system).setting(), "system").
-				contains(fixture.systemFolder.resolve("config.toml").toString());
-			requireThat(fixture.grantAt(writes, managed).setting(), "managed").
-				contains(fixture.systemFolder.resolve("managed_config.toml").toString());
-			requireThat(fixture.grantAt(writes, profile).setting(), "profile").
-				contains(fixture.codexHome.resolve("dev.config.toml").toString());
+			requireThat(fixture.grantAt(bySystem, system).setting(), "system").contains(systemFile.toString());
+			Path profileFile = fixture.write(fixture.codexHome.resolve("dev.config.toml"),
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(profile) + "]\n");
+
+			SandboxWrites byProfile = CodexWriteGrants.read(fixture.known(launch));
+
+			requireThat(fixture.grantAt(byProfile, profile).setting(), "profile").contains(profileFile.toString());
+			requireThat(fixture.hasGrantAt(byProfile, system), "systemReplaced").isFalse();
+			Path managedFile = fixture.write(fixture.systemFolder.resolve("managed_config.toml"),
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(managed) + "]\n");
+
+			SandboxWrites byManaged = CodexWriteGrants.read(fixture.known(launch));
+
+			requireThat(fixture.grantAt(byManaged, managed).setting(), "managed").contains(managedFile.toString());
+			requireThat(fixture.hasGrantAt(byManaged, profile), "profileReplaced").isFalse();
+			requireThat(fixture.hasGrantAt(byManaged, system), "systemReplacedAgain").isFalse();
 		}
 	}
 
 	/**
-	 * A project's {@code .codex/config.toml} may or may not be applied, depending on whether Codex trusts the project,
-	 * so every one of its grants is possible, whichever ancestor of the working directory holds it.
+	 * When CAT cannot read the session's command line it cannot tell whether Codex applies a project's
+	 * {@code .codex/config.toml}, so every one of its grants is possible, whichever ancestor of the working directory
+	 * holds it.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -298,7 +308,7 @@ public final class CodexWriteGrantsTest
 			fixture.write(fixture.root.resolve(".codex/config.toml"), "[sandbox_workspace_write]\n" +
 				"writable_roots = [" + Fixture.toml(parentTools) + "]\n");
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+			SandboxWrites writes = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
 
 			WriteGrant grant = fixture.grantAt(writes, tools);
 			requireThat(grant.possible(), "possible").isTrue();
@@ -336,8 +346,9 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * A relative root might be relative to the working directory or to the file that holds it, and {@code ~} is the
-	 * user's home, so CAT reports both candidates of a relative root as possible grants and expands the {@code ~}.
+	 * When CAT cannot read the session's command line, a relative root might be relative to the working directory or to
+	 * the file that holds it, so CAT reports both candidates of a relative root as possible grants and expands the
+	 * {@code ~}.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -351,17 +362,18 @@ public final class CodexWriteGrantsTest
 			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
 				"[sandbox_workspace_write]\nwritable_roots = [\"rel\", \"~/bin\"]\n");
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+			SandboxWrites writes = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
 
 			requireThat(fixture.grantAt(writes, fixture.project.resolve("rel")).possible(), "cwd").isTrue();
 			requireThat(fixture.grantAt(writes, fixture.codexHome.resolve("rel")).possible(), "file").isTrue();
-			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("bin")).possible(), "home").isFalse();
+			requireThat(fixture.hasGrantAt(writes, fixture.userHome.resolve("bin")), "home").isTrue();
 		}
 	}
 
 	/**
-	 * A permission profile's write entries are grants, whether or not the session selects the profile, and CAT reports
-	 * them as possible: the special {@code :root} entry grants the whole filesystem.
+	 * When CAT cannot read the session's command line it cannot tell which permission profile the session selects, so
+	 * the write entries of every profile are possible grants: the special {@code :root} entry grants the whole
+	 * filesystem.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -378,7 +390,7 @@ public final class CodexWriteGrantsTest
 				"\":project_roots\" = { \"sub\" = \"write\", \".\" = \"read\" }\n" +
 				"[permissions.other.filesystem]\n\":root\" = \"write\"\n");
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+			SandboxWrites writes = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
 
 			WriteGrant grant = fixture.grantAt(writes, tools);
 			requireThat(grant.possible(), "possible").isTrue();
@@ -442,8 +454,8 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * A grant that excludes {@code /tmp} or the temporary folder cannot be trusted to remove them, so they are
-	 * reported as possible when any layer mentions the exclusion.
+	 * When CAT cannot read the session's command line, a grant that excludes {@code /tmp} or the temporary folder cannot
+	 * be trusted to remove them, so they are reported as possible when any layer mentions the exclusion.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -457,11 +469,11 @@ public final class CodexWriteGrantsTest
 			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
 				"[sandbox_workspace_write]\nexclude_slash_tmp = true\nexclude_tmpdir_env_var = true\n");
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+			SandboxWrites writes = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
 
 			requireThat(fixture.grantAt(writes, fixture.slashTmp).possible(), "slashTmp").isTrue();
 			requireThat(fixture.grantAt(writes, fixture.tmpdir).possible(), "tmpdir").isTrue();
-			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").isFalse();
+			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").isTrue();
 		}
 	}
 
@@ -522,32 +534,34 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * A setting that grants folders and holds a value of the wrong type, or a list with an element of the wrong type, may
-	 * grant any folder: the root of the file system is a possible grant that names the setting and the file, which
-	 * covers every folder, and the setting is not listed as something that CAT could not read.
+	 * A setting that grants folders and holds a value of the wrong type, or a list with an element of the wrong type, is
+	 * one that Codex 0.172.0 rejects at load, so the session would not start and the setting grants no folder: the
+	 * root of the file system is no grant, and the setting is not listed as something that CAT could not read, whether
+	 * or not CAT can read the session's command line.
 	 *
 	 * @param configuration the content of the configuration file
 	 * @param setting       the setting that holds the value of the wrong type
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test(dataProvider = "grantsOfTheWrongType")
-	public void reportsGrantOfTheWrongTypeAsPossible(String configuration, String setting) throws IOException
+	public void reportsNoGrantForAValueOfTheWrongType(String configuration, String setting) throws IOException
 	{
-		// Requirement: R-I27
+		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
-			Path file = fixture.write(fixture.codexHome.resolve("config.toml"),
+			fixture.write(fixture.codexHome.resolve("config.toml"),
 				"sandbox_mode = \"workspace-write\"\n" + configuration);
 
-			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+			for (Session session : List.of(fixture.known(), fixture.session(Optional.empty(), List.of())))
+			{
+				SandboxWrites writes = CodexWriteGrants.read(session);
 
-			WriteGrant grant = fixture.grantAt(writes, fixture.root.getRoot());
-			requireThat(grant.possible(), "possible").withContext(configuration, "configuration").isTrue();
-			requireThat(grant.setting(), "setting").withContext(configuration, "configuration").contains(setting).
-				contains(file.toString());
-			requireThat(String.join("\n", writes.problems()), "problems").withContext(configuration, "configuration").
-				doesNotContain(setting);
+				requireThat(fixture.hasGrantAt(writes, fixture.root.getRoot()), "anyFolder").
+					withContext(configuration, "configuration").isFalse();
+				requireThat(String.join("\n", writes.problems()), "problems").withContext(configuration, "configuration").
+					doesNotContain(setting);
+			}
 		}
 	}
 
@@ -767,6 +781,460 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
+	 * The highest layer that sets {@code writable_roots} replaces the roots of the lower layers, as Codex merges them,
+	 * so a root that only a lower layer lists is not a grant, and the roots of the winning layer are certain.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void highestLayerReplacesWritableRoots() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path lower = fixture.root.resolve("lower");
+			Path higher = fixture.root.resolve("higher");
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(lower) + "]\n");
+			Launch launch = new Launch(List.of("sandbox_workspace_write.writable_roots=[" + Fixture.toml(higher) + "]"),
+				Optional.empty(), Optional.empty(), false, List.of(), false);
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known(launch));
+
+			requireThat(fixture.grantAt(writes, higher).possible(), "higher").isFalse();
+			requireThat(fixture.hasGrantAt(writes, lower), "lower").isFalse();
+			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").isFalse();
+			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * The highest layer that sets {@code sandbox_mode} decides the mode, so a {@code -c} override of
+	 * {@code workspace-write} over a user configuration of the sandbox-free mode gives certain grants, and a managed
+	 * configuration of {@code read-only}, which outranks the override, gives none.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void highestLayerDecidesTheSandboxMode() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"danger-full-access\"\n");
+			Launch launch = new Launch(List.of("sandbox_mode=\"workspace-write\""), Optional.empty(), Optional.empty(),
+				false, List.of(), false);
+
+			SandboxWrites overridden = CodexWriteGrants.read(fixture.known(launch));
+
+			requireThat(fixture.grantAt(overridden, fixture.project).possible(), "overridden").isFalse();
+
+			fixture.write(fixture.systemFolder.resolve("managed_config.toml"), "sandbox_mode = \"read-only\"\n");
+
+			SandboxWrites managed = CodexWriteGrants.read(fixture.known(launch));
+
+			requireThat(managed.grants(), "managed").isEmpty();
+		}
+	}
+
+	/**
+	 * A project's {@code .codex/config.toml} applies only when the user's configuration trusts the project: a trusted
+	 * project gives certain grants that name its file, an untrusted project and one that the configuration does not
+	 * mention give none, and a configuration in a folder above the project root is never read.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void appliesProjectLayerOnlyWhenTrusted() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("project-tools");
+			Path aboveRoot = fixture.root.resolve("above-root-tools");
+			Path projectFile = fixture.write(fixture.project.resolve(".codex/config.toml"),
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(tools) + "]\n");
+			fixture.write(fixture.root.resolve(".codex/config.toml"), "[sandbox_workspace_write]\n" +
+				"writable_roots = [" + Fixture.toml(aboveRoot) + "]\n");
+			Files.createDirectories(fixture.project.resolve(".git"));
+			String user = "sandbox_mode = \"workspace-write\"\n";
+			String trusted = user + "[projects." + Fixture.toml(fixture.project) + "]\ntrust_level = \"trusted\"\n";
+			String untrusted = user + "[projects." + Fixture.toml(fixture.project) + "]\ntrust_level = \"untrusted\"\n";
+
+			fixture.write(fixture.codexHome.resolve("config.toml"), trusted);
+			SandboxWrites whenTrusted = CodexWriteGrants.read(fixture.known());
+			fixture.write(fixture.codexHome.resolve("config.toml"), untrusted);
+			SandboxWrites whenUntrusted = CodexWriteGrants.read(fixture.known());
+			fixture.write(fixture.codexHome.resolve("config.toml"), user);
+			SandboxWrites whenUndecided = CodexWriteGrants.read(fixture.known());
+
+			WriteGrant grant = fixture.grantAt(whenTrusted, tools);
+			requireThat(grant.possible(), "trustedPossible").isFalse();
+			requireThat(grant.setting(), "trustedSetting").contains(projectFile.toString());
+			requireThat(fixture.hasGrantAt(whenTrusted, aboveRoot), "trustedAboveRoot").isFalse();
+			requireThat(fixture.hasGrantAt(whenUntrusted, tools), "untrusted").isFalse();
+			requireThat(fixture.hasGrantAt(whenUndecided, tools), "undecided").isFalse();
+			requireThat(fixture.grantAt(whenUndecided, fixture.project).possible(), "workingDirectory").isFalse();
+		}
+	}
+
+	/**
+	 * A trusted project layer outranks the user's configuration, and the layer of a folder between the project root
+	 * and the working directory applies too, the nearer folder's {@code writable_roots} replacing the farther one's.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void nearestTrustedProjectLayerWins() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path userTools = fixture.root.resolve("user-tools");
+			Path rootTools = fixture.root.resolve("root-tools");
+			Path nearTools = fixture.root.resolve("near-tools");
+			Files.createDirectories(fixture.root.resolve(".git"));
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(userTools) + "]\n" +
+				"[projects." + Fixture.toml(fixture.root) + "]\ntrust_level = \"trusted\"\n");
+			fixture.write(fixture.root.resolve(".codex/config.toml"), "[sandbox_workspace_write]\n" +
+				"writable_roots = [" + Fixture.toml(rootTools) + "]\n");
+			fixture.write(fixture.project.resolve(".codex/config.toml"), "[sandbox_workspace_write]\n" +
+				"writable_roots = [" + Fixture.toml(nearTools) + "]\n");
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(writes, nearTools).possible(), "near").isFalse();
+			requireThat(fixture.hasGrantAt(writes, rootTools), "root").isFalse();
+			requireThat(fixture.hasGrantAt(writes, userTools), "user").isFalse();
+		}
+	}
+
+	/**
+	 * A session that selects a permissions profile with {@code default_permissions} has the grants of that profile
+	 * only, certain, and a {@code -c} override of {@code default_permissions} outranks the file's selection.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void readsOnlyTheSelectedPermissionsProfile() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path devTools = fixture.root.resolve("dev-tools");
+			Path otherTools = fixture.root.resolve("other-tools");
+			fixture.write(fixture.codexHome.resolve("config.toml"), "default_permissions = \"dev\"\n" +
+				"[permissions.dev.filesystem]\n\":root\" = \"read\"\n" + Fixture.toml(devTools) + " = \"write\"\n" +
+				"[permissions.other.filesystem]\n\":root\" = \"read\"\n" + Fixture.toml(otherTools) + " = \"write\"\n");
+
+			SandboxWrites selected = CodexWriteGrants.read(fixture.known());
+			Launch override = new Launch(List.of("default_permissions=\"other\""), Optional.empty(), Optional.empty(),
+				false, List.of(), false);
+			SandboxWrites overridden = CodexWriteGrants.read(fixture.known(override));
+
+			requireThat(fixture.grantAt(selected, devTools).possible(), "devPossible").isFalse();
+			requireThat(fixture.grantAt(selected, devTools).setting(), "devSetting").contains("permissions.dev.filesystem");
+			requireThat(fixture.hasGrantAt(selected, otherTools), "otherSelected").isFalse();
+			requireThat(fixture.grantAt(overridden, otherTools).possible(), "otherPossible").isFalse();
+			requireThat(fixture.hasGrantAt(overridden, devTools), "devOverridden").isFalse();
+			requireThat(selected.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * A profile that extends another has the parent's grants, and the profile syntax does not read
+	 * {@code [sandbox_workspace_write]}, so a root that it lists is no grant of the built-in {@code :workspace}.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void followsExtendedAndBuiltInProfiles() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path baseTools = fixture.root.resolve("base-tools");
+			Path devTools = fixture.root.resolve("dev-tools");
+			Path legacyRoot = fixture.root.resolve("legacy-root");
+			fixture.write(fixture.codexHome.resolve("config.toml"), "default_permissions = \"dev\"\n" +
+				"[permissions.base.filesystem]\n\":root\" = \"read\"\n" + Fixture.toml(baseTools) + " = \"write\"\n" +
+				"[permissions.dev]\nextends = \"base\"\n[permissions.dev.filesystem]\n" + Fixture.toml(devTools) +
+				" = \"write\"\n[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(legacyRoot) + "]\n");
+
+			SandboxWrites extended = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(extended, baseTools).possible(), "base").isFalse();
+			requireThat(fixture.grantAt(extended, devTools).possible(), "dev").isFalse();
+			requireThat(fixture.hasGrantAt(extended, legacyRoot), "legacyInProfile").isFalse();
+
+			fixture.write(fixture.codexHome.resolve("config.toml"), "default_permissions = \":workspace\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = [" + Fixture.toml(legacyRoot) + "]\n");
+
+			SandboxWrites builtIn = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(builtIn, fixture.project).possible(), "workspace").isFalse();
+			requireThat(fixture.grantAt(builtIn, fixture.slashTmp).possible(), "slashTmp").isFalse();
+			requireThat(fixture.hasGrantAt(builtIn, legacyRoot), "legacyInBuiltIn").isFalse();
+
+			fixture.write(fixture.codexHome.resolve("config.toml"), "default_permissions = \":read-only\"\n");
+
+			requireThat(CodexWriteGrants.read(fixture.known()).grants(), "readOnly").isEmpty();
+		}
+	}
+
+	/**
+	 * The merged {@code exclude_slash_tmp} and {@code exclude_tmpdir_env_var} decide the temporary folders: a value of
+	 * {@code true} drops the grant for certain, and a value of {@code false} keeps it as a certain grant.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void excludeValuesDecideTheTemporaryFolders() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nexclude_slash_tmp = true\nexclude_tmpdir_env_var = false\n");
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.hasGrantAt(writes, fixture.slashTmp), "slashTmp").isFalse();
+			requireThat(fixture.grantAt(writes, fixture.tmpdir).possible(), "tmpdir").isFalse();
+			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").isFalse();
+		}
+	}
+
+	/**
+	 * A relative root is relative to the folder of the configuration that holds it, a {@code -c} override's to the
+	 * working directory, and {@code ~user} and {@code $VAR} are ordinary relative text, so each root is one certain
+	 * grant.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void resolvesRelativeRootsAgainstTheirLayer() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nwritable_roots = [\"rel\", \"~other/bin\", \"$HOME/bin\"]\n");
+
+			SandboxWrites fromFile = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(fromFile, fixture.codexHome.resolve("rel")).possible(), "rel").isFalse();
+			requireThat(fixture.grantAt(fromFile, fixture.codexHome.resolve("~other/bin")).possible(), "user").
+				isFalse();
+			requireThat(fixture.grantAt(fromFile, fixture.codexHome.resolve("$HOME/bin")).possible(), "variable").
+				isFalse();
+			requireThat(fixture.hasGrantAt(fromFile, fixture.project.resolve("rel")), "projectRel").isFalse();
+
+			Launch launch = new Launch(List.of("sandbox_workspace_write.writable_roots=[\"rel\"]"), Optional.empty(),
+				Optional.empty(), false, List.of(), false);
+
+			SandboxWrites fromOverride = CodexWriteGrants.read(fixture.known(launch));
+
+			requireThat(fixture.grantAt(fromOverride, fixture.project.resolve("rel")).possible(), "override").isFalse();
+			requireThat(fixture.hasGrantAt(fromOverride, fixture.codexHome.resolve("rel")), "overrideFile").isFalse();
+		}
+	}
+
+	/**
+	 * A permissions profile's {@code workspace_roots} is a table of folders to a boolean: a folder that maps to
+	 * {@code true} is a workspace root that {@code :workspace_roots} entries apply to, and the table is not a value
+	 * that CAT cannot read.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void readsWorkspaceRootsOfAProfileAsATable() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path added = fixture.root.resolve("added");
+			Path skipped = fixture.root.resolve("skipped");
+			fixture.write(fixture.codexHome.resolve("config.toml"), "default_permissions = \"dev\"\n" +
+				"[permissions.dev]\nworkspace_roots = { " + Fixture.toml(added) + " = true, " + Fixture.toml(skipped) +
+				" = false }\n[permissions.dev.filesystem]\n\":root\" = \"read\"\n\":workspace_roots\" = \"write\"\n");
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(writes, added).possible(), "added").isFalse();
+			requireThat(fixture.grantAt(writes, fixture.project).possible(), "project").isFalse();
+			requireThat(fixture.hasGrantAt(writes, skipped), "skipped").isFalse();
+			requireThat(fixture.hasGrantAt(writes, fixture.root.getRoot()), "anyFolder").isFalse();
+			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * An {@code exclude_slash_tmp} or {@code exclude_tmpdir_env_var} that is not a boolean is one that Codex 0.172.0
+	 * rejects at load, so the session would not start and grants nothing, not even its working directory.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportsNoGrantForAnExcludeNotBoolean() throws IOException
+	{
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
+				"[sandbox_workspace_write]\nexclude_slash_tmp = \"yes\"\n");
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			requireThat(writes.grants(), "grants").isEmpty();
+			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * Codex 0.172.0's observed behaviour with a permissions profile, recorded for each case in a fixture file: a form
+	 * that it rejects at load grants nothing, and every other case grants exactly the folders that it let the
+	 * observed commands write, each as a certain grant.
+	 *
+	 * @param name        the name of the case
+	 * @param selected    the permissions profile that the session selects
+	 * @param posixOnly   {@code true} if the case reads a path as a POSIX system does
+	 * @param configuration the configuration of the case, with the folders' placeholders
+	 * @param writable    the folders that the commands could write
+	 * @param notWritable the folders that the commands could not write
+	 * @param rejected    {@code true} if Codex refused to start
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "observedProfiles")
+	public void agreesWithTheObservedPermissionsProfiles(String name, String selected, boolean posixOnly,
+		String configuration, List<String> writable, List<String> notWritable, boolean rejected) throws IOException
+	{
+		// Requirement: R-I55
+		if (posixOnly && Platform.current().isWindows())
+			return;
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Map<String, Path> folders = new java.util.LinkedHashMap<>();
+			folders.put("project", fixture.project);
+			folders.put("other", Files.createDirectories(fixture.root.resolve("other")));
+			folders.put("extra", Files.createDirectories(fixture.root.resolve("extra")));
+			folders.put("sub", Files.createDirectories(fixture.root.resolve("extra/sub")));
+			folders.put("extra2", Files.createDirectories(fixture.root.resolve("extra2")));
+			folders.put("home", fixture.userHome);
+			folders.put("homex", Files.createDirectories(fixture.userHome.resolve("x")));
+			folders.put("homey", Files.createDirectories(fixture.userHome.resolve("y")));
+			String text = configuration;
+			text = text.replace("@OTHER@", Fixture.escape(folders.get("other"))).
+				replace("@EXTRA@", Fixture.escape(folders.get("extra"))).
+				replace("@SUB@", Fixture.escape(folders.get("sub"))).
+				replace("@EXTRA2@", Fixture.escape(folders.get("extra2")));
+			fixture.write(fixture.codexHome.resolve("config.toml"),
+				"default_permissions = \"" + selected + "\"\n" + text);
+
+			SandboxWrites writes = CodexWriteGrants.read(fixture.known());
+
+			for (WriteGrant grant : writes.grants())
+				requireThat(grant.possible(), "possible").withContext(name, "case").withContext(grant, "grant").isFalse();
+			for (Entry<String, Path> folder : folders.entrySet())
+			{
+				boolean granted = writes.grants().stream().anyMatch(grant -> folder.getValue().startsWith(grant.path())) &&
+					writes.denials().stream().noneMatch(denial -> folder.getValue().startsWith(denial));
+				boolean expected = writable.contains(folder.getKey());
+				if (rejected || expected || notWritable.contains(folder.getKey()))
+				{
+					requireThat(granted, folder.getKey()).withContext(name, "case").withContext(writes, "writes").
+						isEqualTo(expected);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Reads the cases that Codex 0.172.0 was observed to treat as {@code codex-0.172.0-permission-profiles.txt}
+	 * records.
+	 *
+	 * @return the name, selected profile, whether the case is POSIX-only, configuration, writable folders,
+	 *   not-writable folders and whether Codex rejected it, of each case
+	 * @throws IOException if the fixture cannot be read
+	 */
+	@DataProvider
+	public static Object[][] observedProfiles() throws IOException
+	{
+		List<Object[]> cases = new java.util.ArrayList<>();
+		try (java.io.InputStream stream = CodexWriteGrantsTest.class.getResourceAsStream(
+			"/codex-0.172.0-permission-profiles.txt"))
+		{
+			requireThat(stream, "stream").isNotNull();
+			String text = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+			String name = "";
+			String selected = "dev";
+			boolean posixOnly = false;
+			boolean inConfig = false;
+			boolean rejected = false;
+			StringBuilder configuration = new StringBuilder();
+			List<String> writable = new java.util.ArrayList<>();
+			List<String> notWritable = new java.util.ArrayList<>();
+			for (String line : text.split("\n"))
+			{
+				if (line.startsWith("#") || line.isBlank() && !inConfig)
+					continue;
+				if (line.startsWith("case "))
+				{
+					name = line.substring("case ".length());
+					selected = "dev";
+					posixOnly = false;
+					inConfig = false;
+					rejected = false;
+					configuration = new StringBuilder();
+					writable = new java.util.ArrayList<>();
+					notWritable = new java.util.ArrayList<>();
+				}
+				else if (line.startsWith("select "))
+					selected = line.substring("select ".length());
+				else if (line.equals("posix-only"))
+					posixOnly = true;
+				else if (line.equals("config"))
+					inConfig = true;
+				else if (line.startsWith("writable"))
+				{
+					inConfig = false;
+					writable.addAll(List.of(line.substring("writable".length()).strip().split(" +")));
+				}
+				else if (line.startsWith("not-writable"))
+				{
+					inConfig = false;
+					notWritable.addAll(List.of(line.substring("not-writable".length()).strip().split(" +")));
+				}
+				else if (line.equals("rejected"))
+				{
+					inConfig = false;
+					rejected = true;
+				}
+				else if (line.equals("end"))
+				{
+					cases.add(new Object[]{name, selected, posixOnly, configuration.toString(), List.copyOf(writable),
+						List.copyOf(notWritable), rejected});
+				}
+				else if (inConfig)
+					configuration.append(line).append('\n');
+			}
+		}
+		return cases.toArray(new Object[0][]);
+	}
+
+	/**
 	 * The folders and files that the test builds.
 	 */
 	private static final class Fixture
@@ -882,6 +1350,29 @@ public final class CodexWriteGrantsTest
 		{
 			return new Session(system, List.of(), codexHome, userHome, project, environment(),
 				Optional.of(slashTmp), launch, recorded);
+		}
+
+		/**
+		 * Indicates whether a grant names exactly a folder.
+		 *
+		 * @param writes the writes
+		 * @param folder the folder
+		 * @return {@code true} if a grant's path is the folder
+		 */
+		private boolean hasGrantAt(SandboxWrites writes, Path folder)
+		{
+			return writes.grants().stream().anyMatch(grant -> grant.path().equals(folder));
+		}
+
+		/**
+		 * Quotes a path's text for the inside of a TOML basic string.
+		 *
+		 * @param path the path
+		 * @return the escaped text, without quotes
+		 */
+		private static String escape(Path path)
+		{
+			return path.toString().replace("\\", "\\\\");
 		}
 
 		/**

@@ -8,7 +8,6 @@ import com.holdmyspot.cat.common.WriteGrant;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -23,6 +22,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Reads where Codex's sandbox may let commands write, to warn of a folder on {@code PATH} that a command could plant a
@@ -67,10 +67,6 @@ public final class CodexWriteGrants
 	 * The key of the table that configures the workspace-write mode.
 	 */
 	private static final String WORKSPACE_TABLE = "sandbox_workspace_write";
-	/**
-	 * The characters that make a path a pattern.
-	 */
-	private static final String GLOB_CHARACTERS = "*?[{";
 
 	/**
 	 * Prevents instantiation.
@@ -239,6 +235,7 @@ public final class CodexWriteGrants
 		private final List<Layer> layers = new ArrayList<>();
 		private final Map<Path, WriteGrant> grants = new LinkedHashMap<>();
 		private final Set<Path> certainWorkspaceRoots = new LinkedHashSet<>();
+		private final List<Path> denials = new ArrayList<>();
 		private boolean certainMode;
 
 		/**
@@ -271,6 +268,15 @@ public final class CodexWriteGrants
 			Optional<Launch> launch = session.launch();
 			if (launch.isPresent() && launch.get().bypassSandbox())
 				return result(session.recorded());
+			if (launchKnown && problems.isEmpty())
+			{
+				Optional<CodexResolvedWrites.Resolved> exact = CodexResolvedWrites.resolve(session, launch.get());
+				if (exact.isPresent())
+				{
+					applyExact(exact.get());
+					return result(session.recorded());
+				}
+			}
 			addLayers();
 			Set<String> modes = new TreeSet<>();
 			boolean permissionsInUse = false;
@@ -297,6 +303,22 @@ public final class CodexWriteGrants
 			}
 			launch.ifPresent(this::addAddedFolders);
 			return result(session.recorded());
+		}
+
+		/**
+		 * Applies what the session's sandbox grants, worked out the way Codex does.
+		 *
+		 * @param exact the grants and denials
+		 */
+		private void applyExact(CodexResolvedWrites.Resolved exact)
+		{
+			for (WriteGrant grant : exact.grants())
+			{
+				add(grant.path(), grant.setting(), !grant.possible());
+				if (!grant.possible() && exact.protectedRoots().contains(grant.path()))
+					certainWorkspaceRoots.add(grant.path());
+			}
+			denials.addAll(exact.denials());
 		}
 
 		/**
@@ -345,13 +367,13 @@ public final class CodexWriteGrants
 			}
 			else
 				found.addAll(grants.values());
-			List<Path> denials = new ArrayList<>();
+			List<Path> allDenials = new ArrayList<>(denials);
 			for (Path root : certainWorkspaceRoots)
 			{
 				for (String name : PROTECTED_NAMES)
-					denials.add(root.resolve(name));
+					allDenials.add(root.resolve(name));
 			}
-			return new SandboxWrites(found, denials, new ArrayList<>(problems));
+			return new SandboxWrites(found, allDenials, new ArrayList<>(problems));
 		}
 
 		/**
@@ -599,32 +621,18 @@ public final class CodexWriteGrants
 		private void addWritableRoots(Layer layer, JsonNode table, boolean certain, String prefix)
 		{
 			String name = prefix + WORKSPACE_TABLE + ".writable_roots";
-			if (!table.isMissingNode() && !table.isObject())
-			{
-				addAnyFolder(prefix + WORKSPACE_TABLE, layer);
-				return;
-			}
 			JsonNode roots = table.path("writable_roots");
-			if (roots.isMissingNode())
+			if (!table.isObject() || !roots.isArray())
 				return;
 			String setting = name + " in " + layer.source();
-			if (!roots.isArray())
-			{
-				addAnyFolder(name, layer);
-				return;
-			}
-			boolean unreadable = false;
 			for (JsonNode root : roots)
 			{
 				if (!root.isString())
-				{
-					unreadable = true;
 					continue;
-				}
 				String text = root.stringValue();
-				boolean pattern = isPattern(text);
+				boolean pattern = CodexResolvedWrites.isPattern(text);
 				if (pattern)
-					text = literalAncestor(text);
+					text = CodexResolvedWrites.literalAncestor(text);
 				for (Entry<Path, Boolean> candidate : candidates(text, layer.folder(), name, layer.source()).entrySet())
 				{
 					boolean sure = certain && candidate.getValue() && !pattern;
@@ -633,62 +641,6 @@ public final class CodexWriteGrants
 						certainWorkspaceRoots.add(candidate.getKey());
 				}
 			}
-			if (unreadable)
-				addAnyFolder(name, layer);
-		}
-
-		/**
-		 * Indicates whether a path holds a pattern.
-		 *
-		 * @param path the path
-		 * @return {@code true} if it does
-		 */
-		private static boolean isPattern(String path)
-		{
-			for (int i = 0; i < path.length(); ++i)
-			{
-				if (GLOB_CHARACTERS.indexOf(path.charAt(i)) >= 0)
-					return true;
-			}
-			return false;
-		}
-
-		/**
-		 * Returns the longest folder that a pattern spells out before its first wildcard.
-		 *
-		 * @param pattern the pattern
-		 * @return the folder, which is the working directory's own spelling {@code .} if the pattern is relative and
-		 *   starts with a wildcard
-		 */
-		private static String literalAncestor(String pattern)
-		{
-			int firstGlob = pattern.length();
-			for (int i = 0; i < pattern.length(); ++i)
-			{
-				if (GLOB_CHARACTERS.indexOf(pattern.charAt(i)) >= 0)
-				{
-					firstGlob = i;
-					break;
-				}
-			}
-			int separator = Math.max(pattern.lastIndexOf('/', firstGlob), pattern.lastIndexOf('\\', firstGlob));
-			if (separator < 0)
-				return ".";
-			return pattern.substring(0, separator + 1);
-		}
-
-		/**
-		 * Adds every folder as a possible grant of a setting that CAT cannot read, because a value of a type that it does
-		 * not know may name any folder.
-		 *
-		 * @param name  the dotted name of the setting
-		 * @param layer the layer that holds the setting
-		 */
-		private void addAnyFolder(String name, Layer layer)
-		{
-			String setting = name + " in " + layer.source() + " (a value that CAT cannot read)";
-			for (Path root : FileSystems.getDefault().getRootDirectories())
-				add(root, setting, false);
 		}
 
 		/**
@@ -712,163 +664,113 @@ public final class CodexWriteGrants
 
 		/**
 		 * Adds the grants of the permission profiles in a layer, all of them possible, because CAT does not work out
-		 * which profile the session selects.
+		 * which profile the session selects. A profile that Codex would reject grants nothing.
 		 *
 		 * @param layer the layer
 		 */
 		private void addPermissionProfiles(Layer layer)
 		{
-			for (Entry<String, JsonNode> profile : layer.document().path("permissions").properties())
+			JsonNode profiles = layer.document().path("permissions");
+			for (Entry<String, JsonNode> profile : profiles.properties())
 			{
-				String name = "permissions." + profile.getKey() + ".filesystem";
-				String setting = name + " in " + layer.source();
-				boolean usesWorkspaceRoots = false;
-				JsonNode filesystem = profile.getValue().path("filesystem");
-				if (!filesystem.isMissingNode() && !filesystem.isObject())
-					addAnyFolder(name, layer);
-				for (Entry<String, JsonNode> entry : filesystem.properties())
+				String setting = "permissions." + profile.getKey() + ".filesystem in " + layer.source();
+				try
 				{
-					List<Path> bases = bases(entry.getKey(), layer, name);
-					if (entry.getKey().equals(":workspace_roots") || entry.getKey().equals(":project_roots"))
-						usesWorkspaceRoots = usesWorkspaceRoots || grantsWrite(entry.getValue());
-					JsonNode access = entry.getValue();
-					if (access.isObject())
-					{
-						for (Entry<String, JsonNode> sub : access.properties())
-						{
-							if (!isNoWrite(sub.getValue()))
-							{
-								for (Path base : bases)
-									addSubpath(base, sub.getKey(), setting);
-							}
-						}
-					}
-					else if (!isNoWrite(access))
-					{
-						for (Path base : bases)
-							add(base, setting, false);
-					}
+					addPermissionProfile(layer, profile.getKey(), setting);
 				}
-				if (usesWorkspaceRoots)
+				catch (CodexProfileEntries.Rejected _)
 				{
-					JsonNode workspaceRoots = profile.getValue().path("workspace_roots");
-					String rootsName = "permissions." + profile.getKey() + ".workspace_roots";
-					if (!workspaceRoots.isMissingNode() && !workspaceRoots.isArray())
-						addAnyFolder(rootsName, layer);
-					boolean unreadable = false;
-					for (JsonNode root : workspaceRoots)
-					{
-						if (!root.isString())
-							unreadable = true;
-						else
-						{
-							for (Path folder : candidates(root.stringValue(), layer.folder(), rootsName,
-								layer.source()).keySet())
-							{
-								add(folder, rootsName + " in " + layer.source(), false);
-							}
-						}
-					}
-					if (unreadable)
-						addAnyFolder(rootsName, layer);
+					// Codex rejects the profile, so a session that selects it does not start
 				}
 			}
 		}
 
 		/**
-		 * Adds the folder that a subpath of a permission entry names.
+		 * Adds the possible grants of one permission profile and of the profiles that it extends in the same layer.
 		 *
-		 * @param base    the folder that the entry grants
-		 * @param subpath the subpath
-		 * @param setting what grants it
+		 * @param layer   the layer
+		 * @param name    the profile's name
+		 * @param setting what grants the folders
+		 * @throws CodexProfileEntries.Rejected if Codex rejects the profile
 		 */
-		private void addSubpath(Path base, String subpath, String setting)
+		private void addPermissionProfile(Layer layer, String name, String setting) throws CodexProfileEntries.Rejected
 		{
+			JsonNode profiles = layer.document().path("permissions");
+			ObjectNode filesystem = TomlText.table();
+			List<Path> workspaceRoots = new ArrayList<>();
+			workspaceRoots.add(session.workingDirectory());
+			Set<String> seen = new LinkedHashSet<>();
+			List<JsonNode> chain = new ArrayList<>();
+			for (String next = name; next != null; )
+			{
+				JsonNode member = profiles.path(next);
+				if (!seen.add(next) || !member.isObject())
+				{
+					if (next.equals(":workspace"))
+						addBuiltInWorkspace();
+					break;
+				}
+				chain.addFirst(member);
+				JsonNode parent = member.path("extends");
+				next = null;
+				if (parent.isString())
+					next = parent.stringValue();
+			}
+			for (JsonNode member : chain)
+			{
+				JsonNode memberFilesystem = member.path("filesystem");
+				if (memberFilesystem instanceof ObjectNode table)
+					CodexResolvedWrites.mergeInto(filesystem, table);
+				else if (!memberFilesystem.isMissingNode())
+					throw new CodexProfileEntries.Rejected("filesystem is not a table");
+				JsonNode roots = member.path("workspace_roots");
+				for (Entry<String, JsonNode> root : roots.properties())
+				{
+					if (root.getValue().asBoolean(false))
+					{
+						workspaceRoots.addAll(candidates(root.getKey(), layer.folder(), "workspace_roots",
+							layer.source()).keySet());
+					}
+				}
+			}
+			CodexProfileEntries.Result entries = CodexProfileEntries.read(filesystem, session.userHome(), workspaceRoots,
+				session.slashTmp(), tmpdir(), _ -> setting);
+			for (Path folder : entries.writes().keySet())
+				add(folder, setting, false);
+		}
+
+		/**
+		 * Adds the possible grants of the built-in {@code :workspace} profile.
+		 */
+		private void addBuiltInWorkspace()
+		{
+			String setting = "the built-in permissions profile :workspace";
+			add(session.workingDirectory(), setting, false);
+			session.slashTmp().ifPresent(folder -> add(folder, setting, false));
+			tmpdir().ifPresent(folder -> add(folder, setting, false));
+		}
+
+		/**
+		 * Returns the folder that {@code TMPDIR} names.
+		 *
+		 * @return the folder, or empty if {@code TMPDIR} names no absolute folder
+		 */
+		private Optional<Path> tmpdir()
+		{
+			String tmpdir = session.environment().getOrDefault("TMPDIR", "");
+			if (tmpdir.isBlank())
+				return Optional.empty();
 			try
 			{
-				add(base.resolve(subpath).normalize(), setting, false);
+				Path folder = Path.of(tmpdir);
+				if (folder.isAbsolute())
+					return Optional.of(folder.normalize());
 			}
 			catch (InvalidPathException _)
 			{
-				add(base, setting, false);
+				// Codex ignores a TMPDIR that is not a path
 			}
-		}
-
-		/**
-		 * Indicates whether an access value grants no write: it reads {@code read}, {@code deny} or {@code none}.
-		 *
-		 * @param access the value
-		 * @return {@code true} if the value is one of them
-		 */
-		private static boolean isNoWrite(JsonNode access)
-		{
-			if (!access.isString())
-				return false;
-			String value = access.stringValue();
-			return value.equals("read") || value.equals("deny") || value.equals("none");
-		}
-
-		/**
-		 * Indicates whether an entry grants a write, in whole or in part.
-		 *
-		 * @param access the value of the entry
-		 * @return {@code true} if it does
-		 */
-		private static boolean grantsWrite(JsonNode access)
-		{
-			if (access.isObject())
-			{
-				for (Entry<String, JsonNode> sub : access.properties())
-				{
-					if (!isNoWrite(sub.getValue()))
-						return true;
-				}
-				return false;
-			}
-			return !isNoWrite(access);
-		}
-
-		/**
-		 * Returns the folders that the key of a permission entry names.
-		 *
-		 * @param key   the key
-		 * @param layer the layer that holds the entry
-		 * @param name  the dotted name of the table that holds the entry
-		 * @return the folders
-		 */
-		private List<Path> bases(String key, Layer layer, String name)
-		{
-			if (!key.startsWith(":"))
-				return List.copyOf(candidates(key, layer.folder(), name, layer.source()).keySet());
-			List<Path> bases = new ArrayList<>();
-			switch (key)
-			{
-				case ":root" -> FileSystems.getDefault().getRootDirectories().forEach(bases::add);
-				case ":workspace_roots", ":project_roots" -> bases.add(session.workingDirectory());
-				case ":slash_tmp" -> session.slashTmp().ifPresent(bases::add);
-				case ":tmpdir" ->
-				{
-					String tmpdir = session.environment().getOrDefault("TMPDIR", "");
-					if (!tmpdir.isBlank())
-					{
-						try
-						{
-							Path folder = Path.of(tmpdir);
-							if (folder.isAbsolute())
-								bases.add(folder.normalize());
-						}
-						catch (InvalidPathException _)
-						{
-							// Codex ignores a TMPDIR that is not a path
-						}
-					}
-				}
-				default ->
-				{
-					// Codex ignores a special path that it does not know
-				}
-			}
-			return bases;
+			return Optional.empty();
 		}
 
 		/**
