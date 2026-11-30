@@ -115,10 +115,14 @@ public final class ClaudePathCheck
 					session.processId();
 			}
 			String userName = System.getProperty("user.name", "");
+			// As for the managed settings folders, a list that is not an absolute path on this machine's filesystem, as
+			// macOS's lists are not on Windows, names no file here
+			List<Path> propertyLists = ClaudeWriteGrants.managedPropertyLists(platform, userName).stream().
+				filter(Path::isAbsolute).toList();
 			SandboxWrites writes = ClaudeWriteGrants.read(new ClaudeWriteGrants.Session(session.userHome(),
 				session.configurationDirectory(), List.of(session.projectDirectory()), true,
-				session.temporaryDirectory(), ClaudeWriteGrants.managedDirectories(platform),
-				ClaudeWriteGrants.managedPropertyLists(platform, userName), launch, platform));
+				session.temporaryDirectory(), ClaudeWriteGrants.managedDirectories(platform), propertyLists, launch,
+				platform));
 			problems.addAll(writes.problems());
 			WritabilityProbe probe;
 			if (untested.isEmpty())
