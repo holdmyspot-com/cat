@@ -47,6 +47,13 @@ import tools.jackson.databind.json.JsonMapper;
  * settings file of the command line, and to the working folder for every other scope. Only {@code *}, {@code ?},
  * {@code [} and {@code ]} make a path a pattern. On Linux and WSL the sandbox drops a pattern, and on macOS and Windows
  * it matches what the pattern spells.
+ * <p>
+ * The managed settings come from up to three sources: the settings that the organization manages from its server, the
+ * settings of the macOS managed property list, and the managed settings file with its drop-ins, in that order of
+ * rank. Unless the highest of them sets {@code managedSourcesBehavior} to {@code merge}, it alone supplies the managed
+ * settings, apart from the {@code allowManaged...Only} restrictions, which bind whichever source sets them. Claude
+ * Code reads the property list of the user before the one of the device and stops at the first one that it can
+ * read, so a list that it can read decides even when it holds no settings.
  */
 public final class ClaudeWriteGrants
 {
@@ -75,8 +82,8 @@ public final class ClaudeWriteGrants
 	 */
 	public static final String MANAGED_DROP_INS = "managed-settings.d";
 	/**
-	 * The macOS managed preferences that may hold managed settings, as {@code %s} for the user's name. CAT cannot
-	 * read them.
+	 * The macOS managed preferences that may hold managed settings, as {@code %s} for the user's name, in the order
+	 * that Claude Code reads them.
 	 */
 	public static final List<String> MACOS_MANAGED_PREFERENCES = List.of(
 		"/Library/Managed Preferences/%s/com.anthropic.claudecode.plist",
@@ -106,6 +113,10 @@ public final class ClaudeWriteGrants
 	 */
 	public static final String WSL_INHERITS_WINDOWS_SETTINGS = "wslInheritsWindowsSettings";
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
+	/**
+	 * The keys of a managed property list that say how Claude Code reads the settings and are not settings themselves.
+	 */
+	private static final Set<String> META_SETTINGS = Set.of("managedSourcesBehavior", "wslInheritsWindowsSettings");
 	private static final List<Scope> SCOPES_HIGHEST_FIRST = List.of(Scope.MANAGED, Scope.FLAG, Scope.LOCAL, Scope.PROJECT,
 		Scope.USER);
 	private static final Pattern RULE = Pattern.compile("([A-Za-z][A-Za-z0-9_]*)(?:\\((.*)\\))?");
@@ -166,14 +177,15 @@ public final class ClaudeWriteGrants
 	 *                                folder
 	 * @param temporaryDirectory      the temporary folder that Claude Code gives commands, if one is named
 	 * @param managedDirectories      the folders that may hold managed settings
-	 * @param unreadableManagedSources the managed sources that CAT cannot read, which count as a problem if they exist
+	 * @param managedPropertyLists    the macOS property lists that may hold managed settings, in the order that Claude
+	 *                                Code reads them
 	 * @param launch                  the command line options, or empty if the command line is not known
 	 * @param platform                the platform that Claude Code runs on, which decides how its sandbox reads a path
 	 *                                that holds a pattern
 	 */
 	public record Session(Path userHome, Path configurationDirectory, List<Path> projectDirectories,
 		boolean projectKnown, Optional<Path> temporaryDirectory, List<Path> managedDirectories,
-		List<Path> unreadableManagedSources, Optional<Launch> launch, Platform platform)
+		List<Path> managedPropertyLists, Optional<Launch> launch, Platform platform)
 	{
 		/**
 		 * Creates the description.
@@ -185,7 +197,8 @@ public final class ClaudeWriteGrants
 		 *                                project folder
 		 * @param temporaryDirectory      the temporary folder that Claude Code gives commands, if one is named
 		 * @param managedDirectories      the folders that may hold managed settings
-		 * @param unreadableManagedSources the managed sources that CAT cannot read
+		 * @param managedPropertyLists    the macOS property lists that may hold managed settings, in the order that
+		 *                                Claude Code reads them
 		 * @param launch                  the command line options, or empty if the command line is not known
 		 * @param platform                the platform that Claude Code runs on
 		 * @throws NullPointerException     if any argument is null
@@ -198,7 +211,7 @@ public final class ClaudeWriteGrants
 			projectDirectories = List.copyOf(projectDirectories);
 			requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
 			managedDirectories = List.copyOf(managedDirectories);
-			unreadableManagedSources = List.copyOf(unreadableManagedSources);
+			managedPropertyLists = List.copyOf(managedPropertyLists);
 			requireThat(launch, "launch").isNotNull();
 			requireThat(platform, "platform").isNotNull();
 			for (Path project : projectDirectories)
@@ -206,8 +219,8 @@ public final class ClaudeWriteGrants
 			temporaryDirectory.ifPresent(path -> requireThat(path, "temporaryDirectory").isAbsolute());
 			for (Path directory : managedDirectories)
 				requireThat(directory, "managedDirectory").isAbsolute();
-			for (Path source : unreadableManagedSources)
-				requireThat(source, "unreadableManagedSource").isAbsolute();
+			for (Path source : managedPropertyLists)
+				requireThat(source, "managedPropertyList").isAbsolute();
 		}
 	}
 
@@ -232,23 +245,32 @@ public final class ClaudeWriteGrants
 	}
 
 	/**
-	 * Returns the managed sources of a platform that CAT cannot read.
+	 * Returns the property lists of a platform that may hold Claude Code's managed settings.
 	 *
 	 * @param platform the platform that Claude Code runs on
-	 * @param userName the user's login name
-	 * @return the sources, which count as a problem if they exist
+	 * @param userName the user's login name, which is blank if it is not known
+	 * @return the lists in the order that Claude Code reads them: on macOS the list of the user, unless the user's
+	 *         name is blank, and then the list of the device, and no list on any other platform
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static List<Path> unreadableManagedSources(Platform platform, String userName)
+	public static List<Path> managedPropertyLists(Platform platform, String userName)
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(userName, "userName").isNotNull();
 		if (!platform.isMacos())
 			return List.of();
-		List<Path> sources = new ArrayList<>();
+		List<Path> lists = new ArrayList<>();
 		for (String preference : MACOS_MANAGED_PREFERENCES)
-			sources.add(Path.of(preference.formatted(userName)));
-		return sources;
+		{
+			if (preference.contains("%s"))
+			{
+				if (!userName.isBlank())
+					lists.add(Path.of(preference.formatted(userName)));
+			}
+			else
+				lists.add(Path.of(preference));
+		}
+		return lists;
 	}
 
 	/**
@@ -360,6 +382,11 @@ public final class ClaudeWriteGrants
 		private final boolean windows;
 		private final Set<String> problems = new LinkedHashSet<>();
 		private final List<Layer> layers = new ArrayList<>();
+		/**
+		 * The layers of the managed sources that Claude Code does not take its settings from, whose restrictions still
+		 * bind.
+		 */
+		private final List<Layer> ignoredManaged = new ArrayList<>();
 		private final List<WriteGrant> grants = new ArrayList<>();
 		private final List<Path> denials = new ArrayList<>();
 		private boolean uncertainEverything;
@@ -384,14 +411,6 @@ public final class ClaudeWriteGrants
 		 */
 		private SandboxWrites read()
 		{
-			for (Path source : session.unreadableManagedSources())
-			{
-				if (Files.exists(source))
-				{
-					problems.add("the managed settings in " + source + " are in a form that CAT cannot read, so " +
-						"CAT does not know what they grant");
-				}
-			}
 			collectLayers();
 			for (Layer layer : layers)
 			{
@@ -402,8 +421,10 @@ public final class ClaudeWriteGrants
 				}
 			}
 			Decision enabled = decide(layer -> bool(layer, "sandbox", "enabled"));
-			managedRulesOnly = anyTrue(Scope.MANAGED, "allowManagedPermissionRulesOnly");
+			managedRulesOnly = anyTrue(Scope.MANAGED, "allowManagedPermissionRulesOnly") ||
+				anyIgnoredTrue("allowManagedPermissionRulesOnly");
 			projectRestricted = anyTrue(Scope.MANAGED, "sandbox", "network", "allowManagedDomainsOnly") ||
+				anyIgnoredTrue("sandbox", "network", "allowManagedDomainsOnly") ||
 				anyFalse(Scope.MANAGED, "sandbox", "allowUnsandboxedCommands") ||
 				anyFalse(Scope.FLAG, "sandbox", "allowUnsandboxedCommands");
 			if (!enabled.mayBeTrue())
@@ -477,20 +498,19 @@ public final class ClaudeWriteGrants
 					managed.add(group);
 			}
 			Path remote = session.configurationDirectory().resolve(REMOTE_SETTINGS);
+			boolean remoteFound = false;
 			if (Files.exists(remote))
 			{
 				List<Layer> group = new ArrayList<>();
 				fileLayer(Scope.MANAGED, remote, null, true, group);
 				if (!group.isEmpty())
+				{
 					managed.add(group);
+					remoteFound = true;
+				}
 			}
-			// Which managed source wins when several exist is not certain
-			boolean managedCertain = managed.size() <= 1;
-			for (List<Layer> group : managed)
-			{
-				for (Layer layer : group)
-					layers.add(new Layer(layer.scope(), layer.source(), layer.settings(), layer.root(), managedCertain));
-			}
+			Layer propertyList = propertyListLayer();
+			addManagedLayers(managed, propertyList, remoteFound);
 			Optional<Launch> launch = session.launch();
 			boolean projectCertain = session.projectKnown() && launch.isPresent();
 			if (launch.isPresent() && launch.get().settings().isPresent())
@@ -516,6 +536,121 @@ public final class ClaudeWriteGrants
 				fileLayer(Scope.USER, session.configurationDirectory().resolve("settings.json"),
 					session.configurationDirectory(), true, layers);
 			}
+		}
+
+		/**
+		 * Adds the layers of the managed settings, which Claude Code takes from one source, or from all of them when the
+		 * highest source asks for it.
+		 *
+		 * @param files         the groups of layers of the managed settings files and of the settings that the
+		 *                      organization manages from its server, which rank below the property list
+		 * @param propertyList  the layer of the managed property list, or {@code null} if there is none
+		 * @param remoteFound   {@code true} if the settings that the organization manages from its server are among
+		 *                      {@code files}
+		 */
+		private void addManagedLayers(List<List<Layer>> files, Layer propertyList, boolean remoteFound)
+		{
+			if (propertyList == null)
+			{
+				// Which managed source wins when several exist is not certain
+				addCertainly(files, files.size() <= 1);
+				return;
+			}
+			List<List<Layer>> all = new ArrayList<>();
+			all.add(List.of(propertyList));
+			all.addAll(files);
+			JsonNode behavior = propertyList.settings().path("managedSourcesBehavior");
+			boolean merge = behavior.isString() && behavior.stringValue().equals("merge");
+			boolean firstWins = behavior.isMissingNode() ||
+				behavior.isString() && behavior.stringValue().equals("first-wins");
+			if (remoteFound || !merge && !firstWins)
+			{
+				// The server's settings outrank the list, and a behavior that Claude Code does not define may be read
+				// either way
+				addCertainly(all, false);
+			}
+			else if (merge)
+				addCertainly(all, files.size() <= 1);
+			else
+			{
+				// The list alone supplies the settings, but the restrictions of the other sources still bind
+				layers.add(propertyList);
+				for (List<Layer> group : files)
+					ignoredManaged.addAll(group);
+			}
+		}
+
+		/**
+		 * Adds groups of managed layers.
+		 *
+		 * @param groups  the groups
+		 * @param certain {@code true} if CAT is certain that the settings of every group apply
+		 */
+		private void addCertainly(List<List<Layer>> groups, boolean certain)
+		{
+			for (List<Layer> group : groups)
+			{
+				for (Layer layer : group)
+					layers.add(new Layer(layer.scope(), layer.source(), layer.settings(), layer.root(), certain));
+			}
+		}
+
+		/**
+		 * Reads the managed property lists as Claude Code reads them. It tries each list in turn and goes on to the next
+		 * only when a list does not exist, cannot be opened or holds a value that JSON cannot hold. The first list that
+		 * it can read is the only one that it uses, even when that list holds no settings, and a list that is not a valid
+		 * property list ends the search.
+		 *
+		 * @return the layer of the list that holds settings, or {@code null} if no list does
+		 */
+		private Layer propertyListLayer()
+		{
+			for (Path source : session.managedPropertyLists())
+			{
+				if (Files.notExists(source))
+					continue;
+				byte[] content;
+				try
+				{
+					content = Files.readAllBytes(source);
+				}
+				catch (IOException e)
+				{
+					problems.add("CAT cannot read the managed settings in " + source + ": " + e.getMessage() +
+						", so CAT does not know what they grant");
+					continue;
+				}
+				JsonNode settings;
+				try
+				{
+					settings = PropertyList.toJson(content);
+				}
+				catch (PropertyList.UnconvertibleException e)
+				{
+					problems.add("CAT cannot read the managed settings in " + source + ": " + e.getMessage() +
+						", so CAT does not know what they grant");
+					continue;
+				}
+				catch (IOException e)
+				{
+					problems.add("CAT cannot read the managed settings in " + source + ": " + e.getMessage() +
+						", so CAT does not know what they grant");
+					return null;
+				}
+				if (!settings.isObject())
+				{
+					problems.add("CAT cannot read the managed settings in " + source + ": the property list is not a " +
+						"dictionary, so CAT does not know what they grant");
+					return null;
+				}
+				for (String name : settings.propertyNames())
+				{
+					if (!META_SETTINGS.contains(name))
+						return new Layer(Scope.MANAGED, source.toString(), settings, null, true);
+				}
+				return null;
+			}
+			return null;
 		}
 
 		/**
@@ -1018,6 +1153,23 @@ public final class ClaudeWriteGrants
 				return Optional.of(node.booleanValue());
 			wrongType(layer, keys, "true or false");
 			return Optional.empty();
+		}
+
+		/**
+		 * Indicates whether a managed source that Claude Code does not take its settings from sets a restriction, which
+		 * binds whichever source supplies the rest.
+		 *
+		 * @param keys the path of the setting
+		 * @return {@code true} if such a source sets it to {@code true}
+		 */
+		private boolean anyIgnoredTrue(String... keys)
+		{
+			for (Layer layer : ignoredManaged)
+			{
+				if (bool(layer, keys).orElse(false))
+					return true;
+			}
+			return false;
 		}
 
 		/**

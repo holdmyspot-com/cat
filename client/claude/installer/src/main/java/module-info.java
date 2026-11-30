@@ -9,6 +9,7 @@ module com.holdmyspot.cat.claude.installer
 	requires com.holdmyspot.cat.common.installer;
 	requires com.holdmyspot.cat.common.cli;
 	requires io.github.cowwoc.requirements13.java;
+	requires java.xml;
 	requires tools.jackson.core;
 	requires tools.jackson.databind;
 

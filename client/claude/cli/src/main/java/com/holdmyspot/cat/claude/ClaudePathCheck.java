@@ -104,7 +104,7 @@ final class ClaudePathCheck
 			}
 			SandboxWrites writes = ClaudeWriteGrants.read(new ClaudeWriteGrants.Session(userHome, configuration,
 				List.of(projectDir), true, temporary, ClaudeWriteGrants.managedDirectories(platform),
-				ClaudeWriteGrants.unreadableManagedSources(platform, System.getProperty("user.name", "")), launch,
+				ClaudeWriteGrants.managedPropertyLists(platform, System.getProperty("user.name", "")), launch,
 				platform));
 			problems.addAll(writes.problems());
 			writable = WritablePathEntries.find(WritablePathEntries.searchPath(environment), projectDir, writes);
