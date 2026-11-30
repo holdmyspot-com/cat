@@ -31,6 +31,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -280,6 +281,11 @@ public final class SessionRequestBroker implements Closeable
 	 * request's lock while it runs, by request identifier, until its child ends.
 	 */
 	private final Map<String, Path> held = new HashMap<>();
+	/**
+	 * The cause for each request whose answer could not be written, by request identifier, until the request is
+	 * answered, guarded by this instance's monitor.
+	 */
+	private final Map<String, String> unanswered = new LinkedHashMap<>();
 	private Closeable monitor;
 	private IOException failure;
 	private int accepted;
@@ -522,6 +528,7 @@ public final class SessionRequestBroker implements Closeable
 	{
 		synchronized (this)
 		{
+			answerUnanswered();
 			Path requests = site.requests();
 			List<String> pending = RequestArchive.pendingIds(requests, "");
 			// A recovery request can fence a dead sender's archive before this scan would admit its launch.
@@ -541,6 +548,11 @@ public final class SessionRequestBroker implements Closeable
 				try
 				{
 					busy = !take(id, file, directory);
+				}
+				catch (IOException e)
+				{
+					noteUnanswered(id, e);
+					throw e;
 				}
 				finally
 				{
@@ -764,7 +776,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -894,7 +906,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -975,7 +987,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -1052,7 +1064,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -1152,7 +1164,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -1278,7 +1290,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -1323,7 +1335,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			synchronized (this)
 			{
-				recordFailure(e);
+				recordUnanswered(id, e);
 			}
 		}
 	}
@@ -1963,6 +1975,31 @@ public final class SessionRequestBroker implements Closeable
 	private void respond(String id, String harness, String status, String reason, String sessionId, Path directory)
 		throws IOException
 	{
+		try
+		{
+			publish(id, harness, status, reason, sessionId, directory);
+		}
+		catch (IOException e)
+		{
+			noteUnanswered(id, e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Writes a terminal response without noting a failure to write it.
+	 *
+	 * @param id        the request id
+	 * @param harness   the requested harness, empty for an unparsed request
+	 * @param status    the terminal classification
+	 * @param reason    the diagnostic
+	 * @param sessionId the identifier that the harness gave the child's session, empty if unavailable
+	 * @param directory the private response directory
+	 * @throws IOException if publication fails
+	 */
+	private void publish(String id, String harness, String status, String reason, String sessionId, Path directory)
+		throws IOException
+	{
 		ObjectNode response = json.createObjectNode().put("format_version", 1).put("id", id).put("harness", harness).
 			put("status", status).put("reason", reason).put(SESSION_ID, sessionId);
 		for (String name : List.of("transcript.jsonl", "receipt.json"))
@@ -2147,6 +2184,80 @@ public final class SessionRequestBroker implements Closeable
 	{
 		return Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) &&
 			!Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS);
+	}
+
+	/**
+	 * Keeps a failure to answer a request for {@link #close()} and notes that the request still needs an answer.
+	 *
+	 * @param id        the request ID
+	 * @param exception the failure
+	 */
+	private void recordUnanswered(String id, IOException exception)
+	{
+		synchronized (this)
+		{
+			recordFailure(exception);
+			noteUnanswered(id, exception);
+		}
+	}
+
+	/**
+	 * Notes that a request's answer could not be written, so that a later discovery answers it as failed with the
+	 * cause. The first cause is kept.
+	 *
+	 * @param id        the request ID
+	 * @param exception the failure to write the answer
+	 */
+	private void noteUnanswered(String id, IOException exception)
+	{
+		synchronized (this)
+		{
+			unanswered.putIfAbsent(id, "The request server could not write its answer: " + exception.getMessage());
+		}
+	}
+
+	/**
+	 * Answers as failed each request whose answer could not be written and whose launch, if it had one, has ended, so
+	 * that its requester stops waiting. The request is not taken again, so no second child starts. An answer that cannot
+	 * be written is tried at the next discovery.
+	 */
+	private void answerUnanswered()
+	{
+		if (stopped)
+			return;
+		for (Iterator<Map.Entry<String, String>> entries = unanswered.entrySet().iterator(); entries.hasNext();)
+		{
+			Map.Entry<String, String> entry = entries.next();
+			String id = entry.getKey();
+			Path directory = site.responses().resolve(id);
+			if (!awaitsAnswer(directory))
+			{
+				entries.remove();
+				continue;
+			}
+			if (activeLaunches.containsKey(id) || processes.containsKey(id) || streams.containsKey(id) ||
+				held.containsKey(id))
+			{
+				continue;
+			}
+			try
+			{
+				if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
+					id.startsWith(CheckProgramRequest.PREFIX) || id.startsWith(RetainedTrialRequest.PREFIX) ||
+					id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
+					id.startsWith(SandboxStatusRequest.PREFIX))
+				{
+					WorktreeResponse.failed(entry.getValue()).write(json, id, directory);
+				}
+				else
+					publish(id, harnesses.getOrDefault(id, ""), "failed", entry.getValue(), "", directory);
+				entries.remove();
+			}
+			catch (IOException _)
+			{
+				// The cause may pass: the next discovery tries again, and close() reports the first failure
+			}
+		}
 	}
 
 	/**

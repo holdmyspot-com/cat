@@ -3487,6 +3487,69 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that a request whose answer the broker could not write is answered as failed, with the cause, by a later
+	 * heartbeat, so that its requester fails instead of waiting for an answer that never comes, and that the broker
+	 * starts no second session for it. A directory in the place of the response file stands for whatever keeps the
+	 * broker from writing the answer, such as a full disk, and is removed when that passes.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(timeOut = 30_000)
+	public void answersFailedWhenAnswerCouldNotBeWritten() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			AtomicInteger started = new AtomicInteger();
+			AtomicReference<Runnable> heartbeat = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, directory) ->
+				{
+					started.incrementAndGet();
+					Files.createDirectory(directory.resolve("response.json"));
+					throw new IOException("The runner did not start");
+				}))
+			{
+				broker.start(tick ->
+				{
+					heartbeat.set(tick);
+					return () ->
+					{
+					};
+				});
+				fixture.request("first");
+				heartbeat.get().run();
+				Path slots = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (started.get() < 1 || hasSlotDirectories(slots))
+				{
+					if (System.nanoTime() > deadline)
+						throw new AssertionError("The broker did not try to answer the request");
+					Thread.yield();
+				}
+				Path answer = fixture.responses.resolve("first").resolve("response.json");
+				Files.delete(answer);
+				deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (!Files.isRegularFile(answer))
+				{
+					if (System.nanoTime() > deadline)
+						throw new AssertionError("The broker did not answer the request whose answer it could not write");
+					heartbeat.get().run();
+					Thread.yield();
+				}
+				JsonNode response = fixture.await("first");
+				requireThat(response.path("status").asString(), "status").isEqualTo("failed");
+				requireThat(response.path("reason").asString(), "reason").
+					contains("could not write its answer").contains("response.json");
+				requireThat(started.get(), "started").isEqualTo(1);
+			}
+			catch (IOException _)
+			{
+				// close() reports the failed answer
+			}
+		}
+	}
+
+	/**
 	 * Indicates whether the slots directory still contains a slot. Startup lock files stay beside the slots.
 	 *
 	 * @param slots the slots directory
