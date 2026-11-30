@@ -136,7 +136,7 @@ public final class CodexWriteGrants
 	 * What CAT knows of a session.
 	 *
 	 * @param system             the machine-wide folder, which holds the machine-wide configuration
-	 * @param managedPreferences the files in which a platform delivers managed configuration, which CAT cannot parse
+	 * @param managedPreferences the files in which a platform delivers managed configuration, as property lists
 	 * @param codexHome          Codex's home
 	 * @param userHome           the user's home folder
 	 * @param workingDirectory   the session's working directory, or the folder that CAT reads project configuration
@@ -154,7 +154,7 @@ public final class CodexWriteGrants
 		 * Creates the session.
 		 *
 		 * @param system             the machine-wide folder, which holds the machine-wide configuration
-		 * @param managedPreferences the files in which a platform delivers managed configuration, which CAT cannot parse
+		 * @param managedPreferences the files in which a platform delivers managed configuration, as property lists
 		 * @param codexHome          Codex's home
 		 * @param userHome           the user's home folder
 		 * @param workingDirectory   the session's working directory, or the folder that CAT reads project configuration
@@ -236,6 +236,7 @@ public final class CodexWriteGrants
 		private final Map<Path, WriteGrant> grants = new LinkedHashMap<>();
 		private final Set<Path> certainWorkspaceRoots = new LinkedHashSet<>();
 		private final List<Path> denials = new ArrayList<>();
+		private Optional<CodexManagedPreferences.Layer> managedPreferences = Optional.empty();
 		private boolean certainMode;
 
 		/**
@@ -257,13 +258,13 @@ public final class CodexWriteGrants
 		private SandboxWrites read()
 		{
 			session.system().fallbackCause().ifPresent(problems::add);
-			for (Path preferences : session.managedPreferences())
+			try
 			{
-				if (Files.exists(preferences))
-				{
-					problems.add("Codex reads managed preferences from " + preferences + ", which CAT cannot parse, so " +
-						"it cannot tell what they grant");
-				}
+				managedPreferences = CodexManagedPreferences.read(session.managedPreferences());
+			}
+			catch (CodexManagedPreferences.Unreadable e)
+			{
+				problems.add(e.getMessage());
 			}
 			Optional<Launch> launch = session.launch();
 			if (launch.isPresent() && launch.get().bypassSandbox())
@@ -428,6 +429,8 @@ public final class CodexWriteGrants
 			Optional<Path> managed = session.system().managedConfig();
 			if (managed.isPresent())
 				addFile(managed.get(), launchKnown, system);
+			managedPreferences.ifPresent(preferences -> layers.add(new Layer(preferences.file().toString(),
+				preferences.values(), launchKnown, null)));
 		}
 
 		/**

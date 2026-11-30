@@ -28,10 +28,11 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * Codex layers its configuration, lowest first: the machine-wide {@code config.toml}, the user's {@code config.toml},
  * the file of the profile that {@code -p} names, the {@code .codex/config.toml} of each folder from the project root
- * down to the working directory whose project the user's configuration trusts, the {@code -c} overrides, and the
- * machine-wide {@code managed_config.toml}. Tables merge key by key, and any other value, an array included,
- * replaces the lower layers'. A relative path in a file is relative to the file's folder, and one in an override to
- * the working directory.
+ * down to the working directory whose project the user's configuration trusts, the {@code -c} overrides, the
+ * machine-wide {@code managed_config.toml} and, on macOS, the managed preferences. Tables merge key by key, and any
+ * other value, an array included, replaces the lower layers'. A relative path in a file is relative to the file's
+ * folder, and one in an override to the working directory. CAT does not know what a relative path in the managed
+ * preferences is relative to.
  * <p>
  * The session then selects its sandbox one of two ways. {@code --sandbox}, or the highest layer that sets
  * {@code sandbox_mode} and no {@code default_permissions}, selects the legacy mode, whose grants are the working
@@ -96,7 +97,7 @@ final class CodexResolvedWrites
 	 *
 	 * @param source the file or override that holds it, as a setting names it
 	 * @param values the content
-	 * @param base   the folder that a relative path in it is relative to
+	 * @param base   the folder that a relative path in it is relative to, or null if Codex has none
 	 * @param flags  {@code true} if the layer holds a {@code -c} override
 	 */
 	record Layer(String source, ObjectNode values, Path base, boolean flags)
@@ -320,6 +321,16 @@ final class CodexResolvedWrites
 		Optional<Path> managed = session.system().managedConfig();
 		if (managed.isPresent() && !addFile(managed.get(), system, upper))
 			return false;
+		try
+		{
+			Optional<CodexManagedPreferences.Layer> preferences = CodexManagedPreferences.read(session.managedPreferences());
+			// Codex has no folder that a relative path in this layer is relative to
+			preferences.ifPresent(layer -> upper.add(new Layer(layer.file().toString(), layer.values(), null, false)));
+		}
+		catch (CodexManagedPreferences.Unreadable _)
+		{
+			return false;
+		}
 
 		List<Layer> withoutProjects = new ArrayList<>(lower);
 		withoutProjects.addAll(upper);
@@ -826,6 +837,8 @@ final class CodexResolvedWrites
 			Path path = Path.of(text);
 			if (path.isAbsolute())
 				return path.normalize();
+			if (base == null)
+				throw new Unresolvable(text + " is relative, and CAT does not know what it is relative to");
 			return base.resolve(path).normalize();
 		}
 		catch (InvalidPathException e)
