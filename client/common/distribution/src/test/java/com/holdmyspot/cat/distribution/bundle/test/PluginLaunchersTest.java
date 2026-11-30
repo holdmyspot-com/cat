@@ -53,13 +53,16 @@ public final class PluginLaunchersTest
 				"session-start"));
 			requireThat(Files.readString(bin.resolve("read-part")), "launcher").
 				startsWith("#!/bin/sh\n").
-				contains("exec \"$java\" ${cache:+\"$cache\"} ${tmpdir:+\"$tmpdir\"} " + VM_OPTIONS +
-					" --module-path \"$bin/runtime/modules\" --add-modules org.slf4j.nop -m app/example.Main \"$@\"\n").
-				contains("java=$runtime/bin/java\n").
+				contains("exec \"$cat_launcher_java\" ${cat_launcher_cache:+\"$cat_launcher_cache\"} \\\n" +
+					"  ${cat_launcher_tmpdir:+\"$cat_launcher_tmpdir\"} " + VM_OPTIONS +
+					" --module-path \"$cat_launcher_bin/runtime/modules\" --add-modules org.slf4j.nop " +
+					"-m app/example.Main \"$@\"\n").
+				contains("cat_launcher_java=$cat_launcher_runtime/bin/java\n").
 				doesNotContain("bwrap");
 			requireThat(Files.readString(bin.resolve("java")), "wrapper").
-				contains("exec \"$java\" ${cache:+\"$cache\"} ${tmpdir:+\"$tmpdir\"} " + VM_OPTIONS +
-					" --module-path \"$bin/runtime/modules\" \"$@\"\n");
+				contains("exec \"$cat_launcher_java\" ${cat_launcher_cache:+\"$cat_launcher_cache\"} \\\n" +
+					"  ${cat_launcher_tmpdir:+\"$cat_launcher_tmpdir\"} " + VM_OPTIONS +
+					" --module-path \"$cat_launcher_bin/runtime/modules\" \"$@\"\n");
 		}
 	}
 
@@ -79,10 +82,12 @@ public final class PluginLaunchersTest
 			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "read-part",
 				"read-part.cmd"));
 			requireThat(Files.readString(bin.resolve("read-part")), "posixLauncher").
-				contains("java=$runtime/bin/java.exe\n");
+				contains("cat_launcher_java=$cat_launcher_runtime/bin/java.exe\n");
 			String batch = Files.readString(bin.resolve("read-part.cmd"));
 			requireThat(batch, "batchLauncher").
-				contains("\r\n\"%JAVA%\" %CACHE% " + VM_OPTIONS + " --module-path \"%BIN%\\runtime\\modules\" " +
+				contains("\r\nendlocal & set \"JAVA_TOOL_OPTIONS=\" & set \"JDK_JAVA_OPTIONS=\" & " +
+					"set \"_JAVA_OPTIONS=\" & set \"CLASSPATH=\" & set \"JLINK_VM_OPTIONS=\" & " +
+					"\"%JAVA%\" %CACHE% " + VM_OPTIONS + " --module-path \"%BIN%\\runtime\\modules\" " +
 					"--add-modules org.slf4j.nop -m app/example.Main %*\r\n").
 				contains("\r\nexit /b 3\r\n");
 			requireThat(batch.replace("\r\n", ""), "lineEndings").doesNotContain("\n");
@@ -130,8 +135,8 @@ public final class PluginLaunchersTest
 			PluginLaunchers.write(List.of(READ_PART, SESSION_START), Platform.WINDOWS_X64, true, bin);
 
 			requireThat(Files.readString(bin.resolve("read-part")), "posixLauncher").
-				contains("bin=$(CDPATH= cd -P -- \"$(dirname -- \"$self\")\" && pwd -P)").
-				contains("binding=$bin/runtime-binding\n");
+				contains("cat_launcher_bin=$(CDPATH= cd -P -- \"$(dirname -- \"$cat_launcher_self\")\" && pwd -P)").
+				contains("cat_launcher_binding=$cat_launcher_bin/runtime-binding\n");
 			requireThat(Files.readString(bin.resolve("read-part.cmd")), "batchLauncher").
 				contains("for %%I in (\"%~dp0.\") do set \"BIN=%%~fI\"\r\n").
 				contains("set \"BINDING=%BIN%\\runtime-binding\"\r\n");

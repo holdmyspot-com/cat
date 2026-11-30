@@ -123,6 +123,36 @@ printf "<%s>" "$@"'
 	[ "${output}" = "<${TEST_ROOT}/caller bin:/usr/bin:/bin><${HOME}>" ]
 }
 
+@test "the plugin's installer launcher passes every variable that the caller had to the installer as the caller had it" {
+	# The names that the launcher template used for its own working values before it kept them out of the environment
+	local names=(caller_path launcher target bin runtime java tmpdir)
+	create_plugin_installer 'for probe in caller_path launcher target bin runtime java tmpdir; do
+	eval "printf \"%s=%s\\n\" \"\${probe}\" \"\${${probe}-unset}\""
+done'
+	local caller_state caller_value arguments expected variable
+	for caller_state in set empty unset; do
+		arguments=()
+		expected=
+		for variable in "${names[@]}"; do
+			case "${caller_state}" in
+				set) caller_value="the caller's ${variable}" ;;
+				empty) caller_value= ;;
+			esac
+			if [ "${caller_state}" = unset ]; then
+				expected+="${variable}=unset"$'\n'
+			else
+				arguments+=("${variable}=${caller_value}")
+				expected+="${variable}=${caller_value}"$'\n'
+			fi
+		done
+
+		run env -u TMPDIR "${arguments[@]}" "${PLUGIN}/bin/installer" status
+
+		[ "${status}" -eq 0 ]
+		[ "${output}" = "${expected%$'\n'}" ]
+	done
+}
+
 @test "the plugin's installer launcher passes each installer status and its output through unchanged" {
 	local code
 	for code in 0 1 2 3 4 5 6 75; do

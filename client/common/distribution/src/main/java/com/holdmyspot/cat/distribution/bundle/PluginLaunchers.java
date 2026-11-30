@@ -54,6 +54,14 @@ import java.util.Set;
  * the batch launcher, and Git Bash, which Claude Code runs hooks in, runs the POSIX launcher. A batch launcher cannot
  * resolve symbolic links in its own path and accepts a binding whose only line lacks its line ending; it applies the
  * other checks of the POSIX launcher.
+ * <p>
+ * The program receives every variable of the caller's environment as the caller had it, except the changes above: the
+ * discarded variables, the locale variables, and the {@code CAT_CALLER_} variables that hold the caller's locale.
+ * The POSIX launcher keeps its working values in variables named {@code cat_launcher_*} and never exports them, so a
+ * variable that the caller exported under any other name keeps its value; the prefix is reserved for the launcher,
+ * which overwrites a caller's variable that starts with it. The batch launcher works inside a {@code setlocal} scope
+ * that ends on the line that starts the program, so its working values never reach the program and the caller's
+ * variables of the same names are restored.
  */
 public final class PluginLaunchers
 {
@@ -107,7 +115,7 @@ public final class PluginLaunchers
 	 */
 	private static final String PASS_TMPDIR = """
 		if [ -n "${TMPDIR:-}" ]; then
-		  tmpdir=-Djava.io.tmpdir=$TMPDIR
+		  cat_launcher_tmpdir=-Djava.io.tmpdir=$TMPDIR
 		fi""";
 	/**
 	 * The line that stands in the POSIX launcher of a Windows plugin for the lines that pass {@code TMPDIR}.
@@ -119,49 +127,51 @@ public final class PluginLaunchers
 		# Starts %1$s on the plugin's selected Java runtime.
 		unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS
 		unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV
-		for name in $(env | sed -n 's/=.*//p'); do
-		  case $name in
+		for cat_launcher_name in $(env | sed -n 's/=.*//p'); do
+		  case $cat_launcher_name in
 		    DYLD_*[!A-Za-z0-9_]*) ;;
-		    DYLD_*) unset "$name" ;;
+		    DYLD_*) unset "$cat_launcher_name" ;;
 		  esac
 		done
-		self=$0
-		while [ -L "$self" ]; do
-		  link=$(readlink -- "$self")
-		  case $link in
-		    /*) self=$link ;;
-		    *) self=$(dirname -- "$self")/$link ;;
+		cat_launcher_self=$0
+		while [ -L "$cat_launcher_self" ]; do
+		  cat_launcher_link=$(readlink -- "$cat_launcher_self")
+		  case $cat_launcher_link in
+		    /*) cat_launcher_self=$cat_launcher_link ;;
+		    *) cat_launcher_self=$(dirname -- "$cat_launcher_self")/$cat_launcher_link ;;
 		  esac
 		done
-		bin=$(CDPATH= cd -P -- "$(dirname -- "$self")" && pwd -P) || exit %3$d
-		binding=$bin/runtime-binding
+		cat_launcher_bin=$(CDPATH= cd -P -- "$(dirname -- "$cat_launcher_self")" && pwd -P) || exit %3$d
+		cat_launcher_binding=$cat_launcher_bin/runtime-binding
 		fail()
 		{
 		  printf 'CAT cannot start: %%s %%s; run the CAT entry command again to repair the installation.\\n' \\
-		    "$binding" "$1" >&2
+		    "$cat_launcher_binding" "$1" >&2
 		  exit %3$d
 		}
-		selector=$bin/%9$s
-		if [ -e "$selector" ] || [ -L "$selector" ]; then
-		  binding=$selector
-		  [ -f "$selector" ] && [ ! -L "$selector" ] || fail 'is not a regular file'
-		  runtime=$bin/runtime
+		cat_launcher_selector=$cat_launcher_bin/%9$s
+		if [ -e "$cat_launcher_selector" ] || [ -L "$cat_launcher_selector" ]; then
+		  cat_launcher_binding=$cat_launcher_selector
+		  [ -f "$cat_launcher_selector" ] && [ ! -L "$cat_launcher_selector" ] || fail 'is not a regular file'
+		  cat_launcher_runtime=$cat_launcher_bin/runtime
 		else
-		  [ -f "$binding" ] && [ -r "$binding" ] || fail 'is missing'
-		  extra=
-		  { IFS= read -r runtime && ! IFS= read -r extra && [ -z "$extra" ]; } < "$binding" ||
+		  [ -f "$cat_launcher_binding" ] && [ -r "$cat_launcher_binding" ] || fail 'is missing'
+		  cat_launcher_extra=
+		  { IFS= read -r cat_launcher_runtime && ! IFS= read -r cat_launcher_extra && [ -z "$cat_launcher_extra" ]; } \\
+		    < "$cat_launcher_binding" ||
 		    fail 'must hold exactly one line, the absolute path of a Java runtime'
-		  case $runtime in
+		  case $cat_launcher_runtime in
 		    /* | [A-Za-z]:[\\\\/]*) ;;
 		    *) fail 'names a relative path' ;;
 		  esac
-		  case $runtime in
+		  case $cat_launcher_runtime in
 		    ?*[\\\\/] | *[\\\\/][\\\\/]* | *[\\\\/]. | *[\\\\/].. | *[\\\\/].[\\\\/]* | *[\\\\/]..[\\\\/]*)
 		      fail 'names a path that is not normalized' ;;
 		  esac
 		fi
-		java=$runtime/bin/%2$s
-		[ -f "$java" ] && [ -x "$java" ] || fail 'names a runtime without an executable bin/%2$s'
+		cat_launcher_java=$cat_launcher_runtime/bin/%2$s
+		[ -f "$cat_launcher_java" ] && [ -x "$cat_launcher_java" ] ||
+		  fail 'names a runtime without an executable bin/%2$s'
 		case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
 		  *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
 		  *)
@@ -173,23 +183,19 @@ public final class PluginLaunchers
 		    export LC_CTYPE=C.UTF-8
 		    ;;
 		esac
-		cache=
-		if [ -f "$bin/%6$s" ]; then
-		  cache=-XX:AOTCache=$bin/%6$s
+		cat_launcher_cache=
+		if [ -f "$cat_launcher_bin/%6$s" ]; then
+		  cat_launcher_cache=-XX:AOTCache=$cat_launcher_bin/%6$s
 		fi
-		tmpdir=
+		cat_launcher_tmpdir=
 		%8$s
-		exec "$java" ${cache:+"$cache"} ${tmpdir:+"$tmpdir"} %4$s --module-path "$bin/%7$s" %5$s"$@"
+		exec "$cat_launcher_java" ${cat_launcher_cache:+"$cat_launcher_cache"} \\
+		  ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} %4$s --module-path "$cat_launcher_bin/%7$s" %5$s"$@"
 		""";
 	private static final String BATCH_TEMPLATE = """
 		@echo off
 		rem Starts %1$s on the plugin's selected Java runtime.
 		setlocal DisableDelayedExpansion
-		set JAVA_TOOL_OPTIONS=
-		set JDK_JAVA_OPTIONS=
-		set _JAVA_OPTIONS=
-		set CLASSPATH=
-		set JLINK_VM_OPTIONS=
 		for %%%%I in ("%%~dp0.") do set "BIN=%%%%~fI"
 		set "BINDING=%%BIN%%\\runtime-binding"
 		if exist "%%BIN%%\\%7$s" (
@@ -229,7 +235,11 @@ public final class PluginLaunchers
 		if not exist "%%JAVA%%" goto fail
 		set "CACHE="
 		if exist "%%BIN%%\\%5$s" set CACHE="-XX:AOTCache=%%BIN%%\\%5$s"
-		"%%JAVA%%" %%CACHE%% %2$s --module-path "%%BIN%%\\%6$s" %3$s%%*
+		rem Starting the program inside the setlocal scope would pass it this launcher's variables, so the line that
+		rem starts it first ends the scope, which restores the caller's environment, and then drops the JVM options.
+		rem cmd.exe replaces the variables of a line with their values before it runs any of the line.
+		endlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & set "CLASSPATH=" & \
+		set "JLINK_VM_OPTIONS=" & "%%JAVA%%" %%CACHE%% %2$s --module-path "%%BIN%%\\%6$s" %3$s%%*
 		exit /b %%ERRORLEVEL%%
 		:fail
 		setlocal EnableDelayedExpansion

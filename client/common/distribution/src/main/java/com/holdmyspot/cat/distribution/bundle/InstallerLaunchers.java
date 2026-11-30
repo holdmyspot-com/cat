@@ -21,7 +21,12 @@ import java.util.Set;
  * set, non-empty {@code TMPDIR} to Java as {@code -Djava.io.tmpdir}, because Java on Linux ignores {@code TMPDIR} and a
  * sandboxed session cannot write to {@code /tmp}. Java on Windows follows {@code TEMP} and {@code TMP} and does not
  * understand the {@code /c/Users/...} {@code TMPDIR} that Git Bash gives the POSIX launcher, so a Windows plugin's
- * launcher passes nothing. The installer receives the caller's PATH and working directory.
+ * launcher passes nothing. The installer receives the caller's PATH and working directory, and every other variable
+ * of the caller's environment as the caller had it, except the discarded JVM options and the locale variables with
+ * the {@code CAT_CALLER_} variables that hold the caller's locale. The POSIX launcher keeps its working values in
+ * variables named {@code cat_launcher_*} and never exports them, so a variable that the caller exported under any
+ * other name keeps its value; the prefix is reserved for the launcher, which overwrites a caller's variable that
+ * starts with it. The PowerShell launcher's variables are PowerShell variables, which are not environment variables.
  */
 final class InstallerLaunchers
 {
@@ -41,7 +46,7 @@ final class InstallerLaunchers
 	 */
 	private static final String PASS_TMPDIR = """
 		if [ -n "${TMPDIR:-}" ]; then
-			tmpdir=-Djava.io.tmpdir=$TMPDIR
+			cat_launcher_tmpdir=-Djava.io.tmpdir=$TMPDIR
 		fi""";
 	/**
 	 * The line that stands in the POSIX launcher of a Windows plugin for the lines that pass {@code TMPDIR}.
@@ -66,29 +71,30 @@ final class InstallerLaunchers
 		# the runtime and modules that belong to it. The links are read with a fixed search path, so the caller's PATH
 		# cannot choose that program; the installer still receives the caller's PATH and working directory, because it
 		# finds the harness program on that PATH.
-		caller_path=${PATH+"+$PATH"}
+		cat_launcher_caller_path=${PATH+"+$PATH"}
 		PATH=/usr/bin:/bin
-		launcher=$0
-		case $launcher in
+		cat_launcher_self=$0
+		case $cat_launcher_self in
 			*/*) ;;
-			*) launcher=./$launcher ;;
+			*) cat_launcher_self=./$cat_launcher_self ;;
 		esac
-		while [ -L "$launcher" ]; do
-			target=$(readlink -- "$launcher")
-			case $target in
-				/*) launcher=$target ;;
-				*) launcher=${launcher%/*}/$target ;;
+		while [ -L "$cat_launcher_self" ]; do
+			cat_launcher_target=$(readlink -- "$cat_launcher_self")
+			case $cat_launcher_target in
+				/*) cat_launcher_self=$cat_launcher_target ;;
+				*) cat_launcher_self=${cat_launcher_self%/*}/$cat_launcher_target ;;
 			esac
 		done
-		case $caller_path in
-			+*) PATH=${caller_path#+} ;;
+		case $cat_launcher_caller_path in
+			+*) PATH=${cat_launcher_caller_path#+} ;;
 			*) unset PATH ;;
 		esac
-		bin=$(CDPATH='' cd -P -- "${launcher%/*}" && pwd -P)
-		runtime=$bin/@RUNTIME@
-		java=$runtime/bin/java
-		if [ ! -f "$java" ] || [ ! -x "$java" ]; then
-			printf 'CAT installer runtime is missing: %s is not an executable file; reinstall CAT.\\n' "$java" >&2
+		cat_launcher_bin=$(CDPATH='' cd -P -- "${cat_launcher_self%/*}" && pwd -P)
+		cat_launcher_runtime=$cat_launcher_bin/@RUNTIME@
+		cat_launcher_java=$cat_launcher_runtime/bin/java
+		if [ ! -f "$cat_launcher_java" ] || [ ! -x "$cat_launcher_java" ]; then
+			printf 'CAT installer runtime is missing: %s is not an executable file; reinstall CAT.\\n' \\
+				"$cat_launcher_java" >&2
 			exit 3
 		fi
 		case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
@@ -102,18 +108,19 @@ final class InstallerLaunchers
 				export LC_CTYPE=C.UTF-8
 				;;
 		esac
-		tmpdir=
+		cat_launcher_tmpdir=
 		@TMPDIR@
 		# -XX:+PerfDisableSharedMem: without it the JVM writes its performance counters to the memory-mapped file
 		# /tmp/hsperfdata_<user>/<pid>. Sandboxed sessions have their own PID namespaces, so JVMs of different sessions
 		# can share a PID and overwrite each other's file, and /tmp is read-only in a sandbox; HotSpot always uses /tmp
 		# there, not java.io.tmpdir. Only outside tools such as jps and jstat read the file, never another JVM.
-		exec "$java" ${tmpdir:+"$tmpdir"} -Xshare:auto -Xlog:all=off:stdout -Xlog:all=warning:stderr \\
+		exec "$cat_launcher_java" ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} -Xshare:auto -Xlog:all=off:stdout \\
+			-Xlog:all=warning:stderr \\
 			-XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \\
 			-Djdk.http.auth.tunneling.disabledSchemes= \\
 			--enable-native-access=com.holdmyspot.cat.common.cli \\
-			-Djava.util.logging.config.file="$runtime/conf/logging.properties" \\
-			--module-path "$bin/@MODULES@" --add-modules org.slf4j.nop \\
+			-Djava.util.logging.config.file="$cat_launcher_runtime/conf/logging.properties" \\
+			--module-path "$cat_launcher_bin/@MODULES@" --add-modules org.slf4j.nop \\
 			-m com.holdmyspot.cat.common.installer/com.holdmyspot.cat.common.installer.cli.InstallerMain "$@"
 		""";
 	/**

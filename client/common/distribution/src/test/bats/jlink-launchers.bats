@@ -196,6 +196,40 @@ CLASSPATH=unset
 	[[ "${output}" != *"java.io.tmpdir"* ]]
 }
 
+@test "a launcher passes every variable that the caller had to the bound java as the caller had it" {
+	create_echo_runtime_plugin
+	# The names that the launcher template used for its own working values before it kept them out of the environment
+	local names=(self link bin binding selector runtime extra java cache tmpdir name)
+	cat > "${TEST_ROOT}/echo runtime/bin/java" <<'SCRIPT'
+#!/bin/sh
+for probe in self link bin binding selector runtime extra java cache tmpdir name; do
+	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
+done
+SCRIPT
+	local caller_state caller_value arguments expected variable
+	for caller_state in set empty unset; do
+		arguments=()
+		expected=
+		for variable in "${names[@]}"; do
+			case "${caller_state}" in
+				set) caller_value="the caller's ${variable}" ;;
+				empty) caller_value= ;;
+			esac
+			if [ "${caller_state}" = unset ]; then
+				expected+="${variable}=unset"$'\n'
+			else
+				arguments+=("${variable}=${caller_value}")
+				expected+="${variable}=${caller_value}"$'\n'
+			fi
+		done
+
+		run env -u TMPDIR "${arguments[@]}" "${PLUGIN}/bin/plugin-info"
+
+		[ "${status}" -eq 0 ]
+		[ "${output}" = "${expected%$'\n'}" ]
+	done
+}
+
 # Trains a plugin's startup cache through the plugin's java wrapper, as an installation does: one run records Java's
 # training configuration, and a second run writes the cache from it.
 #
