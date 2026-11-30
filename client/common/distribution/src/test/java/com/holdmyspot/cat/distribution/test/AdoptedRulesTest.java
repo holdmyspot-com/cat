@@ -251,6 +251,27 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that writing or changing code that logs or prints diagnostics reaches guidance that keeps sensitive values
+	 * out of each entry.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void loggingKeepsSensitiveValuesOut() throws IOException
+	{
+		requireThat(bundled(CODE_ROUTING), CODE_ROUTING).
+			contains("When writing or changing code that logs or prints a diagnostic, lazy load `../log-content.md`");
+		String name = "rules/include/common/log-content.md";
+		requireThat(bundled(name), name).
+			contains("states the event and only the safe context needed to diagnose or correlate it").
+			contains("Do not log credentials, tokens, secrets, private content, or other sensitive values").
+			contains("use a safe identifier or redacted summary").
+			doesNotContain("/home/gili").
+			doesNotContain(".cat/rules").
+			doesNotContain("CAT");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path
