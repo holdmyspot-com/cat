@@ -109,9 +109,10 @@ public final class ProcessElevationTest
 	 * administrative rights, because a program that does not end in time never counts as unprivileged.
 	 * <p>
 	 * The child's ID must be published before the limit passes, and the program publishes it within milliseconds on a
-	 * POSIX system but can take seconds on a Windows runner. The check therefore runs with a short limit first, and
-	 * again with the installer's longer one only when the program had not published the child by then, so that a slow
-	 * start never fails the test and a normal start does not wait for the long limit.
+	 * POSIX system but can take more than five seconds on a loaded Windows runner. The check therefore runs with a short
+	 * limit first, then with progressively longer limits, each only when the program had not published the child by the
+	 * previous one, so that a slow start never fails the test, a normal start does not wait for the long limits, and the
+	 * total wait stays bounded by the longest limit.
 	 *
 	 * @throws IOException if the fixture cannot be created or read
 	 */
@@ -130,7 +131,7 @@ public final class ProcessElevationTest
 					"-PassThru -WindowStyle Hidden; Set-Content -Path '" + published + "' -Value $p.Id; " +
 					"Move-Item -Path '" + published + "' -Destination '" + childIdFile + "'; $p.WaitForExit()\"");
 
-			for (Duration limit : List.of(Duration.ofMillis(300), Duration.ofSeconds(5)))
+			for (Duration limit : List.of(Duration.ofMillis(300), Duration.ofSeconds(5), Duration.ofSeconds(30)))
 			{
 				boolean elevated = ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id, limit);
 
