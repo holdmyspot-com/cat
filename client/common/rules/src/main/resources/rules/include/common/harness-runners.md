@@ -142,11 +142,12 @@ prints `id=<id>`; run the launcher again by its absolute path with only `--await
 first, and `1` otherwise.
 
 With either launcher, `--install-cat` also installs CAT in the requested session, and each `--plugin` installs that
-plugin directory. A prompt file must not be a symbolic link, and a plugin must contain none. In the project, a symbolic
-link whose target lies inside the project stays a link, and any other link reaches the requested session as a link to
-a copy of its target, which a session in a sandbox may read and may not write; a link whose target is missing or that
-you may not read is refused. The launcher leaves out the files that the sandbox hides behind the null device, so
-the requested session sees the project as the session does.
+plugin directory. A prompt file must not be a symbolic link, and a plugin must contain none. A runner keeps a symbolic
+link of the project whose target lies outside the project as a link to that target, which the session may write wherever
+you may write it. In a request's project, a symbolic link whose target lies inside the project stays a link, and any
+other link reaches the requested session as a link to its target, which a session in a sandbox may read and may not
+write; a link whose target is missing or that you may not read is refused. The launcher leaves out the files that the
+sandbox hides behind the null device, so the requested session sees the project as the session does.
 
 When a launcher exits with status `2`, report its reason, or the response's `reason`, which names the options with
 which this nested session's caller allows the session, and do not start the session any other way.
