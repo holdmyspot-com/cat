@@ -3,10 +3,16 @@ package com.holdmyspot.cat.codex.runner;
 import static com.holdmyspot.cat.codex.CodexPluginInfo.HARNESS_ID;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.CodexPathCheck;
+import com.holdmyspot.cat.codex.policy.CodexCommandSession;
+import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
+import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.MainJvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.WritablePathEntries;
+import com.holdmyspot.cat.common.WriteProbeCommand;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.ProcessTreeStop;
@@ -15,7 +21,7 @@ import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.ProcessHandleTable;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
-import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -41,6 +47,15 @@ public final class CodexRequestServerCli
 	 * How often the server checks for requests and for the end of its session.
 	 */
 	private static final Duration POLL = Duration.ofMillis(100);
+	/**
+	 * The name of the harness, as the user knows it.
+	 */
+	private static final String HARNESS_NAME = "Codex";
+	/**
+	 * How long the write test of the {@code sandbox-status} skill waits for {@code codex sandbox}, which calls no
+	 * model.
+	 */
+	private static final Duration WRITE_TEST_TIMEOUT = Duration.ofMinutes(1);
 
 	/**
 	 * Prevents instantiation.
@@ -102,10 +117,51 @@ public final class CodexRequestServerCli
 			variables -> starter(scope, plugin, environment, variables),
 			new ProcessHandleTable(HarnessProcesses.system()),
 			pause, platform,
-			() ->
+			sandboxStatus(scope, plugin, environment, platform));
+	}
+
+	/**
+	 * Returns the report that the server gives the {@code sandbox-status} skill: at each request it finds the Codex
+	 * session that runs the server, reads what its sandbox lets its commands do with each folder on {@code PATH}, and
+	 * settles each folder that the reading leaves uncertain with {@code codex sandbox}, which the server starts with
+	 * the session's permissions profile and the {@code write-probe} command of this plugin.
+	 *
+	 * @param scope       the borrowed process scope, which starts the write test
+	 * @param plugin      the absolute folder of the plugin
+	 * @param environment the server's environment, which holds the {@code PATH} of the session's commands
+	 * @param platform    the platform that runs the server
+	 * @return the report
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static RequestServer.SandboxStatus sandboxStatus(JvmScope scope, Path plugin,
+		Map<String, String> environment, Platform platform)
+	{
+		requireThat(scope, "scope").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		Map<String, String> copy = Map.copyOf(environment);
+		Map<String, String> testEnvironment = Map.copyOf(CodexRunnerCli.MARKERS.without(copy));
+		Path writeProbe = WriteProbeCommand.program(plugin, platform);
+		String userName = System.getProperty("user.name", "");
+		Path accountHome = Path.of(System.getProperty("user.home"));
+		return () ->
+		{
+			CodexCommandSession found;
+			try
 			{
-				throw new SessionRefusedException("This request server does not report the sandbox status");
-			});
+				found = CodexCommandSession.find(copy, accountHome, HarnessProcesses.ancestorsOf(ProcessHandle.current()));
+			}
+			catch (PolicyRefusal e)
+			{
+				return WritablePathEntries.report(HARNESS_NAME, List.of(),
+					List.of("CAT could not find this session: " + e.messageFor(HARNESS_NAME)));
+			}
+			CodexPolicyReader reader = new CodexPolicyReader(CodexSystemFiles.ofThisMachine(userName));
+			return CodexPathCheck.report(found.session(), reader, found.askingThread(), platform,
+				(codex, session) -> new CodexWriteTest(scope, codex, writeProbe, session, testEnvironment,
+					WRITE_TEST_TIMEOUT));
+		};
 	}
 
 	/**

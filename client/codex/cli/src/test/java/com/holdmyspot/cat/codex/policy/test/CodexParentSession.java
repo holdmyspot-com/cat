@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.codex.policy.test;
 
+import com.holdmyspot.cat.codex.CodexPathCheck;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.codex.policy.CodexHookSandbox;
@@ -14,6 +15,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -355,6 +357,24 @@ public final class CodexParentSession
 	public Optional<String> sandboxRecommendation(String... arguments) throws IOException
 	{
 		return reader().sandboxRecommendation(session(arguments), platform);
+	}
+
+	/**
+	 * Returns the report that the session's request server gives the {@code sandbox-status} skill, for a session
+	 * whose commands have a given {@code PATH}.
+	 *
+	 * @param searchPath the {@code PATH} of the session's commands
+	 * @param tester     starts the write test
+	 * @param arguments  the arguments of the session's Codex process
+	 * @return the report
+	 */
+	public String sandboxStatus(String searchPath, CodexPathCheck.Tester tester, String... arguments)
+	{
+		CodexSession base = session(arguments);
+		Map<String, String> environment = new HashMap<>(base.environment());
+		environment.put("PATH", searchPath);
+		CodexSession session = new CodexSession(base.ancestors(), environment, home, project, transcript, SESSION_ID);
+		return CodexPathCheck.report(session, reader(), Optional.empty(), platform, tester);
 	}
 
 	/**

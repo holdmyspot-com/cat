@@ -171,6 +171,71 @@ public final class CodexPolicyReader
 	}
 
 	/**
+	 * What the write test of a session replays of the session's launch.
+	 *
+	 * @param permissionsProfile the permissions profile that the session's {@code default_permissions} selects, or
+	 *                           empty if the legacy {@code sandbox_mode} or Codex's default selects its sandbox
+	 * @param selectingSetting   the setting that selects the session's sandbox, as a message names it
+	 * @param overrides          the {@code key=value} overrides of the session's command line, in the order that
+	 *                           Codex applies them
+	 * @param configProfile      the configuration profile that the session's {@code -p} selects, or empty if none
+	 */
+	public record WriteTestLaunch(Optional<String> permissionsProfile, String selectingSetting, List<String> overrides,
+		Optional<String> configProfile)
+	{
+		/**
+		 * Creates a launch.
+		 *
+		 * @param permissionsProfile the permissions profile that the session selects, or empty
+		 * @param selectingSetting   the setting that selects the session's sandbox
+		 * @param overrides          the overrides of the session's command line
+		 * @param configProfile      the configuration profile of the session's {@code -p}, or empty
+		 * @throws NullPointerException     if any argument is null
+		 * @throws IllegalArgumentException if {@code selectingSetting} is blank
+		 */
+		public WriteTestLaunch
+		{
+			requireThat(permissionsProfile, "permissionsProfile").isNotNull();
+			requireThat(selectingSetting, "selectingSetting").isNotBlank();
+			overrides = List.copyOf(overrides);
+			requireThat(configProfile, "configProfile").isNotNull();
+		}
+	}
+
+	/**
+	 * Reads what the write test of a session replays of its launch: the permissions profile that the session selects,
+	 * or the setting that selects its sandbox without one, and the command line's overrides and configuration
+	 * profile. A session that Codex's shared background server runs has none of its own.
+	 *
+	 * @param session the session
+	 * @return the launch
+	 * @throws NullPointerException if {@code session} is null
+	 * @throws IOException          if a file cannot be read
+	 * @throws PolicyRefusal        if the command line or configuration cannot be read safely
+	 */
+	public WriteTestLaunch readWriteTestLaunch(CodexSession session) throws IOException, PolicyRefusal
+	{
+		requireThat(session, "session").isNotNull();
+		List<String> arguments = codexArguments(session);
+		if (CodexCommandLine.runsSharedServer(arguments))
+			arguments = List.of();
+		CodexLaunch launch = CodexCommandLine.parse(arguments);
+		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
+		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch);
+		String setting;
+		if (launch.sandboxMode().isPresent())
+			setting = "the --sandbox option of the session's command line";
+		else if (configuration.merged().has("sandbox_mode"))
+			setting = "sandbox_mode";
+		else if (configuration.merged().has("default_permissions"))
+			setting = "default_permissions";
+		else
+			setting = "Codex's default sandbox, which neither sandbox_mode nor default_permissions sets";
+		return new WriteTestLaunch(CodexPermissions.selectedProfile(configuration, launch), setting,
+			launch.overrides(), launch.profile());
+	}
+
+	/**
 	 * Reads where the session's sandbox may let commands write, with the overestimating reading that the folders-on-PATH
 	 * check needs: it reports every grant that CAT cannot rule out, marks a grant possible when it cannot be sure that
 	 * the sandbox applies it, and lists in the problems everything that it could not read. Unlike the reading that

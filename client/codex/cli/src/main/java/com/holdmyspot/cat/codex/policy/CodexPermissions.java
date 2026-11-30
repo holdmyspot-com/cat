@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.codex.policy;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.codex.policy.CodexConfiguration.Layer;
 import com.holdmyspot.cat.codex.policy.PermissionEntry.Access;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -112,7 +114,7 @@ public final class CodexPermissions
 		for (String added : launch.addDirs())
 			workspaceRoots.add(cwd.resolve(path(added, "--add-dir")).normalize());
 
-		if (usesLegacySyntax())
+		if (usesLegacySyntax(configuration, launch))
 		{
 			String mode = launch.sandboxMode().orElse(merged.path("sandbox_mode").asString(""));
 			if (mode.isEmpty())
@@ -150,11 +152,35 @@ public final class CodexPermissions
 	}
 
 	/**
-	 * Indicates whether the session uses the legacy syntax.
+	 * Returns the permissions profile that a session's {@code default_permissions} selects with the profile syntax, as
+	 * {@code codex sandbox -P} takes it.
 	 *
+	 * @param configuration the session's configuration
+	 * @param launch        the session's command line
+	 * @return the profile's name, or empty if the legacy {@code sandbox_mode}, or neither syntax, selects the
+	 *   session's sandbox
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static Optional<String> selectedProfile(CodexConfiguration configuration, CodexLaunch launch)
+	{
+		requireThat(configuration, "configuration").isNotNull();
+		requireThat(launch, "launch").isNotNull();
+		if (usesLegacySyntax(configuration, launch))
+			return Optional.empty();
+		JsonNode selected = configuration.merged().path("default_permissions");
+		if (!selected.isString())
+			return Optional.empty();
+		return Optional.of(selected.stringValue());
+	}
+
+	/**
+	 * Indicates whether a session uses the legacy syntax.
+	 *
+	 * @param configuration the session's configuration
+	 * @param launch        the session's command line
 	 * @return {@code true} for the legacy syntax, {@code false} for the profile syntax or neither
 	 */
-	private boolean usesLegacySyntax()
+	private static boolean usesLegacySyntax(CodexConfiguration configuration, CodexLaunch launch)
 	{
 		if (launch.sandboxMode().isPresent())
 			return true;
