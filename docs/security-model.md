@@ -81,7 +81,11 @@ change the `PATH` of an installer run could choose the program that a later inst
 you about the folders that could let a sandboxed command do that. When you run the `sandbox-status` skill
 (`/cat:sandbox-status` in Claude Code, the same skill in Codex), CAT checks whether a folder on `PATH` is writable by
 the session's sandbox, meaning that the sandbox lets its commands write the folder or a folder above it. CAT runs no
-check of the sandbox when a session starts. The check reads the sandbox's write grants more widely than the policy that bounds a child session
+check of the sandbox when a session starts. The skill's `sandbox-status` command asks the session's request server,
+which runs outside the sandbox, to read the session and run the write test below, so neither needs an approval prompt;
+when no request server serves the session, the skill starts it in the background, as a launch does, and runs the
+command again. The server reads the session that runs it, not one that the command names, and the command refuses in a
+nested session, whose sandbox its runner applies. The check reads the sandbox's write grants more widely than the policy that bounds a child session
 does: it overestimates. For Claude Code it reads the managed, command-line, local, project and user settings, and for
 Codex the machine-wide, managed, user, profile and project configuration, the command line, and the policy that the
 session's rollout records. On Linux and macOS Codex's machine-wide folder is `/etc/codex`. On Windows it is `OpenAI\Codex` in the program
