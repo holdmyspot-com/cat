@@ -428,7 +428,8 @@ public final class ClaudeSessionSandboxTest
 
 	/**
 	 * Verifies that the prompt optimizer's check of its trial harness refuses Claude Code trials on native Windows only,
-	 * naming WSL2 and Codex, since a trial must run in a sandbox and Claude Code has none there.
+	 * naming WSL2 and the Codex sandboxes that confine a trial, since a trial must run in a sandbox and Claude Code has
+	 * none there.
 	 */
 	@Test
 	public void refusesTrialsOnNativeWindowsOnly()
@@ -440,7 +441,8 @@ public final class ClaudeSessionSandboxTest
 			if (platform.isWindows())
 			{
 				requireThat(refusal.orElseThrow(), "refusal").withContext(platform, "platform").
-					contains("Claude Code has no sandbox on native Windows").contains("WSL2").contains("Codex");
+					contains("Claude Code has no sandbox on native Windows").contains("WSL2").
+					contains("Codex under `mxc` or `elevated`").doesNotContain("whose Windows sandbox confines");
 			}
 			else
 				requireThat(refusal, "refusal").withContext(platform, "platform").isEmpty();

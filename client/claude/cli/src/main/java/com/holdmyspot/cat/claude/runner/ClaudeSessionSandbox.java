@@ -76,7 +76,9 @@ public final class ClaudeSessionSandbox
 	{
 		return "Prompt optimization runs its trials in a sandbox, so that a trial cannot read the held-out test cases " +
 			"or change files outside its workspace, and " + NO_WINDOWS_SANDBOX + ". Install Claude Code and CAT inside " +
-			"WSL2 and run the prompt optimizer there, or run it from Codex, whose Windows sandbox confines its trials. " +
+			"WSL2 and run the prompt optimizer there, or run it from Codex under `mxc` or `elevated`, whose Windows " +
+			"sandboxes confine its trials; Codex's `unelevated` sandbox does not keep a trial from reading the " +
+			"held-out test cases. " +
 			WSL_INSTALL;
 	}
 
