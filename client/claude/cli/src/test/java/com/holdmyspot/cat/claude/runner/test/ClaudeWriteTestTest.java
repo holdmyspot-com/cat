@@ -5,12 +5,16 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants.Launch;
 import com.holdmyspot.cat.claude.runner.ClaudeWriteProbe;
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WriteProbeCommand;
 import com.holdmyspot.cat.common.WriteProbeResult;
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -19,11 +23,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -259,6 +265,54 @@ public final class ClaudeWriteTestTest
 
 			Result.CouldNotRun cause = (Result.CouldNotRun) answers.get(folder);
 			requireThat(cause.cause(), "cause").contains("start").contains(missing.toString());
+		}
+	}
+
+	/**
+	 * Verifies that a Claude Code that npm installed on Windows starts as the native program that its shim starts, and
+	 * that the placeholder that npm's package leaves when its install script did not run is not started and leaves the
+	 * folders untested, naming the placeholder and how to reinstall.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void npmClaudeStartsItsNativeProgram() throws IOException
+	{
+		// Requirement: R-I62
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path folder = fixture.folder("folder");
+			Path commands = fixture.root().resolve("npm");
+			NpmInstalls.Claude claude = NpmInstalls.claude(commands, commands.resolve("node_modules"),
+				Platform.WINDOWS_X64, true);
+			AtomicReference<ProcessBuilder> request = new AtomicReference<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+				new ManualClock(Instant.EPOCH), builder ->
+				{
+					request.set(builder);
+					throw new IOException("not started");
+				});
+			ClaudeWriteProbe shim = new ClaudeWriteProbe(claude.command(), fixture.project(), Map.of(),
+				fixture.launch, fixture.writeProbe(), json, executables, Yielding.waiting(), Duration.ofSeconds(30));
+
+			Result.CouldNotRun notStarted = (Result.CouldNotRun) shim.test(List.of(folder)).get(folder);
+
+			requireThat(notStarted.cause(), "notStarted").contains("not started");
+			requireThat(request.get().command().getFirst(), "program").isEqualTo(claude.program().toString());
+
+			Path placeholderCommands = fixture.root().resolve("placeholder");
+			NpmInstalls.Claude placeholder = NpmInstalls.claude(placeholderCommands,
+				placeholderCommands.resolve("node_modules"), Platform.current(), false);
+			request.set(null);
+			ClaudeWriteProbe refused = new ClaudeWriteProbe(placeholder.command(), fixture.project(), Map.of(),
+				fixture.launch, fixture.writeProbe(), json, executables, Yielding.waiting(), Duration.ofSeconds(30));
+
+			Result.CouldNotRun cause = (Result.CouldNotRun) refused.test(List.of(folder)).get(folder);
+
+			requireThat(cause.cause(), "cause").contains("could not start").
+				contains(placeholder.program().toRealPath().toString()).contains("install script");
+			requireThat(request.get(), "request").isNull();
 		}
 	}
 

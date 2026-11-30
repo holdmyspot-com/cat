@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.JvmScope;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WriteProbeCleanup;
@@ -148,7 +149,8 @@ public final class CodexWriteTest implements WritabilityProbe
 	 * Creates a write test.
 	 *
 	 * @param scope       the scope that supplies the JSON mapper, the process starter and the waiting
-	 * @param codex       the Codex executable
+	 * @param codex       the Codex executable; a {@code codex} that npm installed starts as its native program, as
+	 *                    {@link HarnessExecutable} resolves it
 	 * @param writeProbe  CAT's write-probe command, which reads its folders from standard input
 	 * @param session     the session to test
 	 * @param environment the environment of the {@code codex} process, which is the session's, so that Codex finds the
@@ -281,14 +283,15 @@ public final class CodexWriteTest implements WritabilityProbe
 		// argument without them
 		if (Platform.current().isWindows())
 			command.replaceAll(CommandLineArguments::quote);
-		command.addFirst(codex.toString());
-
-		ProcessBuilder builder = new ProcessBuilder(command).directory(session.workingDirectory().toFile());
-		builder.environment().clear();
-		builder.environment().putAll(environment);
 		Process process;
 		try
 		{
+			HarnessExecutable program = HarnessExecutable.resolve(codex, Platform.current(), environment);
+			command.addFirst(program.program().toString());
+			ProcessBuilder builder = new ProcessBuilder(command).directory(session.workingDirectory().toFile());
+			builder.environment().clear();
+			builder.environment().putAll(environment);
+			program.applyTo(builder.environment());
 			process = scope.executableFiles().run(builder);
 		}
 		catch (IOException e)

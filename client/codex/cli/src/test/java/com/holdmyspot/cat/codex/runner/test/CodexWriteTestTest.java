@@ -8,6 +8,7 @@ import com.holdmyspot.cat.codex.policy.test.CodexParentSession;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest.Selection;
 import com.holdmyspot.cat.codex.runner.CodexWriteTest.Session;
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -20,17 +21,22 @@ import com.holdmyspot.cat.common.WriteProbeCommand;
 import com.holdmyspot.cat.common.WriteProbeResult;
 import com.holdmyspot.cat.common.WriteProbeResult.Created;
 import com.holdmyspot.cat.common.WriteProbeResult.Refused;
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -438,6 +444,53 @@ public final class CodexWriteTestTest
 			IOException timedOut = expectThrows(IOException.class,
 				() -> writeTest(scope, hanging, session, Duration.ofMillis(300)).test(List.of(folder)));
 			requireThat(timedOut.getMessage(), "timedOut").contains("did not end");
+		}
+	}
+
+	/**
+	 * A {@code codex} that npm installed starts as its native program, with the variables that npm's launcher sets,
+	 * and one whose platform package is missing makes the test answer that it could not run, with Codex's reason.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void npmCodexStartsItsNativeProgram() throws IOException
+	{
+		// Requirement: R-I62
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("codex-npm-")).toRealPath();
+			Platform platform = Platform.current();
+			Path commands = directory.resolve("npm");
+			Path packages = directory.resolve("lib/node_modules");
+			if (platform.isWindows())
+				packages = commands.resolve("node_modules");
+			NpmInstalls.Codex codex = NpmInstalls.codex(commands, packages, platform);
+			Path folder = Files.createDirectory(directory.resolve("folder"));
+			AtomicReference<ProcessBuilder> request = new AtomicReference<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+				new ManualClock(Instant.EPOCH), builder ->
+				{
+					request.set(builder);
+					throw new IOException("not started");
+				});
+			Session session = new Session(new Selection.Profile("p"), directory, List.of(), Optional.empty());
+			try (TestJvmScope scope = new TestJvmScope(Files.createDirectory(directory.resolve("tmp")), executables))
+			{
+				IOException notStarted = expectThrows(IOException.class,
+					() -> writeTest(scope, codex.command(), session, TIMEOUT).test(List.of(folder)));
+				requireThat(notStarted.getMessage(), "notStarted").contains("not started");
+				requireThat(request.get().command().getFirst(), "program").isEqualTo(codex.program().toString());
+				Map<String, String> started = platform.environment(request.get().environment());
+				requireThat(started.get("CODEX_MANAGED_PACKAGE_ROOT"), "root").isEqualTo(codex.root().toString());
+				requireThat(started.get("CODEX_MANAGED_BY_NPM"), "npm").isEqualTo("1");
+
+				Files.delete(codex.program());
+				IOException missing = expectThrows(IOException.class,
+					() -> writeTest(scope, codex.command(), session, TIMEOUT).test(List.of(folder)));
+				requireThat(missing.getMessage(), "missing").contains("could not start").
+					contains("Missing optional dependency @openai/codex-");
+			}
 		}
 	}
 

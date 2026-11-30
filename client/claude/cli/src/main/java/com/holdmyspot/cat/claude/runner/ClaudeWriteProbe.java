@@ -5,6 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants.Launch;
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.HarnessExecutable;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WriteProbeCleanup;
@@ -90,7 +92,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	/**
 	 * Creates a write test.
 	 *
-	 * @param claude           the {@code claude} program
+	 * @param claude           the {@code claude} program; one that npm installed starts as its native program, as
+	 *                         {@link HarnessExecutable} resolves it
 	 * @param projectDirectory the session's project folder, which the program runs in
 	 * @param environment      the program's complete environment, which the session's own gives it its configuration
 	 *                         folder and sign-in
@@ -251,14 +254,16 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	 */
 	private Outcome run(String command)
 	{
-		ProcessBuilder builder = new ProcessBuilder(commandLine());
-		builder.directory(projectDirectory.toFile());
-		builder.redirectErrorStream(true);
-		builder.environment().clear();
-		builder.environment().putAll(environment);
 		Process process;
 		try
 		{
+			HarnessExecutable program = HarnessExecutable.resolve(claude, Platform.current(), environment);
+			ProcessBuilder builder = new ProcessBuilder(commandLine(program.program()));
+			builder.directory(projectDirectory.toFile());
+			builder.redirectErrorStream(true);
+			builder.environment().clear();
+			builder.environment().putAll(environment);
+			program.applyTo(builder.environment());
 			process = executables.run(builder);
 		}
 		catch (IOException e)
@@ -318,12 +323,13 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	 * the options of the session's own command line that decide which settings apply, so that it runs in the same
 	 * sandbox.
 	 *
+	 * @param program the program that starts Claude Code
 	 * @return the command line
 	 */
-	private List<String> commandLine()
+	private List<String> commandLine(Path program)
 	{
 		List<String> arguments = new ArrayList<>();
-		arguments.add(claude.toString());
+		arguments.add(program.toString());
 		arguments.addAll(List.of("-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
 			"--model", MODEL, "--max-turns", MAXIMUM_TURNS, "--tools", "Bash"));
 		if (!launch.addDirectories().isEmpty())
