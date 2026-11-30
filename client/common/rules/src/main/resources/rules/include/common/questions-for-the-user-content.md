@@ -20,6 +20,10 @@ and material architecture/design classification; that rule decides which decisio
 concrete alternatives, their consequences, and your recommendation. A question about missing information qualifies only
 when that information is needed to settle such a decision.
 
+Write each question so that someone who has not read the work's files can answer it: describe what each alternative
+does for the user or the product in plain terms, and name a row, decision, or identifier only alongside that
+description.
+
 A referent clarification, as the next paragraph describes, is an eligible question alongside the decisions that that
 classification selects. When another agent delegated the work, report the alternatives to that agent instead of asking
 the user.
@@ -38,6 +42,10 @@ its known open decisions, and put them in one message, each with its alternative
 Do not ask a question as soon as it arises when others are about to follow. When all other work waits for the answers,
 ask the questions you have without searching for more; otherwise continue independent work while the user answers.
 When the answers raise further eligible questions, ask those together in one reply as well.
+
+When an eligible question arises while earlier ones are still unanswered, ask it in the same message as every question
+that is still open, restating each in full, rather than in a message of its own. Do not repeat an open question in a
+progress report; ask the open questions again together only when the work that does not depend on them has run out.
 
 When the user asks whether you have any questions, apply Request Execution's question eligibility and ask every
 unresolved eligible question. An invitation to ask questions does not transfer implementation decisions to the user.

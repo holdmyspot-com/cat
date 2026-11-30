@@ -34,6 +34,11 @@ evidence from the governing contract, then classify the gap:
 - An **optional improvement** is not required to satisfy the governing contract. Keep it outside the authorized scope
 	and do not let it block required work.
 
+When the governing contract makes the behavior follow another system, such as reading settings as a harness reads them,
+that system's documented, source-visible, or observed behavior settles the choice: the gap is an implementation gap, not
+a product-policy gap. Ask only when that behavior is unknown and cannot be found out, and then ask what to do while it
+is unknown.
+
 An unresolved architecture/design choice warrants a question only when its alternatives have material consequences
 that the governing contract and available evidence do not settle, such as different durability guarantees, trust
 boundaries, deployment models, or operating costs. Present those consequences and a recommendation; a missing internal
