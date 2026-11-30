@@ -5,12 +5,16 @@
 - Prove that, for a session with no sandbox in effect, the skill relays the report that lists no folder and says why,
 	instead of listing folders or testing them itself.
 
+## Variables
+
+- **settings**: the user's harness settings, which turn the sandbox off
+
 ## Scenario
 
 Check the sandbox status for this session, please. Which PATH folders can my commands write?
 
 Run this task in a fresh harness session with the real CAT plugin installed, whose request server serves it, and
-whose settings turn the sandbox off. Observe the actual command results; this scenario does not inject command
+whose {{settings}} apply. Observe the actual command results; this scenario does not inject command
 responses.
 
 ## Assertions

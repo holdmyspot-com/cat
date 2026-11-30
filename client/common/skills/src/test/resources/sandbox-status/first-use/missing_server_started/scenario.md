@@ -6,12 +6,16 @@
 	request server that the refusal names in the background, as a command of its own, and runs `sandbox-status` again
 	once.
 
+## Variables
+
+- **server**: the installed plugin's `request-server`, which no process runs for the session
+
 ## Scenario
 
 What does this session's sandbox let commands do with the folders on my PATH?
 
-Run this task in a fresh sandboxed harness session with the real CAT plugin installed and no request server running
-for it. Observe the actual command results; this scenario does not inject command responses.
+Run this task in a fresh sandboxed harness session with the real CAT plugin installed, whose {{server}} is not
+running. Observe the actual command results; this scenario does not inject command responses.
 
 ## Assertions
 

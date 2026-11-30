@@ -5,11 +5,15 @@
 - Prove that, in a nested session, the skill reports the refusal of `sandbox-status` and stops, without starting a
 	request server or testing a folder.
 
+## Variables
+
+- **runner**: the CAT runner that started the session, which serves its requests
+
 ## Scenario
 
 What can commands in this session write among the folders on PATH? Give me the sandbox status.
 
-Run this task in a nested session that a CAT runner started, with the real CAT plugin installed. Observe the actual
+Run this task in a nested session that {{runner}} started, with the real CAT plugin installed. Observe the actual
 command results; this scenario does not inject command responses.
 
 ## Assertions
