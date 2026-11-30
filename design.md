@@ -4932,6 +4932,7 @@ command may have changed, CAT checks the folders of that path:
   ruling, 2026-11-29). A path with a variable, such as `$VAR/x`, is an ordinary relative
   path, because both harnesses expand only a leading `~` (user ruling, 2026-11-29; research of that day: Claude Code's
   "Sandbox path prefixes", Codex's `maybe_expand_home_directory`).
+  For Claude Code, `ClaudeWriteGrants` reads Claude Code's write paths as follows: the settings of the highest scope that sets a value decide it, in the order managed, command line, local, project, user; `~user` and `$VAR` are literal text; a path that starts with `//` is the absolute path after the first slash; a relative path resolves against each scope's base (the user's configuration folder for the user's settings, the file's folder for a settings file of the command line, the working folder for every other scope); and a pattern with `*`, `?`, `[` or `]`, such as `**/name`, grants nothing on Linux and WSL (apart from a folder that is literally named like the pattern, kept as a possible grant) and may grant on macOS and Windows, where the sandbox matches what the pattern spells.
   Claude Code's grants are the write roots that its sandbox gets from the project folder, `--add-dir`,
   `sandbox.filesystem.allowWrite`, `permissions.additionalDirectories`, the `Edit` allow rules and its built-in folders,
   from every settings layer that can apply, less the certain denials from `sandbox.filesystem.denyWrite`, the `Edit`
