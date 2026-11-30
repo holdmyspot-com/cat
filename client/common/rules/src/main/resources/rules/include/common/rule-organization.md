@@ -26,6 +26,9 @@ routing index into a policy rule, or broaden a focused policy merely because its
 Verify that every resulting artifact has one coherent long-lived responsibility, and that a new artifact has its own
 title, Design Goal, trigger, acceptance evidence, and no duplicate route or contract.
 
+When a request asks to simplify, shorten or reduce a rule, prompt, route, or workflow, lazy load
+`rule-organization/simplifying-guidance.md`.
+
 When a failure suggests a rule or prompt amendment, identify the reader action that would have prevented the failure
 before using a downstream report, estimate, log, test result, or warning to choose its governing prompt file. Compare
 the amendment with the receiving artifact's existing Design Goals and reader decision. If it governs a distinct action,

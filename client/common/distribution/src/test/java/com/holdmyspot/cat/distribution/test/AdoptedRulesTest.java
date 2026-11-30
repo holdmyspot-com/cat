@@ -196,6 +196,35 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that a request to simplify a rule, prompt, route or workflow reaches guidance that reduces what the
+	 * reader receives before each decision, defers guidance behind an observable trigger, and does not treat a loaded
+	 * route as irreducible.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void simplifyingReducesReaderGuidance() throws IOException
+	{
+		String parent = "rules/include/common/rule-organization.md";
+		requireThat(bundled(parent), parent).
+			contains("When a request asks to simplify, shorten or reduce a rule, prompt, route, or workflow, lazy load " +
+				"`rule-organization/simplifying-guidance.md`");
+		String name = "rules/include/common/rule-organization/simplifying-guidance.md";
+		requireThat(bundled(name), name).
+			contains("reduce the guidance its reader receives before each decision").
+			contains("rather than as a request to shorten a report").
+			contains("first reader decision and observable state that require it").
+			contains("narrower, observable trigger or companion route").
+			contains("one case that needs the deferred decision and one that does not").
+			contains("merely because all of its files were selected together").
+			contains("report the route as not yet analyzed").
+			contains("[contract-design.md](../contract-design.md)").
+			doesNotContain("/home/gili").
+			doesNotContain(".cat/rules").
+			doesNotContain("CAT");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path
