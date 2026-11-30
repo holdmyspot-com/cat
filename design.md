@@ -4901,7 +4901,18 @@ command may have changed, CAT checks the folders of that path:
   cannot interpret with certainty stays uncertain, and is reported as "may be writable", naming the setting, unless step
   2 settles it; for example a setting of a form that CAT does not know, a path with a pattern that CAT cannot resolve, a
   path that the harness resolves in more than one way, settings whose merge or precedence CAT cannot be sure of, and a
-  recorded policy that could hide a configured grant. A denial applies only when CAT is certain of it. **Step 2 tests
+  recorded policy that could hide a configured grant. A denial applies only when CAT is certain of it. **Claude Code 2.1.318 and
+  a value of the wrong type** (read statically from the release's own settings loader, not observed in a live run, WI-191):
+  a user, project, local or `--settings` file that holds a value that its schema rejects, such as an `allowWrite`,
+  `denyWrite`, `additionalDirectories`, `sandbox.enabled` or `filesystem.disabled` of the wrong type, is out of effect as
+  a whole, so none of its settings count, not the sandbox that it enables; a non-string element of a `permissions.allow`
+  or `permissions.deny` list is dropped with a warning and the rest of the file stays; a managed file stays in effect, reads
+  the strings `"true"` and `"false"` as Booleans and any other non-Boolean of a restrictive setting as its restrictive
+  value (`sandbox.enabled` and `allowManagedPermissionRulesOnly` true, `filesystem.disabled` and
+  `allowUnsandboxedCommands` false), drops a non-object, a non-list and the non-string elements of a list, and withholds
+  the `allowWrite` of a block whose `denyWrite` or `denyRead` it could not read in full, and the `allow` and
+  `additionalDirectories` of a `permissions` block whose `deny` or `ask` it could not read at all. Step 1 encodes this, so
+  a wrong-type value is no grant, and it is not reported as a setting that CAT could not read. **Step 2 tests
   only the folders that step 1 leaves uncertain,** and does not run when none is. It writes in the harness's own
   sandbox, because a sandbox that CAT built from its own reading would repeat that reading and prove nothing. One CAT
   command, the write-probe command, exclusive-creates a file `.cat-write-test-<random>` with mode `0600` in each tested
