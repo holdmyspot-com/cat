@@ -27,6 +27,8 @@ import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -36,6 +38,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
@@ -117,7 +123,7 @@ public final class CodexWriteTestTest
 			Files.writeString(script, "@echo off\r\nping -n 30 127.0.0.1 >nul\r\n", UTF_8);
 			return script;
 		}
-		Path script = Files.writeString(directory.resolve("codex"), "#!/bin/sh\nexec sleep 30\n", UTF_8);
+		Path script = Files.writeString(directory.resolve("codex"), "#!/bin/sh\nsleep 30\n", UTF_8);
 		requireThat(script.toFile().setExecutable(true, false), "executable").isTrue();
 		return script;
 	}
@@ -491,6 +497,138 @@ public final class CodexWriteTestTest
 				requireThat(missing.getMessage(), "missing").contains("could not start").
 					contains("Missing optional dependency @openai/codex-");
 			}
+		}
+	}
+
+	/**
+	 * A {@code codex} that does not end in time is stopped together with what it started, so that nothing that it
+	 * started goes on running in the session's working directory.
+	 *
+	 * @throws IOException          if the test filesystem cannot be used
+	 * @throws InterruptedException if the wait for a process is interrupted
+	 * @throws ExecutionException   if a process's end cannot be awaited
+	 * @throws TimeoutException     if a process that the program started is still running after the test ended
+	 */
+	@Test
+	public void timeoutStopsWhatCodexStarted() throws IOException, InterruptedException, ExecutionException,
+		TimeoutException
+	{
+		// Requirement: R-I57
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("codex-hang-"));
+			Path folder = Files.createDirectory(directory.resolve("folder"));
+			Session session = new Session(new Selection.Profile("p"), directory, List.of(), Optional.empty());
+			List<ProcessHandle> started = new CopyOnWriteArrayList<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+				new ManualClock(Instant.EPOCH), builder -> new SamplingProcess(builder.start(), started));
+			Path hanging = writeHangingCodex(directory);
+			try (TestJvmScope scope = new TestJvmScope(Files.createDirectory(directory.resolve("tmp")), executables))
+			{
+				IOException timedOut = expectThrows(IOException.class,
+					() -> writeTest(scope, hanging, session, Duration.ofMillis(300)).test(List.of(folder)));
+
+				requireThat(timedOut.getMessage(), "timedOut").contains("did not end");
+				requireThat(started, "started").isNotEmpty();
+				for (ProcessHandle handle : started)
+					handle.onExit().get(10, TimeUnit.SECONDS);
+			}
+		}
+	}
+
+	/**
+	 * A process that records the processes below it when it is still running after a wait for it.
+	 */
+	private static final class SamplingProcess extends Process
+	{
+		private static final Duration SAMPLE_LIMIT = Duration.ofSeconds(10);
+		private final Process process;
+		private final List<ProcessHandle> found;
+
+		/**
+		 * Creates a process.
+		 *
+		 * @param process the process
+		 * @param found   receives the processes below the process when a wait for it times out
+		 */
+		private SamplingProcess(Process process, List<ProcessHandle> found)
+		{
+			this.process = process;
+			this.found = found;
+		}
+
+		@Override
+		public OutputStream getOutputStream()
+		{
+			return process.getOutputStream();
+		}
+
+		@Override
+		public InputStream getInputStream()
+		{
+			return process.getInputStream();
+		}
+
+		@Override
+		public InputStream getErrorStream()
+		{
+			return process.getErrorStream();
+		}
+
+		@Override
+		public int waitFor() throws InterruptedException
+		{
+			return process.waitFor();
+		}
+
+		@Override
+		public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException
+		{
+			boolean ended = process.waitFor(timeout, unit);
+			if (!ended)
+			{
+				// The program may not have started what it waits for yet, so look until it has
+				long deadline = System.nanoTime() + SAMPLE_LIMIT.toNanos();
+				List<ProcessHandle> below = process.descendants().toList();
+				while (below.isEmpty() && System.nanoTime() < deadline)
+				{
+					Thread.yield();
+					below = process.descendants().toList();
+				}
+				found.addAll(below);
+			}
+			return ended;
+		}
+
+		@Override
+		public int exitValue()
+		{
+			return process.exitValue();
+		}
+
+		@Override
+		public void destroy()
+		{
+			process.destroy();
+		}
+
+		@Override
+		public Process destroyForcibly()
+		{
+			process.destroyForcibly();
+			return this;
+		}
+
+		@Override
+		public boolean isAlive()
+		{
+			return process.isAlive();
+		}
+
+		@Override
+		public ProcessHandle toHandle()
+		{
+			return process.toHandle();
 		}
 	}
 

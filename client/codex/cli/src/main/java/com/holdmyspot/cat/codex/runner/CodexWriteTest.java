@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WriteProbeCleanup;
 import com.holdmyspot.cat.common.WriteProbeResult;
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -323,8 +324,10 @@ public final class CodexWriteTest implements WritabilityProbe
 		}
 		finally
 		{
+			// Stop what codex started too and wait for it, so that nothing that it started goes on running in the
+			// session's working directory
 			if (process.isAlive())
-				process.destroyForcibly();
+				HarnessProcessTermination.terminate(process, "codex");
 			writer.interrupt();
 		}
 		return new Output(process.exitValue(), stdout.get(), stderr.get());
