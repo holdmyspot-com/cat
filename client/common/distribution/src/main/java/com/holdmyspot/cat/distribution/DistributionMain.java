@@ -733,6 +733,8 @@ public final class DistributionMain
 			new Launcher("session-analyzer", "com.holdmyspot.cat.common.cli",
 				"com.holdmyspot.cat.common.history.SessionHistory"),
 			new Launcher("write-probe", "com.holdmyspot.cat.common.cli",
-				"com.holdmyspot.cat.common.WriteProbeCommand"));
+				"com.holdmyspot.cat.common.WriteProbeCommand"),
+			new Launcher("sandbox-status", "com.holdmyspot.cat.common.cli",
+				"com.holdmyspot.cat.common.runner.SandboxStatusCli"));
 	}
 }

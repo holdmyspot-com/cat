@@ -33,7 +33,9 @@ import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.SandboxCheckClient;
+import com.holdmyspot.cat.common.runner.SandboxStatusCli;
 import com.holdmyspot.cat.common.runner.SandboxStatusClient;
+import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.WorktreeRequest;
 import com.holdmyspot.cat.common.runner.WorktreeRequestClient;
@@ -1658,6 +1660,102 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the {@code sandbox-status} command prints the report that the session's request server gives, and
+	 * relays the server's refusal with its reason.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void sandboxStatusCommandPrintsReport() throws IOException, InterruptedException
+	{
+		// Requirement: R-I60
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.sandboxStatus.set(() -> "CAT: the folders on PATH, and what the sandbox lets its commands do there:");
+			try (Fixture.Running server = fixture.start())
+			{
+				StringWriter output = new StringWriter();
+				StringWriter errors = new StringWriter();
+
+				int status = SandboxStatusCli.execute(fixture.plugin, () -> fixture.installed, fixture.scopes(),
+					fixture.json, Thread::yield, Platform.current(), new PrintWriter(output, true),
+					new PrintWriter(errors, true));
+
+				requireThat(status, "status").isEqualTo(0);
+				requireThat(output.toString(), "output").isEqualTo(
+					"CAT: the folders on PATH, and what the sandbox lets its commands do there:" + System.lineSeparator());
+				requireThat(errors.toString(), "errors").isEmpty();
+
+				fixture.sandboxStatus.set(() ->
+				{
+					throw new SessionRefusedException("The sandbox status is reported only for the session that the " +
+						"user runs");
+				});
+				StringWriter refused = new StringWriter();
+				status = SandboxStatusCli.execute(fixture.plugin, () -> fixture.installed, fixture.scopes(),
+					fixture.json, Thread::yield, Platform.current(), new PrintWriter(new StringWriter(), true),
+					new PrintWriter(refused, true));
+
+				requireThat(status, "refusedStatus").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+				requireThat(refused.toString(), "refused").contains("reported only for the session that the user runs");
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the {@code sandbox-status} command that no request server serves prints no report, names the
+	 * command that starts the server, and writes no request.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void sandboxStatusCommandNamesMissingServer() throws IOException
+	{
+		// Requirement: R-I60
+		try (Fixture fixture = new Fixture())
+		{
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			int status = SandboxStatusCli.execute(fixture.plugin, () -> fixture.installed, fixture.scopes(),
+				fixture.json, () ->
+				{
+					throw new AssertionError("Nothing waits");
+				}, Platform.LINUX_X64, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("No request server serves this session").
+				contains(fixture.plugin.resolve("bin/request-server").toString()).contains("run sandbox-status again");
+			requireThat(Files.exists(fixture.sessionDirectory().resolve(RequestServer.REQUESTS)), "requestsExist").
+				isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the {@code sandbox-status} command refuses in a nested session, whose sandbox its runner applies,
+	 * without asking any server.
+	 */
+	@Test
+	public void sandboxStatusCommandRefusesNestedSession()
+	{
+		// Requirement: R-I60
+		StringWriter output = new StringWriter();
+		StringWriter errors = new StringWriter();
+
+		int status = SandboxStatusCli.run(new String[0], Map.of(SessionRequestAccess.REQUESTS_VARIABLE,
+			"/nested/requests"), Path.of("/plugin"), Yielding.waiting(), new PrintWriter(output, true),
+			new PrintWriter(errors, true));
+
+		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+		requireThat(output.toString(), "output").isEmpty();
+		requireThat(errors.toString(), "errors").contains("nested session");
+	}
+
+	/**
 	 * Verifies that the server refuses each launch that a prompt optimizer requests while its session has no sandbox,
 	 * with the harness's message, and starts no session for it.
 	 *
@@ -2421,6 +2519,22 @@ public final class RequestServerTest
 		private Path sessionDirectory()
 		{
 			return project.resolve(".cat/sessions").resolve(SESSION_ID);
+		}
+
+		/**
+		 * Returns how a command of the session opens its tool scope.
+		 *
+		 * @return the scopes
+		 */
+		private RequestServer.SessionScope scopes()
+		{
+			Map<String, String> environment = Map.of(HARNESS_A.sessionVariable(), SESSION_ID, "HOME", home.toString(),
+				"USERPROFILE", home.toString());
+			return () ->
+			{
+				SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
+				return ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING);
+			};
 		}
 
 		/**

@@ -140,6 +140,21 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that each plugin's {@code bin/} holds {@code sandbox-status}, the command that the
+	 * {@code sandbox-status} skill runs to ask the session's request server for the report of its sandbox.
+	 */
+	@Test
+	public void bothPluginsHoldSandboxStatus()
+	{
+		// Requirement: R-I60
+		DistributionMainAccess access = DistributionMainSecrets.getDistributionMainAccess();
+		Launcher sandboxStatus = new Launcher("sandbox-status", "com.holdmyspot.cat.common.cli",
+			"com.holdmyspot.cat.common.runner.SandboxStatusCli");
+		requireThat(access.claudeLaunchers(), "claudeLaunchers").contains(sandboxStatus);
+		requireThat(access.codexLaunchers(), "codexLaunchers").contains(sandboxStatus);
+	}
+
+	/**
 	 * Supplies each plugin's harness with the launchers that the plugin holds in {@code bin/}.
 	 *
 	 * @return the harness's name and its plugin's launchers

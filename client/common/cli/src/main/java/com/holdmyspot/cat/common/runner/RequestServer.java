@@ -671,6 +671,43 @@ public final class RequestServer
 	}
 
 	/**
+	 * Returns why the {@code sandbox-status} command cannot report the sandbox of the session that runs it, because no
+	 * request server serves the session, naming the command that starts one. The server reads the session's sandbox
+	 * from outside it, and only the installed plugin's request server has the sandbox exception that lets it run
+	 * there, so a command in any other copy of CAT names the installed plugin's.
+	 *
+	 * @param plugin    the folder of the plugin that holds the command
+	 * @param installed the folders of the installed plugin
+	 * @param platform  the platform that runs the command, which decides the name of the server's launcher
+	 * @return the reason
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a folder cannot be resolved
+	 */
+	public static String missingStatusServer(Path plugin, List<Path> installed, Platform platform)
+		throws IOException
+	{
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(installed, "installed").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		String reason = "No request server serves this session, and CAT reads the session's sandbox through it, " +
+			"outside the sandbox. ";
+		if (isInstalled(plugin, installed))
+		{
+			return reason + "Start it in the background once, as a command of its own: " + program(plugin, platform) +
+				". Then run sandbox-status again.";
+		}
+		if (installed.isEmpty())
+		{
+			return reason + "No CAT plugin is installed. Install CAT, then start its request server in the background " +
+				"once, as a command of its own, and run the installed plugin's sandbox-status.";
+		}
+		return reason + "This copy of CAT, " + plugin + ", is not the installed plugin: its request server has no " +
+			"sandbox exception, so it would run inside the session's sandbox. Start the installed plugin's request " +
+			"server in the background once, as a command of its own: " + program(installed.getFirst(), platform) +
+			". Then run the installed plugin's sandbox-status.";
+	}
+
+	/**
 	 * Sends a launch that a harness session's command makes outside a nested session to the session's request server,
 	 * and waits for the requested session to end, as {@link
 	 * SessionRequestForwarder#forward(SessionRequestForwarder.Route, String, String[], Reader, Path, Path, Pause,
