@@ -154,3 +154,51 @@ run_saved()
 	[ "${lines[299]}" = "match 300" ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg --help" ]
 }
+
+@test "the rg override passes every variable that the caller had to rg as the caller had it" {
+	local overrides="${GENERATED_RUNTIME_DIRECTORY}/codex/bin/run-part-overrides"
+	local saved="${TEST_ROOT}/run-part-1/output.txt"
+	mkdir -p "${saved%/*}"
+	cat > "${FAKE_BIN}/rg" <<'SCRIPT'
+#!/bin/sh
+for probe in overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES; do
+	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
+done
+SCRIPT
+	chmod +x "${FAKE_BIN}/rg"
+	# The names that the override used for its own working values before it kept them out of the environment
+	local names=(overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES)
+	local route caller_state caller_value arguments expected variable
+	# Output that is not saved goes straight to rg; with no line limit, saved output goes to rg after the override
+	# has read the limit, and help goes to rg after the override has looked at every argument
+	for route in plain unlimited help; do
+		for caller_state in set empty unset; do
+			arguments=()
+			expected=
+			for variable in "${names[@]}"; do
+				case "${caller_state}" in
+					set) caller_value="the caller's ${variable}" ;;
+					empty) caller_value= ;;
+				esac
+				if [ "${caller_state}" = unset ]; then
+					expected+="${variable}=unset"$'\n'
+				else
+					arguments+=("${variable}=${caller_value}")
+					expected+="${variable}=${caller_value}"$'\n'
+				fi
+			done
+			case "${route}" in
+				plain) command=("${overrides}/rg" needle) ;;
+				unlimited) command=(env CAT_RUN_PART_OUTPUT="${saved}" CAT_RG_LINE_LIMIT=0 bash -c
+					'"$@" >"${CAT_RUN_PART_OUTPUT}"; cat "${CAT_RUN_PART_OUTPUT}"' run-part "${overrides}/rg" needle) ;;
+				help) command=(env CAT_RUN_PART_OUTPUT="${saved}" bash -c
+					'"$@" >"${CAT_RUN_PART_OUTPUT}"; cat "${CAT_RUN_PART_OUTPUT}"' run-part "${overrides}/rg" --help) ;;
+			esac
+
+			run env PATH="${overrides}:${FAKE_BIN}:${PATH}" "${arguments[@]}" "${command[@]}"
+
+			[ "${status}" -eq 0 ]
+			[ "${output}" = "${expected%$'\n'}" ]
+		done
+	done
+}

@@ -276,3 +276,47 @@ replace_codex_program()
 	output="${output//$'\r'/}"
 	[ "${output#"${PIPED_MARK}"}" = "Get-Content notes.md" ]
 }
+
+@test "each generated Codex POSIX hook launcher passes every variable that the caller had to its program as the caller had it" {
+	case "$(current_platform)" in
+		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
+	esac
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	mkdir -p "${plugin}/bin"
+	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex/hooks" "${plugin}/hooks"
+	# The names that the hook launchers used for their own working values before they kept them out of the environment
+	local names=(plugin_dir event)
+	local program caller_state caller_value arguments expected variable
+	for program in session-start subagent-start post-tool-use; do
+		cat > "${plugin}/bin/${program}" <<'SCRIPT'
+#!/bin/sh
+cat > /dev/null
+for probe in plugin_dir event; do
+	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
+done
+SCRIPT
+		chmod +x "${plugin}/bin/${program}"
+		for caller_state in set empty unset; do
+			arguments=()
+			expected=
+			for variable in "${names[@]}"; do
+				case "${caller_state}" in
+					set) caller_value="the caller's ${variable}" ;;
+					empty) caller_value= ;;
+				esac
+				if [ "${caller_state}" = unset ]; then
+					expected+="${variable}=unset"$'\n'
+				else
+					arguments+=("${variable}=${caller_value}")
+					expected+="${variable}=${caller_value}"$'\n'
+				fi
+			done
+
+			# The PostToolUse launcher passes only an event that names run-part or read-part to its program
+			run env "${arguments[@]}" "${plugin}/hooks/${program}.sh" <<<"${PART_EVENT}"
+
+			[ "${status}" -eq 0 ]
+			[ "${output}" = "${expected%$'\n'}" ]
+		done
+	done
+}

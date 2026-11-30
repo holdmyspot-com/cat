@@ -130,3 +130,42 @@ platform=${expected_platform}" ]
 	done
 	[ "${commands}" -eq 3 ]
 }
+
+@test "each generated Claude hook launcher passes every variable that the caller had to its program as the caller had it" {
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	mkdir -p "${plugin}/bin"
+	cp -R "${GENERATED_RUNTIME_DIRECTORY}/claude/hooks" "${plugin}/hooks"
+	# The names that the hook launchers used for their own working values before they kept them out of the environment
+	local names=(plugin_dir)
+	local program caller_state caller_value arguments expected variable
+	for program in session-start subagent-start session-end; do
+		cat > "${plugin}/bin/${program}" <<'SCRIPT'
+#!/bin/sh
+for probe in plugin_dir; do
+	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
+done
+SCRIPT
+		chmod +x "${plugin}/bin/${program}"
+		for caller_state in set empty unset; do
+			arguments=()
+			expected=
+			for variable in "${names[@]}"; do
+				case "${caller_state}" in
+					set) caller_value="the caller's ${variable}" ;;
+					empty) caller_value= ;;
+				esac
+				if [ "${caller_state}" = unset ]; then
+					expected+="${variable}=unset"$'\n'
+				else
+					arguments+=("${variable}=${caller_value}")
+					expected+="${variable}=${caller_value}"$'\n'
+				fi
+			done
+
+			run env "${arguments[@]}" "${plugin}/hooks/${program}.sh" < /dev/null
+
+			[ "${status}" -eq 0 ]
+			[ "${output}" = "${expected%$'\n'}" ]
+		done
+	done
+}

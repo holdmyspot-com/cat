@@ -4,10 +4,10 @@
 # launcher passes every other event over without waiting for the Java runtime to start.
 set -eu
 
-event=$(cat)
-case ${event} in
+cat_launcher_event=$(cat)
+case ${cat_launcher_event} in
 	*run-part* | *read-part*) ;;
 	*) exit 0 ;;
 esac
-plugin_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-printf '%s\n' "${event}" | "${plugin_dir}/bin/post-tool-use"
+cat_launcher_plugin_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+printf '%s\n' "${cat_launcher_event}" | "${cat_launcher_plugin_dir}/bin/post-tool-use"
