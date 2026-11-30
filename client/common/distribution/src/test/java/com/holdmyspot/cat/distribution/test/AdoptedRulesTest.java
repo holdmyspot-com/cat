@@ -1,0 +1,190 @@
+package com.holdmyspot.cat.distribution.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.util.Collections;
+import java.util.List;
+import org.testng.annotations.Test;
+
+/**
+ * Tests that the bundled rules carry the engineering decisions that were adopted from an external rule source after
+ * comparison with every rule source, and that the routing indexes load each of them when its observable condition
+ * arises.
+ */
+public final class AdoptedRulesTest
+{
+	/**
+	 * The bundled routing index, relative to the class path.
+	 */
+	private static final String ROUTING = "rules/common/rule-routing.md";
+	/**
+	 * The bundled routing index for code writing, relative to the class path.
+	 */
+	private static final String CODE_ROUTING = "rules/include/common/rule-routing/code.md";
+	/**
+	 * The bundled routing index for Java, relative to the class path.
+	 */
+	private static final String JAVA_ROUTING = "rules/common/java.md";
+	/**
+	 * The bundled routing index for interfaces, relative to the class path.
+	 */
+	private static final String INTERFACES_ROUTING = "rules/include/common/rule-routing/interfaces.md";
+
+	/** Creates a test instance. */
+	public AdoptedRulesTest()
+	{
+	}
+
+	/**
+	 * Verifies that a prevention that is itself wrong is analyzed separately from the operational failure it addressed.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void wrongPreventionAnalyzedSeparately() throws IOException
+	{
+		String name = "rules/include/common/failure-prevention.md";
+		requireThat(bundled(name), name).
+			contains("When a proposed prevention, rule revision, or prompt-file change is itself wrong in its owner, " +
+				"scope, trigger, evidence, or remedy").
+			contains("keep two causes distinct").
+			contains("what allowed the prevention proposal to select the wrong owner, scope, trigger, evidence, or " +
+				"remedy").
+			contains("absent, ambiguous, routed too late, unverified, or not applied").
+			contains("which existing artifact owns that change").
+			contains("distinguish a verified cause from a hypothesis");
+	}
+
+	/**
+	 * Verifies that applying a requirement across existing artifacts requires the complete requirement set, a candidate
+	 * search derived from the generalized predicate and from derived representations, and completion evidence, and that
+	 * the routing index loads the rule for such a request.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void sweepRequirementCovered() throws IOException
+	{
+		String name = "rules/include/common/requirement-coverage.md";
+		requireThat(bundled(name), name).
+			contains("derive the complete applicable requirement set before defining candidates").
+			contains("Treat examples in a requirement as illustrations, not as an exhaustive candidate definition").
+			contains("generalized predicate and artifact scope").
+			contains("enumerate every representation that formats, encodes, prefixes, suffixes, or embeds").
+			contains("inventory every value-bearing field before filtering candidates").
+			contains("do not infer complete coverage from a reported example, recently edited files, or a " +
+				"representative sample").
+			contains("rerun every coverage check and the relevant quality gate").
+			doesNotContain("CAT").
+			doesNotContain("codex");
+		String routing = bundled(ROUTING);
+		requireThat(routing, ROUTING).contains("lazy load `../include/common/requirement-coverage.md`").
+			contains("apply a convention, policy, standard, migration, or systematic correction across existing " +
+				"artifacts");
+	}
+
+	/**
+	 * Verifies that input whose size is not bounded by the operation is processed with bounded working memory, without
+	 * naming a language's API, and that the code routing index loads the rule when such input is read.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void unboundedInputUsesBoundedMemory() throws IOException
+	{
+		String name = "rules/include/common/bounded-input-memory.md";
+		requireThat(bundled(name), name).
+			contains("read one record or a bounded chunk, process it, and discard it before reading the next").
+			contains("Consume a producer's output as it is produced").
+			contains("Keep only aggregates, explicit look-behind, or state with a documented size bound").
+			contains("external or spillable algorithm").
+			contains("remains appropriate").
+			doesNotContain("readAllLines").
+			doesNotContain("Jackson");
+		String routing = bundled(CODE_ROUTING);
+		requireThat(routing, CODE_ROUTING).contains("lazy load `../bounded-input-memory.md`");
+	}
+
+	/**
+	 * Verifies that output that another program consumes is a stable contract with a payload-only standard output,
+	 * and that the interface routing index loads the rule for such a command.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void consumedCommandOutputIsContract() throws IOException
+	{
+		String name = "rules/include/common/cli-output.md";
+		requireThat(bundled(name), name).
+			contains("Write only the documented payload to standard output and diagnostics to standard error").
+			contains("field names, line endings, ordering, and error behavior deterministic").
+			contains("separately assert standard output, standard error, and exit status").
+			contains("verify the consumer's current documentation");
+		String routing = bundled(INTERFACES_ROUTING);
+		requireThat(routing, INTERFACES_ROUTING).contains("lazy load `../cli-output.md`");
+	}
+
+	/**
+	 * Verifies that a date or time that an agent writes for a file, name, identifier, or log uses ISO 8601, including
+	 * its basic format where a name cannot hold a colon, with the existing timezone route loading the rule.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void writtenTimesUseIso8601() throws IOException
+	{
+		String name = "rules/include/common/user-timezone.md";
+		requireThat(bundled(name), name).
+			contains("Write each such date and time in ISO 8601").
+			contains("a calendar date as `2026-10-05` and a date-time as `2026-10-05T15:58:05Z`").
+			contains("Where a name or identifier cannot hold `:`").
+			contains("ISO 8601 basic format, such as `20261005T155805Z`").
+			contains("keeps that format at that tool's boundary").
+			contains("convert it to ISO 8601 before storing or showing it");
+		String routing = bundled(ROUTING);
+		requireThat(routing, ROUTING).contains("lazy load `../include/common/user-timezone.md`");
+	}
+
+	/**
+	 * Verifies that a test that checks the content of a resource owned by another named Java module reads it by path
+	 * instead of through a resource lookup that the module's encapsulation hides, and that the Java routing index loads
+	 * the rule for such a lookup.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void encapsulatedResourceReadByPath() throws IOException
+	{
+		String name = "rules/include/java/module-resources.md";
+		requireThat(bundled(name), name).
+			contains("does not open unconditionally").
+			contains("`Class.getResourceAsStream`").
+			contains("return `null`").
+			contains("test in a different module than the main module it tests").
+			contains("read the file by path from the owning module's resource source directory").
+			doesNotContain("CAT");
+		String routing = bundled(JAVA_ROUTING);
+		requireThat(routing, JAVA_ROUTING).contains("lazy load `../include/java/module-resources.md`");
+	}
+
+	/**
+	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
+	 *
+	 * @param name the rule's location on the class path
+	 * @return the rule's text
+	 * @throws IOException if the rule cannot be read
+	 */
+	private static String bundled(String name) throws IOException
+	{
+		List<URL> rules = Collections.list(AdoptedRulesTest.class.getClassLoader().getResources(name));
+		requireThat(rules, name).size().isEqualTo(1);
+		try (InputStream in = rules.getFirst().openStream())
+		{
+			return new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+	}
+}

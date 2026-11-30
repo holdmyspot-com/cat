@@ -53,6 +53,10 @@ Before declaring a Java class, record, interface, enum, constructor, or method, 
 writing or editing Javadoc, Javadoc links/imports, or Java API documentation, lazy load
 `../include/common/write-clearly.md`, then `../include/java/javadoc.md` in that order.
 
+When writing or reviewing Java code, including a test, that reads a resource by name through `getResource` or
+`getResourceAsStream` from a module that has a `module-info.java`, or that gets `null` from such a lookup, lazy load
+`../include/java/module-resources.md`.
+
 When creating or closing a `PipedInputStream` or waiting for a reader that uses one, lazy load
 `../include/java/piped-input-stream.md`.
 

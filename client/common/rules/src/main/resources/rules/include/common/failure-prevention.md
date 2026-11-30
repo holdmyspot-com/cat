@@ -14,6 +14,8 @@
 	required capability.
 - Converge recurring or high-impact failure decisions through independently challengeable, evidence-backed acceptance
 	conditions.
+- Separate a wrong prevention's selection error from the operational failure it addressed, so the correction also
+	repairs the process that chose the wrong owner, scope, trigger, evidence, or remedy.
 - Prevent a retry from concealing an incomplete or unexpectedly ended workflow, by requiring its cause and any
 	controllable correction to be established before replacement work begins.
 - Diagnose a claimed instruction violation against the product the instruction governs, so an intermediate description
@@ -58,6 +60,16 @@ requirements, ambiguous wording or routing, a rule missed through an incomplete 
 adequate existing requirement. Recommend the smallest correction for that cause. Add or strengthen a rule only when the
 inventoried rules leave an observable requirement gap; repair the specific rule or route when they conflict or are
 ambiguous; improve application or coverage procedures when the requirement was already adequate.
+
+When a proposed prevention, rule revision, or prompt-file change is itself wrong in its owner, scope, trigger, evidence,
+or remedy, as the user or the evidence shows, keep two causes distinct: record the operational failure's earliest
+controllable cause, then identify what allowed the prevention proposal to select the wrong owner, scope, trigger,
+evidence, or remedy. Establish which rule, contract, procedure, tool, or missing definition governed that choice and
+whether that authority was absent, ambiguous, routed too late, unverified, or not applied; what smallest change would
+have selected the right prevention for this and meaningful analogous cases; and which existing artifact owns that
+change, rather than a duplicate. State evidence for each answer, and distinguish a verified cause from a hypothesis and
+its next check. Name the exact change to the owning artifact, and report this analysis and any remaining uncertainty
+with the corrected prevention instead of presenting the correction as complete without them.
 
 Before choosing the governing prompt file for a proposed preventive edit, lazy load `./contract-design.md`. Compare the
 candidate files' readers, observable triggers, required decisions, evidence boundaries, and durable concepts; update

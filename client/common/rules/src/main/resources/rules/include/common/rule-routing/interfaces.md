@@ -35,6 +35,9 @@ receipts to prove a fact, lazy load `../design-feasibility.md`.
 When removing, replacing, renaming, or ending compatibility for a supported contract, lazy load
 `../contract-retirement.md`.
 
+When defining or changing the standard output, standard error, or exit status of a command, script, or hook whose
+output another program consumes, lazy load `../cli-output.md`.
+
 When defining or changing an externally visible operation that declares idempotency or can create an externally durable
 effect before a caller can observe its result, or writing or changing code that sends or retries such an operation, lazy
 load `../idempotency.md`.

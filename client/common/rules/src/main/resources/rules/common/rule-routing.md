@@ -123,6 +123,10 @@ changing the signature of one; when writing or editing a document, release notes
 code, a script, a command, or a configuration entry, or a source comment; or when applying documentation conventions
 across existing code or documentation, lazy load `../include/common/rule-routing/documentation.md`.
 
+When asked to apply a convention, policy, standard, migration, or systematic correction across existing artifacts, or
+when the user reports a recurring or representative violation of an established requirement, lazy load
+`../include/common/requirement-coverage.md`.
+
 Before changing testable production behavior or selecting or reporting a command as evidence that a project's build
 passes, and when creating, designing, changing, reviewing, or debugging tests, a build script, pipeline, or multi-step
 build, or a CI or hosted workflow; when the project's build, tests or scripts fail on a machine other than the local
