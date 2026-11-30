@@ -3,6 +3,7 @@ package com.holdmyspot.cat.claude.installer;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PropertyList;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WriteGrant;
 import java.io.IOException;

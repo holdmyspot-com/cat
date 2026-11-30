@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.installer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PropertyList;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -128,13 +129,18 @@ final class CodexManagedPreferences
 		{
 			if (Files.size(file) > MAX_BYTES)
 				throw unreadable(file, "it exceeds 1 MiB");
-			Optional<String> encoded = PropertyList.stringValue(Files.readAllBytes(file), KEY);
-			if (encoded.isEmpty())
+			JsonNode list = PropertyList.parse(Files.readAllBytes(file)).value();
+			if (!list.isObject())
+				throw unreadable(file, "its top level is not a dictionary");
+			JsonNode encoded = list.path(KEY);
+			if (encoded.isMissingNode())
 				return Optional.empty();
+			if (!encoded.isString())
+				throw unreadable(file, KEY + " is not a string");
 			byte[] decoded;
 			try
 			{
-				String text = encoded.get().strip();
+				String text = encoded.stringValue().strip();
 				if (text.length() % 4 != 0)
 					throw new IllegalArgumentException("its length is not a multiple of 4");
 				decoded = Base64.getDecoder().decode(text);
@@ -162,7 +168,7 @@ final class CodexManagedPreferences
 				return Optional.of(values);
 			throw unreadable(file, KEY + " does not hold a TOML table");
 		}
-		catch (PropertyList.Malformed | IOException e)
+		catch (IOException e)
 		{
 			throw new Unreadable(message(file, e.getMessage()), e);
 		}

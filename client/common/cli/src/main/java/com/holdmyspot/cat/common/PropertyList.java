@@ -1,4 +1,4 @@
-package com.holdmyspot.cat.claude.installer;
+package com.holdmyspot.cat.common;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -15,13 +15,15 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Converts a macOS property list to the JSON that {@code plutil -convert json} gives, which is how Claude Code reads
- * the managed settings that it finds in a property list.
+ * the managed settings that it finds in a property list, and reads the preferences that Codex finds in one.
  * <p>
  * Both forms that macOS writes are read: the XML form and the binary form ({@code bplist00}). A value that JSON cannot
  * hold (a date, data, a set, a null or a unique identifier) makes the list unconvertible, as it does for
- * {@code plutil}.
+ * {@code plutil}, though a reader that has no use for such a value can still read the rest of the list.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
  */
-final class PropertyList
+public final class PropertyList
 {
 	private static final int MAXIMUM_DEPTH = 100;
 	private static final int MAXIMUM_OBJECTS = 1_000_000;
@@ -31,7 +33,7 @@ final class PropertyList
 	/**
 	 * Indicates that a property list is well formed but holds a value that JSON cannot hold.
 	 */
-	static final class UnconvertibleException extends IOException
+	public static final class UnconvertibleException extends IOException
 	{
 		private static final long serialVersionUID = 1L;
 
@@ -54,6 +56,17 @@ final class PropertyList
 	}
 
 	/**
+	 * A property list that is well formed.
+	 *
+	 * @param value         the value of the list, which is a JSON object if the list is a dictionary, with a JSON null
+	 *                      in place of each value that JSON cannot hold
+	 * @param unconvertible {@code true} if the list holds a value that JSON cannot hold
+	 */
+	public record Parsed(JsonNode value, boolean unconvertible)
+	{
+	}
+
+	/**
 	 * Converts a property list to JSON.
 	 *
 	 * @param content the bytes of the property list file
@@ -62,7 +75,23 @@ final class PropertyList
 	 * @throws UnconvertibleException if the list is well formed but holds a value that JSON cannot hold
 	 * @throws IOException            if the list is not a valid property list
 	 */
-	static JsonNode toJson(byte[] content) throws IOException
+	public static JsonNode toJson(byte[] content) throws IOException
+	{
+		Parsed parsed = parse(content);
+		if (parsed.unconvertible())
+			throw new UnconvertibleException("it holds a value that JSON cannot hold (a date or data value)");
+		return parsed.value();
+	}
+
+	/**
+	 * Reads a property list, whether or not it holds a value that JSON cannot hold.
+	 *
+	 * @param content the bytes of the property list file
+	 * @return the list
+	 * @throws NullPointerException if {@code content} is null
+	 * @throws IOException          if the list is not a valid property list
+	 */
+	public static Parsed parse(byte[] content) throws IOException
 	{
 		boolean binary = content.length >= BINARY_MAGIC.length;
 		for (int i = 0; binary && i < BINARY_MAGIC.length; ++i)
@@ -81,9 +110,7 @@ final class PropertyList
 			result = reader.read();
 			unconvertible = reader.unconvertible;
 		}
-		if (unconvertible)
-			throw new UnconvertibleException("it holds a value that JSON cannot hold (a date or data value)");
-		return result;
+		return new Parsed(result, unconvertible);
 	}
 
 	/**
