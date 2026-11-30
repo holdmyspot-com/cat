@@ -11,9 +11,13 @@ import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WriteProbeCommand;
 import com.holdmyspot.cat.common.WriteProbeResult;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -441,7 +445,57 @@ public final class ClaudeWriteTestTest
 		String command = ClaudeWriteProbe.command(probe, List.of(Path.of("/a/b"), Path.of("/it's")));
 		if (!Platform.current().isWindows())
 		{
-			requireThat(command, "command").isEqualTo("printf '%s\\n' '/a/b' '/it'\\''s' | '/plugin/bin/write-probe'");
+			requireThat(command, "command").
+				isEqualTo("printf '%s\\n' '/a/b' '/it'\\''s' | '/plugin/bin/write-probe' --stdin");
+		}
+	}
+
+	/**
+	 * Verifies that the command that the model is asked to run, run by a shell, starts the write-probe command with
+	 * {@code --stdin} and gives it the folders on its standard input, and that the write-probe command, given that
+	 * input and argument, tests the folders. The launcher is a script that records what it is given.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the shell is interrupted
+	 */
+	@Test
+	@SuppressWarnings("PMD.CloseResource")
+	public void shellStartsWriteProbeWithStandardInput() throws IOException, InterruptedException
+	{
+		// Requirement: R-I58
+		if (Platform.current().isWindows())
+			return;
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path first = fixture.folder("it's first");
+			Path second = fixture.folder("second");
+			Path arguments = fixture.root().resolve("arguments.txt");
+			Path input = fixture.root().resolve("input.txt");
+			Path launcher = Files.createDirectory(fixture.root().resolve("bin")).resolve("write-probe");
+			Files.writeString(launcher, "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + arguments + "'\ncat > '" + input + "'\n",
+				UTF_8);
+			Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
+			String command = ClaudeWriteProbe.command(launcher, List.of(first, second));
+
+			Process shell = new ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start();
+			shell.getInputStream().readAllBytes();
+			int exit = shell.waitFor();
+
+			requireThat(exit, "exit").isEqualTo(0);
+			requireThat(Files.readString(arguments, UTF_8), "arguments").isEqualTo("--stdin\n");
+			requireThat(Files.readString(input, UTF_8), "input").isEqualTo(first + "\n" + second + "\n");
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			try (PrintStream printed = new PrintStream(output, true, UTF_8))
+			{
+				int status = WriteProbeCommand.run(List.of(Files.readString(arguments, UTF_8).strip()),
+					new ByteArrayInputStream(Files.readAllBytes(input)), printed, printed, json);
+				requireThat(status, "status").isEqualTo(0);
+			}
+			List<WriteProbeResult> results = WriteProbeResult.parse(json, output.toString(UTF_8));
+			requireThat(results.stream().map(WriteProbeResult::folder).toList(), "folders").
+				isEqualTo(List.of(first.toString(), second.toString()));
+			requireThat(results.stream().allMatch(WriteProbeResult.Created.class::isInstance), "allCreated").isTrue();
 		}
 	}
 

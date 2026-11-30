@@ -124,8 +124,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	}
 
 	/**
-	 * Returns the shell command that the model is asked to run: the write-probe command, which reads the folders from
-	 * its standard input, one on each line.
+	 * Returns the shell command that the model is asked to run: the write-probe command with {@code --stdin}, which
+	 * reads the folders from its standard input, one on each line.
 	 *
 	 * @param writeProbe the write-probe command, as an absolute path
 	 * @param folders    the folders to test, whose names hold no line break
@@ -136,7 +136,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	{
 		requireThat(writeProbe, "writeProbe").isNotNull();
 		requireThat(folders, "folders").isNotNull();
-		StringJoiner command = new StringJoiner(" ", "printf '%s\\n' ", " | " + quote(writeProbe.toString()));
+		StringJoiner command = new StringJoiner(" ", "printf '%s\\n' ",
+			" | " + quote(writeProbe.toString()) + " --stdin");
 		for (Path folder : folders)
 			command.add(quote(folder.toString()));
 		return command.toString();
