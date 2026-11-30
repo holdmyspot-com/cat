@@ -1,17 +1,22 @@
 package com.holdmyspot.cat.common.runner.policy.test;
 
+import com.holdmyspot.cat.common.HarnessExecutable;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.testng.annotations.Test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 /**
  * Tests that {@link ParentPolicy} trusts only the files that a parent session's commands cannot change, and that
@@ -223,5 +228,50 @@ public final class ParentPolicyTest
 			requireThat(parent.mayWrite(link.resolve("output.jsonl")), "writesOutsideThroughLink").isFalse();
 			requireThat(ParentPolicy.UNSANDBOXED.mayWrite(outside), "unsandboxedWritesOutside").isTrue();
 		}
+	}
+
+	/**
+	 * Verifies that a harness that npm installed is trusted only when the parent's commands can change neither its
+	 * native program nor a file of the package that holds it, and that npm's launcher, which CAT does not start, does
+	 * not count.
+	 *
+	 * @throws IOException   if a path cannot be resolved
+	 * @throws PolicyRefusal if the policy refuses a program that it trusts
+	 */
+	@Test
+	public void trustsHarnessProgramAndItsPackage() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I62
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("parent-policy-npm-")).toRealPath();
+			NpmInstalls.Codex codex = NpmInstalls.codex(root.resolve("bin"), root.resolve("lib/node_modules"),
+				Platform.LINUX_X64);
+			HarnessExecutable program = HarnessExecutable.resolve(codex.command(), Platform.LINUX_X64, Map.of());
+			Path helpers = codex.platform().resolve("vendor/x86_64-unknown-linux-musl/path");
+			Files.createDirectories(helpers);
+
+			ParentPolicy launcherWritable = policy(List.of(root.resolve("bin"), codex.root().resolve("bin")));
+			launcherWritable.requireTrustedProgram(program);
+
+			ParentPolicy helpersWritable = policy(List.of(helpers));
+			PolicyRefusal refused = expectThrows(PolicyRefusal.class,
+				() -> helpersWritable.requireTrustedProgram(program));
+			requireThat(refused.getMessage(), "refused").contains(helpers.toString());
+
+			ParentPolicy nativeWritable = policy(List.of(codex.program()));
+			expectThrows(PolicyRefusal.class, () -> nativeWritable.requireTrustedProgram(program));
+		}
+	}
+
+	/**
+	 * Returns the policy of a sandboxed parent whose commands may write the given paths.
+	 *
+	 * @param writeRoots the paths
+	 * @return the policy
+	 */
+	private static ParentPolicy policy(List<Path> writeRoots)
+	{
+		return new ParentPolicy(true, writeRoots, List.of(), List.of(), List.of(), HostAccess.ALL, false, List.of());
 	}
 }

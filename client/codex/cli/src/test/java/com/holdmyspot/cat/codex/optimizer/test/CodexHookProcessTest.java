@@ -9,7 +9,7 @@ import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.test.NpmCodexLauncher;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -210,48 +210,37 @@ public final class CodexHookProcessTest
 	}
 
 	/**
-	 * Verifies that on Linux and macOS a hook is not started under the sandbox of a Codex executable that is npm's
-	 * Node.js launcher, which does not start under the search path {@code /usr/bin:/bin}, where {@code node} is
-	 * missing: the refusal names the launcher and what to install, and leaves the hook's command as it was.
+	 * Verifies that when the Codex executable is npm's launcher, the native program of its platform package starts the
+	 * hook's sandbox, with the variables that npm's launcher sets, and the hook's own command is unchanged.
 	 *
 	 * @param platform the platform that the hook runs on
-	 * @throws IOException if the fixture cannot be created
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the owner could replace the executable
 	 */
-	@Test(dataProvider = "posixPlatforms")
-	public void refusesNpmLauncherAsCodexExecutable(Platform platform) throws IOException
+	@Test(dataProvider = "platforms")
+	public void npmCodexStartsItsNativeProgram(Platform platform) throws IOException, PolicyRefusal
 	{
+		// Requirement: R-I62
+		requireSearchPathOnHost(platform);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
-			Path launcher = NpmCodexLauncher.install(fixture.codex.getParent().resolveSibling("npm-bin"),
-				fixture.codex.getParent().resolveSibling("npm-packages"));
+			NpmInstalls.Codex codex = NpmInstalls.codex(fixture.codex.getParent().resolveSibling("npm-bin"),
+				fixture.codex.getParent().resolveSibling("npm-packages"), platform);
 			ProcessBuilder builder = fixture.builder();
-			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(platform, launcher, Map.of(),
+			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(platform, codex.command(), Map.of(),
 				CodexSystemFolder.at(fixture.system));
 
-			IOException refused = expectThrows(IOException.class, () -> CodexHookProcess.prepare(builder,
-				fixture.scratch, Optional.empty(), sandbox, fixture.policy(List.of()), JSON));
+			CodexHookProcess.prepare(builder, fixture.scratch, Optional.empty(), sandbox, fixture.policy(List.of()),
+				JSON);
 
-			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
-				contains(launcher.toRealPath().toString()).contains("native Codex").contains("Homebrew").
-				contains("first on PATH");
-			requireThat(builder.command(), "command").isEqualTo(HOOK);
+			List<String> command = received(platform, builder.command());
+			requireThat(command.subList(0, 2), "sandbox").isEqualTo(List.of(codex.program().toString(), "sandbox"));
+			requireThat(command.subList(command.lastIndexOf("--") + 1, command.size()), "hook").isEqualTo(HOOK);
+			requireThat(builder.environment().get("CODEX_MANAGED_PACKAGE_ROOT"), "packageRoot").
+				isEqualTo(codex.root().toString());
+			requireThat(builder.environment().get("CODEX_MANAGED_BY_NPM"), "managedBy").isEqualTo("1");
 		}
-	}
-
-	/**
-	 * Returns the platforms on which a hook starts from {@code codex} on a search path of {@code /usr/bin:/bin}.
-	 *
-	 * @return the platforms
-	 */
-	@DataProvider
-	public static Object[][] posixPlatforms()
-	{
-		return new Object[][]
-		{
-			{Platform.LINUX_X64},
-			{Platform.MACOS_ARM64}
-		};
 	}
 
 	/**

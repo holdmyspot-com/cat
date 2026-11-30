@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.optimizer.CodexOptimizerBoundary;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.cli.Command;
 import com.holdmyspot.cat.common.runner.RequestServer;
@@ -12,6 +13,7 @@ import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
@@ -177,5 +180,34 @@ public final class CodexOptimizerBoundaryTest
 	public void refusesRelativeConfigurationHome() throws Exception
 	{
 		CodexOptimizerBoundary.validateEnvironment(Map.of("CODEX_HOME", "relative"), ParentPolicy.UNSANDBOXED);
+	}
+
+	/**
+	 * When {@code codex} on {@code PATH} is npm's launcher, the optimizer refuses an environment whose session may
+	 * write the package that holds Codex's native program, as it refuses one that may write a native Codex.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesNpmCodexWhosePackageIsWritable() throws IOException
+	{
+		// Requirement: R-I62
+		if (Platform.current().isWindows())
+			throw new SkipException("The fixture's programs have no Windows extension");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-boundary-npm-")).toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			Path git = Files.createFile(bin.resolve("git"));
+			requireThat(git.toFile().setExecutable(true), "setExecutable").isTrue();
+			NpmInstalls.Codex codex = NpmInstalls.codex(bin, root.resolve("lib/node_modules"), Platform.current());
+			ParentPolicy policy = new ParentPolicy(true, List.of(codex.platform()), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			PolicyRefusal refused = expectThrows(PolicyRefusal.class, () ->
+				CodexOptimizerBoundary.validateEnvironment(Map.of("PATH", bin.toString()), policy));
+
+			requireThat(refused.getMessage(), "message").contains(codex.platform().toString());
+		}
 	}
 }

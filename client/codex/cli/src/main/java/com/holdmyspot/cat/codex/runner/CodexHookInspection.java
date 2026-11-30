@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.runner;
 
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.common.CommandLineArguments;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -57,7 +59,7 @@ final class CodexHookInspection
 	 * @param project the project that determines which hooks Codex lists
 	 * @param scratchParent an owned directory that can receive the inspection state
 	 * @param confinement the sandbox that confines Codex
-	 * @param executable the native Codex executable
+	 * @param executable the native Codex program, with the variables that npm's launcher sets if npm installed it
 	 * @param policy the authenticated owner's filesystem policy
 	 * @param options the feature options used in the inspected run
 	 * @param plugins the real roots of the installed plugins whose hooks a copy of the owner home lists
@@ -67,8 +69,8 @@ final class CodexHookInspection
 	 * @throws IOException if the native hook state cannot be inspected in the sandbox
 	 */
 	static Map<String, JsonNode> read(Path home, Path project, Path scratchParent, CodexHookConfinement confinement,
-		Path executable, ParentPolicy policy, List<String> options, List<Path> plugins, Map<String, String> environment,
-		HarnessRunnerScope scope) throws IOException
+		HarnessExecutable executable, ParentPolicy policy, List<String> options, List<Path> plugins,
+		Map<String, String> environment, HarnessRunnerScope scope) throws IOException
 	{
 		return read(home, project, scratchParent, confinement, executable, policy, options, Optional.of(plugins),
 			environment, scope);
@@ -81,7 +83,7 @@ final class CodexHookInspection
 	 * @param project the project that determines which hooks Codex lists
 	 * @param scratchParent an owned directory that can receive the inspection state
 	 * @param confinement the sandbox that confines Codex
-	 * @param executable the native Codex executable
+	 * @param executable the native Codex program, with the variables that npm's launcher sets if npm installed it
 	 * @param policy the authenticated owner's filesystem policy
 	 * @param options the feature options used in the inspected run
 	 * @param environment the launcher environment
@@ -90,7 +92,7 @@ final class CodexHookInspection
 	 * @throws IOException if the native hook state cannot be inspected in the sandbox
 	 */
 	static Map<String, JsonNode> readTrial(Path home, Path project, Path scratchParent,
-		CodexHookConfinement confinement, Path executable, ParentPolicy policy, List<String> options,
+		CodexHookConfinement confinement, HarnessExecutable executable, ParentPolicy policy, List<String> options,
 		Map<String, String> environment, HarnessRunnerScope scope) throws IOException
 	{
 		return read(home, project, scratchParent, confinement, executable, policy, options, Optional.empty(),
@@ -104,7 +106,7 @@ final class CodexHookInspection
 	 * @param project the project that determines which hooks Codex lists
 	 * @param scratchParent an owned directory that can receive the inspection state
 	 * @param confinement the sandbox that confines Codex
-	 * @param executable the native Codex executable
+	 * @param executable the native Codex program, with the variables that npm's launcher sets if npm installed it
 	 * @param policy the authenticated owner's filesystem policy
 	 * @param options the feature options used in the inspected run
 	 * @param plugins the real roots of the owner's plugins whose hooks a copy of the owner home lists, or empty for
@@ -115,7 +117,7 @@ final class CodexHookInspection
 	 * @throws IOException if the native hook state cannot be inspected in the sandbox
 	 */
 	private static Map<String, JsonNode> read(Path home, Path project, Path scratchParent,
-		CodexHookConfinement confinement, Path executable, ParentPolicy policy, List<String> options,
+		CodexHookConfinement confinement, HarnessExecutable executable, ParentPolicy policy, List<String> options,
 		Optional<List<Path>> plugins, Map<String, String> environment, HarnessRunnerScope scope) throws IOException
 	{
 		Path nativeHome = home.toRealPath();
@@ -125,7 +127,7 @@ final class CodexHookInspection
 			Path temporary = Files.createDirectory(scratch.resolve("tmp"));
 			Path db = Files.createDirectory(scratch.resolve("state"));
 			Path logs = Files.createDirectory(scratch.resolve("logs"));
-			List<String> server = new ArrayList<>(List.of(executable.toString(), "app-server", "--stdio",
+			List<String> server = new ArrayList<>(List.of(executable.program().toString(), "app-server", "--stdio",
 				"-c", "sqlite_home=" + scope.json().writeValueAsString(db.toString()),
 				"-c", "log_dir=" + scope.json().writeValueAsString(logs.toString())));
 			server.addAll(options);
@@ -147,7 +149,7 @@ final class CodexHookInspection
 						"--setenv", "HOME", scratch.toString(),
 						"--setenv", "TMPDIR", temporary.toString(), "--setenv", CODEX_HOME, nativeHome.toString(),
 						"--chdir", project.toString()));
-					command.addAll(server);
+					command.addAll(bubblewrapVariables(executable, server));
 					raw = HarnessProcessStarter.start(command, project, Map.of(), scope.executableFiles());
 					deadline = TIMEOUT;
 				}
@@ -337,6 +339,23 @@ final class CodexHookInspection
 		Path stagingCopy = Files.createDirectory(scratch.resolve("staging"));
 		return List.of("--bind", idCopy.toString(), installationId.toString(),
 			"--bind", stagingCopy.toString(), staging.toString());
+	}
+
+	/**
+	 * Returns the bubblewrap options that set, inside a sandbox that starts with no variables, the variables that npm's
+	 * launcher sets for its native program, followed by the given arguments.
+	 *
+	 * @param executable the native Codex program
+	 * @param following  the arguments that follow the options
+	 * @return the options, none for a Codex that npm did not install, and then {@code following}
+	 */
+	static List<String> bubblewrapVariables(HarnessExecutable executable, List<String> following)
+	{
+		List<String> arguments = new ArrayList<>();
+		for (Map.Entry<String, String> variable : new TreeMap<>(executable.variables()).entrySet())
+			arguments.addAll(List.of("--setenv", variable.getKey(), variable.getValue()));
+		arguments.addAll(following);
+		return arguments;
 	}
 
 	/**

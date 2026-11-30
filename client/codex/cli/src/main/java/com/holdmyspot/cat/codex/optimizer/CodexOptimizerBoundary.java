@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import java.util.function.Supplier;
 
@@ -167,8 +168,9 @@ public final class CodexOptimizerBoundary
 	 *
 	 * @param environment the inherited environment
 	 * @param policy the host policy read from protected records
-	 * @throws IOException if an input is unsafe
-	 * @throws PolicyRefusal if a program is writable by the session
+	 * @throws IOException if an input is unsafe, or {@code codex} is npm's launcher and its native program is missing
+	 * @throws PolicyRefusal if a program, or the package that holds the native program of npm's Codex, is writable by
+	 *                       the session
 	 */
 	public static void validateEnvironment(Map<String, String> environment, ParentPolicy policy)
 		throws IOException, PolicyRefusal
@@ -204,6 +206,12 @@ public final class CodexOptimizerBoundary
 				if (!executable.isAbsolute())
 					throw new IOException("The optimizer requires an absolute " + program + " executable from PATH.");
 				policy.requireTrusted(executable);
+				// A Codex that npm installed starts as the native program of its package, which must be trusted too
+				if (program.equals("codex"))
+				{
+					policy.requireTrustedProgram(HarnessExecutable.resolve(executable, Platform.current(),
+						environment));
+				}
 			}
 		}
 	}

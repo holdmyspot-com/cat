@@ -1,7 +1,7 @@
 package com.holdmyspot.cat.claude.runner;
 
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
-import com.holdmyspot.cat.common.NodeLauncher;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.HookComparisonLaunch;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
@@ -22,8 +22,8 @@ final class ClaudeCodexComparison
 {
 	/**
 	 * Supplies the comparison service using the same host environment as the selected runner. The comparison's Codex
-	 * is {@code codex} on the server's {@code PATH}, which must be a native executable, not npm's Node.js launcher,
-	 * because the confined launch searches only {@code /usr/bin:/bin}, where {@code node} is missing; on Linux
+	 * is {@code codex} on the server's {@code PATH}, which the runner starts as its native program if npm installed it,
+	 * since the confined launch searches only {@code /usr/bin:/bin}, where {@code node} is missing; on Linux
 	 * bubblewrap on that {@code PATH} confines it, and on macOS Codex's own sandbox, started from the same executable.
 	 *
 	 * @param environment the request server's environment
@@ -36,13 +36,14 @@ final class ClaudeCodexComparison
 		{
 			Path nativeHome = CodexInstallation.resolveHome(environment);
 			Path executable = executable("codex", environment);
-			NodeLauncher.requireNative(executable);
+			HarnessExecutable codex = HarnessExecutable.resolve(executable.toRealPath(), platform, environment);
 			Path sandbox;
 			if (platform.isLinux())
 				sandbox = executable("bwrap", environment);
 			else
 				sandbox = executable;
 			List<Path> sources = sources(request, new CodexInstallation(nativeHome), executable, sandbox);
+			sources.addAll(program(codex));
 			Selection selected = runners.select("codex");
 			ParentPolicy policy = bound.parentPolicy(owner.askingThread(), readings ->
 			{
@@ -75,6 +76,24 @@ final class ClaudeCodexComparison
 		if (!found.isAbsolute())
 			throw new IOException("Codex hook comparison could not find " + name + " on PATH");
 		return found;
+	}
+
+	/**
+	 * Returns the files of a Codex that npm installed that the runner starts: the native program and the package that
+	 * holds it.
+	 *
+	 * @param codex the Codex program
+	 * @return the files, or none for a native Codex
+	 */
+	private static List<Path> program(HarnessExecutable codex)
+	{
+		List<Path> files = new ArrayList<>();
+		if (!codex.isNative())
+		{
+			files.add(codex.program());
+			files.addAll(codex.packageFolder().stream().toList());
+		}
+		return files;
 	}
 
 	/**

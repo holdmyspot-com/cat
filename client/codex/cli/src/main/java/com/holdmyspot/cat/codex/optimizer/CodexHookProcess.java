@@ -7,7 +7,7 @@ import com.holdmyspot.cat.codex.runner.CodexSessionSandbox;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.common.CommandLineArguments;
-import com.holdmyspot.cat.common.NodeLauncher;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
@@ -180,8 +180,8 @@ public final class CodexHookProcess
 	 * @param policy          the authenticated owner's command policy
 	 * @param json            the sandbox state mapper
 	 * @throws IOException   if the owner cannot write a path, or the paths or network permissions cannot be confined
-	 *                       by the native sandbox, or off Windows the Codex executable is npm's Node.js launcher, which
-	 *                       does not start under the sandbox's search path
+	 *                       by the native sandbox, or the Codex executable is npm's launcher and its native program is
+	 *                       missing
 	 * @throws PolicyRefusal if the owner could replace a native executable or the helpers that it starts
 	 */
 	public static void confine(ProcessBuilder builder, List<Path> writable, List<String> variables,
@@ -194,11 +194,11 @@ public final class CodexHookProcess
 			if (!policy.mayWrite(path))
 				throw new IOException("The owner cannot write a path of the Codex startup-hook comparison: " + path);
 		}
-		Path nativeCodex = sandbox.executable().toRealPath();
-		// Off Windows the sandbox starts under a search path that has no node, which npm's launcher needs
-		if (!platform.isWindows())
-			NodeLauncher.requireNative(nativeCodex);
-		policy.requireTrusted(nativeCodex);
+		Map<String, String> environment = builder.environment();
+		// npm's launcher needs node, which the sandbox's search path lacks, so its native program starts the sandbox
+		HarnessExecutable codex = HarnessExecutable.resolve(sandbox.executable().toRealPath(), platform, environment);
+		Path nativeCodex = codex.program().toRealPath();
+		policy.requireTrustedProgram(codex);
 		if (!policy.mayRead(nativeCodex))
 			throw new IOException("The owner cannot read the Codex sandbox executable: " + nativeCodex);
 		// Codex takes its Windows sandbox helpers from its own folder, and its Linux helper from the search path
@@ -225,7 +225,6 @@ public final class CodexHookProcess
 			for (Map.Entry<String, String> setting : new TreeMap<>(sandbox.selection()).entrySet())
 				command.addAll(List.of(OPTION, setting.getKey() + "=" + tomlValue(setting.getValue())));
 		}
-		Map<String, String> environment = builder.environment();
 		List<String> absent = new ArrayList<>();
 		for (String key : variables)
 		{
@@ -247,6 +246,7 @@ public final class CodexHookProcess
 		command.set(0, nativeCodex.toString());
 		command.addAll(builder.command());
 		Path sandboxHome = Files.createTempDirectory(sandboxesParent, SANDBOX_HOME_PREFIX);
+		codex.applyTo(environment);
 		for (String key : HOME_VARIABLES)
 			environment.put(key, sandboxHome.toString());
 		// The native launcher resolves Linux sandbox helpers before enforcing the permission profile
@@ -277,8 +277,10 @@ public final class CodexHookProcess
 	 * @param policy the owner's command policy
 	 * @param program the program name
 	 * @return the absolute real executable path
-	 * @throws IOException if the executable cannot be resolved
-	 * @throws PolicyRefusal if the executable is writable by the owner
+	 * @throws IOException if the executable cannot be resolved, or it is npm's launcher and its native program is
+	 *                     missing
+	 * @throws PolicyRefusal if the executable, or for npm's launcher its native program or that program's package, is
+	 *                       writable by the owner
 	 */
 	private static Path executable(Platform platform, Map<String, String> environment, ParentPolicy policy,
 		String program) throws IOException, PolicyRefusal
@@ -287,7 +289,7 @@ public final class CodexHookProcess
 		if (!path.isAbsolute())
 			throw new IOException("The Codex startup-hook comparison could not find " + program + " on PATH.");
 		Path executable = path.toRealPath();
-		policy.requireTrusted(executable);
+		policy.requireTrustedProgram(HarnessExecutable.resolve(executable, platform, environment));
 		return executable;
 	}
 

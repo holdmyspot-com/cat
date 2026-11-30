@@ -4,7 +4,7 @@ import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.JvmScope;
-import com.holdmyspot.cat.common.NodeLauncher;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
@@ -56,8 +56,8 @@ public final class CodexStartupHookComparison
 	 * @param trialHome the new native home beside the trial project
 	 * @param prompt the fixed user prompt for the comparison
 	 * @return approved invocations in native production order and the hooks lacking verified approval
-	 * @throws IOException if the installation or approval cannot be verified, or the Codex executable is npm's Node.js
-	 *   launcher, which does not start under the sandbox's search path
+	 * @throws IOException if the installation or approval cannot be verified, or the Codex executable is npm's launcher
+	 *   and its native program is missing
 	 * @throws InterruptedException if installation is interrupted
 	 */
 	public static HookInspection resolve(Context context, List<TrialPluginInput> inputs, Path production, Path trial,
@@ -74,13 +74,13 @@ public final class CodexStartupHookComparison
 			CodexRunner.bubblewrap(context.environment()).map(CodexHookConfinement.Bubblewrap::new)).orElseThrow(() ->
 			new IOException("Codex startup-hook inspection needs bubblewrap"));
 		Path sandbox = confinement.launcher();
-		Path executable = confinement.codex(context.executable(), context.environment());
-		NodeLauncher.requireNative(executable);
+		HarnessExecutable codex = confinement.codex(context.executable(), context.environment());
+		Path executable = codex.program();
 		CodexHookInspection.requireReadableExecutables(context.policy(), sandbox, executable);
 		try
 		{
 			context.policy().requireTrusted(sandbox);
-			context.policy().requireTrusted(executable);
+			context.policy().requireTrustedProgram(codex);
 		}
 		catch (PolicyRefusal e)
 		{
@@ -95,7 +95,7 @@ public final class CodexStartupHookComparison
 			pluginNames.put(name + "@" + name, input.installedId().orElse(name));
 			Path marketplace = CodexMarketplace.create(input.path(), name, name, home);
 			for (List<String> command : CodexRunner.pluginSetupCommands(executable.toString(), marketplace, name))
-				install(context, confinement, home, project, command);
+				install(context, confinement, codex, home, project, command);
 		}
 		CodexRunner.TrialHookEvidence evidence = CodexRunner.inspectTrialHooks(inputs, context.home(), home,
 			context.project(), project, scratch, context.executable(), context.policy(), context.environment(),
@@ -104,7 +104,7 @@ public final class CodexStartupHookComparison
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			expected.put(binding.trialKey(), binding.hash());
 		CodexConnectionConfiguration.copyBoundHooks(home.resolve("config.toml"), expected);
-		Map<String, JsonNode> accepted = CodexHookInspection.readTrial(home, project, scratch, confinement, executable,
+		Map<String, JsonNode> accepted = CodexHookInspection.readTrial(home, project, scratch, confinement, codex,
 			context.policy(), CodexRunner.featureFlags(true), context.environment(), context.scope());
 		CodexPluginHooks.requireTrusted(accepted, expected);
 		List<HookPair> pairs = new ArrayList<>();
@@ -146,14 +146,15 @@ public final class CodexStartupHookComparison
 	 *
 	 * @param context the owner's process services, environment and filesystem policy
 	 * @param confinement the sandbox that confines Codex
+	 * @param codex the native Codex program that the command starts
 	 * @param home the new native home
 	 * @param project the comparison project that Codex uses as its working directory
 	 * @param command the native installation command
 	 * @throws IOException if installation fails or times out
 	 * @throws InterruptedException if installation is interrupted
 	 */
-	private static void install(Context context, CodexHookConfinement confinement, Path home, Path project,
-		List<String> command) throws IOException, InterruptedException
+	private static void install(Context context, CodexHookConfinement confinement, HarnessExecutable codex,
+		Path home, Path project, List<String> command) throws IOException, InterruptedException
 	{
 		JvmScope scope = context.scope();
 		ParentPolicy policy = context.policy();
@@ -170,8 +171,9 @@ public final class CodexStartupHookComparison
 					confined.addAll(List.of("--bind", home.toString(), home.toString()));
 					BubblewrapReadView.applyReadDenials(confined, policy, scratch, "Codex", "hook inspection");
 					confined.addAll(List.of("--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME",
-						home.toString(), "--setenv", CODEX_HOME, home.toString(), "--setenv", TEMPORARY, home.toString(),
-						"--chdir", project.toString(), "--"));
+						home.toString(), "--setenv", CODEX_HOME, home.toString(), "--setenv", TEMPORARY, home.toString()));
+					confined.addAll(CodexHookInspection.bubblewrapVariables(codex, List.of("--chdir", project.toString(),
+						"--")));
 					confined.addAll(command);
 					builder = new ProcessBuilder(confined).directory(project.toFile());
 					builder.environment().clear();

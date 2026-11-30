@@ -16,7 +16,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.ExitedProcess;
-import com.holdmyspot.cat.common.test.NpmCodexLauncher;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -157,47 +157,97 @@ public final class CodexStartupHookComparisonTest
 	}
 
 	/**
-	 * When {@code codex} on the search path is npm's Node.js launcher, which does not start under the confined search
-	 * path that has no {@code node}, the comparison refuses before it starts any process, and says what to install.
+	 * When {@code codex} on the search path is npm's launcher, bubblewrap starts the native program of its platform
+	 * package for each installation step and for the hook inspection, with the variables that npm's launcher sets.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void refusesNpmLauncherUnderBubblewrap() throws IOException
+	public void startsNpmCodexNativelyUnderBubblewrap() throws IOException
 	{
+		// Requirement: R-I62
 		try (Fixture fixture = new Fixture(true))
 		{
-			Path launcher = NpmCodexLauncher.install(fixture.bin, fixture.root.resolve("lib/node_modules"));
+			NpmInstalls.Codex codex = NpmInstalls.codex(fixture.bin, fixture.root.resolve("lib/node_modules"),
+				Platform.current());
 
-			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of()));
+			IOException stopped = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of()));
 
-			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
-				contains(launcher.toRealPath().toString()).contains("native Codex").contains("Homebrew").
-				contains("first on PATH");
-			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
+			requireThat(stopped.getMessage(), "message").isEqualTo("Reached the app-server launch");
+			requireThat(fixture.commands.size(), "launches").isEqualTo(3);
+			for (List<String> command : fixture.commands)
+			{
+				requireThat(command, "command").contains(codex.program().toString()).
+					doesNotContain(codex.command().toString()).
+					doesNotContain(codex.root().resolve("bin/codex.js").toString());
+				requireThat(Collections.indexOfSubList(command, List.of("--setenv", "CODEX_MANAGED_PACKAGE_ROOT",
+					codex.root().toString())), "packageRoot").isGreaterThanOrEqualTo(0);
+				requireThat(Collections.indexOfSubList(command, List.of("--setenv", "CODEX_MANAGED_BY_NPM", "1")),
+					"managedBy").isGreaterThanOrEqualTo(0);
+			}
 		}
 	}
 
 	/**
-	 * When the Codex executable whose own sandbox confines the comparison is npm's Node.js launcher, the comparison
-	 * refuses before it starts any process, and says what to install.
+	 * When the Codex executable whose own sandbox confines the comparison is npm's launcher, the native program of its
+	 * platform package starts the sandbox and installs the plugin inside it, with the variables that npm's launcher
+	 * sets.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void refusesNpmLauncherUnderCodexSandbox() throws IOException
+	public void startsNpmCodexNativelyUnderCodexSandbox() throws IOException
 	{
+		// Requirement: R-I62
 		try (Fixture fixture = new Fixture(false))
 		{
-			Path launcher = NpmCodexLauncher.install(fixture.bin, fixture.root.resolve("lib/node_modules"));
+			NpmInstalls.Codex codex = NpmInstalls.codex(fixture.bin, fixture.root.resolve("lib/node_modules"),
+				Platform.MACOS_ARM64);
 			CodexHookConfinement sandbox = new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(
-				Platform.MACOS_ARM64, launcher, Map.of(), CodexSystemFolder.at(fixture.root)));
+				Platform.MACOS_ARM64, codex.command(), Map.of(), CodexSystemFolder.at(fixture.root)));
+
+			IOException stopped = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of(),
+				Optional.of(sandbox)));
+
+			requireThat(stopped.getMessage(), "message").isEqualTo("Reached the app-server launch");
+			requireThat(fixture.commands.size(), "launches").isEqualTo(3);
+			for (int i = 0; i < fixture.commands.size(); ++i)
+			{
+				List<String> command = fixture.commands.get(i);
+				requireThat(command.subList(0, 2), "sandboxCommand").isEqualTo(List.of(codex.program().toString(),
+					"sandbox"));
+				requireThat(command.get(command.indexOf("--") + 1), "confined").isEqualTo(codex.program().toString());
+				Map<String, String> environment = fixture.environments.get(i);
+				requireThat(environment.get("CODEX_MANAGED_PACKAGE_ROOT"), "packageRoot").
+					isEqualTo(codex.root().toString());
+				requireThat(environment.get("CODEX_MANAGED_BY_NPM"), "managedBy").isEqualTo("1");
+			}
+		}
+	}
+
+	/**
+	 * When the platform package of npm's Codex is missing, the comparison refuses with Codex's own reason before it
+	 * starts any process.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesNpmCodexWithoutPlatformPackage() throws IOException
+	{
+		// Requirement: R-I62
+		try (Fixture fixture = new Fixture(false))
+		{
+			NpmInstalls.Codex codex = NpmInstalls.codex(fixture.bin, fixture.root.resolve("lib/node_modules"),
+				Platform.MACOS_ARM64);
+			Files.delete(codex.program());
+			CodexHookConfinement sandbox = new CodexHookConfinement.CodexSandbox(new CodexHookProcess.Sandbox(
+				Platform.MACOS_ARM64, codex.command(), Map.of(), CodexSystemFolder.at(fixture.root)));
 
 			IOException refused = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of(),
 				Optional.of(sandbox)));
 
-			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
-				contains(launcher.toRealPath().toString()).contains("native Codex");
+			requireThat(refused.getMessage(), "message").isEqualTo("Missing optional dependency " +
+				"@openai/codex-darwin-arm64. Reinstall Codex: npm install -g @openai/codex@latest");
 			requireThat(fixture.commands.isEmpty(), "launchedProcess").isTrue();
 		}
 	}
@@ -209,6 +259,7 @@ public final class CodexStartupHookComparisonTest
 	{
 		private final TemporaryDirectories cleanup = new TemporaryDirectories();
 		private final List<List<String>> commands = new ArrayList<>();
+		private final List<Map<String, String>> environments = new ArrayList<>();
 		private final Path root;
 		private final Path home;
 		private final Path trial;
@@ -248,6 +299,7 @@ public final class CodexStartupHookComparisonTest
 				builder ->
 				{
 					commands.add(List.copyOf(builder.command()));
+					environments.add(Map.copyOf(builder.environment()));
 					if (builder.command().contains("app-server"))
 						throw new IOException("Reached the app-server launch");
 					return new ExitedProcess(builder, 0, "", "");

@@ -13,6 +13,7 @@ import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileReplacer;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.Waiting;
@@ -267,7 +268,11 @@ public final class CodexRunner
 			if (denials == ReadDenials.NONE)
 				policy = policy.withoutReadDenials();
 			boolean pluginsInstalled = installCat || !trialPlugins.isEmpty();
-			List<String> appServer = appServerCommand(executable, pluginsInstalled);
+			// A Codex that npm installed starts as its native program, also inside the bubblewrap around the app-server,
+			// whose command names the program itself
+			HarnessExecutable codex = HarnessExecutable.find(executable, Platform.current(), environment);
+			String program = sessionProgram(executable, codex);
+			List<String> appServer = appServerCommand(program, pluginsInstalled);
 			Path worktree = nestedSession.directory().resolve("project");
 			FileReplacer replacer = FileReplacer.retrying(waiting);
 			// An interrupted resume must leave the installed plugin and trust records available for another attempt.
@@ -304,9 +309,10 @@ public final class CodexRunner
 			}
 			Map<String, String> isolatedEnvironment = processEnvironment(environment, caches, isolatedHome,
 				nestedSession.directory(), temporaryDirectory, Platform.current(), login);
+			codex.applyTo(isolatedEnvironment);
 			if (policy.sandboxed())
 			{
-				requireNetworkProxy(arguments -> commandOutput(executable, arguments, worktree, isolatedEnvironment,
+				requireNetworkProxy(arguments -> commandOutput(program, arguments, worktree, isolatedEnvironment,
 					executables, manager, nestedSession), featureFlags(pluginsInstalled), policy.hosts());
 			}
 			// A resumed nested session keeps the plugins that its start installed in its home
@@ -319,7 +325,7 @@ public final class CodexRunner
 			}
 			else
 			{
-				installPlugins(executable, artifact, installCat, trialPlugins.stream().map(TrialPluginInput::path).toList(),
+				installPlugins(program, artifact, installCat, trialPlugins.stream().map(TrialPluginInput::path).toList(),
 					hostHome, codexFolder,
 					isolatedEnvironment, executables, replacer, (setup, step) ->
 						HarnessCommand.execute(setup, worktree, isolatedEnvironment, executables, manager, nestedSession, step));
@@ -410,6 +416,20 @@ public final class CodexRunner
 				manager.fail(nestedSession, e.getMessage());
 			throw e;
 		}
+	}
+
+	/**
+	 * Returns the Codex program that a session's commands name.
+	 *
+	 * @param executable the Codex executable
+	 * @param codex      the program that it resolves to
+	 * @return {@code executable} for a native Codex, or else the native program that npm's launcher starts
+	 */
+	private static String sessionProgram(String executable, HarnessExecutable codex)
+	{
+		if (codex.isNative())
+			return executable;
+		return codex.program().toString();
 	}
 
 	/**
@@ -1614,12 +1634,12 @@ public final class CodexRunner
 			key -> key.startsWith(source.originalId() + ":"))).toList();
 		if (eligible.isEmpty())
 			return TrialHookEvidence.EMPTY;
-		Path nativeExecutable = sandbox.orElseThrow().codex(executable, environment);
+		HarnessExecutable nativeExecutable = sandbox.orElseThrow().codex(executable, environment);
 		Path launcher = sandbox.orElseThrow().launcher();
-		CodexHookInspection.requireReadableExecutables(policy, launcher, nativeExecutable);
+		CodexHookInspection.requireReadableExecutables(policy, launcher, nativeExecutable.program());
 		try
 		{
-			policy.requireTrusted(nativeExecutable);
+			policy.requireTrustedProgram(nativeExecutable);
 			policy.requireTrusted(launcher);
 			Map<String, List<Path>> sourceRoots = new LinkedHashMap<>();
 			List<Path> copied = new ArrayList<>();

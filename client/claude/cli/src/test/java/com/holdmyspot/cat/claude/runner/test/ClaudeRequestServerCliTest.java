@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
-import com.holdmyspot.cat.common.test.NpmCodexLauncher;
+import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -111,16 +111,17 @@ public final class ClaudeRequestServerCliTest
 	}
 
 	/**
-	 * Verifies that when {@code codex} on the server's {@code PATH} is npm's Node.js launcher, which does not start under
-	 * the search path that the sandbox's launcher gets, the server refuses the comparison before it starts the runner,
-	 * and says what to install.
+	 * Verifies that when {@code codex} on the server's {@code PATH} is npm's launcher, the server brokers the comparison
+	 * with the launcher as the Codex executable and as the program that starts the sandbox, which the runner resolves
+	 * to the native program of the launcher's platform package.
 	 *
-	 * @throws IOException          if the fixture cannot be written
+	 * @throws IOException          if the fixture cannot be written or the comparison fails
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
 	@Test
-	public void refusesNpmLauncher() throws IOException, InterruptedException
+	public void brokersNpmCodexComparison() throws IOException, InterruptedException
 	{
+		// Requirement: R-I62
 		if (Platform.current().isWindows())
 			throw new SkipException("The server finds codex on PATH as Windows does, by its extension");
 		JsonMapper json = JsonMapper.builder().build();
@@ -128,15 +129,47 @@ public final class ClaudeRequestServerCliTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("claude-codex-comparison-")).toRealPath();
 			Path bin = Files.createDirectory(root.resolve("bin"));
-			Path launcher = NpmCodexLauncher.install(bin, root.resolve("npm-packages"));
+			NpmInstalls.Codex codex = NpmInstalls.codex(bin, root.resolve("npm-packages"), Platform.MACOS_ARM64);
+			ByteArrayOutputStream launch = new ByteArrayOutputStream();
+			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
+
+			HookComparisonResult result = broker(root, bin, launch, json, expected);
+
+			requireThat(result, "result").isEqualTo(expected);
+			JsonNode sent = json.readTree(launch.toByteArray());
+			Path launcher = codex.command().toRealPath();
+			requireThat(sent.path("executable").asString(), "executable").isEqualTo(launcher.toString());
+			requireThat(sent.path("sandbox").asString(), "sandbox").isEqualTo(launcher.toString());
+		}
+	}
+
+	/**
+	 * Verifies that when {@code codex} on the server's {@code PATH} is npm's launcher whose platform package is missing,
+	 * the server refuses the comparison with Codex's own reason before it starts the runner.
+	 *
+	 * @throws IOException          if the fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test
+	public void refusesNpmCodexWithoutPlatformPackage() throws IOException, InterruptedException
+	{
+		// Requirement: R-I62
+		if (Platform.current().isWindows())
+			throw new SkipException("The server finds codex on PATH as Windows does, by its extension");
+		JsonMapper json = JsonMapper.builder().build();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("claude-codex-comparison-")).toRealPath();
+			Path bin = Files.createDirectory(root.resolve("bin"));
+			NpmInstalls.Codex codex = NpmInstalls.codex(bin, root.resolve("npm-packages"), Platform.MACOS_ARM64);
+			Files.delete(codex.program());
 			ByteArrayOutputStream launch = new ByteArrayOutputStream();
 			HookComparisonResult expected = new HookComparisonResult(HookReport.NONE, List.of(), List.of());
 
 			IOException refused = expectThrows(IOException.class, () -> broker(root, bin, launch, json, expected));
 
-			requireThat(refused.getMessage(), "message").contains("npm's Node.js launcher").
-				contains(launcher.toRealPath().toString()).contains("native Codex").contains("Homebrew").
-				contains("first on PATH");
+			requireThat(refused.getMessage(), "message").isEqualTo("Missing optional dependency " +
+				"@openai/codex-darwin-arm64. Reinstall Codex: npm install -g @openai/codex@latest");
 			requireThat(launch.size(), "launchedRunner").isEqualTo(0);
 		}
 	}

@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.policy;
 
+import com.holdmyspot.cat.common.HarnessExecutable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -335,6 +336,24 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 		for (Path writable : RealPaths.resolveAll(writeRoots))
 			if (!writable.equals(root) && writable.startsWith(root))
 				requireTrusted(writable);
+	}
+
+	/**
+	 * Checks that the parent's commands cannot have changed the harness program that CAT starts: the native program
+	 * and, for a harness that npm installed, every file of the package that holds it, from which the program starts
+	 * its helpers. npm's launcher, which CAT does not start, is not checked.
+	 *
+	 * @param program the harness program
+	 * @throws NullPointerException if {@code program} is null
+	 * @throws IOException          if a symbolic link in a path cannot be read
+	 * @throws PolicyRefusal        if the parent's commands may write the program or a file of its package
+	 */
+	public void requireTrustedProgram(HarnessExecutable program) throws IOException, PolicyRefusal
+	{
+		requireThat(program, "program").isNotNull();
+		requireTrusted(program.program());
+		if (program.packageFolder().isPresent())
+			requireTrustedTree(program.packageFolder().orElseThrow());
 	}
 
 	/**

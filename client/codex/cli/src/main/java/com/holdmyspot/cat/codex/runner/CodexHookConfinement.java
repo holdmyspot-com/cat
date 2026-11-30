@@ -3,7 +3,7 @@ package com.holdmyspot.cat.codex.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
-import com.holdmyspot.cat.common.NodeLauncher;
+import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -15,22 +15,25 @@ import java.util.Map;
 public sealed interface CodexHookConfinement
 {
 	/**
-	 * Returns the program that starts the sandbox.
+	 * Returns the program that starts the sandbox. A Codex that npm installed starts it as its native program.
 	 *
 	 * @return the program's real path
-	 * @throws IOException if the program cannot be resolved
+	 * @throws IOException if the program cannot be resolved, or it is npm's Codex launcher and its native program is
+	 *                     missing
 	 */
 	Path launcher() throws IOException;
 
 	/**
-	 * Returns the Codex executable that installs the plugins and lists their hooks inside the sandbox.
+	 * Returns the Codex program that installs the plugins and lists their hooks inside the sandbox. A Codex that npm
+	 * installed is its native program, with the variables that npm's launcher sets.
 	 *
-	 * @param program     the native Codex program name
+	 * @param program     the Codex program name
 	 * @param environment the launcher environment whose {@code PATH} names the program
-	 * @return the executable's real path
-	 * @throws IOException if the executable cannot be resolved
+	 * @return the program
+	 * @throws IOException if the program cannot be resolved, or it is npm's launcher and its native program is
+	 *                     missing
 	 */
-	Path codex(String program, Map<String, String> environment) throws IOException;
+	HarnessExecutable codex(String program, Map<String, String> environment) throws IOException;
 
 	/**
 	 * Returns the confinement of a comparison that a request server brokers to the Codex runner: bubblewrap on Linux,
@@ -44,8 +47,7 @@ public sealed interface CodexHookConfinement
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the launch names another program than the Codex executable to start the sandbox
 	 *                              off Linux, the hooks run on native Windows, where the request server selects no
-	 *                              Windows implementation of the sandbox, or the Codex executable is npm's Node.js
-	 *                              launcher, which does not start under the sandbox's search path
+	 *                              Windows implementation of the sandbox
 	 */
 	static CodexHookConfinement ofBrokeredLaunch(CodexHookProcess.Sandbox hooks, Path launcher) throws IOException
 	{
@@ -57,7 +59,6 @@ public sealed interface CodexHookConfinement
 			throw new IOException("A request server brokers no startup-hook comparison to the Codex runner on " +
 				"native Windows, where it selects no Windows implementation of Codex's sandbox.");
 		}
-		NodeLauncher.requireNative(hooks.executable());
 		if (platform.isLinux())
 			return new Bubblewrap(launcher);
 		if (!launcher.equals(hooks.executable()))
@@ -93,9 +94,11 @@ public sealed interface CodexHookConfinement
 		}
 
 		@Override
-		public Path codex(String program, Map<String, String> environment) throws IOException
+		public HarnessExecutable codex(String program, Map<String, String> environment) throws IOException
 		{
-			return Path.of(Platform.current().findProgram(program, environment)).toRealPath();
+			Platform platform = Platform.current();
+			Path found = Path.of(platform.findProgram(program, environment)).toRealPath();
+			return HarnessExecutable.resolve(found, platform, environment);
 		}
 	}
 
@@ -121,14 +124,27 @@ public sealed interface CodexHookConfinement
 		@Override
 		public Path launcher() throws IOException
 		{
-			return sandbox.executable().toRealPath();
+			return codex(Map.of()).program().toRealPath();
 		}
 
 		@Override
-		public Path codex(String program, Map<String, String> environment) throws IOException
+		public HarnessExecutable codex(String program, Map<String, String> environment) throws IOException
 		{
-			// On native Windows the search path holds only npm's batch file, which cannot receive quoted settings
-			return sandbox.executable().toRealPath();
+			// The sandbox's own Codex installs the plugins, whatever program the search path names
+			return codex(environment);
+		}
+
+		/**
+		 * Returns the sandbox's own Codex program.
+		 *
+		 * @param environment the launcher environment
+		 * @return the program
+		 * @throws IOException if the program cannot be resolved, or it is npm's launcher and its native program is
+		 *                     missing
+		 */
+		private HarnessExecutable codex(Map<String, String> environment) throws IOException
+		{
+			return HarnessExecutable.resolve(sandbox.executable().toRealPath(), sandbox.platform(), environment);
 		}
 	}
 }
