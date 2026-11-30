@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
+import com.holdmyspot.cat.common.runner.ArchiveLinkTarget;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessEvaluationResult;
 import com.holdmyspot.cat.common.runner.HarnessProcessLiveness;
@@ -742,7 +743,8 @@ public final class SessionRequestBrokerTest
 					return process;
 				}))
 			{
-				fixture.writeRequest("outside", fixture.document(), Map.of("project/docs/notes", target.toString()));
+				fixture.writeRequest("outside", fixture.document(),
+					Map.of("project/docs/notes", ArchiveLinkTarget.text(target)));
 				broker.scan();
 				fixture.await("outside");
 			}
@@ -797,7 +799,8 @@ public final class SessionRequestBrokerTest
 					throw new AssertionError("A link to an unreadable target cannot start a session");
 				}))
 			{
-				fixture.writeRequest("outside", fixture.document(), Map.of("project/docs/link", target.toString()));
+				fixture.writeRequest("outside", fixture.document(),
+					Map.of("project/docs/link", ArchiveLinkTarget.text(target)));
 				broker.scan();
 				JsonNode response = fixture.await("outside");
 				requireThat(response.path("status").asString(), "status").isEqualTo("refused");

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import java.io.IOException;
@@ -599,7 +600,7 @@ public final class RequestArchive
 			{
 				budget.add(0, maximum);
 				TarArchiveEntry entry = new TarArchiveEntry(entryName(relative), TarConstants.LF_SYMLINK);
-				entry.setLinkName(target.toString().replace(target.getFileSystem().getSeparator(), "/"));
+				entry.setLinkName(ArchiveLinkTarget.text(target));
 				archive.putArchiveEntry(entry);
 				archive.closeArchiveEntry();
 			}
@@ -690,7 +691,7 @@ public final class RequestArchive
 				}
 				budget.add(0, budget.limits.entryBytes());
 				TarArchiveEntry entry = new TarArchiveEntry(entryName(link), TarConstants.LF_SYMLINK);
-				entry.setLinkName(target.toString().replace(target.getFileSystem().getSeparator(), "/"));
+				entry.setLinkName(ArchiveLinkTarget.text(target));
 				archive.putArchiveEntry(entry);
 				archive.closeArchiveEntry();
 			}
@@ -965,7 +966,8 @@ public final class RequestArchive
 		if (entry.getSize() != 0)
 			throw new IOException("Request archive symbolic link has content: " + entry.getName());
 		String link = entry.getLinkName();
-		if (link.isBlank() || link.contains("\\"))
+		ArchiveLinkTarget.Kind kind = ArchiveLinkTarget.classify(link, Platform.current());
+		if (kind == ArchiveLinkTarget.Kind.REFUSED)
 		{
 			throw new IOException("Request archive symbolic link " + entry.getName() + " has an empty or " +
 				"platform-specific target: " + link);
@@ -980,19 +982,17 @@ public final class RequestArchive
 			throw new IOException("Request archive symbolic link " + entry.getName() + " has an invalid target: " +
 				link, e);
 		}
-		if (parsed.isAbsolute())
-		{
-			if (!inProject || !parsed.equals(parsed.normalize()))
-			{
-				throw new IOException("Request archive symbolic link " + entry.getName() + " has an absolute target " +
-					"that only a link of the project may have, as a normalized path: " + link);
-			}
+		if (kind == ArchiveLinkTarget.Kind.RELATIVE)
 			return parsed;
-		}
-		if (link.startsWith("/") || link.contains(":"))
+		if (!parsed.isAbsolute())
 		{
-			throw new IOException("Request archive symbolic link " + entry.getName() + " has an absolute or " +
-				"platform-specific target: " + link);
+			throw new IOException("Request archive symbolic link " + entry.getName() + " has an invalid target: " +
+				link);
+		}
+		if (!inProject || !parsed.equals(parsed.normalize()))
+		{
+			throw new IOException("Request archive symbolic link " + entry.getName() + " has an absolute target " +
+				"that only a link of the project may have, as a normalized path: " + link);
 		}
 		return parsed;
 	}
