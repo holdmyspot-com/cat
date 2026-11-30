@@ -26,3 +26,7 @@ boundary. Do not remove required release jobs or redefine the release matrix mer
 To learn whether a failure is intermittent, rerun only the failed jobs of the same run on the same commit, with
 `gh run rerun <run> --failed`, instead of starting a new full run. Count each such rerun against the reproduction budget
 that `../flaky-tests.md` sets. A pass on rerun is not a fix; `../flaky-tests.md` still governs.
+
+To start a run with GitHub's debug logging, which `../fragile-hosted-builds.md` requires from the first attempt of a
+fragile build, rerun a failed run with `gh run rerun <run> --failed --debug`, or set the repository variables
+`ACTIONS_STEP_DEBUG` and `ACTIONS_RUNNER_DEBUG` to `true` before you dispatch or push.

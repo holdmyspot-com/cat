@@ -60,6 +60,38 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that a hosted build that is fragile runs with full diagnostics from its first attempt, that the GitHub
+	 * specifics live with the GitHub Actions rule, and that the routing index loads the rule before such a build is
+	 * started.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void fragileBuildKeepsDiagnostics() throws IOException
+	{
+		String name = "rules/include/common/fragile-hosted-builds.md";
+		requireThat(bundled(name), name).
+			contains("runs a test that is new or changed for a platform that the local build cannot run").
+			contains("failed or flaked on that platform before").
+			contains("with full diagnostics from its first attempt").
+			contains("name the input that broke it").
+			contains("complete, untrimmed stack traces").
+			contains("Keep its reports as an artifact").
+			contains("hosted provider's debug logging").
+			contains("`ci-debugging/github-actions.md`").
+			doesNotContain("CAT").
+			doesNotContain("codex");
+		String github = "rules/include/common/ci-debugging/github-actions.md";
+		requireThat(bundled(github), github).
+			contains("`gh run rerun <run> --failed --debug`").
+			contains("`ACTIONS_STEP_DEBUG`").
+			contains("`ACTIONS_RUNNER_DEBUG`");
+		String routing = "rules/include/common/rule-routing/testing-and-builds.md";
+		requireThat(bundled(routing), routing).contains("lazy load `../fragile-hosted-builds.md`").
+			contains("dispatching, pushing or rerunning a hosted build");
+	}
+
+	/**
 	 * Verifies that applying a requirement across existing artifacts requires the complete requirement set, a candidate
 	 * search derived from the generalized predicate and from derived representations, and completion evidence, and that
 	 * the routing index loads the rule for such a request.
