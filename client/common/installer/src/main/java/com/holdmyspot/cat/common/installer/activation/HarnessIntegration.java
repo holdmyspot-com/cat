@@ -465,8 +465,8 @@ public interface HarnessIntegration
 	 * @param cli       runs the harness program
 	 * @param replacer  replaces each configuration file that this call writes, retrying while Windows refuses the
 	 *                  replacement
-	 * @return the sentences that tell the user what this call recorded, or that the harness may ask for a review;
-	 * 	empty for a harness that runs plugin hooks without a review
+	 * @return the sentences that tell the user that the harness may ask for a review; empty for a harness that runs
+	 * 	plugin hooks without a review, and when the harness lists every hook with the hash that CAT recorded
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */

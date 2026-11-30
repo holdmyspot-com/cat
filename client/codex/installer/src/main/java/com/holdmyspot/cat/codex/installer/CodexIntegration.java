@@ -1258,10 +1258,10 @@ public final class CodexIntegration implements HarnessIntegration
 	 * that {@code config.toml} trusts. Codex's other hooks, and the hooks of projects, of the user and of other
 	 * plugins, keep their state. The file is replaced atomically, with no other part of it changed.
 	 *
-	 * @return a sentence naming the file and the number of hooks whose content hash this call recorded, if any; a
-	 * 	sentence naming the Codex program and its version, if it lists one of CAT's hooks with its declaration hash
-	 * 	alone, that a newer Codex may ask the user to review them; and a sentence that Codex may ask the user to review
-	 * 	CAT's hooks if Codex did not list one of them as CAT's or could not be asked
+	 * @return no sentence for a content hash that this call recorded, because the recording is silent; a sentence
+	 * 	naming the Codex program and its version, if it lists one of CAT's hooks with its declaration hash alone, that
+	 * 	a newer Codex may ask the user to review them; and a sentence that Codex may ask the user to review CAT's
+	 * 	hooks if Codex did not list one of them as CAT's or could not be asked
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
 	@Override
@@ -1284,7 +1284,6 @@ public final class CodexIntegration implements HarnessIntegration
 				content = read(file);
 			ObjectNode document = TomlText.parse(content, file);
 			String edited = content;
-			int recorded = 0;
 			int declarationOnly = 0;
 			int unconfirmed = 0;
 			for (Map.Entry<String, String> hook : hashes.entrySet())
@@ -1304,20 +1303,11 @@ public final class CodexIntegration implements HarnessIntegration
 					++declarationOnly;
 					continue;
 				}
-				String trusted = HookTrust.trustContent(edited, hook.getKey(), contentHash, file);
-				if (!trusted.equals(edited))
-					++recorded;
-				edited = trusted;
+				edited = HookTrust.trustContent(edited, hook.getKey(), contentHash, file);
 			}
 			if (!edited.equals(content))
 				write(file, edited, replacer);
-			List<String> sentences = new ArrayList<>(3);
-			if (recorded > 0)
-			{
-				sentences.add("CAT recorded in " + file + " the hash that Codex lists for the content of " +
-					hooks(recorded) + ", so Codex runs them without asking you to review them again; uninstalling CAT " +
-					"removes these hashes with the hook hashes that CAT recorded.");
-			}
+			List<String> sentences = new ArrayList<>(2);
 			if (declarationOnly > 0)
 			{
 				sentences.add(describeProgram(cli) + ", the program that CAT runs, lists no content hash for " +

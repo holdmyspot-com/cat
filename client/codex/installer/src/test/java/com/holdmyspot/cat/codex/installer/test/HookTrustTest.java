@@ -667,7 +667,8 @@ public final class HookTrustTest
 	/**
 	 * After an update whose hook declarations did not change, the tables of CAT's hooks still hold the content hash of
 	 * the earlier build, so Codex lists them as modified. Install records the content hash that Codex lists for each
-	 * of CAT's hooks of the installed version, changes no other byte of the file, and says so.
+	 * of CAT's hooks of the installed version and changes no other byte of the file. It says nothing about the
+	 * recording, because the user has nothing to do about it.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -705,8 +706,8 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(configuration), "configuration").
 				isEqualTo(original.replace(EARLIER_CONTENT_HASH, CONTENT_HASH));
-			requireThat(entries.notices().stream().anyMatch(notice -> notice.contains(configuration.toString()) &&
-				notice.contains("the hash that Codex lists") && notice.contains(" 3 ")), "reported").isTrue();
+			requireThat(entries.notices().stream().anyMatch(notice -> notice.contains("hash that Codex lists") ||
+				notice.contains("without asking you to review them again")), "reportedRecording").isFalse();
 		}
 	}
 
