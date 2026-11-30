@@ -21,6 +21,8 @@
 	the complete required workflow runs once, after the fix passes, as the acceptance gate.
 - A recommendation to change a CI job, gate or test configuration rests on what that configuration currently does, so
 	that it does not repeat a setting that is already in place or contradict one that is.
+- The failures of each run are read through one reusable triage script, so that each further run's failures cost a
+	command and not another round of hand-made log searches.
 - Preserve hosted acceptance evidence when the required platform, identity, artifact, or service boundary is unavailable
 	locally or is part of the required outcome.
 
@@ -35,6 +37,10 @@ you choose a fix.
 Before you recommend or make a change to a CI job, gate or test configuration, read what it currently does, such as its
 retry, parallelism and timeout settings in the workflow and in the tool's configuration, and the log lines that show
 them. Base the recommendation on that.
+
+When you triage the failures of more than one run, write a script once that, given a run's identifier, lists each failed
+job with its failures and their error or timeout messages. Keep it for the task and reuse it for every run instead of
+searching logs by hand each time.
 
 Reproduce the failure locally first. If a supported local invocation can exercise that same relevant boundary from
 retained or reproducible inputs, run it locally before dispatching a replacement hosted run. Use its result to narrow

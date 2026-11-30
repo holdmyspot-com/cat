@@ -14,6 +14,8 @@
 	results.
 - Speed up a slow build with the build tool's build cache and incremental compilation, which leave the clean acceptance
 	run unchanged.
+- Make a diagnostic run execute its tests again without discarding the build outputs that are still valid, and judge a
+	run's duration against the cache state that it actually had.
 
 ## Guidance
 
@@ -39,6 +41,12 @@ A required clean acceptance run is an exception to reuse: it must rebuild its ou
 results. Preserve useful caches for routine work separately where possible; the clean gate does not justify clearing
 or disabling caches on every development attempt.
 
+When a diagnostic or repetition needs the tests to execute again rather than report a stored pass, but not the build to
+start over, disable only the build tool's test-result reuse and keep its build cache, such as Bazel's
+`--nocache_test_results` or Gradle's `cleanTest` task. Actions whose inputs changed still rebuild and the rest stay
+cached. This does not replace the clean acceptance run above. Read the build's own cache-hit summary before you
+attribute a slow run to a cache miss.
+
 When the same revision's tests run more than once, such as reruns, runs of a filtered subset, repeated stress runs or
 runs on several machines, build the test artifacts once and run each repetition from them. A workflow on remote runners
 starts each run on a fresh machine, so keep the built artifacts as the workflow's retained artifact or cache for the
@@ -55,6 +63,9 @@ every input that can change the cached output, such as the lockfile, the toolcha
 - Fall back to a lane's most recent entry only when the build tool validates each cached output itself, such as by a
 	content key per action, so that a stale entry costs only misses and never wrong outputs.
 - Keep the cache small: cache the expensive kinds of outputs, not everything.
+
+Before you dispatch a run after editing a workflow, a patch or the build configuration, check whether the edit changes a
+cache key. When it does, expect a cold build, and do not judge that run's job durations against warm runs.
 
 When you create the cache or change its key, run the workflow once from the cache and once without it on the same
 revision. Before comparing their results, lazy load `run-comparisons.md`. Rely on the cache for later runs only when

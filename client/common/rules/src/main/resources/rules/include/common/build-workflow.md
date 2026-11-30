@@ -6,6 +6,8 @@
 	scopes before progressively reaching the complete scope.
 - Preserve valid successful-step outputs while repairing a build workflow until it passes end to end incrementally.
 - Follow incremental success with verification of the same revision from a clean start before claiming the build passes.
+- Let each run of a failing build show new information, by fixing every error that a run reports before the next run
+	and by collecting missing diagnostics once instead of guessing.
 
 ## Guidance
 
@@ -22,6 +24,12 @@ When creating, updating, or debugging a build script, pipeline, or multi-step bu
 before changing the workflow or retrying it. Preserve outputs from successful steps while their determining inputs
 remain valid after the fix. Apply the focused fix and resume incrementally from the failed step; if the fix invalidates
 an earlier step's outputs, resume from that earliest affected step and rebuild its dependent outputs.
+
+When a build run fails with errors, read every error that its output reports and fix all of them before running the
+build again; an error that only follows from an earlier one needs no fix of its own. A run after each single fix repeats
+the whole build time and shows nothing new about the errors already listed. When quiet output ends without the
+information needed to choose the next action, rerun the same command once with the tool's normal output to collect the
+missing diagnostics instead of guessing.
 
 Record each diagnostic stage's actual scope and result; neither a subset pass nor a cached full pass replaces required
 clean full acceptance. A small stage may prove workflow behavior without producing artifacts reusable under the full

@@ -18,6 +18,8 @@
 	spent on a revision that a known change replaces.
 - An expensive run is started with the inputs that its question needs, and a wrong input is found when the run starts
 	instead of when it ends.
+- A dispatch input is checked against the code that consumes it before the run is submitted, and an invalid input fails
+	in the run's first cheap job, before any job waits for a scarce runner.
 <!-- Finished work was pushed only after the remaining items were done, so a hosted job that waits long for a scarce
      runner started late and the whole task waited on it. -->
 - Integrated work whose verification needs a slow or queued hosted job is pushed as soon as it has passed the local
@@ -105,6 +107,14 @@ first.
 Before you dispatch a long or expensive run, check each input you pass against what the run is meant to show, such as a
 dry-run flag, the target ref and the platform selection. After it starts, read the inputs back from the run's recorded
 parameters and cancel it at once if one is wrong.
+
+For each input that a workflow passes through a reusable workflow, a script or a command builder before it is used,
+read the input's description and its validation at the exact ref that you dispatch, follow it through each step that
+transforms it, and compare the final payload with the format its consumer accepts. Verify an input that becomes command
+arguments by building the argument list locally, without running the build: a script that prepends `-p` to a package
+name turns the input `-p core` into a package called `-p`. Every workflow rejects invalid inputs in its first, cheapest
+job, before any job waits for a scarce runner. When a run fails on an input mistake, add the missing validation to that
+job as part of the fix.
 
 Name the revision that the run verifies. When a change that you have decided to make, or that is in progress, will
 replace that revision, such as a rebase or merge onto a new base, a dependency or upstream update, or a fix you are

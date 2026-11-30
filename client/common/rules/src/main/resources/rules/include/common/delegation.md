@@ -73,6 +73,8 @@
 	claimed outcome that the acceptance condition decides through the check that decides it, and reuse that decision
 	until an input it depended on changes, so acceptance time goes to the claims that decide it rather than to evidence
 	that decides nothing or to repeated checks of the same result.
+- Leave a delegate's command logs, outputs and results retrievable after a failure, an interruption or a lost report,
+	so that a result is not called missing, and a long delegated run redone, only because its report did not arrive.
 - Keep a brief and a delegate's setup from running unintended commands, committing under another identity or taking
 	another agent's resources.
 
@@ -173,13 +175,18 @@ For every write-capable delegation, supply a task contract with an exact write a
 workspace mode, and acceptance evidence. The contract requires the delegate's completion report to name, for each
 outcome it claims, the check that decides it, as a command or a precise observation, that check's result, and where the
 check's full output is. The contract states that the report claims only what those checks cover and lists every other
-outcome as unverified. The contract gives the delegate authority to complete the implementation, its focused
-verification, and routine repairs within that scope, through to its own gate. Require an intermediate parent decision
-only for an unresolved contract question, authority boundary, or consequential design choice that the task names. Accept
-and integrate the result at the completed assignment boundary; do not insert approval stops between steps the contract
-already authorizes. Treat the write allowlist as authority and the verification commands only as observation: compiling
-or testing a wider dependency closure does not authorize the delegate to repair it. A diagnostic whose owning path is
-outside the allowlist is an out-of-scope dependency to report, not work to absorb.
+outcome as unverified. The contract also names a persistent evidence directory, separate from the delegate's scratch
+and build directories. The delegate writes its command logs, captured outputs and a results file there as it works, so
+that its evidence survives a failure, an interruption or a lost report. The delegate's cleanup removes only what it
+created to do its work, never that directory or the logs in it, and a cleanup command that deletes a directory must not
+match it. The delegate reports its result once, after all its work and cleanup are finished. The contract gives the
+delegate authority to complete the implementation, its focused verification, and routine repairs within that scope,
+through to its own gate. Require an intermediate parent decision only for an unresolved contract question, authority
+boundary, or consequential design choice that the task names. Accept and integrate the result at the completed
+assignment boundary; do not insert approval stops between steps the contract already authorizes. Treat the write
+allowlist as authority and the verification commands only as observation: compiling or testing a wider dependency
+closure does not authorize the delegate to repair it. A diagnostic whose owning path is outside the allowlist is an
+out-of-scope dependency to report, not work to absorb.
 
 When a delegate reports completion, accept or reject its result once, at that point. For each claimed outcome that the
 acceptance condition decides, rerun or inspect the decisive check that the report names, and compare its result with
@@ -190,6 +197,8 @@ payload hashes, re-validating archive contents, or comparing source identities, 
 corruption in transit, or a stale input as a risk; that check then decides the outcome the risk threatens. Reuse an
 accepted result afterwards: a later review, integration, or status report does not check it again unless an input it
 depended on changed. When you copy evidence out of a delegate's clone, copy only the files that those checks read.
+Before you conclude that a delegate or a background run produced no result, read its evidence directory and then the
+agent's own transcript, and only then report the result as missing.
 
 When a high-judgment reviewer prepares a task for a mechanical executor, require its returned plan amendment to make
 the task decision-free: exact API/schema and failure semantics, factory and registration points, static-analysis-safe

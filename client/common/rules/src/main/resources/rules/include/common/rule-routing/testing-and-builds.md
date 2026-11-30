@@ -58,7 +58,10 @@ dependency once for the jobs of a workflow to share, lazy load `../build-caching
 When writing or changing a build or job step that downloads dependencies, packages or tools from one upstream server,
 lazy load `../upstream-fallbacks.md`.
 
-When creating, updating, or debugging a build script, pipeline, or multi-step build, or introducing or repairing an
-expensive many-unit workflow, lazy load `../build-workflow.md`.
+When creating, updating, or debugging a build script, pipeline, or multi-step build, introducing or repairing an
+expensive many-unit workflow, or when a build run fails with errors to fix, lazy load `../build-workflow.md`.
+
+When writing or changing a CI step that deletes preinstalled tools, caches or other files to free disk space on a
+runner, or when a job failed for lack of disk space, lazy load `../runner-disk-space.md`.
 
 Before selecting or reporting a command as evidence that a project's build passes, lazy load `../build-verification.md`.
