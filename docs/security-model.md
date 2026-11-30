@@ -464,7 +464,7 @@ that the session's login uses, a `config.toml` that holds an inline secret, and 
 `credential_export` command names by an absolute path or a `~/` path, and they pass the same checks as those of a
 Claude source. The commands and file tools of the session, and of every session that it requests, cannot read them,
 the session's key file or the folder of the login service's socket, except under Codex's `unelevated` Windows sandbox,
-which cannot deny reads (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
+which Codex says cannot deny reads, so CAT gives its sessions no denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 Before it starts the session, and with status 2, `codex-runner` refuses a source home that holds no login that CAT can
 serve, with a message that names the files that it read, the keyring item and the variables; a `model_provider`
@@ -601,7 +601,7 @@ parent's already do, and the limits that only a sandbox enforces do not hold for
 login copy and key file. Claude Code's permission rules still govern its file tools.
 
 A Codex session on native Windows that runs in Codex's `unelevated` sandbox is the one other exception to those limits:
-that sandbox cannot deny reads, so CAT starts the session without denied reads and its commands can read the session's
+that sandbox cannot deny reads, so CAT starts the session without denied reads and its commands could read the session's
 own login copies and key file, and every other file that CAT otherwise denies, as its parent's commands can read your
 files (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
@@ -613,8 +613,9 @@ Windows, or when the transcript of a Claude Code session holds Claude Code's rep
 (see [A Claude session whose sandbox does not start](#a-claude-session-whose-sandbox-does-not-start)). The request
 server also refuses each trial that the prompt optimizer requests from a session without a sandbox. On Windows, run
 prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.microsoft.com/windows/wsl/install)).
-From Codex it runs in any of its Windows sandboxes, but use `mxc` or `elevated` (neither has yet run a prompt optimizer
-trial in CAT's checks), because under `unelevated` a trial can read the held-out test cases (see
+From Codex, CAT allows it under any of Codex's Windows sandboxes, but use `mxc` or `elevated`, because under
+`unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases. No Windows sandbox
+has yet run a prompt optimizer trial in CAT's checks (see
 [Sandboxes on native Windows](#sandboxes-on-native-windows)). CAT refuses check programs on native Windows in both
 harnesses and directs you to WSL2, so a campaign whose tests use a check program runs only inside WSL2 there.
 
@@ -689,7 +690,7 @@ requests elevation"
 	or from `codex exec` against a stub model, not from a session that CAT started.
 - Untested under `mxc`: a session that CAT starts, with its writes, reads, network and nested launches; `mxc` on x64 Windows, the only Windows platform CAT supports, because all the evidence above
 	comes from ARM64; CAT's launchers and Java runtime running inside it, and the request server, which runs outside
-	the sandbox through the installer's rule; nested launches, two sessions at once, a standard local user and the end
+	the sandbox through the installer's rule; two sessions at once, a standard local user and the end
 	of the harness; which sandbox Codex applies
 	for each combination of the settings above, and whether CAT's reading names the same one; the other forms of writing
 	outside the session's folders (`..`, a different letter case, an 8.3 short name, the `\\?\` form, an alternate data
@@ -771,11 +772,13 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 	starts a session that Codex runs under `unelevated` without any denied read, whether from its policy or from the
 	denials that CAT adds on every platform. Nothing keeps its commands from reading the session's own login copies and key file, the
 	results folder and the session log, as the commands of the session that started it can read your files, and a
-	prompt optimizer trial under `unelevated` can read the held-out test cases. A session that Codex runs in another
+	prompt optimizer trial under `unelevated` could read the held-out test cases. This is CAT's inference, from Codex's
+	statement that `unelevated` "doesn't support denied read paths" and from CAT giving it no denied reads; no read under
+	`unelevated` has been observed, because no CAT child has started under it. A session that Codex runs in another
 	implementation, one whose implementation CAT cannot tell, and every session off native Windows keep every denied
 	read. CAT reads the implementation as it does for the recommendation of `mxc`, from the settings that the session
 	takes from the session that started it, under the machine-wide configuration and requirements.
-- Writes, network and the nested launches of a session under `unelevated` are untested under CAT's policies, as are
+- Reads, writes, network and the nested launches of a session under `unelevated` are untested under CAT's policies, as are
 	whether Codex starts such a session and runs its commands, the machine-wide configuration and requirements narrowing
 	a session that CAT starts (they narrowed the session that started it), a turn against a real model host, the Windows sign-in paths, the end of the harness, and a standard local
 	user, whose child session failed to start in CAT's check ("failed to initialize sqlite state runtime").
