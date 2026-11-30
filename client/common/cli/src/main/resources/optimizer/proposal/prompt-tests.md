@@ -306,6 +306,16 @@ judged assertion.
 		of the turn's array, and a program finds a reply's text in `replies.json`, never in an entry of `root`. A
 		child's `assistant` entries carry the message's complete text. `questions` lists the questions that the message
 		asked the user, and Claude Code always records it as empty.
+	- **Shell commands.** A `tool` entry whose `command` is true is a shell command, and its `input` is only the command
+		text as the harness reported it, never a JSON object: Claude Code's `Bash` call records its `command`, and Codex's
+		`commandExecution` records the command line that it ran, such as `/bin/bash -lc '<script>'`, where the whole script
+		is one quoted shell word. CAT records no working directory, expands no variable, command substitution or `~`, and
+		resolves no relative path, so a program cannot tell which directory a command ran in or which path a variable
+		named, and a `cd` or `"$dir"` in the text proves nothing about where a read happened. A program may search the text
+		for what it literally holds, such as the words of `git worktree add` or the name of a report, and read the
+		`output`; decide only what that text and output show, such as a child's own successful `git worktree add` and a
+		later command of the same child whose output holds the report, and give a requirement that depends on such a path
+		to a judged assertion, which reads the transcript.
 	- **Child events.** A `child_event` has the `agent` that started the child, sent it a message or received its
 		message, the `child` identity, a `name`, a `kind` and a `text`.
 		- Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`, and follows
@@ -342,6 +352,8 @@ judged assertion.
 	CAT refuses an example `activity.json` that names an agent that is neither `root` nor the `child` of a
 	`child_event`, or whose `root` `assistant` entry has text, and the refusal tells you to name the main agent `root`
 	and write its text in `replies.json`.
+	CAT refuses an example `tool` entry whose `command` is true and whose `input` is a JSON object, and the refusal tells
+	you to write the command text alone, as **Shell commands** describes.
 	An edit to a file of `checks/` or `examples/` revises the test, and CAT runs its examples again.
 
 ### Assertion examples

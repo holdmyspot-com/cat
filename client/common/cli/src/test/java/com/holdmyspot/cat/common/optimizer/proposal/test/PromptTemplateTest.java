@@ -128,6 +128,29 @@ public final class PromptTemplateTest
 	}
 
 	/**
+	 * Verifies that the shared prompt test rules tell the author what CAT records of a shell command on both
+	 * harnesses: only the command text as the harness reported it, such as Codex's {@code /bin/bash -lc '<script>'}
+	 * with the whole script as one shell word, with no working directory and no expanded variable, substitution or
+	 * relative path, so that a check program decides only from text that appears and from the output and leaves a
+	 * requirement that depends on an unresolved path to a judged assertion.
+	 */
+	@Test
+	public void authorInstructionsDescribeShellCommands()
+	{
+		// Requirement: R-L22
+		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
+		String activity = section(rules, "### Check programs").replaceAll("\\s+", " ");
+		requireThat(activity, "activity").
+			contains("A `tool` entry whose `command` is true is a shell command, and its `input` is only the command text").
+			contains("`/bin/bash -lc '<script>'`").
+			contains("CAT records no working directory").
+			contains("expands no variable, command substitution or `~`").
+			contains("a program cannot tell which directory a command ran in or which path a variable named").
+			contains("give a requirement that depends on such a path to a judged assertion").
+			contains("CAT refuses an example `tool` entry whose `command` is true and whose `input` is a JSON object");
+	}
+
+	/**
 	 * Verifies that the instructions of the contract author and of the test revision author, with the shared prompt
 	 * test rules that their briefs include, tell the author to split an assertion about an action between a built-in
 	 * tool that decides whether the action happened and a narrow judged assertion that decides only the part that

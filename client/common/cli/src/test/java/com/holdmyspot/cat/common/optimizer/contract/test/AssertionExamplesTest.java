@@ -285,6 +285,58 @@ public final class AssertionExamplesTest
 	}
 
 	/**
+	 * Verifies that an example shell command written as a JSON object of command and working directory is refused
+	 * with a message that tells the author that CAT records only the command text. Neither harness records a
+	 * working directory, so a check program that passes such an example fails every trial.
+	 *
+	 * @throws IOException if the example cannot be prepared or is refused
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
+		"(?s).*entry 1 \\(tool\\) is a shell command whose input is a JSON object.*command text.*working directory.*")
+	public void refusesAShellCommandWrittenAsJson() throws IOException
+	{
+		// Requirement: R-L15
+		renderActivity("""
+			{
+			  "format_version": 1,
+			  "entries": [
+			    {"type": "tool",
+			     "entry": {"turn": 1, "agent": "root", "tool": "exec_command",
+			               "input": "{\\"cmd\\":\\"cat queues/a.md\\",\\"workdir\\":\\"/trial/queue-a\\"}", "command": true,
+			               "exit_status": 0, "output": "A", "running": []}}
+			  ],
+			  "received": ["A"]
+			}
+			""");
+	}
+
+	/**
+	 * Verifies that an example shell command written as CAT records it renders: the whole command line of the
+	 * harness, such as Codex's {@code /bin/bash -lc '<script>'} with its unexpanded shell variables, and no working
+	 * directory.
+	 *
+	 * @throws IOException if the example cannot be prepared or read
+	 */
+	@Test
+	public void acceptsAShellCommandAsCommandText() throws IOException
+	{
+		// Requirement: R-L15
+		TrialRecord rendered = renderActivity("""
+			{
+			  "format_version": 1,
+			  "entries": [
+			    {"type": "tool", "entry": {"turn": 1, "agent": "root", "tool": "commandExecution", "command": true,
+			     "exit_status": 0, "output": "A", "running": [],
+			     "input": "/bin/bash -lc 'd=$(mktemp -d) && git worktree add --detach \\"$d\\" HEAD && cat \\"$d/a.md\\"'"}}
+			  ],
+			  "received": ["A"]
+			}
+			""");
+
+		requireThat(rendered.tools().getFirst().input(), "input").contains("git worktree add --detach \"$d\" HEAD");
+	}
+
+	/**
 	 * Renders an example that holds only the given activity.
 	 *
 	 * @param activityJson the text of the example's {@code activity.json}

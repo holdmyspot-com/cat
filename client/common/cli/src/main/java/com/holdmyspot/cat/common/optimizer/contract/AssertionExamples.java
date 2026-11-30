@@ -87,7 +87,7 @@ public final class AssertionExamples
 		else
 		{
 			activity = ActivityFile.read(json, activitySource, text -> Placeholders.fillScenario(text, textByName));
-			requireCatForm(activity);
+			requireCatForm(json, activity);
 		}
 		Path initial = defaultInitialProject;
 		if (exampleDirectories.contains("initial"))
@@ -104,13 +104,16 @@ public final class AssertionExamples
 	 * Refuses an example activity that is not in the form that CAT writes for a trial of either harness. CAT names the
 	 * main agent {@code root} and writes its assistant entries as position markers with empty text, so that its reply
 	 * text is only in {@code replies.json}; an example in another form would pass a check program that no trial of
-	 * either harness can pass.
+	 * either harness can pass. CAT also records a shell command as the command text alone, with no working directory,
+	 * so an example that writes a command as a JSON object of command and working directory is refused for the same
+	 * reason.
 	 *
+	 * @param json     the process mapper
 	 * @param activity the example's activity
-	 * @throws IOException if an entry names an agent that is neither the main agent nor the child of a child event, or
-	 *                     a main-agent assistant entry has text
+	 * @throws IOException if an entry names an agent that is neither the main agent nor the child of a child event, a
+	 *                     main-agent assistant entry has text, or a shell command's input is a JSON object
 	 */
-	private static void requireCatForm(SessionEvidence activity) throws IOException
+	private static void requireCatForm(JsonMapper json, SessionEvidence activity) throws IOException
 	{
 		Set<String> children = new HashSet<>();
 		for (SessionEvidence.Entry entry : activity.entries())
@@ -140,6 +143,35 @@ public final class AssertionExamples
 					"markers with empty text and keeps its reply text only in replies.json, so set the text to empty and " +
 					"write the reply in replies.json.");
 			}
+			if (entry instanceof SessionEvidence.Tool tool && tool.command() && isJsonObject(json, tool.input()))
+			{
+				throw new IOException("activity.json entry " + number + " (tool) is a shell command whose input is a JSON " +
+					"object. CAT records a shell command's input as the command text alone, as the harness reported it, " +
+					"such as Codex's /bin/bash -lc '<script>' or the command of Claude Code's Bash call, and it records " +
+					"no working directory, so set the input to the command text and do not decide a path from a " +
+					"working directory.");
+			}
+		}
+	}
+
+	/**
+	 * Returns whether a shell command's input is a JSON object.
+	 *
+	 * @param json  the process mapper
+	 * @param input the command's input
+	 * @return {@code true} if the input parses as a JSON object
+	 */
+	private static boolean isJsonObject(JsonMapper json, String input)
+	{
+		if (!input.stripLeading().startsWith("{"))
+			return false;
+		try
+		{
+			return json.readTree(input).isObject();
+		}
+		catch (JacksonException _)
+		{
+			return false;
 		}
 	}
 
