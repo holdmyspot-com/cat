@@ -375,6 +375,62 @@ public final class ClaudeWriteTestTest
 	}
 
 	/**
+	 * Verifies that the program is started with the cheapest model of Claude Code, the {@code haiku} alias, which
+	 * writes the same files as any other model would.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void usesTheCheapestModel() throws IOException
+	{
+		// Requirement: R-I58
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path folder = fixture.folder("folder");
+			List<Path> folders = List.of(folder);
+			ClaudeDouble claude = fixture.claude().init().calls(CALL, "Bash", command(fixture, folders)).
+				result(CALL, results(created(folder)), false).ends("Done.");
+
+			fixture.test(claude, folders);
+
+			List<String> arguments = Files.readAllLines(claude.arguments(), UTF_8);
+			int option = arguments.indexOf("--model");
+			requireThat(option, "option").isGreaterThanOrEqualTo(0);
+			requireThat(arguments.get(option + 1), "model").isEqualTo("haiku");
+		}
+	}
+
+	/**
+	 * Verifies that a session whose settings refuse the model leaves every folder untested and names what Claude Code
+	 * said, which names the model, whether the program ends with a failure status or with success.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void refusedModelLeavesFoldersUntested() throws IOException
+	{
+		// Requirement: R-I58
+		String report = "There's an issue with the selected model (haiku). It may not exist or you may not have " +
+			"access to it.";
+		for (int status : List.of(0, 1))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = new Fixture(cleanup);
+				Path folder = fixture.folder("folder");
+				ClaudeDouble claude = fixture.claude().init().says(report).fails(report).exits(status);
+
+				Map<Path, Result> answers = fixture.test(claude, List.of(folder));
+
+				Result.CouldNotRun cause = (Result.CouldNotRun) answers.get(folder);
+				requireThat(cause.cause(), "cause").contains("selected model (haiku)").
+					contains("may not have access");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a session whose command line holds none of the options that decide its settings gets none of them in
 	 * the program's command line, so that the program loads the settings that the session loads.
 	 *

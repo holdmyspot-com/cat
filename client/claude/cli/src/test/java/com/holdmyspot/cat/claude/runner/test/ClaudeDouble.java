@@ -123,6 +123,23 @@ final class ClaudeDouble
 	}
 
 	/**
+	 * Adds the line that ends a turn that Claude Code could not carry out, as when it refuses the model.
+	 *
+	 * @param text the error's text
+	 * @return this
+	 */
+	ClaudeDouble fails(String text)
+	{
+		ObjectNode line = json.createObjectNode();
+		line.put("type", "result");
+		line.put("subtype", "success");
+		line.put("is_error", true);
+		line.put("result", text);
+		lines.add(json.writeValueAsString(line));
+		return this;
+	}
+
+	/**
 	 * Adds a line that is not JSON, which Claude Code's diagnostics are.
 	 *
 	 * @param text the line

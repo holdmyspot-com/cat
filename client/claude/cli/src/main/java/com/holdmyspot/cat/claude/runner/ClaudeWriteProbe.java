@@ -57,6 +57,11 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	 */
 	public static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(3);
 	/**
+	 * The model that the test uses: the alias of Claude Code's cheapest model, because the test needs no capability
+	 * beyond running one command. A session whose settings do not allow the model leaves the folders untested.
+	 */
+	private static final String MODEL = "haiku";
+	/**
 	 * How many turns Claude Code may take: the Bash call, and a turn of slack.
 	 */
 	private static final String MAXIMUM_TURNS = "3";
@@ -320,7 +325,7 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 		List<String> arguments = new ArrayList<>();
 		arguments.add(claude.toString());
 		arguments.addAll(List.of("-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-			"--max-turns", MAXIMUM_TURNS, "--tools", "Bash"));
+			"--model", MODEL, "--max-turns", MAXIMUM_TURNS, "--tools", "Bash"));
 		if (!launch.addDirectories().isEmpty())
 		{
 			arguments.add("--add-dir");
@@ -467,6 +472,7 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 		private boolean anyBashCall;
 		private String result;
 		private boolean resultIsError;
+		private String errorReport = "";
 		private final Deque<String> otherLines = new ArrayDeque<>();
 
 		/**
@@ -504,6 +510,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 				return false;
 			}
 			String type = event.path("type").asString("");
+			if (type.equals("result") && event.path("is_error").asBoolean(false))
+				errorReport = event.path("result").asString("");
 			boolean first = false;
 			for (JsonNode block : event.path("message").path("content"))
 			{
@@ -594,6 +602,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 			String quoted = "";
 			if (!otherLines.isEmpty())
 				quoted = ", having printed: " + excerpt(String.join(" / ", otherLines));
+			if (!errorReport.isBlank())
+				quoted += ", having reported an error: " + excerpt(errorReport);
 			if (timedOut)
 			{
 				return Outcome.failed("Claude Code did not end within " + timeout.toSeconds() +
