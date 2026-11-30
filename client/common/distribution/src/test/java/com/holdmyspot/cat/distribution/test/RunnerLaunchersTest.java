@@ -44,6 +44,10 @@ public final class RunnerLaunchersTest
 	 */
 	private static final String HARNESS_RUNNERS_RULE = "rules/include/common/harness-runners.md";
 	/**
+	 * The bundled rule on commands that a harness approves, relative to the class path.
+	 */
+	private static final String AUTO_APPROVAL_RULE = "rules/include/common/auto-approval.md";
+	/**
 	 * A launcher that a skill names in its plugin's {@code bin/}, whose first group is the launcher's name.
 	 */
 	private static final Pattern BIN_LAUNCHER = Pattern.compile(
@@ -357,6 +361,23 @@ public final class RunnerLaunchersTest
 		String rule = read(rules.getFirst()).replaceAll("\\s+", " ");
 		requireThat(rule, "rule").contains("A runner launch needs no sandbox: only prompt optimization does, and it " +
 			"refuses to run without one.");
+	}
+
+	/**
+	 * Verifies that the bundled rule on commands that a harness approves tells the agent to run a command again,
+	 * unchanged, when its sandbox failed to start it, and not to change sandbox settings or create files in shared
+	 * caches to avoid the failure.
+	 *
+	 * @throws IOException if the rule cannot be read
+	 */
+	@Test
+	public void approvalRuleRetriesSandboxStartFailure() throws IOException
+	{
+		List<URL> rules = resources(AUTO_APPROVAL_RULE);
+		requireThat(rules, "rules").size().isEqualTo(1);
+		String rule = read(rules.getFirst()).replaceAll("\\s+", " ");
+		requireThat(rule, "rule").contains("`bwrap: Can't get type of source`").contains("the command did not run").
+			contains("run it again unchanged").contains("Do not change sandbox settings or create files in a shared cache");
 	}
 
 	/**

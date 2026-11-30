@@ -7,6 +7,8 @@
 - A shell command that an approval reviewer agent judges states every value and path it uses in its own text, so the
 	reviewer can tell what the command will do and does not block it or escalate it to the user for that reason.
 - A command that needs no approval keeps whatever shell syntax makes the work simplest.
+- A sandboxed command that failed before it started is run again unchanged, without a change to the sandbox settings
+	or a file created in a shared cache.
 
 ## Guidance
 
@@ -49,3 +51,7 @@ rm -- "$(cat /work/build/last-output.txt)"
 # Preferred: an earlier call read that file, and the command names the path it contained
 rm -- /work/build/out/report.json
 ```
+
+When a sandboxed command fails with `bwrap: Can't get type of source`, the sandbox failed to start it and the command
+did not run: run it again unchanged. Do not change sandbox settings or create files in a shared cache to avoid the
+failure.
