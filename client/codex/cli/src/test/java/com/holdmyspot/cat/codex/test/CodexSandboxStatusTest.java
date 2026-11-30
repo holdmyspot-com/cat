@@ -31,7 +31,7 @@ public final class CodexSandboxStatusTest
 	/**
 	 * The program of the Codex process of {@link CodexParentSession}.
 	 */
-	private static final Path CODEX = Path.of("/opt/codex/vendor/bin/codex");
+	private static final Path CODEX = CodexParentSession.CODEX_PROGRAM;
 
 	/**
 	 * Creates the test.

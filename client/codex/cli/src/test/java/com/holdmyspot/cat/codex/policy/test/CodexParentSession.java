@@ -32,6 +32,11 @@ public final class CodexParentSession
 	 * The session's identifier.
 	 */
 	public static final String SESSION_ID = "01a1a8eb-3d83-7d73-b243-c636c2041ee1";
+	/**
+	 * The program of the session's Codex process. A path that starts at the root of the filesystem names no program on
+	 * Windows until it gets a drive, so the path is made absolute on the machine that runs the test.
+	 */
+	public static final Path CODEX_PROGRAM = Path.of("/opt/codex/vendor/bin/codex").toAbsolutePath();
 	private final Path root;
 	private final Path home;
 	private final Path codexHome;
@@ -373,7 +378,7 @@ public final class CodexParentSession
 		List<ProcessDescription> ancestors = List.of(
 			new ProcessDescription(101, Optional.empty(), Optional.of("/bin/sh"),
 				Optional.empty(), Optional.of(List.of("-c", "hook"))),
-			new ProcessDescription(102, Optional.empty(), Optional.of("/opt/codex/vendor/bin/codex"),
+			new ProcessDescription(102, Optional.empty(), Optional.of(CODEX_PROGRAM.toString()),
 				Optional.empty(), Optional.of(List.of(arguments))),
 			new ProcessDescription(103, Optional.empty(), Optional.of("/usr/bin/node"),
 				Optional.empty(), Optional.of(List.of("/opt/codex/bin/codex.js"))));
@@ -393,9 +398,9 @@ public final class CodexParentSession
 		List<ProcessDescription> ancestors = List.of(
 			new ProcessDescription(101, Optional.empty(), Optional.of("/bin/sh"), Optional.empty(),
 				Optional.of(List.of("-c", "hook"))),
-			new ProcessDescription(102, Optional.empty(), Optional.of("/opt/codex/vendor/bin/codex"),
+			new ProcessDescription(102, Optional.empty(), Optional.of(CODEX_PROGRAM.toString()),
 				Optional.of("/usr/libexec/codex-linux-sandbox"), Optional.of(List.of("--sandbox-helper-option"))),
-			new ProcessDescription(103, Optional.empty(), Optional.of("/opt/codex/vendor/bin/codex"),
+			new ProcessDescription(103, Optional.empty(), Optional.of(CODEX_PROGRAM.toString()),
 				Optional.of("codex"), Optional.of(List.of(arguments))),
 			new ProcessDescription(104, Optional.empty(), Optional.of("/usr/bin/node"), Optional.empty(),
 				Optional.of(List.of("/opt/codex/bin/codex.js"))));
