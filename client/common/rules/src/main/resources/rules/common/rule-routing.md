@@ -92,8 +92,10 @@ Otherwise read only `../include/common/write-clearly.md`. Do not load this route
 mentions prose that the reader will not receive.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
-plan, lazy load `../include/common/backward-design.md`, then `../include/common/design-quality.md`. A local rename,
-formatting edit, or other mechanical change that preserves the existing design does not need them.
+plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
+user only asks whether to adopt it, lazy load `../include/common/backward-design.md`, then
+`../include/common/design-quality.md`. A local rename, formatting edit, or other mechanical change that preserves the
+existing design does not need them.
 
 Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
 `../include/common/prompt-vs-cli.md` to decide which operations code can perform.
@@ -208,8 +210,9 @@ When a recommendation, procedure, or workflow relies on an input, authority, han
 a search across a directory tree, or a command that prints files or records whose size you have not established, such as
 generated, minified, or dependency data; when claiming that a tool, skill, subagent, command, test, or investigation has
 run or is unavailable outside the reader-facing status-update route above; before stating to the user as fact that a
-file exists or that an account, plan or product feature is available; and before drafting an answer to a user question
-whose relevant research, authoritative source, or supported probe remains inconclusive, lazy load
+file exists or that an account, plan or product feature is available; before recommending that a rule, guideline, or
+prompt text be adopted, added, or created, or reporting one as not covered; and before drafting an answer to a user
+question whose relevant research, authoritative source, or supported probe remains inconclusive, lazy load
 `../include/common/check-assumptions.md`. Lazy load it also before directly operating on a named artifact whose exact
 target the task, a route or an inventory does not establish, and before accepting a stated cause or an actor's claim
 about its own limits, actions or status.

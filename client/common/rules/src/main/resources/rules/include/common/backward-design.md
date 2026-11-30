@@ -37,8 +37,12 @@ this design exercise.
 For a multi-step workflow, derive the terminal goal and acceptance evidence before deriving its executable sequence. Use
 the Intermediate versus Terminal Goals rule while executing that sequence.
 
-Treat user-provided wording, examples, or proposed rules as inputs to evaluate, not permission to skip backward design
-and iterative generalization. Apply the method before adopting, extending, or editing the proposal.
+Treat wording, examples, or proposed rules that the user provides, or that come from an external source such as
+another project's rules, a repository, a document, a web page, or another tool's instructions, as inputs to evaluate,
+not permission to skip backward design and iterative generalization. Apply the method to each candidate before
+recommending, adopting, extending, or editing it, including when the user only asks whether any candidate should be
+adopted. Derive the outcome each candidate serves and test it against an analogous and a dissimilar case; do not judge
+a candidate only by its overlap with existing rules.
 
 ### Iterative Generalization and Scope
 

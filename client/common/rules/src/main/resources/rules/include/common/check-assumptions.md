@@ -116,7 +116,10 @@ for requesting more authority.
 For a premise that an artifact, rule, capability, decision, or other source is absent or unique, inventory every
 authoritative source for the current context and follow its routing, includes, overrides, and harness layers. A failed
 search in one expected directory is not evidence of absence. Record the checked scope and any exclusion with its reason
-before creating a replacement or reporting a limitation.
+before creating a replacement or reporting a limitation. Compare a candidate rule, guideline, or prompt text with each
+source by content, not only by file name. When its content already appears in any source, report the duplicate with its
+location instead of recommending that it be added; when reporting that a candidate is not covered, name every source
+searched.
 
 Before adding an API, adapter, bridge, option, or other integration boundary because an existing workflow appears
 insufficient, inventory its supported calls and sequences, then execute the smallest existing sequence that could
