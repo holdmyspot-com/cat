@@ -465,16 +465,22 @@ public final class SessionRequestBroker implements Closeable
 			site.accepted(json, accepted);
 			monitor = ticker.start(() ->
 			{
-				// A failure that scan() hands to this thread must be kept for close() before close() can run
+				// A failure of discovery, or one that an earlier request left, is kept for close(). Discovery goes on at
+				// the next tick, as a failure such as a full disk may pass, and the requesters that wait for answers
+				// would otherwise wait for a broker that no longer looks for their requests.
 				synchronized (this)
 				{
 					try
 					{
-						scan();
+						discover();
 					}
 					catch (IOException e)
 					{
-						recordFailure(e);
+						recordTickFailure(e);
+					}
+					catch (RuntimeException e)
+					{
+						recordTickFailure(new IOException(e.getMessage(), e));
 					}
 				}
 			});
@@ -502,6 +508,20 @@ public final class SessionRequestBroker implements Closeable
 				failure = null;
 				throw reported;
 			}
+			discover();
+		}
+	}
+
+	/**
+	 * Discovers new non-temporary request archives once, as {@link #scan()} does, without reporting a failure that an
+	 * earlier request left.
+	 *
+	 * @throws IOException if discovery or response publication fails
+	 */
+	private void discover() throws IOException
+	{
+		synchronized (this)
+		{
 			Path requests = site.requests();
 			List<String> pending = RequestArchive.pendingIds(requests, "");
 			// A recovery request can fence a dead sender's archive before this scan would admit its launch.
@@ -2127,6 +2147,18 @@ public final class SessionRequestBroker implements Closeable
 	{
 		return Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) &&
 			!Files.exists(directory.resolve("response.json"), LinkOption.NOFOLLOW_LINKS);
+	}
+
+	/**
+	 * Keeps the first failure of discovery that a tick met for {@link #close()}. A failure that persists would
+	 * otherwise add one suppressed exception per tick.
+	 *
+	 * @param exception the failure of discovery
+	 */
+	private void recordTickFailure(IOException exception)
+	{
+		if (failure == null)
+			recordFailure(exception);
 	}
 
 	/**

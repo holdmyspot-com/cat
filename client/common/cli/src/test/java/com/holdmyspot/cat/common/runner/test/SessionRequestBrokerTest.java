@@ -3430,6 +3430,63 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that a broker whose discovery the session's heartbeat drives goes on discovering requests after it failed
+	 * to answer one, so that a requester that waits for its answer is not left waiting for a broker that went silent,
+	 * and that closing the broker still reports the failure once. A directory in the place of the first request's
+	 * response file stands for whatever keeps the broker from writing the answer, such as a full disk.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(timeOut = 30_000)
+	public void discoversRequestsAfterHeartbeatFailure() throws IOException
+	{
+		try (Fixture fixture = new Fixture("--session-requests", "2", "--max-concurrency", "2"))
+		{
+			AtomicInteger started = new AtomicInteger();
+			AtomicReference<Runnable> heartbeat = new AtomicReference<>();
+			IOException closeFailure = null;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, directory) ->
+				{
+					if (started.incrementAndGet() == 1)
+						Files.createDirectory(directory.resolve("response.json"));
+					throw new IOException("The runner did not start");
+				}))
+			{
+				broker.start(tick ->
+				{
+					heartbeat.set(tick);
+					return () ->
+					{
+					};
+				});
+				fixture.request("first");
+				heartbeat.get().run();
+				// The broker answers the request on a thread of its own and gives the slot back afterwards
+				Path slots = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (started.get() < 1 || hasSlotDirectories(slots))
+				{
+					if (System.nanoTime() > deadline)
+						throw new AssertionError("The broker did not try to answer the first request");
+					Thread.yield();
+				}
+				// The heartbeat that follows the failure
+				heartbeat.get().run();
+				fixture.request("second");
+				heartbeat.get().run();
+				requireThat(fixture.await("second").path("status").asString(), "status").isEqualTo("failed");
+			}
+			catch (IOException e)
+			{
+				closeFailure = e;
+			}
+			requireThat(closeFailure, "closeFailure").isNotNull();
+			requireThat(closeFailure.getMessage(), "message").contains(fixture.responses.resolve("first").toString());
+		}
+	}
+
+	/**
 	 * Indicates whether the slots directory still contains a slot. Startup lock files stay beside the slots.
 	 *
 	 * @param slots the slots directory
