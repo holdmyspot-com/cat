@@ -172,6 +172,30 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that a command that the user runs outside the session's tool shell sets only the environment values it
+	 * needs, takes session values from the session, hands them off through a file, and is relied on only after its effect
+	 * is confirmed at the session's paths, and that the routing index loads the rule for such a command.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void userRunCommandMatchesSession() throws IOException
+	{
+		String name = "rules/include/common/user-run-commands.md";
+		requireThat(bundled(name), name).
+			contains("Trace what the command reads").
+			contains("Read the session's value of each listed variable from the session").
+			contains("Do not use a remembered or assumed value").
+			contains("Set `HOME`, with the session's value, only when").
+			contains("Do not add the variable to the command: that presents a precaution as a requirement").
+			contains("write the complete command to a file that shell can read").
+			contains("check the effect at the session's paths").
+			doesNotContain("/home/gili");
+		String routing = bundled(ROUTING);
+		requireThat(routing, ROUTING).contains("lazy load `../include/common/user-run-commands.md`");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path

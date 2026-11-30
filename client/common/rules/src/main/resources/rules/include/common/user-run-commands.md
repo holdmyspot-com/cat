@@ -50,9 +50,9 @@ harness home (for example `~/.claude`) instead of this session's.
 	directory (for an installer, the installed plugin and its version). If it is absent or unchanged, the command acted on
 	another environment: ask the user for the command's printed output instead of continuing as if it had succeeded.
 
-For example, when a session runs with `HOME=/home/gili/cat/home`, which differs from the account's home folder
-`/home/gili` in the account database, `CLAUDE_CONFIG_DIR` unset and `CODEX_HOME=/home/gili/cat/home/.codex` (read the
-current values first), `HOME=/home/gili/cat/home` alone is the right setup command for both harnesses:
-`curl -fsSL <installer URL> | HOME=/home/gili/cat/home sh -s -- --harness claude`, and the same with
+For example, suppose a session runs with `HOME=/srv/agent/home`, which differs from the account's home folder
+`/home/alice` in the account database, `CLAUDE_CONFIG_DIR` unset and `CODEX_HOME=/srv/agent/home/.codex` (read the
+current values first). Then `HOME=/srv/agent/home` alone is the right setup command for both harnesses:
+`curl -fsSL <installer URL> | HOME=/srv/agent/home sh -s -- --harness claude`, and the same with
 `--harness codex`. `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are omitted because `cat.sh` derives them from `HOME` and the
-session's values equal what it derives.
+session's values equal what it derives. These paths illustrate the form; use the values that the session prints.
