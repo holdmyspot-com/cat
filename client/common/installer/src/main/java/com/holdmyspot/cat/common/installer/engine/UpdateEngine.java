@@ -47,7 +47,9 @@ import java.util.function.BooleanSupplier;
  * harness to install it into the version's own version folder; it then trains the plugin's startup cache there and
  * verifies final permissions before retiring obsolete entries. The final permission entries name the
  * installer in that folder. Those entries are the ones that the running installer's code writes; where the install
- * activated another version, the installer then runs that version's installer, which rewrites them with its own code.
+ * activated another version, the installer then runs that version's installer, which rewrites them with its own code
+ * and, where the harness deleted the running installer's folder while it registered the version, asks the harness
+ * for the approval of CAT's hooks, which the running installer can no longer do.
  * Every install that succeeds, including one that finds the harness up to date, then deletes the version folders
  * other than the active version's, the one that it replaced and the running installer's. Nothing in the version folder
  * that the running installer belongs to is moved, replaced or deleted, and the policy is never written.
@@ -706,6 +708,10 @@ public final class UpdateEngine
 			activation.installCompanions(home, versionFolder);
 			migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
 			startupCache = trainer.train(versionFolder);
+			// A harness may have deleted the running installer's folder while it registered the version, and the
+			// runtime that lost its folder can start no process, so the installed version's installer asks instead
+			if (!Files.isDirectory(request.image()))
+				steps = steps.withoutHookTrust();
 			entries = steps.installEntries(policy.command(integration.harness()).orElseThrow().environment(), home,
 				PluginInstall.installer(versionFolder, windows), installation,
 				request.others(), request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);

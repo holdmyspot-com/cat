@@ -23,8 +23,11 @@ import java.util.StringJoiner;
 /**
  * The steps with which the installer installs a plugin tree into one harness: it writes the tree into CAT's
  * marketplace in the harness home, asks the harness to install it, which puts it in its version folder, and adds the
- * permission and sandbox entries that name the installer in that version folder. The harness never replaces the
- * version folder of another version, so these steps leave the version folder of a running installer as it is.
+ * permission and sandbox entries that name the installer in that version folder. These steps never change the version
+ * folder of the running installer, but a harness may delete it while it installs another version, as Codex does, and
+ * a Java runtime that lost its folder can start no process, so {@link #withoutHookTrust()} returns steps that leave
+ * the one step that starts a process of the harness, the question about CAT's hooks, to the installer of the
+ * installed version.
  */
 public final class PluginInstall
 {
@@ -32,6 +35,7 @@ public final class PluginInstall
 	private final HarnessCli cli;
 	private final FileReplacer replacer;
 	private final Waiting waiting;
+	private final boolean asksForHookTrust;
 
 	/**
 	 * Creates the steps of one harness.
@@ -44,6 +48,22 @@ public final class PluginInstall
 	 */
 	public PluginInstall(HarnessIntegration integration, HarnessCli cli, FileReplacer replacer, Waiting waiting)
 	{
+		this(integration, cli, replacer, waiting, true);
+	}
+
+	/**
+	 * Creates the steps of one harness.
+	 *
+	 * @param integration      the harness's integration
+	 * @param cli              runs the harness program
+	 * @param replacer         atomically replaces the harness configuration files that the integration writes
+	 * @param waiting          creates the pauses between the retries of a deletion
+	 * @param asksForHookTrust true if {@link #installEntries} asks the harness for the approval of CAT's hooks
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	private PluginInstall(HarnessIntegration integration, HarnessCli cli, FileReplacer replacer, Waiting waiting,
+		boolean asksForHookTrust)
+	{
 		requireThat(waiting, "waiting").isNotNull();
 		this.waiting = waiting;
 		requireThat(integration, "integration").isNotNull();
@@ -52,6 +72,20 @@ public final class PluginInstall
 		this.integration = integration;
 		this.cli = cli;
 		this.replacer = replacer;
+		this.asksForHookTrust = asksForHookTrust;
+	}
+
+	/**
+	 * Returns these steps with an {@link #installEntries} that does not ask the harness for the approval of CAT's
+	 * hooks. The question starts a process of the harness, which the running installer cannot do once the harness
+	 * deleted its version folder, with the runtime's program that starts processes; the installer of the version that
+	 * the install activated asks when it finds its version active.
+	 *
+	 * @return the steps
+	 */
+	public PluginInstall withoutHookTrust()
+	{
+		return new PluginInstall(integration, cli, replacer, waiting, false);
 	}
 
 	/**
@@ -162,7 +196,8 @@ public final class PluginInstall
 	 * folder, installs and records permission, sandbox and startup-file protections, then verifies final permissions.
 	 * Only after verification does it retire obsolete recorded entries, including prepared rules, and remove the
 	 * pending-permission record. A failure retains ownership and pending state for recovery. Last, it records the
-	 * harness's approval of CAT's hooks in the version folder, which never fails the install.
+	 * harness's approval of CAT's hooks in the version folder, which never fails the install, unless
+	 * {@link #withoutHookTrust()} left it to another installer.
 	 *
 	 * @param environment         the harness environment recorded in the trust policy
 	 * @param home                the harness home
@@ -226,7 +261,8 @@ public final class PluginInstall
 		Map<String, List<String>> recorded = PermissionRecord.read(record);
 		Files.deleteIfExists(InstallerState.of(installation.dataDirectory(), integration.harness()).pendingPermissions());
 		List<String> notices = new ArrayList<>(integration.describeAdded(home, added));
-		notices.addAll(integration.refreshHookTrust(home, installer, cli, replacer));
+		if (asksForHookTrust)
+			notices.addAll(integration.refreshHookTrust(home, installer, cli, replacer));
 		return new InstalledEntries(recorded, notices);
 	}
 

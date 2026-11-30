@@ -162,6 +162,10 @@ public final class RecordingIntegration implements HarnessIntegration
 	 * plugin.
 	 */
 	private boolean deletesReplaced;
+	/**
+	 * The number of times that the installer asked the harness to record the approval of CAT's hooks.
+	 */
+	private int hookTrustRefreshes;
 
 	/**
 	 * Creates an integration of {@code harness-a} whose calls all succeed.
@@ -922,12 +926,24 @@ public final class RecordingIntegration implements HarnessIntegration
 	}
 
 	/**
-	 * Records nothing and returns no sentences, standing for a harness that runs plugin hooks without a review.
+	 * Counts the call and returns no sentences, standing for a harness that runs plugin hooks without a review.
 	 */
 	@Override
 	public List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
 	{
+		++hookTrustRefreshes;
 		return List.of();
+	}
+
+	/**
+	 * Returns how many times the installer asked the harness to record the approval of CAT's hooks, which starts a
+	 * process of the harness.
+	 *
+	 * @return the number of {@code refreshHookTrust} calls
+	 */
+	public int hookTrustRefreshes()
+	{
+		return hookTrustRefreshes;
 	}
 
 	/**
