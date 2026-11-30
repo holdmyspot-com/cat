@@ -100,11 +100,19 @@ public final class BuildObservations
 			boolean defaultSysfsMissing = DEFAULT_SYSFS.equals(sysfs) && Files.notExists(Path.of(sysfs));
 			if (defaultSysfsMissing)
 			{
-				// OSHI requires the root to exist before it can fall back to procfs for CPU topology.
+				// OSHI requires the CPU directory to exist before it can fall back to procfs for CPU topology. If it
+				// is absent, OSHI logs a warning, so create it empty. deleteOnExit deletes in reverse registration
+				// order, so register the parent first.
 				try
 				{
 					Path emptySysfs = Files.createTempDirectory("cat-oshi-sysfs-");
 					emptySysfs.toFile().deleteOnExit();
+					Path cpu = emptySysfs;
+					for (String name : new String[]{"devices", "system", "cpu"})
+					{
+						cpu = Files.createDirectory(cpu.resolve(name));
+						cpu.toFile().deleteOnExit();
+					}
 					GlobalConfig.set(GlobalConfig.OSHI_UTIL_SYS_PATH, emptySysfs.toString());
 				}
 				catch (IOException exception)

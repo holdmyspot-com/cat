@@ -2,6 +2,10 @@ package com.holdmyspot.cat.common.build.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.build.BuildObservations;
 import com.holdmyspot.cat.common.build.BuildObservations.ProcessState;
@@ -17,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.LoggerFactory;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -864,6 +869,33 @@ public final class BuildObservationsTest
 			Files.writeString(proc.resolve(Long.toString(pid)).resolve("status"), "VmRSS:\t7 kB\n");
 			BuildObservations observations = new BuildObservations(proc, new FixedMetrics(pid), _ -> Optional.empty());
 			observations.process(pid);
+		}
+	}
+
+	/**
+	 * Verifies that reading CPU topology on a host without sysfs logs no OSHI warning.
+	 */
+	@Test
+	public void missingSysfsFallbackLogsNoOshiWarning()
+	{
+		Logger oshiLogger = (Logger) LoggerFactory.getLogger(
+			"oshi.hardware.common.platform.linux.LinuxCentralProcessor");
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		oshiLogger.addAppender(appender);
+		try
+		{
+			int logicalProcessors = BuildObservations.systemMetrics().logicalProcessors();
+
+			requireThat(logicalProcessors, "logicalProcessors").isPositive();
+			List<String> warnings = appender.list.stream().
+				filter(event -> event.getLevel().isGreaterOrEqual(Level.WARN)).
+				map(ILoggingEvent::getFormattedMessage).toList();
+			requireThat(warnings, "warnings").isEmpty();
+		}
+		finally
+		{
+			oshiLogger.detachAppender(appender);
 		}
 	}
 

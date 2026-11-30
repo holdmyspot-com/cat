@@ -10,6 +10,9 @@ module com.holdmyspot.cat.common.cli.test
 	requires java.net.http;
 	requires org.testng;
 	requires org.apache.commons.compress;
+	requires ch.qos.logback.classic;
+	requires ch.qos.logback.core;
+	requires org.slf4j;
 
 	exports com.holdmyspot.cat.common.fakes.test to org.testng, com.holdmyspot.cat.claude.cli.test,
 		com.holdmyspot.cat.codex.cli.test, com.holdmyspot.cat.distribution.test,
