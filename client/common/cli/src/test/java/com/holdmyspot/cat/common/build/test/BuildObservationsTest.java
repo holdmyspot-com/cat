@@ -6,6 +6,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.build.BuildObservations;
 import com.holdmyspot.cat.common.build.BuildObservations.ProcessState;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.LoggerFactory;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -874,10 +876,14 @@ public final class BuildObservationsTest
 
 	/**
 	 * Verifies that reading CPU topology on a host without sysfs logs no OSHI warning.
+	 *
+	 * @throws SkipException if the platform is not Linux
 	 */
 	@Test
 	public void missingSysfsFallbackLogsNoOshiWarning()
 	{
+		if (!Platform.current().isLinux())
+			throw new SkipException("OSHI's native-free system provider exists only on Linux");
 		Logger oshiLogger = (Logger) LoggerFactory.getLogger(
 			"oshi.hardware.common.platform.linux.LinuxCentralProcessor");
 		ListAppender<ILoggingEvent> appender = new ListAppender<>();
