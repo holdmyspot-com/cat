@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.launcher.ProcessHandleTable;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -100,7 +101,11 @@ public final class CodexRequestServerCli
 			RequestServer.LoginServices.system(environment),
 			variables -> starter(scope, plugin, environment, variables),
 			new ProcessHandleTable(HarnessProcesses.system()),
-			pause, platform);
+			pause, platform,
+			() ->
+			{
+				throw new SessionRefusedException("This request server does not report the sandbox status");
+			});
 	}
 
 	/**

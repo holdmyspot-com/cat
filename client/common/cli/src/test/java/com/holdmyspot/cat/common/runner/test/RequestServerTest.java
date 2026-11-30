@@ -33,6 +33,7 @@ import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.SandboxCheckClient;
+import com.holdmyspot.cat.common.runner.SandboxStatusClient;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.WorktreeRequest;
 import com.holdmyspot.cat.common.runner.WorktreeRequestClient;
@@ -1606,6 +1607,57 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server answers a sandbox status request with the report that its harness gives, which it reads
+	 * outside the session's sandbox, and with the cause when the harness cannot give one.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void answersSandboxStatus() throws IOException, InterruptedException
+	{
+		// Requirement: R-I60
+		try (Fixture fixture = new Fixture())
+		{
+			AtomicInteger reports = new AtomicInteger();
+			fixture.sandboxStatus.set(() ->
+			{
+				reports.incrementAndGet();
+				return "CAT: the folders on PATH, and what the sandbox lets its commands do there:";
+			});
+			try (Fixture.Running server = fixture.start())
+			{
+				SandboxStatusClient client = new SandboxStatusClient(
+					() -> Optional.of(new ServerChannel(server.requests(), server.exit())), fixture.json, Thread::yield);
+
+				requireThat(client.report(), "report").isEqualTo(Optional.of(
+					"CAT: the folders on PATH, and what the sandbox lets its commands do there:"));
+				requireThat(reports.get(), "reports").isEqualTo(1);
+
+				fixture.sandboxStatus.set(() ->
+				{
+					throw new IOException("CAT could not find the session's Claude Code process");
+				});
+				try
+				{
+					client.report();
+					throw new AssertionError("The failed report was not reported");
+				}
+				catch (IOException e)
+				{
+					requireThat(e.getMessage(), "failure").contains("CAT could not find the session's Claude Code process");
+				}
+				try (Stream<Path> responses = Files.list(fixture.sessionDirectory().resolve("responses")))
+				{
+					requireThat(responses.toList(), "responses").isEmpty();
+				}
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server refuses each launch that a prompt optimizer requests while its session has no sandbox,
 	 * with the harness's message, and starts no session for it.
 	 *
@@ -2229,6 +2281,8 @@ public final class RequestServerTest
 		private Optional<String> askingThread = Optional.empty();
 		private Pause pause = Thread::yield;
 		private Optional<Path> peer = Optional.empty();
+		private final AtomicReference<RequestServer.SandboxStatus> sandboxStatus = new AtomicReference<>(() ->
+			"the sandbox status");
 		private final AtomicInteger needsCalls = new AtomicInteger();
 		/**
 		 * The options of each runner that the server asks for a child's needs, in the order that it asks.
@@ -2422,7 +2476,7 @@ public final class RequestServerTest
 						artifact = peer.get();
 					}
 					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter);
-				}, processes, pause, platform);
+				}, processes, pause, platform, () -> sandboxStatus.get().report());
 		}
 
 		/**

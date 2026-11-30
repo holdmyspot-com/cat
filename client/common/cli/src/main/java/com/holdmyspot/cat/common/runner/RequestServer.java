@@ -199,6 +199,23 @@ public final class RequestServer
 	}
 
 	/**
+	 * Reports what the sandbox of the session that runs the server lets its commands do with each folder on
+	 * {@code PATH}. It reads the session from sources that the session's commands cannot change, takes the folders from
+	 * the server's own environment, and runs the write test that settles an uncertain folder outside the sandbox.
+	 */
+	@FunctionalInterface
+	public interface SandboxStatus
+	{
+		/**
+		 * Returns the report.
+		 *
+		 * @return the report, which names what CAT could not read
+		 * @throws IOException if the report cannot be made
+		 */
+		String report() throws IOException;
+	}
+
+	/**
 	 * What the plugin that holds the server gives it.
 	 *
 	 * @param harness           the identifier of the plugin's harness
@@ -219,11 +236,13 @@ public final class RequestServer
 	 * @param processes         tells whether the session's harness process still runs
 	 * @param pause             paces the checks for requests and for the harness process's end
 	 * @param platform          the platform that runs the server, whose launcher's name its messages give
+	 * @param sandboxStatus     reports what the session's sandbox lets its commands do with each folder on
+	 *                          {@code PATH}
 	 */
 	public record Host(String harness, Set<String> running, Optional<String> refusal, Path plugin,
 		InstalledCopies installed, Supplier<String> sandboxed, SessionFinder sessions, Supplier<ToolScope> scopes,
 		LoginServices logins, Function<Map<String, String>, RequestedRunner.Resolver> starter, ProcessTable processes,
-		Pause pause, Platform platform)
+		Pause pause, Platform platform, SandboxStatus sandboxStatus)
 	{
 		/**
 		 * Creates what a plugin gives its server.
@@ -242,6 +261,8 @@ public final class RequestServer
 		 * @param processes         tells whether the session's harness process still runs
 		 * @param pause             paces the checks for requests and for the harness process's end
 		 * @param platform          the platform that runs the server
+		 * @param sandboxStatus     reports what the session's sandbox lets its commands do with each folder on
+		 *                          {@code PATH}
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code harness} is blank or {@code plugin} is not absolute
 		 */
@@ -260,6 +281,7 @@ public final class RequestServer
 			requireThat(processes, "processes").isNotNull();
 			requireThat(pause, "pause").isNotNull();
 			requireThat(platform, "platform").isNotNull();
+			requireThat(sandboxStatus, "sandboxStatus").isNotNull();
 		}
 	}
 
@@ -923,7 +945,7 @@ public final class RequestServer
 			RequestedRunner.Resolver runners = host.starter().apply(logins.runnerVariables());
 			ServerSite site = new ServerSite(requests, responses, slots, fileLocks, bound, session.askingThread(),
 				directory, new WorktreeService(new GitWorktreeRegistrar()), host.harness(), runners, cleanup,
-				comparison.map(service -> service.open(session, bound, runners)));
+				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus());
 			serve(session, site, host, errors);
 		}
 	}
@@ -1006,11 +1028,12 @@ public final class RequestServer
 	 * @param runners      selects the installed runner for each requested harness
 	 * @param cleanup      removes temporary policy probe directories
 	 * @param hookComparison the authenticated hook comparison service, when available
+	 * @param status       reports what the session's sandbox lets its commands do with each folder on {@code PATH}
 	 */
 	private record ServerSite(Path requests, Path responses, SessionSlots slots, FileLocks fileLocks, ChildBound bound,
 		Optional<String> askingThread, SessionDirectory session, WorktreeService worktrees,
 		String ownerHarness, RequestedRunner.Resolver runners, TemporaryDirectories cleanup,
-		Optional<SessionRequestBroker.HookComparisonService> hookComparison)
+		Optional<SessionRequestBroker.HookComparisonService> hookComparison, SandboxStatus status)
 		implements SessionRequestBroker.Site
 	{
 		/**
@@ -1147,6 +1170,19 @@ public final class RequestServer
 		public Optional<String> sandboxRefusal() throws SessionRefusedException
 		{
 			return bound.sandboxRefusal(askingThread);
+		}
+
+		/**
+		 * Reports what the session's sandbox lets its commands do with each folder on {@code PATH}, as the server's
+		 * harness reads the session outside its sandbox.
+		 *
+		 * @return the report
+		 * @throws IOException if the report cannot be made
+		 */
+		@Override
+		public String sandboxStatus() throws IOException
+		{
+			return status.report();
 		}
 
 		@Override

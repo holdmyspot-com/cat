@@ -33,6 +33,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialPrefix;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
+import com.holdmyspot.cat.common.runner.SandboxStatusRequest;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestBroker;
 import com.holdmyspot.cat.common.runner.SessionRequestCli;
@@ -1663,6 +1664,34 @@ public final class SessionRequestBrokerTest
 
 			broker.scan();
 			requireThat(fixture.manager.requestsUsed(fixture.nestedSession), "requestsUsedAfterAnotherScan").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Verifies that a nested session's runner refuses a sandbox status request, because only the request server of the
+	 * session that the user runs reports its sandbox, and takes no count of the requests that the nested session may
+	 * make.
+	 *
+	 * @throws IOException if the broker or fixture cannot read or write a request
+	 */
+	@Test(timeOut = 30_000)
+	public void nestedSessionRefusesSandboxStatus() throws IOException
+	{
+		// Requirement: R-I60
+		try (Fixture fixture = new Fixture();
+		     SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager, fixture.options,
+			     (_, _, _) ->
+			     {
+				     throw new AssertionError("No session was requested");
+			     }))
+		{
+			String id = SandboxStatusRequest.publish(fixture.json, fixture.requests);
+
+			broker.scan();
+			JsonNode response = fixture.await(id);
+			requireThat(response.path("status").asString(), "status").isEqualTo(WorktreeRequest.REFUSED);
+			requireThat(response.path("reason").asString(), "reason").contains("nested session");
+			requireThat(fixture.manager.requestsUsed(fixture.nestedSession), "requestsUsed").isEqualTo(0);
 		}
 	}
 

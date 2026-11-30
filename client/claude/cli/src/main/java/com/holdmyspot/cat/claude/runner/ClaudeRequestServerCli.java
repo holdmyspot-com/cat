@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -102,7 +103,11 @@ public final class ClaudeRequestServerCli
 				RequestServer.LoginServices.system(environment),
 				variables -> starter(scope, plugin, environment, variables),
 				new ProcessHandleTable(HarnessProcesses.system()),
-				Pause.sleeping(POLL), Platform.current());
+				Pause.sleeping(POLL), Platform.current(),
+				() ->
+				{
+					throw new SessionRefusedException("This request server does not report the sandbox status");
+				});
 			Optional<RequestServer.ComparisonHost> comparison = comparisonHost(Platform.current(), environment);
 			status = HarnessRunnerOptions.reportingFailures(() -> RequestServer.serve(args, host, errors(), comparison),
 				errors());

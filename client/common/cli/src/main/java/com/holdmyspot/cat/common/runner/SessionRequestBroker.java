@@ -127,6 +127,12 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private static final String ENDED = "ended";
 	/**
+	 * Why a nested session's runner refuses a sandbox status request.
+	 */
+	static final String NESTED_SANDBOX_STATUS = "The sandbox status is reported only for the session that the user " +
+		"runs, through its request server, and this command runs in a nested session, whose sandbox its runner " +
+		"applies. Run the sandbox-status skill from the session that the user runs.";
+	/**
 	 * Why a session whose commands run without a sandbox cannot run what needs one, such as a prompt optimizer's trials.
 	 */
 	static final String NESTED_SANDBOX_ABSENCE = "Prompt optimization needs a sandbox, and the session that asked runs " +
@@ -548,6 +554,8 @@ public final class SessionRequestBroker implements Closeable
 			return takeCheckProgram(id, file, directory);
 		if (id.startsWith(SandboxCheckRequest.PREFIX))
 			return takeSandboxCheck(id, file, directory);
+		if (id.startsWith(SandboxStatusRequest.PREFIX))
+			return takeSandboxStatus(id, file, directory);
 		if (id.startsWith(RetainedTrialRequest.PREFIX))
 			return takeRetainedTrial(id, file, directory);
 		if (id.startsWith(HookComparisonRequest.PREFIX))
@@ -932,6 +940,83 @@ public final class SessionRequestBroker implements Closeable
 					response = WorktreeResponse.refused(refusal.get());
 				else
 					response = WorktreeResponse.done();
+			}
+			catch (SessionRefusedException e)
+			{
+				response = WorktreeResponse.refused(String.valueOf(e.getMessage()));
+			}
+			catch (IOException e)
+			{
+				response = WorktreeResponse.failed(String.valueOf(e.getMessage()));
+			}
+			response.write(json, id, directory);
+		}
+		catch (IOException e)
+		{
+			synchronized (this)
+			{
+				recordFailure(e);
+			}
+		}
+	}
+
+	/**
+	 * Takes a sandbox status request, which takes no slot, no permit and no count of the requests that the site allows,
+	 * and answers it on a thread of its own, because the write test that the report runs can take minutes.
+	 *
+	 * @param id        the request ID
+	 * @param file      the request archive
+	 * @param directory the request's response directory
+	 * @return {@code true} if the request was answered or started, or {@code false} if its archive is busy
+	 * @throws IOException if a response cannot be published
+	 */
+	private boolean takeSandboxStatus(String id, Path file, Path directory) throws IOException
+	{
+		if (stopped)
+		{
+			WorktreeResponse.failed(site.closedReason()).write(json, id, directory);
+			return true;
+		}
+		Path inputs = directory.resolve(INPUTS);
+		try
+		{
+			unpack(file, directory, inputs);
+			SandboxStatusRequest.read(json, inputs);
+		}
+		catch (RequestArchiveBusyException _)
+		{
+			Files.delete(directory);
+			return false;
+		}
+		catch (IOException | IllegalArgumentException | JacksonException e)
+		{
+			WorktreeResponse.refused(String.valueOf(e.getMessage())).write(json, id, directory);
+			return true;
+		}
+		finally
+		{
+			if (Files.exists(inputs, LinkOption.NOFOLLOW_LINKS))
+				TemporaryDirectories.deleteRecursively(inputs);
+		}
+		children.submit(() -> serveSandboxStatus(id, directory));
+		return true;
+	}
+
+	/**
+	 * Answers a sandbox status request: done with the site's report, refused with the reason when the site does not
+	 * report its session's sandbox, and failed with the cause when the report cannot be made.
+	 *
+	 * @param id        the request ID
+	 * @param directory the request's response directory
+	 */
+	private void serveSandboxStatus(String id, Path directory)
+	{
+		try
+		{
+			WorktreeResponse response;
+			try
+			{
+				response = new WorktreeResponse(WorktreeRequest.DONE, "", Optional.of(site.sandboxStatus()));
 			}
 			catch (SessionRefusedException e)
 			{
@@ -1924,7 +2009,8 @@ public final class SessionRequestBroker implements Closeable
 			String id = directory.getFileName().toString();
 			if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
 				id.startsWith(CheckProgramRequest.PREFIX) || id.startsWith(RetainedTrialRequest.PREFIX) ||
-				id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX))
+				id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
+				id.startsWith(SandboxStatusRequest.PREFIX))
 				WorktreeResponse.failed(ENDED).write(json, id, directory);
 			else
 				respond(id, "", "failed", ENDED, "", directory);
@@ -2265,6 +2351,20 @@ public final class SessionRequestBroker implements Closeable
 					return Optional.empty();
 			}
 			return Optional.of(NESTED_SANDBOX_ABSENCE);
+		}
+
+		/**
+		 * Returns what the sandbox of the session that the site serves lets its commands do with each folder on
+		 * {@code PATH}, as the harness reads the session outside its sandbox and settles each uncertain folder with a
+		 * write test. Only the request server of the session that the user runs reports it.
+		 *
+		 * @return the report
+		 * @throws SessionRefusedException if the site does not report its session's sandbox; the message says why
+		 * @throws IOException             if the report cannot be made
+		 */
+		default String sandboxStatus() throws IOException
+		{
+			throw new SessionRefusedException(NESTED_SANDBOX_STATUS);
 		}
 
 		/**
