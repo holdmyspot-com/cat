@@ -49,6 +49,7 @@ import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -179,13 +180,57 @@ public final class CodexRunner
 	 *                                 selection or the machine-wide configuration names
 	 * @throws IOException             if validation, copying, or process startup fails
 	 */
-	@SuppressWarnings("PMD.CloseResource")
 	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
 		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
 		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
 		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
 		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
 		String resumedSession, CodexSessionLogin login) throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort,
+			installCat, agent, readOnlyEvidence, deniedReads, toolOutputTokenLimit, sessionTranscripts, sessionRequests,
+			bound, policyListener, extraPermissions, resumedSession, login, false);
+	}
+
+	/**
+	 * Starts a session as the overload without {@code readOnlyLinks} does, and holds every file or directory that the
+	 * project's links lead to outside it read-only when {@code readOnlyLinks} is {@code true}. Without it, the session
+	 * reaches each such target as {@code bound} lets its commands: it writes the target where {@code bound} lets them
+	 * write it, and reads and never writes it elsewhere.
+	 *
+	 * @param artifact the complete Codex artifact that the session installs as CAT
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins
+	 * @param manager the nested-session manager
+	 * @param executable the Codex executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param installCat whether CAT is installed
+	 * @param agent the optional CAT agent selected for the session
+	 * @param readOnlyEvidence the completed evidence that the session may read but not change
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param toolOutputTokenLimit the session's tool output token limit
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox
+	 * @param policyListener receives the session's sandbox policy before its Codex process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Codex needs
+	 * @param resumedSession the thread that the runner continues, or {@code null} to start a new one
+	 * @param login the opened login that the session takes from its launch's source home
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @return the live owned Codex run session
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws IOException             if validation, copying, or process startup fails
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
+		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
+		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
+		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks) throws IOException
 	{
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -250,9 +295,25 @@ public final class CodexRunner
 				environment.get(THREAD_ID));
 			// The session's commands may reach only the host that its own Codex sends model requests to
 			String modelHost = login.modelHost();
+			// The session writes each file or directory that its project's links lead to outside it, as its caller may,
+			// and only reads the others, which are all of them when the launch asks for it
+			List<Path> linkTargets = NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project"));
+			List<Path> writableTargets = new ArrayList<>();
+			List<Path> readOnlyTargets = new ArrayList<>();
+			for (Path linkTarget : linkTargets)
+			{
+				if (!readOnlyLinks && bound.asParentPolicy().mayWrite(linkTarget))
+					writableTargets.add(linkTarget);
+				else
+					readOnlyTargets.add(linkTarget);
+			}
+			List<Path> sessionWrites = new ArrayList<>(extraPermissions.writes());
+			sessionWrites.addAll(writableTargets);
+			ExtraPermissions sessionPermissions = new ExtraPermissions(sessionWrites, extraPermissions.hosts());
 			ChildPolicy policy = sessionPolicy(bound.asParentPolicy(),
 				new ChildNeeds(nestedSession.directory().toAbsolutePath(), caches.directories(), List.of(),
-					Set.of(modelHost)).with(extraPermissions), requestAccess, codexFolder);
+					Set.of(modelHost)).with(sessionPermissions), requestAccess, codexFolder).
+				denyingWrites(readOnlyTargets);
 			// The session gets its parent's type of sandbox
 			if (bound.sandboxed())
 				policy = policy.withSandboxSelection(bound.sandboxSelection());
@@ -285,7 +346,7 @@ public final class CodexRunner
 					retainedConfiguration = isolatedConfiguration;
 				CodexConnectionConfiguration.copy(configuration(hostHome), stagedConfiguration, isolatedHome,
 					login.settings(codexFolder), worktree, caches, temporaryDirectory, toolOutputTokenLimit,
-					requestAccess, Platform.current(), parentState, policy, extraPermissions, retainedConfiguration);
+					requestAccess, Platform.current(), parentState, policy, sessionPermissions, retainedConfiguration);
 				if (policy.sandboxed())
 				{
 					CodexConnectionConfiguration.requireNarrowingLayers(system, policy);
@@ -1097,11 +1158,15 @@ public final class CodexRunner
 		if (denials == ReadDenials.NONE)
 			callerDenials = List.of();
 		requireBubblewrapForEvidence(manager, readOnlyEvidence, callerDenials, platform, environment);
-		List<Path> readOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess);
+		List<Path> readOnly = sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, policy);
+		List<Path> writableTargets = writableLinkTargets(nestedSession, policy);
+		// The session reaches the targets that it may write as well as those that it may only read
+		List<Path> reached = new ArrayList<>(readOnly);
+		reached.addAll(writableTargets);
 		List<Path> denied = List.of();
 		if (denials != ReadDenials.NONE)
 		{
-			denied = sessionDeniedReads(manager, nestedSession, readOnly, deniedReads, platform, environment,
+			denied = sessionDeniedReads(manager, nestedSession, reached, deniedReads, platform, environment,
 				requestAccess, denials);
 		}
 		Optional<Path> bubblewrap = bubblewrap(environment);
@@ -1112,8 +1177,9 @@ public final class CodexRunner
 			nestedSession.directory().resolve("home")));
 		if (requestAccess != null)
 			writable.add(requestAccess.requests());
+		writable.addAll(writableTargets);
 		OuterSandbox outer = outerSandbox(appServer, bubblewrap.get(),
-			hiddenDirectories(manager, readOnly, callerDenials, platform, environment), writable, readOnly);
+			hiddenDirectories(manager, reached, callerDenials, platform, environment), writable, readOnly);
 		String runner = CodexConnectionConfiguration.addMountedRunnerProfile(configuration, outer.masked(),
 			outer.reopened(), policy);
 		String profile = CodexConnectionConfiguration.addSessionProfile(configuration, readOnly, denied, runner);
@@ -1189,11 +1255,9 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Returns the completed files and directories that a session may read but not change: the caller's read-only
-	 * evidence, the real files and directories that the links of the nested session's project lead to outside it, the
-	 * nested session's link-targets directory if the nested session has one, which holds the copies that a request
-	 * archive carried, and the nested session's responses directory when the session may request sessions, so that a
-	 * link that the session plants there cannot redirect the runner's answers.
+	 * Returns the completed files and directories that a session may read but not change, with no policy that lets it
+	 * write the targets of its project's links, as {@link #sessionReadOnly(NestedSession, List, SessionRequestAccess,
+	 * ChildPolicy)} returns them for a session whose policy writes none.
 	 *
 	 * @param nestedSession    the session's nested session
 	 * @param readOnlyEvidence the completed evidence directories and files that the caller lets the session read
@@ -1205,21 +1269,68 @@ public final class CodexRunner
 	public static List<Path> sessionReadOnly(NestedSession nestedSession, List<Path> readOnlyEvidence,
 		SessionRequestAccess requestAccess) throws IOException
 	{
+		return sessionReadOnly(nestedSession, readOnlyEvidence, requestAccess, null);
+	}
+
+	/**
+	 * Returns the completed files and directories that a session may read but not change: the caller's read-only
+	 * evidence, the real files and directories that the links of the nested session's project lead to outside it and
+	 * that the session's policy does not let it write, and the nested session's responses directory when the session may
+	 * request sessions, so that a link that the session plants there cannot redirect the runner's answers.
+	 *
+	 * @param nestedSession    the session's nested session
+	 * @param readOnlyEvidence the completed evidence directories and files that the caller lets the session read
+	 * @param requestAccess    the session's access to requested sessions, or {@code null} if it may request none
+	 * @param policy           the session's policy, or {@code null} if it lets the session write none of the targets of
+	 *                         its project's links
+	 * @return the files and directories
+	 * @throws NullPointerException if {@code nestedSession} or {@code readOnlyEvidence} are null
+	 * @throws IOException          if the nested session's project cannot be listed
+	 */
+	public static List<Path> sessionReadOnly(NestedSession nestedSession, List<Path> readOnlyEvidence,
+		SessionRequestAccess requestAccess, ChildPolicy policy) throws IOException
+	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		List<Path> result = new ArrayList<>(readOnlyEvidence);
-		result.addAll(NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project")));
-		Path linkTargets = NestedSessionManager.linkTargets(nestedSession.directory());
-		if (Files.isDirectory(linkTargets))
-			result.add(linkTargets);
+		List<Path> writable = writableLinkTargets(nestedSession, policy);
+		for (Path target : NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project")))
+		{
+			if (!writable.contains(target))
+				result.add(target);
+		}
 		if (requestAccess != null)
 			result.add(requestAccess.responses());
 		return List.copyOf(result);
 	}
 
 	/**
+	 * Returns the real files and directories that the links of a nested session's project lead to outside it and that
+	 * the session's policy lets its commands write, which the session reaches as its caller does.
+	 *
+	 * @param nestedSession the session's nested session
+	 * @param policy        the session's policy, or {@code null} if it lets the session write none of them
+	 * @return the targets, as {@link NestedSessionManager#outsideLinkTargets(Path)} lists them
+	 * @throws NullPointerException if {@code nestedSession} is null
+	 * @throws IOException          if the nested session's project cannot be listed
+	 */
+	private static List<Path> writableLinkTargets(NestedSession nestedSession, ChildPolicy policy) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		if (policy == null)
+			return List.of();
+		List<Path> writable = new ArrayList<>();
+		for (Path target : NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project")))
+		{
+			if (RealPaths.isInsideAny(target, policy.writeRoots()) && !RealPaths.isInsideAny(target, policy.writeDenials()))
+				writable.add(target);
+		}
+		return writable;
+	}
+
+	/**
 	 * Returns the files and directories that a session of a nested session must not read: those that the caller denies,
-	 * every file and directory under the results folder except the session's project, home, link-targets directory and
+	 * every file and directory under the results folder except the session's project, home and
 	 * evidence, the directory where Codex logs the session's events unless the session may request sessions, and every
 	 * harness's login and configuration files in the session's home and in the user's home, as {@link
 	 * SessionCommandLimits#harnessFiles(Map, Platform)} names them, except the {@code config.toml} of the session's own
@@ -1247,8 +1358,8 @@ public final class CodexRunner
 	 * bubblewrap, a Linux session is instead denied each other file and directory under a denied directory that holds any
 	 * of {@code readOnlyEvidence} by its own path. The runner starts no such session with the caller's evidence, as
 	 * {@link #sessionSandbox(Path, NestedSessionManager, NestedSession, List, List, Platform, Map, SessionRequestAccess,
-	 * List)} describes, so this listing covers only the nested session's own link-targets and responses directories,
-	 * which lie inside the results folder.
+	 * List)} describes, so this listing covers only the nested session's own responses directory, which lies inside the
+	 * results folder.
 	 *
 	 * @param manager the nested-session manager
 	 * @param nestedSession the session's nested session
@@ -1271,7 +1382,7 @@ public final class CodexRunner
 	 * Returns the files and directories that a session of a nested session must not read, as
 	 * {@link #sessionDeniedReads(NestedSessionManager, NestedSession, List, List, Platform, Map)} does, except that a
 	 * Linux session that is denied each path under a directory by its own path also keeps the nested session's requests
-	 * directory when it may request sessions. The nested session's link-targets directory and its responses directory are
+	 * directory when it may request sessions. The nested session's responses directory is
 	 * among {@code readOnlyEvidence}, as {@link #sessionReadOnly(NestedSession, List, SessionRequestAccess)} returns
 	 * them.
 	 *

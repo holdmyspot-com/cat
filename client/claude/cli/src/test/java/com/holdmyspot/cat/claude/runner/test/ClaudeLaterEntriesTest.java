@@ -74,7 +74,6 @@ public final class ClaudeLaterEntriesTest
 			Path project = Files.createDirectories(directory.resolve("project/.git")).getParent();
 			Path temporary = Files.createDirectories(directory.resolve("claude"));
 			Path home = Files.createDirectories(directory.resolve("home"));
-			Path linkTarget = Files.createDirectories(directory.resolve("link-targets/0"));
 			Path evidence = Files.createDirectories(results.resolve("completed-session/artifacts"));
 			Files.writeString(Files.createDirectories(directory.resolve("control")).resolve("session.json"), "{}");
 			Files.createDirectories(directory.resolve("artifacts"));
@@ -133,7 +132,7 @@ public final class ClaudeLaterEntriesTest
 			}
 			List<Path> used = List.of(project, project.resolve(".git"), project.resolve("src/Main.java"), home,
 				home.resolve(".claude/projects/session.jsonl"), temporary, temporary.resolve("shell-snapshot"),
-				linkTarget, linkTarget.resolve("data.txt"), evidence, evidence.resolve("report.txt"), directory);
+				evidence, evidence.resolve("report.txt"), directory);
 			for (Path path : used)
 				requireThat(ReadRules.denies(rules, path), "denied").withContext(path, "path").isFalse();
 			List<Path> existing = List.of(directory.resolve("control"), directory.resolve("control/session.json"),

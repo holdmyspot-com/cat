@@ -6,7 +6,6 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
-import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
@@ -56,17 +55,17 @@ public final class ClaudeConnectionSettingsTest
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				root.resolve("tmp"), root.resolve("home"), List.of(), root, List.of(), "", access, null);
 			JsonNode allow = scope.json().readTree(Files.readString(destination)).path("permissions").path("allow");
-			requireThat(allow.size(), "grantCount").isEqualTo(8);
-			requireThat(allow.path(3).asString(), "launcherGrant").isEqualTo("Bash(" + launcher + ":*)");
-			requireThat(allow.path(4).asString(), "claudeRunnerGrant").isEqualTo("Bash(" +
+			requireThat(allow.size(), "grantCount").isEqualTo(7);
+			requireThat(allow.path(2).asString(), "launcherGrant").isEqualTo("Bash(" + launcher + ":*)");
+			requireThat(allow.path(3).asString(), "claudeRunnerGrant").isEqualTo("Bash(" +
 				launcher.resolveSibling("claude-runner") + ":*)");
-			requireThat(allow.path(5).asString(), "codexRunnerGrant").isEqualTo("Bash(" +
+			requireThat(allow.path(4).asString(), "codexRunnerGrant").isEqualTo("Bash(" +
 				launcher.resolveSibling("codex-runner") + ":*)");
 
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				root.resolve("tmp"), root.resolve("home"), List.of(), root, List.of(), "", null, null);
 			allow = scope.json().readTree(Files.readString(destination)).path("permissions").path("allow");
-			requireThat(allow.size(), "defaultGrantCount").isEqualTo(4);
+			requireThat(allow.size(), "defaultGrantCount").isEqualTo(3);
 			requireThat(allow.path(0).asString(), "skillGrant").isEqualTo("Skill");
 			requireThat(allow.path(1).asString(), "editGrant").isEqualTo("Edit(./**)");
 		}
@@ -101,7 +100,6 @@ public final class ClaudeConnectionSettingsTest
 			for (JsonNode grant : settings.path("permissions").path("allow"))
 				grants.add(grant.asString());
 			requireThat(grants, "grants").isEqualTo(List.of("Skill", "Edit(./**)",
-				"Read(/" + ClaudeConnectionSettings.rulePath(NestedSessionManager.linkTargets(root)) + "/**)",
 				"Bash(" + launcher + ":*)",
 				"Bash(" + launcher.resolveSibling("claude-runner") + ":*)",
 				"Bash(" + launcher.resolveSibling("codex-runner") + ":*)",
@@ -123,53 +121,14 @@ public final class ClaudeConnectionSettingsTest
 	}
 
 	/**
-	 * Grants reads of the nested session's {@code link-targets} directory, which the project's links to targets outside
-	 * it lead to, and grants no write of it: no sandbox write path or edit rule lets the session write there.
+	 * Lets the session read and write the real files and directories that its project's links lead to outside it, as it
+	 * writes the project: the file tools' allow rules and the sandbox's write paths name each target, no rule or write
+	 * denial names one, and the commands still cannot leave the sandbox.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test
-	public void permitsOnlyLinkTargetReads() throws IOException
-	{
-		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
-			TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-link-target-permissions-")).toRealPath();
-			Path destination = root.resolve("isolated/settings.json");
-			Path linkTargets = NestedSessionManager.linkTargets(root);
-			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
-				root.resolve("tmp"), root.resolve("home"), List.of(), root, List.of(), "", null, null);
-			JsonNode settings = scope.json().readTree(Files.readString(destination));
-
-			List<String> grants = new ArrayList<>();
-			for (JsonNode grant : settings.path("permissions").path("allow"))
-				grants.add(grant.asString());
-			requireThat(grants, "grants").contains("Read(/" + ClaudeConnectionSettings.rulePath(linkTargets) + "/**)");
-			for (String grant : grants)
-			{
-				if (grant.startsWith("Edit(") || grant.startsWith("Write("))
-					requireThat(grant, "writeGrant").doesNotContain("link-targets");
-			}
-			for (JsonNode path : settings.path("sandbox").path("filesystem").path("allowWrite"))
-			{
-				Path writable = Path.of(path.asString());
-				requireThat(linkTargets.startsWith(writable) || writable.startsWith(linkTargets), "writable").
-					withContext(writable, "path").isFalse();
-			}
-			for (JsonNode path : settings.path("sandbox").path("filesystem").path("denyRead"))
-				requireThat(linkTargets.startsWith(Path.of(path.asString())), "denied").isFalse();
-		}
-	}
-
-	/**
-	 * Lets the session read the real files and directories that its project's links lead to outside it, through the file
-	 * tools and the commands, and lets neither write them: the file tools' edit rules and the sandbox's write denials
-	 * name each target, no write path holds one, and the commands still cannot leave the sandbox.
-	 *
-	 * @throws IOException if fixture I/O fails
-	 */
-	@Test
-	public void permitsOnlyReadsOfOutsideLinkTargets() throws IOException
+	public void permitsWritesOfOutsideLinkTargets() throws IOException
 	{
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -186,6 +145,61 @@ public final class ClaudeConnectionSettingsTest
 			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
 				root.resolve("session/claude"), root.resolve("session/home"), List.of(), root.resolve("session"), List.of(),
 				"", null, project);
+			JsonNode settings = scope.json().readTree(Files.readString(destination));
+
+			List<String> grants = strings(settings.path("permissions").path("allow"));
+			List<String> denials = strings(settings.path("permissions").path("deny"));
+			List<String> deniedWrites = strings(settings.path("sandbox").path("filesystem").path("denyWrite"));
+			List<String> writable = strings(settings.path("sandbox").path("filesystem").path("allowWrite"));
+			for (Path target : List.of(notes, tree))
+			{
+				String pattern = "/" + ClaudeConnectionSettings.rulePath(target);
+				requireThat(grants, "grants").contains("Read(" + pattern + ")").contains("Read(" + pattern + "/**)").
+					contains("Edit(" + pattern + ")").contains("Edit(" + pattern + "/**)");
+				requireThat(denials, "denials").doesNotContain("Edit(" + pattern + ")").
+					doesNotContain("Edit(" + pattern + "/**)");
+				requireThat(deniedWrites, "deniedWrites").doesNotContain(target.toString());
+				requireThat(writable, "writable").contains(target.toString());
+				for (String denied : strings(settings.path("sandbox").path("filesystem").path("denyRead")))
+					requireThat(target.startsWith(Path.of(denied)), "readDenied").withContext(denied, "path").isFalse();
+			}
+			// A link inside the project is the project's own file, which the session may write
+			requireThat(grants, "grants").doesNotContain("Read(/" + ClaudeConnectionSettings.rulePath(
+				project.resolve("own.md")) + ")");
+			// The commands cannot run outside the sandbox that holds the denials
+			requireThat(settings.path("sandbox").path("enabled").asBoolean(), "sandboxEnabled").isTrue();
+			requireThat(settings.path("sandbox").path("failIfUnavailable").asBoolean(), "failIfUnavailable").isTrue();
+			requireThat(settings.path("sandbox").path("allowUnsandboxedCommands").asBoolean(true),
+				"unsandboxedCommands").isFalse();
+		}
+	}
+
+	/**
+	 * Lets the session read and never write the real files and directories that its project's links lead to outside it
+	 * when the launch makes its links read-only: the file tools' edit rules and the sandbox's write denials name each
+	 * target, no write path holds one, and the commands still cannot leave the sandbox.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void readsLinkTargetsWhenReadOnly() throws IOException
+	{
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-read-only-link-permissions-")).toRealPath();
+			Path notes = Files.writeString(Files.createDirectories(root.resolve("outside")).resolve("notes.md"), "notes");
+			Path tree = Files.createDirectories(root.resolve("outside/tree"));
+			Path project = Files.createDirectories(root.resolve("session/project"));
+			Files.createSymbolicLink(project.resolve("notes.md"), notes);
+			Files.createSymbolicLink(project.resolve("tree"), tree);
+			Files.createSymbolicLink(project.resolve("inside.md"), Path.of("own.md"));
+			Files.writeString(project.resolve("own.md"), "own");
+			Path destination = root.resolve("isolated/settings.json");
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
+				root.resolve("session/claude"), root.resolve("session/home"), List.of(), root.resolve("session"), List.of(),
+				List.of(), "", null, project, root.resolve("session"), null, ExtraPermissions.NONE, "api.anthropic.com", "",
+				true, List.of(), null, true);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 
 			List<String> grants = strings(settings.path("permissions").path("allow"));
@@ -220,6 +234,48 @@ public final class ClaudeConnectionSettingsTest
 			requireThat(settings.path("sandbox").path("failIfUnavailable").asBoolean(), "failIfUnavailable").isTrue();
 			requireThat(settings.path("sandbox").path("allowUnsandboxedCommands").asBoolean(true),
 				"unsandboxedCommands").isFalse();
+		}
+	}
+
+	/**
+	 * Lets the session write a target of the project's links outside it only where the policy that bounds the session
+	 * lets its commands write it, and reads and never writes any other target.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void writesLinkTargetsWhereBoundAllows() throws IOException
+	{
+		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-link-permissions-")).toRealPath();
+			Path sessionFolder = Files.createDirectories(root.resolve("session"));
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
+			Path allowed = Files.writeString(Files.createDirectories(root.resolve("allowed")).resolve("a.md"), "a");
+			Path refused = Files.writeString(Files.createDirectories(root.resolve("refused")).resolve("r.md"), "r");
+			Files.createSymbolicLink(project.resolve("a.md"), allowed);
+			Files.createSymbolicLink(project.resolve("r.md"), refused);
+			Path destination = root.resolve("isolated/settings.json");
+			ChildPolicy bound = new ChildPolicy(List.of(sessionFolder, allowed.getParent()), List.of(), List.of(),
+				List.of(), Set.of("api.anthropic.com"), false);
+
+			ChildPolicy effective = ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"),
+				destination, sessionFolder.resolve("claude"), sessionFolder.resolve("home"), List.of(), sessionFolder,
+				List.of(), List.of(), "", null, project, sessionFolder, bound, ExtraPermissions.NONE, "api.anthropic.com",
+				"", true, List.of(), null);
+
+			JsonNode settings = scope.json().readTree(Files.readString(destination));
+			List<String> grants = strings(settings.path("permissions").path("allow"));
+			List<String> denials = strings(settings.path("permissions").path("deny"));
+			List<String> deniedWrites = strings(settings.path("sandbox").path("filesystem").path("denyWrite"));
+			String allowedPattern = "/" + ClaudeConnectionSettings.rulePath(allowed);
+			String refusedPattern = "/" + ClaudeConnectionSettings.rulePath(refused);
+			requireThat(grants, "grants").contains("Edit(" + allowedPattern + ")").doesNotContain(
+				"Edit(" + refusedPattern + ")").contains("Read(" + refusedPattern + ")");
+			requireThat(denials, "denials").contains("Edit(" + refusedPattern + ")");
+			requireThat(deniedWrites, "deniedWrites").contains(refused.toString()).doesNotContain(allowed.toString());
+			requireThat(effective.writeRoots(), "writeRoots").contains(allowed);
 		}
 	}
 
@@ -337,9 +393,8 @@ public final class ClaudeConnectionSettingsTest
 			requireThat(strings(result.path("permissions").path("deny")), "deny").
 				isEqualTo(List.of("Read(//secrets/**)"));
 			requireThat(strings(result.path("permissions").path("ask")), "ask").isEqualTo(List.of("Bash(rm *)"));
-			requireThat(strings(result.path("permissions").path("allow")), "allow").isEqualTo(List.of("Skill", "Edit(./**)",
-				"Read(/" + ClaudeConnectionSettings.rulePath(NestedSessionManager.linkTargets(claudeTemporaryDirectory)) +
-				"/**)", "Bash"));
+			requireThat(strings(result.path("permissions").path("allow")), "allow").
+				isEqualTo(List.of("Skill", "Edit(./**)", "Bash"));
 			requireThat(result.path("permissions").has("additionalDirectories"), "additionalDirectories").isFalse();
 			requireThat(result.path("permissions").has("defaultMode"), "defaultMode").isFalse();
 			requireThat(result.path("env").path("DISABLE_AUTOUPDATER").asString(), "autoUpdater").isEqualTo("1");
@@ -449,8 +504,8 @@ public final class ClaudeConnectionSettingsTest
 				root.resolve("home"), List.of(), root, List.of());
 
 			JsonNode result = scope.json().readTree(Files.readString(destination));
-			requireThat(strings(result.path("permissions").path("allow")), "allow").isEqualTo(List.of("Skill", "Edit(./**)",
-				"Read(/" + ClaudeConnectionSettings.rulePath(NestedSessionManager.linkTargets(root)) + "/**)", "Bash"));
+			requireThat(strings(result.path("permissions").path("allow")), "allow").
+				isEqualTo(List.of("Skill", "Edit(./**)", "Bash"));
 			requireThat(strings(result.path("permissions").path("deny")), "deny").
 				isEqualTo(List.of("Bash(git push:*)"));
 			requireThat(result.path("sandbox").path("enabled").asBoolean(), "sandboxEnabled").isTrue();

@@ -25,6 +25,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -1406,19 +1407,70 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Copies and extracts a request before parsing its bounded manifest and captured prompts.
+	 * Copies and extracts a request before parsing its bounded manifest and captured prompts. A link of the request's
+	 * project to a file or directory outside the project is kept as a link, and the broker requires that the
+	 * requesting session may read its target, because the requested session gets read access to it.
 	 *
 	 * @param file      the request archive
 	 * @param directory the broker-owned response directory
 	 * @return the validated inputs, with prompt bytes already captured
-	 * @throws IOException              if the document or any input is invalid
+	 * @throws IOException              if the document or any input is invalid, or a link of the project leads to a
+	 *                                  target that does not exist or that the requesting session may not read
 	 * @throws IllegalArgumentException if the request names no model or no effort
 	 */
 	private LaunchRequest read(Path file, Path directory) throws IOException
 	{
 		Path inputs = directory.resolve(INPUTS);
-		unpack(file, directory, inputs);
+		requireReadable(unpack(file, directory, inputs));
 		return site.read(json, inputs);
+	}
+
+	/**
+	 * Requires that the requesting session may read each target that a link of its request's project leads to outside
+	 * the project. An archive may name any target, so the broker does not trust the sender's sandbox to have refused
+	 * one that the sender may not read.
+	 *
+	 * @param targets the absolute targets that the request's links name
+	 * @throws SessionRefusedException if a target does not exist, or the requesting session may not read it, or the
+	 *                                 site states no policy for the requesting session
+	 * @throws IOException             if the policy or a target's path cannot be read
+	 */
+	private void requireReadable(List<Path> targets) throws IOException
+	{
+		if (targets.isEmpty())
+			return;
+		List<ParentPolicy> policies;
+		try
+		{
+			policies = site.ownerPolicies();
+		}
+		catch (SessionRefusedException e)
+		{
+			throw new SessionRefusedException("The request's project holds a symbolic link to " + targets.get(0) +
+				", which cannot be checked: " + e.getMessage(), e);
+		}
+		for (Path target : targets)
+		{
+			Path real;
+			try
+			{
+				real = target.toRealPath();
+			}
+			catch (NoSuchFileException _)
+			{
+				throw new SessionRefusedException("The request's project holds a symbolic link to " + target +
+					", which does not exist");
+			}
+			for (ParentPolicy policy : policies)
+			{
+				Optional<Path> denial = policy.readDenial(real);
+				if (denial.isPresent())
+				{
+					throw new SessionRefusedException("The request's project holds a symbolic link to " + real +
+						", which the requesting session may not read because its sandbox denies " + denial.get());
+				}
+			}
+		}
 	}
 
 	/**
@@ -1427,10 +1479,12 @@ public final class SessionRequestBroker implements Closeable
 	 * @param file      the request archive
 	 * @param directory the broker-owned response directory
 	 * @param inputs    the new directory that receives the archive's entries
+	 * @return the absolute targets that links of the request's project lead to outside the project, which nothing has
+	 *   checked
 	 * @throws RequestArchiveBusyException if another handle to the archive is open on Windows
 	 * @throws IOException                 if the archive is invalid or cannot be copied or extracted
 	 */
-	private void unpack(Path file, Path directory, Path inputs) throws IOException
+	private List<Path> unpack(Path file, Path directory, Path inputs) throws IOException
 	{
 		Path copy = directory.resolve("request.tar");
 		// The broker has the user's permissions while the requesting session keeps running. Walking its input
@@ -1441,7 +1495,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			RequestArchive.copy(file, copy, site.limits());
 			Files.createDirectory(inputs);
-			RequestArchive.unpack(copy, inputs, site.limits());
+			return RequestArchive.unpack(copy, inputs, site.limits());
 		}
 		finally
 		{
@@ -1476,6 +1530,10 @@ public final class SessionRequestBroker implements Closeable
 		}
 		if (request.conversation())
 			arguments.add(RunnerArguments.CONTINUE_AFTER_FAILED_TURN_OPTION);
+		// The requested session reads what its project's links lead to and never writes it; a session that resumes keeps
+		// the choice that its start fixed
+		if (request.resume().isEmpty())
+			arguments.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
 		for (Path denied : request.deniedReads())
 			arguments.addAll(List.of("--deny-read", denied.toString()));
 		request.workspace().ifPresent(workspace -> arguments.addAll(List.of("--workspace", workspace.toString())));

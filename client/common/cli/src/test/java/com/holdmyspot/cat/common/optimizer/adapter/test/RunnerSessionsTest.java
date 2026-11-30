@@ -47,6 +47,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.secrets.RunnerSessionsSecrets;
 
@@ -569,6 +570,36 @@ public final class RunnerSessionsTest
 					isEqualTo(home.toString());
 				requireThat(ScriptedHarness.optionValue(arguments.getFirst(), "--gateway-login-class"), "loginClass").
 					isEqualTo("api_key");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that every session that the optimizer starts asks its runner to hold the target of each link of its
+	 * project read-only, because the copies of the files that the campaign cannot edit are such targets.
+	 *
+	 * @throws IOException          if the fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException   if a session fails
+	 * @throws TimeoutException     if a session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void holdsLinkTargetsReadOnly()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+				Path source = Files.createDirectories(root.resolve("source"));
+				List<List<String>> arguments = new CopyOnWriteArrayList<>();
+				TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+					arguments, List.of(Turn.replies("ok")));
+
+				await(sessions.start(request(source, List.of(), "go")));
+
+				requireThat(arguments.get(0), "options").contains(RunnerArguments.READ_ONLY_LINKS_OPTION);
 			}
 		}
 	}

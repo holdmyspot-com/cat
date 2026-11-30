@@ -23,7 +23,6 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -312,10 +311,10 @@ public final class SessionRequestCliTest
 	/**
 	 * Verifies that a request carries a project's symbolic link whose target lies inside the project as a link with the
 	 * same target, which the receiver extracts as a link that resolves inside the extracted project, and a link whose
-	 * target lies outside the project as a read-only copy of the target's file or directory tree, even when a link's
-	 * target is longer than a tar header holds. The receiver extracts each copy beside the project and links to it, so
-	 * that the nested session's copy of the extracted project holds read-only copies of them, which the nested session
-	 * checks for changes; the targets stay unchanged, and the nested session and the extracted request still delete.
+	 * target lies outside the project as a link to the real target, even when a link's target is longer than a tar
+	 * header holds. The receiver's extracted project links to the targets themselves rather than to copies, the
+	 * unpacking reports them, the nested session's copy of the extracted project keeps the links, and the targets stay
+	 * unchanged, and the nested session and the extracted request still delete.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -348,10 +347,15 @@ public final class SessionRequestCliTest
 				root.resolve("absent-null-device"), RequestLimits.IN_NESTED_SESSION, time,
 				() -> time.advance(Duration.ofSeconds(300)), new PrintWriter(new StringWriter()));
 			Path inputs = Files.createDirectory(root.resolve("inputs"));
+			List<Path> outsideTargets;
 			try (Stream<Path> files = Files.list(requests))
 			{
-				RequestArchive.unpack(files.findFirst().orElseThrow(), inputs, RequestLimits.IN_NESTED_SESSION);
+				outsideTargets = RequestArchive.unpack(files.findFirst().orElseThrow(), inputs,
+					RequestLimits.IN_NESTED_SESSION);
 			}
+			Path notes = root.resolve("outside/notes.md").toRealPath();
+			Path tree = outside.toRealPath();
+			requireThat(outsideTargets, "outsideTargets").containsExactly(List.of(notes, tree));
 
 			Path copy = inputs.resolve("project");
 			for (String name : List.of("docs/guide.md", "alias", "deep.md"))
@@ -362,80 +366,34 @@ public final class SessionRequestCliTest
 			}
 			requireThat(Files.readString(copy.resolve("alias/guide.md")), "alias").isEqualTo("guide");
 			requireThat(Files.readString(copy.resolve("deep.md")), "deep").isEqualTo("deep");
-			// The copies of the targets outside the project lie beside it, and the project links to them
-			Path linkTargets = inputs.resolve("link-targets").toRealPath();
-			for (String name : List.of("notes.md", "tree"))
-			{
-				requireThat(Files.isSymbolicLink(copy.resolve(name)), name).isTrue();
-				requireThat(copy.resolve(name).toRealPath().startsWith(linkTargets), name + "InLinkTargets").isTrue();
-			}
+			// The project links to the targets outside it, and the request carries no copy of them
+			requireThat(Files.readSymbolicLink(copy.resolve("notes.md")), "notesLink").isEqualTo(notes);
+			requireThat(Files.readSymbolicLink(copy.resolve("tree")), "treeLink").isEqualTo(tree);
 			requireThat(Files.readString(copy.resolve("notes.md")), "notes").isEqualTo("notes");
 			requireThat(Files.readString(copy.resolve("tree/a.md")), "a").isEqualTo("a");
-			requireReadOnlyCopies(copy);
+			requireThat(Files.exists(inputs.resolve("link-targets")), "linkTargets").isFalse();
 
-			// The runner copies the extracted project into the nested session, whose project links to the copies beside the
-			// extracted project as they are, and the harness's sandbox lets the session read and not write them
+			// The runner copies the extracted project into the nested session, whose project links to the same targets
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			manager.copyProject(copy, nestedSession);
 			Path sessionProject = nestedSession.directory().resolve("project");
-			for (String name : List.of("notes.md", "tree"))
-			{
-				requireThat(Files.isSymbolicLink(sessionProject.resolve(name)), name + "InSession").isTrue();
-				requireThat(sessionProject.resolve(name).toRealPath().startsWith(linkTargets), name + "InLinkTargets").
-					isTrue();
-			}
+			requireThat(Files.readSymbolicLink(sessionProject.resolve("notes.md")), "notesInSession").isEqualTo(notes);
+			requireThat(Files.readSymbolicLink(sessionProject.resolve("tree")), "treeInSession").isEqualTo(tree);
+			requireThat(NestedSessionManager.outsideLinkTargets(sessionProject), "sandboxTargets").
+				containsExactly(List.of(notes, tree));
 			requireThat(Files.exists(nestedSession.directory().resolve("link-targets")), "sessionLinkTargets").isFalse();
-			List<Path> sandboxTargets = NestedSessionManager.outsideLinkTargets(sessionProject);
-			requireThat(sandboxTargets, "sandboxTargets").size().isEqualTo(2);
-			for (Path target : sandboxTargets)
-				requireThat(target.startsWith(linkTargets), target + "InLinkTargets").isTrue();
 			requireThat(Files.readString(root.resolve("outside/notes.md")), "target").isEqualTo("notes");
 			requireThat(Files.readString(outside.resolve("a.md")), "treeTarget").isEqualTo("a");
 			manager.fail(nestedSession, "test cleanup");
 			manager.deleteSession(nestedSession);
 			requireThat(Files.exists(nestedSession.directory()), "sessionFolder").isFalse();
+			requireThat(Files.readString(root.resolve("outside/notes.md")), "targetAfterDelete").isEqualTo("notes");
 			TemporaryDirectories.deleteRecursively(inputs);
 			requireThat(Files.exists(inputs), "inputs").isFalse();
+			requireThat(Files.readString(outside.resolve("a.md")), "treeAfterDelete").isEqualTo("a");
 		}
-	}
-
-	/**
-	 * Verifies that a copy of the project of {@link #carriesProjectLinks()} holds the copies of its links' targets
-	 * outside it read-only: a write to a copied file fails, and adding a file to a copied directory fails where the
-	 * file system records POSIX permissions. The project's own files stay writable.
-	 *
-	 * @param project the copy of the project
-	 * @throws IOException if fixture I/O fails
-	 */
-	private static void requireReadOnlyCopies(Path project) throws IOException
-	{
-		for (String name : List.of("notes.md", "tree/a.md"))
-		{
-			try
-			{
-				Files.writeString(project.resolve(name), "changed");
-				throw new AssertionError("A write to the copy of " + name + " succeeded");
-			}
-			catch (AccessDeniedException _)
-			{
-				// The copy is read-only
-			}
-		}
-		if (PortableFiles.hasModes(project))
-		{
-			try
-			{
-				Files.writeString(project.resolve("tree/added.md"), "added");
-				throw new AssertionError("Adding a file to the copied directory succeeded");
-			}
-			catch (AccessDeniedException _)
-			{
-				// The copied directory is read-only
-			}
-		}
-		Files.writeString(project.resolve("shared/guide.md"), "edited");
 	}
 
 	/**
@@ -566,12 +524,12 @@ public final class SessionRequestCliTest
 	public Object[][] unsafeInputs()
 	{
 		return new Object[][]{{"prompt_link"}, {"ancestor_link"}, {"prompt_size"}, {"file_size"}, {"entry_count"},
-			{"linked_tree_size"}, {"total_size"}, {"special_file"}};
+			{"total_size"}, {"special_file"}};
 	}
 
 	/**
 	 * Verifies that packing rejects links anywhere in an input path and special files other than the null device, and
-	 * enforces prompt and tree-file bounds, which also count the copy of a directory that a project's link leads to.
+	 * enforces prompt and tree-file bounds.
 	 * <p>
 	 * The entry-count and total-size cases pack under bounds of 10 entries and 1,000 bytes, so that a few small files
 	 * cross them; the per-file and prompt cases use the bounds of every request.
@@ -638,16 +596,6 @@ public final class SessionRequestCliTest
 					// With the project directory itself, the tree holds one entry more than the bound
 					for (int index = 0; index < limits.entries(); ++index)
 						Files.createDirectory(project.resolve("empty" + index));
-				}
-				if (kind.equals("linked_tree_size"))
-				{
-					limits = new RequestLimits(10, limits.entryBytes(), limits.totalBytes(), limits.archiveBytes());
-					// With the project directory and the copy of the linked directory, the tree holds two entries more than
-					// the bound
-					Path outside = Files.createDirectory(root.resolve("outside"));
-					for (int index = 0; index < limits.entries(); ++index)
-						Files.writeString(outside.resolve("file" + index), "file");
-					Files.createSymbolicLink(project.resolve("linked"), outside);
 				}
 				if (kind.equals("total_size"))
 				{

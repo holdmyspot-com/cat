@@ -620,6 +620,11 @@ public final class SessionRequestForwarder
 					request.put("install_cat", true);
 					continue;
 				}
+				case RunnerArguments.READ_ONLY_LINKS_OPTION ->
+				{
+					// The broker holds every link's target read-only for a requested session, so the request carries no field
+					continue;
+				}
 				case "--session-transcripts" ->
 				{
 					request.put("session_transcripts", true);

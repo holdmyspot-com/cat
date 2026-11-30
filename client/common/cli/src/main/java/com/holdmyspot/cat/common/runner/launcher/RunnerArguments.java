@@ -46,6 +46,12 @@ public final class RunnerArguments
 	 */
 	public static final String OPTIMIZER_SESSION_OPTION = "--optimizer-session";
 	/**
+	 * The launch option that holds the file or directory that each link of the session's project leads to outside the
+	 * project read-only for the session, whatever its caller's permissions are. Without it, the session reaches such a
+	 * target as its caller does.
+	 */
+	public static final String READ_ONLY_LINKS_OPTION = "--read-only-links";
+	/**
 	 * The launch option that selects one project directory whose link declarations are returned as result data.
 	 */
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";

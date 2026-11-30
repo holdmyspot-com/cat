@@ -792,8 +792,9 @@ final class Session implements SessionHandle
 	 * A contract author session that receives a draft directory asks for the draft's symbolic-link declarations with
 	 * its result. Every session is denied reading the host session's project, except its own nested session and the
 	 * evidence that it reads, and a session of the development part is also denied reading the held-out locations. A
-	 * session whose request asks for extra permissions names the file that lists them. Every session receives the
-	 * command's source home and gateway login class.
+	 * session whose request asks for extra permissions names the file that lists them. Every session holds the targets
+	 * of its project's links outside the project read-only. Every session receives the command's source home and gateway
+	 * login class.
 	 *
 	 * @param workspace the directory that holds the trial's workspace files, or {@code null} if there are none
 	 * @param permissions the file that lists the request's extra permissions, or {@code null} if it asks for none
@@ -828,6 +829,9 @@ final class Session implements SessionHandle
 		if (request.part() == Part.HELD_OUT)
 			arguments.add(RunnerArguments.HELD_OUT_OPTION);
 		arguments.add(RunnerArguments.OPTIMIZER_SESSION_OPTION);
+		// Each file of a project that the campaign cannot edit is a read-only copy that a link of the project leads to, so
+		// the runner holds the target of every link read-only whatever the optimizer's permissions are
+		arguments.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
 		TrialProfile profile = request.profile();
 		arguments.addAll(List.of("--model", profile.model(), "--effort", profile.effort()));
 		arguments.addAll(settings.authentication().arguments());

@@ -45,7 +45,8 @@ public final class NestedSessionLaunch
 	/**
 	 * The options that the nested session's start fixed and that take no value.
 	 */
-	public static final Set<String> FIXED_FLAG_OPTIONS = Set.of("--install-cat");
+	public static final Set<String> FIXED_FLAG_OPTIONS = Set.of("--install-cat",
+		RunnerArguments.READ_ONLY_LINKS_OPTION);
 	private static final int SCHEMA_VERSION = 1;
 
 	/**

@@ -143,7 +143,6 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		private final NestedSessionManager manager;
 		private final NestedSession nestedSession;
 		private final SessionRequestAccess requestAccess;
-		private final Path linkTargets;
 		private final ChildPolicy bound;
 
 		/**
@@ -199,14 +198,11 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			{
 				requestAccess = SessionRequestAccess.allowing(nestedSession, root.resolve("artifact"), 1,
 					Platform.LINUX_X64, SessionRequestAccess.Shell.POSIX).orElseThrow();
-				linkTargets = NestedSessionManager.linkTargets(directory);
-				Files.writeString(Files.createDirectories(linkTargets).resolve("copy.txt"), "copy");
 				Files.writeString(requestAccess.responses().resolve("limits.json"), "{}");
 			}
 			else
 			{
 				requestAccess = null;
-				linkTargets = null;
 			}
 			// The request server bounds a nested session by a policy that carries the launch's denial of the host project
 			bound = new ChildPolicy(List.of(owner.resolve("slots/h4")), List.of(), List.of(hostProject),
@@ -251,15 +247,14 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 
 		/**
 		 * Requires that no rule denies reading what the nested session's own settings let it read beyond its project and
-		 * home: its responses directory and the read-only copies that its project's links lead to.
+		 * home: its responses directory.
 		 *
 		 * @param denials the rules that deny a read
 		 */
 		void requireNestedSessionReadable(List<String> denials)
 		{
 			Path responses = requestAccess.responses();
-			for (Path path : List.of(responses, responses.resolve("limits.json"), linkTargets,
-				linkTargets.resolve("copy.txt")))
+			for (Path path : List.of(responses, responses.resolve("limits.json")))
 			{
 				requireThat(ReadRules.denies(denials, path), "denied").withContext(path, "path").isFalse();
 			}

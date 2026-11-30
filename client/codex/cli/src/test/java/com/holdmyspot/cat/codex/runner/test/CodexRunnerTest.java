@@ -1412,15 +1412,70 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Verifies that on Linux a session whose project links to a file outside it reads that real file without writing it,
-	 * although a directory that the caller denies holds it: the permission profile grants it as read-only and never as
-	 * writable, and the bubblewrap around the app-server mounts it back read-only, never writable, inside the
-	 * directory that it hides.
+	 * Verifies that on Linux a session whose project links to a file outside it, and whose policy lets its commands
+	 * write nowhere there, reads that real file without writing it, although a directory that the caller denies holds
+	 * it: the permission profile grants it as read-only and never as writable, and the bubblewrap around the app-server
+	 * mounts it back read-only, never writable, inside the directory that it hides.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void readsLinkTargetsNeverWrites() throws IOException
+	public void readsLinkTargetsWhenPolicyWritesNone() throws IOException
+	{
+		LinkTargetSandbox result = linkTargetSandbox(false, false);
+		requireThat(result.command.subList(result.mount - 1, result.mount + 2), "readOnlyMount").
+			isEqualTo(List.of("--ro-bind", result.target.toString(), result.target.toString()));
+		requireThat(result.command.subList(result.mount + 2, result.command.size()).contains(result.target.toString()),
+			"otherMount").isFalse();
+		requireThat(result.reads, "reads").contains(result.target);
+		for (Path write : result.writes)
+			requireThat(result.target.startsWith(write) || write.startsWith(result.target), "writes").isFalse();
+	}
+
+	/**
+	 * Verifies that on Linux a session whose project links to a file outside it writes that real file as its caller
+	 * may: the bubblewrap around the app-server mounts it writable inside the directory that the caller denies.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void writesLinkTargetsWhenPolicyWritesThem() throws IOException
+	{
+		LinkTargetSandbox result = linkTargetSandbox(true, false);
+		requireThat(result.command.subList(result.mount - 1, result.mount + 2), "writableMount").
+			isEqualTo(List.of("--bind", result.target.toString(), result.target.toString()));
+		requireThat(result.command.subList(result.mount + 2, result.command.size()).contains(result.target.toString()),
+			"otherMount").isFalse();
+	}
+
+	/**
+	 * Verifies that on Linux a session whose project links to a file outside it that the caller's policy lets it
+	 * write, but that the policy denies writing, reads that real file without writing it, as a campaign's copy of a file
+	 * that it cannot edit stays read-only.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void readsLinkTargetsThatPolicyDeniesWriting() throws IOException
+	{
+		LinkTargetSandbox result = linkTargetSandbox(true, true);
+		requireThat(result.command.subList(result.mount - 1, result.mount + 2), "readOnlyMount").
+			isEqualTo(List.of("--ro-bind", result.target.toString(), result.target.toString()));
+		requireThat(result.reads, "reads").contains(result.target);
+		for (Path write : result.writes)
+			requireThat(result.target.startsWith(write) || write.startsWith(result.target), "writes").isFalse();
+	}
+
+	/**
+	 * Prepares the sandbox of a session whose project links to a file outside it that a directory denied to the session
+	 * holds.
+	 *
+	 * @param withPolicy  {@code true} to pass a policy whose write roots hold the file
+	 * @param denyWriting {@code true} if that policy denies writing the file
+	 * @return what the sandbox mounts and grants
+	 * @throws IOException if the fixture cannot be created
+	 */
+	private static LinkTargetSandbox linkTargetSandbox(boolean withPolicy, boolean denyWriting) throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1443,22 +1498,27 @@ public final class CodexRunnerTest
 			Path configuration = nestedSession.directory().resolve("home/config.toml");
 			CodexConnectionConfiguration.copy(nestedSession.directory().resolve("missing.toml"), configuration,
 				nestedSession.directory().resolve("project"));
-			Path linkTargets = base.resolve("notes.md").toRealPath();
+			Path target = base.resolve("notes.md").toRealPath();
 			requireThat(NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project")),
-				"outsideTargets").isEqualTo(List.of(linkTargets));
+				"outsideTargets").isEqualTo(List.of(target));
 
+			ChildPolicy policy = null;
+			if (withPolicy)
+			{
+				List<Path> writeDenials = List.of();
+				if (denyWriting)
+					writeDenials = List.of(target);
+				policy = new ChildPolicy(List.of(nestedSession.directory().toRealPath(), base), writeDenials, List.of(),
+					List.of(), Set.of(), false);
+			}
 			SessionSandbox sandbox = CodexRunner.sessionSandbox(configuration, manager, nestedSession, List.of(),
 				List.of(base), Platform.LINUX_X64, Map.of("PATH", bin.toString()), null,
-				CodexRunner.appServerCommand("codex", false));
+				CodexRunner.appServerCommand("codex", false), policy);
 
 			List<String> command = sandbox.command();
 			requireThat(command.get(0), "bubblewrap").isEqualTo(bwrap.toAbsolutePath().normalize().toString());
-			int mount = command.indexOf(linkTargets.toString());
+			int mount = command.indexOf(target.toString());
 			requireThat(mount, "mount").isGreaterThan(0);
-			requireThat(command.subList(mount - 1, mount + 2), "readOnlyMount").
-				isEqualTo(List.of("--ro-bind", linkTargets.toString(), linkTargets.toString()));
-			requireThat(command.subList(mount + 2, command.size()).contains(linkTargets.toString()), "otherMount").
-				isFalse();
 			JsonNode permissions = TomlMapper.builder().build().readTree(Files.readString(configuration)).
 				path("permissions");
 			Set<Path> reads = new HashSet<>();
@@ -1483,10 +1543,21 @@ public final class CodexRunnerTest
 					}
 				}
 			}
-			requireThat(reads, "reads").contains(linkTargets);
-			for (Path write : writes)
-				requireThat(linkTargets.startsWith(write) || write.startsWith(linkTargets), "writes").isFalse();
+			return new LinkTargetSandbox(target, command, mount, reads, writes);
 		}
+	}
+
+	/**
+	 * The sandbox that {@link #linkTargetSandbox(boolean, boolean)} prepares.
+	 *
+	 * @param target  the real file that the session's project links to
+	 * @param command the app-server's command
+	 * @param mount   the index of the file in the command
+	 * @param reads   the paths that the thread's profile grants for reading
+	 * @param writes  the paths that the thread's profile grants for writing
+	 */
+	private record LinkTargetSandbox(Path target, List<String> command, int mount, Set<Path> reads, Set<Path> writes)
+	{
 	}
 
 	/**

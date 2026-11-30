@@ -322,14 +322,14 @@ public abstract class SessionCommandLimitsContract
 	}
 
 	/**
-	 * Verifies that the session's commands may read the real file that the session's project links to outside it, and may
-	 * not write it: no path that the sandbox lets the commands write holds the file or lies in it, and the target is
-	 * among the paths that the sandbox keeps read-only.
+	 * Verifies that the session's commands may read the real file that the session's project links to outside it, through
+	 * the link and by its real path. Whether they may also write it follows the caller's permissions and the launch's
+	 * choice of read-only links, which the runners' own tests cover.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void commandsReadNotWriteLinkedFiles() throws IOException
+	public void commandsReadLinkedFiles() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -341,11 +341,6 @@ public abstract class SessionCommandLimitsContract
 			requireThat(real.startsWith(fixture.nestedSession().directory().toRealPath()), "targetIsReal").isFalse();
 			requireThat(readable(limits, real), "targetReadable").withContext(limits, "limits").isTrue();
 			requireThat(readable(limits, link), "linkReadable").withContext(limits, "limits").isTrue();
-			for (Path writable : realPaths(limits.writable()))
-			{
-				requireThat(writable.startsWith(real) || real.startsWith(writable), "writable").
-					withContext(writable, "path").withContext(real, "target").isFalse();
-			}
 		}
 	}
 

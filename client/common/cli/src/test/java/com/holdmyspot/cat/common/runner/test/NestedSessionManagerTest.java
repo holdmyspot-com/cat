@@ -37,6 +37,7 @@ import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -1395,9 +1396,9 @@ public final class NestedSessionManagerTest
 
 	/**
 	 * Verifies that a symbolic link whose target lies outside the project stays a link in the project copy, to the real
-	 * file or directory that it leads to, and that nothing is copied: the nested session has no link-targets directory
-	 * and no record of copies, the real targets stay unchanged, the links' targets are listed for the harness's sandbox,
-	 * and the nested session still deletes.
+	 * file or directory that it leads to, and that nothing is copied: the nested session has no record of copies, the
+	 * real targets stay unchanged, the links' targets are listed for the harness's sandbox, and the nested session
+	 * still deletes.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -1435,8 +1436,6 @@ public final class NestedSessionManagerTest
 			requireThat(Files.readString(treeLink.resolve("inner.md")), "inner").isEqualTo("notes");
 			// A link through an outside link reaches the same real file, which the sandbox lists once
 			requireThat(copy.resolve("again.md").toRealPath(), "again").isEqualTo(notes.toRealPath());
-			requireThat(Files.exists(NestedSessionManager.linkTargets(nestedSession.directory())), "linkTargets").
-				isFalse();
 			requireThat(Files.exists(nestedSession.directory().resolve("link-copies.jsonl")), "record").isFalse();
 			requireThat(NestedSessionManager.outsideLinkTargets(copy), "sandboxTargets").
 				isEqualTo(List.of(notes.toRealPath(), outside.toRealPath()));
@@ -1481,13 +1480,13 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
-	 * Verifies that a workspace file whose path lies below a link to a target outside the project is refused, since
-	 * the copy would write the real target.
+	 * Verifies that a workspace file whose path lies below a link to a directory outside the project is written through
+	 * the link to the real directory, as the runner's caller may write it, and that the project keeps the link.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
 	@Test
-	public void refusesWorkspaceFileBelowOutsideLink() throws IOException
+	public void writesWorkspaceFileBelowOutsideLink() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -1496,7 +1495,42 @@ public final class NestedSessionManagerTest
 			Files.writeString(Files.createDirectories(root.resolve("outside/tree")).resolve("a.md"), "a");
 			Path project = Files.createDirectories(root.resolve("project"));
 			Files.createSymbolicLink(project.resolve("tree"), Path.of("../outside/tree"));
-			Files.writeString(Files.createDirectories(root.resolve("workspace/tree")).resolve("added.md"), "added");
+			Files.writeString(Files.createDirectories(root.resolve("workspace/tree/deeper")).resolve("added.md"),
+				"added");
+			Files.writeString(root.resolve("workspace/tree/also.md"), "also");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+
+			manager.copyWorkspace(root.resolve("workspace"), nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.isSymbolicLink(copy.resolve("tree")), "treeIsLink").isTrue();
+			requireThat(Files.readString(root.resolve("outside/tree/deeper/added.md")), "added").isEqualTo("added");
+			requireThat(Files.readString(root.resolve("outside/tree/also.md")), "also").isEqualTo("also");
+			requireThat(Files.readString(root.resolve("outside/tree/a.md")), "existing").isEqualTo("a");
+			requireThat(Files.readString(copy.resolve("tree/deeper/added.md")), "throughLink").isEqualTo("added");
+		}
+	}
+
+	/**
+	 * Verifies that a workspace file whose path is a link to a file outside the project is still refused, because the
+	 * workspace never replaces a path that the project holds.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesWorkspaceFileAtOutsideLink() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Files.writeString(Files.createDirectories(root.resolve("outside")).resolve("notes.md"), "notes");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.createSymbolicLink(project.resolve("notes.md"), Path.of("../outside/notes.md"));
+			Files.writeString(Files.createDirectories(root.resolve("workspace")).resolve("notes.md"), "replaced");
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
@@ -1504,13 +1538,13 @@ public final class NestedSessionManagerTest
 			try
 			{
 				manager.copyWorkspace(root.resolve("workspace"), nestedSession);
-				throw new AssertionError("A workspace file went below a link to a real directory");
+				throw new AssertionError("A workspace file replaced a project path");
 			}
-			catch (IOException e)
+			catch (FileAlreadyExistsException _)
 			{
-				requireThat(e.getMessage(), "refusal").contains("a link to a file or directory outside the project");
+				// The path exists in the project
 			}
-			requireThat(Files.exists(root.resolve("outside/tree/added.md")), "added").isFalse();
+			requireThat(Files.readString(root.resolve("outside/notes.md")), "notes").isEqualTo("notes");
 		}
 	}
 

@@ -47,7 +47,9 @@ import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -611,8 +613,7 @@ public final class SessionRequestBrokerTest
 		return new Object[][]{{"outside"}, {"absolute"}, {"parent"}, {"drive"}, {"backslash"},
 			{"link_escape"}, {"link_absolute"}, {"link_beyond_project"}, {"link_back_out"}, {"link_broken"},
 			{"link_through"}, {"link_in_plugin"}, {"link_workspace_escape"}, {"link_workspace_escape_after_missing_name"},
-			{"link_workspace_through"}, {"link_workspace_cycle"}, {"copy_in_link_targets"}, {"copy_writable_entry"},
-			{"copy_link"}, {"copy_after_entry"}, {"copy_inside_copy"}, {"hardlink_entry"}, {"special"}, {"duplicate"},
+			{"link_workspace_through"}, {"link_workspace_cycle"}, {"hardlink_entry"}, {"special"}, {"duplicate"},
 			{"directory_duplicate"},
 			{"too_many"}, {"large_entry"}, {"pax_chain"}, {"pax_size"}, {"long_chain"}, {"long_size"},
 			{"manifest_size"}, {"prompt_size"}, {"total_size"}, {"checksum"}, {"sparse"},
@@ -624,9 +625,7 @@ public final class SessionRequestBrokerTest
 	/**
 	 * Verifies that hostile inputs produce refusals and never reach the child starter. Among them are symbolic links
 	 * that the extracted project cannot hold: one whose target leaves the project, by its text or through another link,
-	 * or does not exist, one that an entry's path passes through, and one outside the project. Among them too are
-	 * read-only copies of link targets that the extracted project cannot hold: an entry where the copies go, a writable
-	 * entry or a link in a copy, a copy that comes after an entry inside it, and a copy inside another. The workspace
+	 * or does not exist, one that an entry's path passes through, and one outside the project. The workspace
 	 * holds links under similar limits: its links may not lead out of it, as text or past a name that does not
 	 * exist, or form a cycle, or be passed through.
 	 * <p>
@@ -673,18 +672,6 @@ public final class SessionRequestBrokerTest
 				requireThat(response.path("reason").asString(), "sizeRefusal").contains("bounds");
 			if (kind.startsWith("link_"))
 				requireThat(response.path("reason").asString(), "linkRefusal").contains("symbolic link");
-			if (kind.startsWith("copy_"))
-			{
-				String expected = switch (kind)
-				{
-					case "copy_in_link_targets" -> "lies in link-targets";
-					case "copy_writable_entry" -> "is writable but lies in a read-only copy";
-					case "copy_link" -> "is a symbolic link in a copy";
-					case "copy_after_entry" -> "which another entry lies in";
-					default -> "comes before the read-only copy";
-				};
-				requireThat(response.path("reason").asString(), "copyRefusal").contains(expected);
-			}
 			requireThat(Files.exists(fixture.responses.resolve(".temporary")), "temporaryResponse").isFalse();
 		}
 	}
@@ -720,6 +707,102 @@ public final class SessionRequestBrokerTest
 			}
 			requireThat(targets, "targets").isEqualTo(List.of(Path.of("../marker")));
 			requireThat(contents, "contents").isEqualTo(List.of("original"));
+		}
+	}
+
+	/**
+	 * Verifies that the requested session's project holds a link to a target outside the request's project as a link to
+	 * the real target rather than to a copy, that its runner is asked to give the target read-only, and that the request
+	 * carries nothing for the target.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void servesOutsideLinksAsReadOnlyLinks() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path target = Files.writeString(Files.createDirectory(fixture.root.resolve("shared")).resolve("notes.md"),
+				"notes").toRealPath();
+			ParentPolicy owner = new ChildPolicy(List.of(fixture.root), List.of(), List.of(), List.of(), Set.of(),
+				false).asParentPolicy();
+			List<Path> targets = new CopyOnWriteArrayList<>();
+			List<String> contents = new CopyOnWriteArrayList<>();
+			List<List<String>> arguments = new CopyOnWriteArrayList<>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, owner, (_, options, _) ->
+				{
+					Path link = Path.of(options.get(options.indexOf("--project") + 1)).resolve("docs/notes");
+					targets.add(Files.readSymbolicLink(link));
+					contents.add(Files.readString(link));
+					arguments.add(List.copyOf(options));
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 0);
+					child.set(process);
+					return process;
+				}))
+			{
+				fixture.writeRequest("outside", fixture.document(), Map.of("project/docs/notes", target.toString()));
+				broker.scan();
+				fixture.await("outside");
+			}
+			requireThat(targets, "targets").isEqualTo(List.of(target));
+			requireThat(contents, "contents").isEqualTo(List.of("notes"));
+			requireThat(arguments, "arguments").size().isEqualTo(1);
+			requireThat(arguments.get(0), "options").contains("--read-only-links");
+		}
+	}
+
+	/**
+	 * Supplies the reasons a request's link to a target outside its project is refused.
+	 *
+	 * @return the kind of refusal
+	 */
+	@DataProvider
+	public Object[][] refusedOutsideLinks()
+	{
+		return new Object[][]{{"missing"}, {"denied"}, {"inside_denied"}, {"no_policy"}};
+	}
+
+	/**
+	 * Verifies that the broker refuses, and starts no session for, a request whose project links to a target outside
+	 * it that does not exist, that the requesting session's sandbox does not let it read, or that holds such a path, and
+	 * a request that a runner with no stated policy serves, because an archive may name any target.
+	 *
+	 * @param kind the kind of refusal
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(dataProvider = "refusedOutsideLinks", timeOut = 30_000)
+	public void refusesUnreadableOutsideLinks(String kind) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path secret = Files.createDirectories(fixture.root.resolve("secret")).toRealPath();
+			Files.writeString(secret.resolve("token"), "secret");
+			Path target = switch (kind)
+			{
+				case "missing" -> fixture.root.resolve("absent").toAbsolutePath();
+				case "inside_denied" -> secret.getParent();
+				default -> secret.resolve("token");
+			};
+			ParentPolicy owner = null;
+			if (!kind.equals("no_policy"))
+			{
+				owner = new ChildPolicy(List.of(fixture.root), List.of(), List.of(secret), List.of(), Set.of(), false).
+					asParentPolicy();
+			}
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, null, owner, (_, _, _) ->
+				{
+					throw new AssertionError("A link to an unreadable target cannot start a session");
+				}))
+			{
+				fixture.writeRequest("outside", fixture.document(), Map.of("project/docs/link", target.toString()));
+				broker.scan();
+				JsonNode response = fixture.await("outside");
+				requireThat(response.path("status").asString(), "status").isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("symbolic link");
+			}
 		}
 	}
 
@@ -4575,27 +4658,6 @@ public final class SessionRequestBrokerTest
 						link(archive, "workspace/first", "second");
 						link(archive, "workspace/second", "first");
 					}
-					case "copy_in_link_targets" -> entry(archive, "link-targets/0", new byte[0]);
-					case "copy_writable_entry" ->
-					{
-						readOnlyEntry(archive, "project/copy/", new byte[0]);
-						entry(archive, "project/copy/written", new byte[0]);
-					}
-					case "copy_link" ->
-					{
-						readOnlyEntry(archive, "project/copy/", new byte[0]);
-						link(archive, "project/copy/link", "../marker");
-					}
-					case "copy_after_entry" ->
-					{
-						entry(archive, "project/copy/written", new byte[0]);
-						readOnlyEntry(archive, "project/copy/", new byte[0]);
-					}
-					case "copy_inside_copy" ->
-					{
-						readOnlyEntry(archive, "project/copy/inner", new byte[0]);
-						readOnlyEntry(archive, "project/copy/", new byte[0]);
-					}
 					case "hardlink_entry", "special", "sparse" ->
 					{
 						byte type = '1';
@@ -4704,6 +4766,7 @@ public final class SessionRequestBrokerTest
 			try (OutputStream bytes = Files.newOutputStream(requests.resolve(id + ".tar"));
 				TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes))
 			{
+				archive.setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU);
 				entry(archive, "request.json", json.writeValueAsBytes(request));
 				for (Map.Entry<String, String> link : links.entrySet())
 					link(archive, link.getKey(), link.getValue());
@@ -4727,29 +4790,6 @@ public final class SessionRequestBrokerTest
 		private static void entry(TarArchiveOutputStream archive, String name, byte[] content) throws IOException
 		{
 			TarArchiveEntry entry = new TarArchiveEntry(name, true);
-			entry.setSize(content.length);
-			archive.putArchiveEntry(entry);
-			archive.write(content);
-			archive.closeArchiveEntry();
-		}
-
-		/**
-		 * Adds a file or directory that lacks every write permission and carries the sticky bit to a test archive, as
-		 * the entries of a copy of a project link's target do.
-		 *
-		 * @param archive the fixture archive
-		 * @param name    the entry name, which ends with {@code /} for a directory
-		 * @param content the file's content
-		 * @throws IOException if writing fails
-		 */
-		private static void readOnlyEntry(TarArchiveOutputStream archive, String name, byte[] content)
-			throws IOException
-		{
-			TarArchiveEntry entry = new TarArchiveEntry(name, true);
-			if (name.endsWith("/"))
-				entry.setMode(041555);
-			else
-				entry.setMode(0101444);
 			entry.setSize(content.length);
 			archive.putArchiveEntry(entry);
 			archive.write(content);

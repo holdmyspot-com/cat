@@ -123,15 +123,12 @@ public final class ClaudeSessionRoleTest
 			}
 			for (Path allowed : List.of(fixture.nestedSession.directory(),
 				fixture.nestedSession.directory().resolve("project"), fixture.nestedSession.directory().resolve("home"),
-				fixture.nestedSession.directory().resolve("claude"), NestedSessionManager.linkTargets(
-					fixture.nestedSession.directory())))
+				fixture.nestedSession.directory().resolve("claude")))
 			{
 				requireThat(ReadRules.denies(judgeDenials, allowed), "denied").withContext(allowed, "path").isFalse();
 			}
-			// The file tools follow the project's links to targets outside it into the nested session's link-targets
-			// directory; the judge requests no session, so nothing else is allowed
-			requireThat(strings(judge.path("permissions").path("allow")), "judgeAllows").
-				isEqualTo(List.of(fixture.linkTargetsRule()));
+			// The judge requests no session and its project has no links, so it is allowed to read nothing more
+			requireThat(strings(judge.path("permissions").path("allow")), "judgeAllows").isEmpty();
 			for (String rule : strings(judge.path("permissions").path("deny")))
 				requireThat(rule.startsWith("Read(") || rule.equals("mcp__*"), "denyRule").isTrue();
 			requireThat(strings(trial.path("permissions").path("allow")), "trialAllows").contains("Bash").
@@ -384,16 +381,6 @@ public final class ClaudeSessionRoleTest
 			if (directory)
 				descendants = "/**";
 			return "Read(/" + ClaudeConnectionSettings.rulePath(path) + descendants + ")";
-		}
-
-		/**
-		 * Returns the rule that lets the file tools read the nested session's link-targets directory.
-		 *
-		 * @return the rule
-		 */
-		String linkTargetsRule()
-		{
-			return rule(NestedSessionManager.linkTargets(nestedSession.directory()), true);
 		}
 
 		/**

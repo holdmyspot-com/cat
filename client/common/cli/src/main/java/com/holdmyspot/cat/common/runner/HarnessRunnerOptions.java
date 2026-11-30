@@ -67,6 +67,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
  * @param authentication the launch's choice of the source home whose harness folders hold the session's credential,
  *   and of the class of login that a gateway bills
+ * @param readOnlyLinks indicates whether the session may read and never write the file or directory that each link of
+ *   the project leads to outside the project. Without it, a link's target gets the access that the caller has.
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -74,7 +76,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Duration capacityWait, int requestDepth, Path input, Path conversation, Path policyBound,
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
-	AuthenticationOptions authentication)
+	AuthenticationOptions authentication, boolean readOnlyLinks)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -121,7 +123,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy,
 			continueAfterFailedTurn, slotId, resumeSlot, TrialPluginInput.unbound(plugins), null,
-			AuthenticationOptions.DEFAULT);
+			AuthenticationOptions.DEFAULT, false);
 	}
 
 	/**
@@ -180,6 +182,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			if (option.equals("--install-cat"))
 			{
 				options.installCat = true;
+				index += 1;
+				continue;
+			}
+			if (option.equals(RunnerArguments.READ_ONLY_LINKS_OPTION))
+			{
+				options.readOnlyLinks = true;
 				index += 1;
 				continue;
 			}
@@ -360,7 +368,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.capacityWait, options.requestDepth, options.input, options.conversation, options.policyBound,
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
-			options.resultProjectLinks, authentication);
+			options.resultProjectLinks, authentication, options.readOnlyLinks);
 	}
 
 	/**
@@ -771,7 +779,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(launcherName, "launcherName").isNotBlank();
 		return "Usage: " + launcherName + " [--project <path>] [--results <path>] " +
 			"(--model <name> --effort <level> | --agent <name>) [--output <path>] [--receipt <path>] " +
-			"[--session-transcripts] [--install-cat] [--held-out] [--max-concurrency <1..16>] " +
+			"[--session-transcripts] [--install-cat] [--read-only-links] [--held-out] [--max-concurrency <1..16>] " +
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--home <dir>] " +
@@ -814,6 +822,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param pluginInputs the trial plugin inputs, which the isolated harness home installs under their manifest names
 	 * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
 	 * @param authentication the launch's choice of the source home and of the gateway login class
+	 * @param readOnlyLinks whether every link of the project that leads outside it is read-only for the session
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId} and
@@ -884,7 +893,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
-			authentication);
+			authentication, readOnlyLinks);
 	}
 
 	/**
@@ -995,6 +1004,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private int maximumConcurrency = HarnessCapacity.MAXIMUM_CONCURRENCY;
 		private boolean sessionTranscripts;
 		private boolean installCat;
+		private boolean readOnlyLinks;
 		private final List<Path> deniedReads = new ArrayList<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;

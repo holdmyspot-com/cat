@@ -165,7 +165,6 @@ public final class ClaudeRunner
 	 *   {@link ClaudeSessionSandbox#startRefusal} decides
 	 * @throws IOException if startup fails
 	 */
-	@SuppressWarnings("PMD.CloseResource")
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
 		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
 		ClaudeAgentDefinition agent, boolean installCat, List<Path> readOnlyEvidence,
@@ -173,6 +172,52 @@ public final class ClaudeRunner
 		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
 		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
 		ClaudeAuthentication authentication) throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort, agent,
+			installCat, readOnlyEvidence, deniedReads, instructionFilesMode, sessionTranscripts, sessionRequests, bound,
+			policyListener, extraPermissions, role, resumedSession, authentication, false);
+	}
+
+	/**
+	 * Starts a session as the overload without {@code readOnlyLinks} does, and holds every file or directory that the
+	 * project's links lead to outside it read-only when {@code readOnlyLinks} is {@code true}. Without it, the session
+	 * reaches each such target as the caller does, writing it where {@code bound} lets its commands write it.
+	 *
+	 * @param artifact the complete Claude artifact that the session installs as CAT
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins
+	 * @param manager the nested-session manager
+	 * @param executable the Claude executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param agent the optional CAT agent selected for the session
+	 * @param installCat whether CAT is installed
+	 * @param readOnlyEvidence executor evidence exposed through added directories
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param instructionFilesMode the choice of which instruction files load
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox policy, or {@code null} if nothing bounds it
+	 * @param policyListener receives the session's sandbox policy before its Claude Code process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Claude Code needs
+	 * @param role the session's role, or {@code null} to keep Claude Code's defaults
+	 * @param resumedSession the session that the runner continues, or {@code null} to start a new one
+	 * @param authentication the credential that the session takes from the launch's source home
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @return the live nested session
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws IOException if startup fails
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		ClaudeAgentDefinition agent, boolean installCat, List<Path> readOnlyEvidence,
+		List<Path> deniedReads, String instructionFilesMode, boolean sessionTranscripts, int sessionRequests,
+		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
+		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
+		ClaudeAuthentication authentication, boolean readOnlyLinks) throws IOException
 	{
 		requireThat(policyListener, "policyListener").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
@@ -243,7 +288,7 @@ public final class ClaudeRunner
 				sessionDeniedReads(manager, nestedSession, deniedReads, environment),
 				readOnlyEvidence, instructionFilesMode, requestAccess, worktree, nestedSession.directory(), bound,
 				extraPermissions, authentication.modelHost(), promptCacheTtl(role), sandboxed(role), tools(role),
-				authentication);
+				authentication, readOnlyLinks);
 			requireNoWidening(scope, Platform.current(), worktree, policy, isolatedProcessHome);
 			policyListener.accept(policy);
 			// The copied project already has its owned baseline. A second initial commit
@@ -791,7 +836,7 @@ public final class ClaudeRunner
 	 * <p>
 	 * A directory is denied whole, as it is on disk when the session starts, and not as the entries that it holds, so
 	 * that an entry that appears later, such as the nested session of a session that starts at the same time, is denied
-	 * too. A denied directory that holds the session's project, link-targets directory, home, Claude temporary
+	 * too. A denied directory that holds the session's project, home, Claude temporary
 	 * directory, evidence or requests and responses directories, such as the results folder or the project that holds
 	 * it, does not deny those: {@link ClaudeConnectionSettings#writeIsolatedSettings} leaves them readable and denies
 	 * every other name in the directories that lead to them, as {@link ReadDenialGlobs#around(Path, List)} describes,

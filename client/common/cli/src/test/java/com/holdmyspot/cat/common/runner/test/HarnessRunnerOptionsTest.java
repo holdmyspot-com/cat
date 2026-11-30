@@ -252,6 +252,21 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies that a launch holds the targets of the project's links outside it read-only only when it passes
+	 * {@code --read-only-links}, and that the choice survives denying more reads.
+	 */
+	@Test
+	public void parsesReadOnlyLinks()
+	{
+		HarnessRunnerOptions plain = HarnessRunnerOptions.parse(launch(), "harness", SESSION);
+		HarnessRunnerOptions readOnly = HarnessRunnerOptions.parse(launch("--read-only-links"), "harness", SESSION);
+
+		requireThat(plain.readOnlyLinks(), "plain").isFalse();
+		requireThat(readOnly.readOnlyLinks(), "readOnly").isTrue();
+		requireThat(readOnly.withDeniedReads(List.of(path("denied"))).readOnlyLinks(), "afterDenial").isTrue();
+	}
+
+	/**
 	 * Verifies that a launch may name the identifier of the nested session, which a slot gives so that the nested session
 	 * keeps its paths.
 	 */

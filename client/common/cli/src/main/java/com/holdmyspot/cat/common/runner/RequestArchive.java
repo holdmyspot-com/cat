@@ -48,15 +48,16 @@ import tools.jackson.databind.node.ObjectNode;
  * the server reads.
  * <p>
  * A sender packs only what its sandbox lets it read, leaving out the null-device placeholders of files that it may not
- * read. It follows no link, except that a symbolic link in the project whose target stays inside the project travels
- * as a link, and any other link in the project travels as a read-only copy of the file or directory tree that it
- * leads to. A
+ * read. It follows no link: a symbolic link in the project travels as a link, to its target's relative path where the
+ * target stays inside the project and to the absolute real path of its target where the target lies outside it, and no
+ * file outside the project travels. A
  * receiver has the user's permissions, so it opens only the one archive, copies it without following links, and
  * extracts only plain files, directories and the project's links, within {@link RequestLimits}. It creates the links
- * after every file and directory, and refuses an entry whose path passes through a link and a link whose target leaves
- * the project. It extracts each read-only copy beside the project and links the copy's place in the project to it, so
- * that the extracted project holds a link to a target outside it where the sender's project did. Each of the
- * project's own files keeps its mode.
+ * after every file and directory, and refuses an entry whose path passes through a link and a link of the workspace
+ * whose target leaves the workspace. A link of the project to a target outside it is not a read the receiver has
+ * checked: {@link #unpack(Path, Path, RequestLimits)} returns each such target, and the receiver may extend its
+ * session's read access to it only where the sender's own policy lets the sender read it, and holds it read-only.
+ * Each of the project's own files keeps its mode.
  * <p>
  * <b>Thread Safety:</b> This class is stateless and thread-safe.
  */
@@ -68,11 +69,6 @@ public final class RequestArchive
 	static final Set<String> HARNESSES = Set.of("claude", "codex");
 	static final String EXTENSION = ".tar";
 	static final String MANIFEST = "request.json";
-	/**
-	 * The directory beside the extracted project that holds the copies of the targets of the project's links outside
-	 * the sender's project.
-	 */
-	static final String LINK_TARGETS = "link-targets";
 	/**
 	 * The name of the workspace input, which is both its manifest field and its archive entry. Its symbolic links whose
 	 * targets stay inside it, whether or not they exist, travel as links.
@@ -161,33 +157,9 @@ public final class RequestArchive
 	private static final Set<PosixFilePermission> FILE_MODE = PosixFilePermissions.fromString("rw-r--r--");
 	private static final Set<PosixFilePermission> PROGRAM_MODE = PosixFilePermissions.fromString("rwxr-xr-x");
 	/**
-	 * The mode of a file in a copy of a project link's target, which the receiver extracts read-only.
-	 */
-	private static final Set<PosixFilePermission> READ_ONLY_FILE_MODE = PosixFilePermissions.fromString("r--r--r--");
-	/**
-	 * The mode of a program in a copy of a project link's target, which the receiver extracts read-only.
-	 */
-	private static final Set<PosixFilePermission> READ_ONLY_PROGRAM_MODE = PosixFilePermissions.
-		fromString("r-xr-xr-x");
-	/**
 	 * The mode of a directory of the project.
 	 */
 	private static final Set<PosixFilePermission> DIRECTORY_MODE = PROGRAM_MODE;
-	/**
-	 * The mode of a directory in a copy of a project link's target, which the receiver extracts read-only.
-	 */
-	private static final Set<PosixFilePermission> READ_ONLY_DIRECTORY_MODE = READ_ONLY_PROGRAM_MODE;
-	/**
-	 * The tar mode bit that marks each entry of a copy of a project link's target. It is the sticky bit, which no
-	 * receiver applies, so that a read-only file of the project itself travels with its own mode and stays a file of
-	 * the project.
-	 */
-	private static final int COPY_BIT = 01000;
-	/**
-	 * The tar mode bits that grant a write permission.
-	 */
-	private static final int WRITE_BITS = 0222;
-
 	/**
 	 * Publishes a request made inside a nested session with archive-relative manifest paths, packing prompt texts after
 	 * the request's prompt files. The request's {@code workspace} and {@code read_only_evidence}, when it names them,
@@ -585,10 +557,8 @@ public final class RequestArchive
 	/**
 	 * Packs the project directory and its descendants, leaving out the null-device placeholders of files that the
 	 * session may not read and the request server's own entries. A symbolic link whose target stays inside the project
-	 * travels as a link with the same target; any other link travels as a copy of the file or directory tree that it
-	 * leads to, which counts against the same limits as the project's own files. The entries of that copy carry
-	 * {@link #COPY_BIT} and lack every write permission, whatever the target's own mode, so that the receiver extracts
-	 * them read-only beside the project; each of the project's own files carries its mode.
+	 * travels as a link with the same target; any other link travels as a link to the absolute real path of its
+	 * target, and nothing outside the project travels. Each of the project's own files carries its mode.
 	 *
 	 * @param archive    the destination archive
 	 * @param source     the readable project directory
@@ -609,27 +579,19 @@ public final class RequestArchive
 		ProjectTree.copy(source.toAbsolutePath().normalize(), nullDevice, skipped::contains, new ProjectTree.Writer()
 		{
 			@Override
-			public void directory(Path relative, Path directory, boolean copy) throws IOException
+			public void directory(Path relative, Path directory) throws IOException
 			{
 				budget.add(0, maximum);
 				TarArchiveEntry entry = new TarArchiveEntry(entryName(relative) + "/");
-				if (copy)
-					entry.setMode(modeBits(READ_ONLY_DIRECTORY_MODE) | COPY_BIT);
-				else
-					entry.setMode(modeBits(DIRECTORY_MODE));
+				entry.setMode(modeBits(DIRECTORY_MODE));
 				archive.putArchiveEntry(entry);
 				archive.closeArchiveEntry();
 			}
 
 			@Override
-			public void file(Path relative, Path file, boolean copy) throws IOException
+			public void file(Path relative, Path file) throws IOException
 			{
-				FileKind kind;
-				if (copy)
-					kind = FileKind.COPY;
-				else
-					kind = FileKind.PROJECT;
-				packFile(archive, file, entryName(relative), maximum, budget, kind);
+				packFile(archive, file, entryName(relative), maximum, budget, FileKind.PROJECT);
 			}
 
 			@Override
@@ -798,12 +760,6 @@ public final class RequestArchive
 				yield modeBits(FILE_MODE);
 			}
 			case PROJECT -> modeBits(permissions);
-			case COPY ->
-			{
-				if (program)
-					yield modeBits(READ_ONLY_PROGRAM_MODE) | COPY_BIT;
-				yield modeBits(READ_ONLY_FILE_MODE) | COPY_BIT;
-			}
 		};
 		entry.setMode(mode);
 		archive.putArchiveEntry(entry);
@@ -865,26 +821,25 @@ public final class RequestArchive
 
 	/**
 	 * Extracts only ordinary files, directories and the symbolic links of the project and of the workspace from a
-	 * private archive copy, creating the links after every file and directory. A file or directory of the project whose
-	 * entry carries {@link #COPY_BIT}, as the copy of a link's target does, goes with the rest of its copy into its own
-	 * directory of {@code link-targets} beside the project, read-only as {@link PortableFiles#setReadOnly(Path)} makes
-	 * it, and the project holds a symbolic link to it in its place. A runner that copies the extracted project
-	 * therefore copies the copy as it copies any target of a link outside the project: read-only, and checked for
-	 * changes once its session ends. Every other file of the project gets the mode of its entry, and its owner may read
-	 * it. A link of the workspace may have a target that does not exist, as a draft's link to a file that the project
-	 * supplies.
+	 * private archive copy, creating the links after every file and directory. Every file of the project gets the mode
+	 * of its entry, and its owner may read it. A link of the project may lead to a file or directory outside the
+	 * project, as the sender's link did, and is created as a link to the absolute path that the entry names: the
+	 * receiver copies nothing from there, and does not follow the link. The receiver does not know whether the sender
+	 * could read that target, because a sender can write any target into an archive, so it is returned for the
+	 * receiver to check. A link of the workspace may have a target that does not exist, as a draft's link to a file
+	 * that the project supplies.
 	 *
 	 * @param source the private archive
 	 * @param target the private empty destination
 	 * @param limits the bounds that the archive must stay within
+	 * @return the absolute target of each link of the project that leads outside it, in archive order; none of them
+	 *   has been checked, or followed
 	 * @throws IOException if an entry is malformed, unsafe or exceeds request limits, a link lies outside the project
-	 *                     and the workspace, a link of the project has a target that leaves the project or does not
-	 *                     exist, a link of the workspace has a target that leaves the workspace, an
-	 *                     entry's path passes through a link, an entry lies in {@code link-targets}, or a copy of a
-	 *                     link's target holds a writable entry, a link or another copy, or comes after an entry inside
-	 *                     it
+	 *                     and the workspace, a link of the project has a relative target that leaves the project or
+	 *                     does not exist, a link of the workspace has a target that leaves the workspace, or an
+	 *                     entry's path passes through a link
 	 */
-	public static void unpack(Path source, Path target, RequestLimits limits) throws IOException
+	public static List<Path> unpack(Path source, Path target, RequestLimits limits) throws IOException
 	{
 		requireThat(source, "source").isNotNull();
 		requireThat(target, "target").isNotNull();
@@ -892,12 +847,9 @@ public final class RequestArchive
 		Budget budget = new Budget(limits);
 		Set<Path> seen = new HashSet<>();
 		Map<Path, Path> links = new LinkedHashMap<>();
-		// The path in the project of each copy of a link's target, and where the copy goes instead
-		Map<Path, Path> copies = new LinkedHashMap<>();
-		List<Path> readOnlyDirectories = new ArrayList<>();
+		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
 		Path directory = target.toAbsolutePath().normalize();
 		Path project = directory.resolve("project");
-		Path linkTargets = directory.resolve(LINK_TARGETS);
 		try (InputStream bytes = Files.newInputStream(source);
 			TarArchiveInputStream archive = new BoundedTarInput(bytes, limits))
 		{
@@ -906,11 +858,6 @@ public final class RequestArchive
 				Path path = resolveEntry(target, entry.getName());
 				if (!seen.add(path))
 					throw new IOException("Duplicate request archive entry: " + entry.getName());
-				if (path.startsWith(linkTargets))
-				{
-					throw new IOException("Request archive entry " + entry.getName() + " lies in " + LINK_TARGETS +
-						", which holds the copies of the targets of the project's links");
-				}
 				byte type = entry.getLinkFlag();
 				boolean plainType = type == '0' || type == 0 || type == '5' || type == TarConstants.LF_SYMLINK;
 				if (!plainType || entry.isSparse() || !entry.isCheckSumOK())
@@ -924,31 +871,30 @@ public final class RequestArchive
 				else if (entry.getName().startsWith("prompts/"))
 					maximum = MAXIMUM_PROMPT_BYTES;
 				budget.add(entry.getSize(), maximum);
-				// Only the entries of a copy of a project link's target carry the copy bit
 				boolean inProject = path.startsWith(project) && !path.equals(project);
-				boolean copy = inProject && type != TarConstants.LF_SYMLINK && (entry.getMode() & COPY_BIT) != 0;
-				Path destination = place(copies, path, project, linkTargets, copy, type, entry);
 				if (type == '5')
 				{
 					if (entry.getSize() != 0)
 						throw new IOException("Request archive directory has content: " + entry.getName());
-					Files.createDirectories(destination);
-					if (copy)
-						readOnlyDirectories.add(destination);
+					Files.createDirectories(path);
 					continue;
 				}
-				Files.createDirectories(destination.getParent());
+				Files.createDirectories(path.getParent());
 				if (type == TarConstants.LF_SYMLINK)
 				{
-					links.put(path, linkTarget(target, path, entry));
+					Path linkTarget = linkTarget(target, path, entry);
+					if (linkTarget.isAbsolute())
+						outsideLinks.put(path, linkTarget);
+					else
+						links.put(path, linkTarget);
 					continue;
 				}
-				try (OutputStream output = Files.newOutputStream(destination, StandardOpenOption.CREATE_NEW))
+				try (OutputStream output = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW))
 				{
 					copy(archive, output, entry.getSize());
 				}
 				Set<PosixFilePermission> mode;
-				if (inProject && !copy)
+				if (inProject)
 				{
 					// A file of the project itself keeps the mode that it has in the sender's project, which the sender
 					// could read
@@ -961,23 +907,20 @@ public final class RequestArchive
 					if ((entry.getMode() & modeBits(Set.of(PosixFilePermission.OWNER_EXECUTE))) != 0)
 						mode.add(PosixFilePermission.OWNER_EXECUTE);
 				}
-				PortableFiles.setMode(destination, mode);
-				if (copy)
-					PortableFiles.setReadOnly(destination);
+				PortableFiles.setMode(path, mode);
 			}
 		}
 		for (Path path : seen)
 		{
 			for (Path ancestor = path.getParent(); !ancestor.equals(directory); ancestor = ancestor.getParent())
 			{
-				if (links.containsKey(ancestor))
+				if (links.containsKey(ancestor) || outsideLinks.containsKey(ancestor))
 				{
 					throw new IOException("Request archive entry " + directory.relativize(path) + " passes through the " +
 						"symbolic link " + directory.relativize(ancestor));
 				}
 			}
 		}
-		linkCopies(copies, directory);
 		Path workspace = directory.resolve(WORKSPACE);
 		Map<Path, Path> projectLinks = new LinkedHashMap<>();
 		Map<Path, Path> workspaceLinks = new LinkedHashMap<>();
@@ -990,91 +933,10 @@ public final class RequestArchive
 		}
 		ProjectTree.createLinks(project, "project", projectLinks, false);
 		ProjectTree.createLinks(workspace, WORKSPACE, workspaceLinks, true);
-		// A directory becomes read-only only once nothing more is added to it
-		for (Path readOnly : readOnlyDirectories)
-			PortableFiles.setReadOnly(readOnly);
-	}
-
-	/**
-	 * Returns where an extracted entry goes. An entry of a copy of a project link's target goes into a directory of
-	 * {@link #LINK_TARGETS} beside the project with the rest of its copy, so that the project holds a link to it, as the
-	 * sender's project did, and a runner that copies the project makes a read-only copy of it that the runner checks for
-	 * changes. Every other entry goes to its own path.
-	 *
-	 * @param copies      the path in the project of each copy found so far, and where it goes instead; receives a new
-	 *                    copy
-	 * @param path        the entry's resolved path
-	 * @param project     the extracted project
-	 * @param linkTargets the directory that holds the copies
-	 * @param copy        {@code true} if the entry is a file or directory of a copy of a project link's target
-	 * @param type        the entry's type
-	 * @param entry       the entry
-	 * @return the path that the entry goes to
-	 * @throws IOException if a copy holds a writable entry or a symbolic link
-	 */
-	private static Path place(Map<Path, Path> copies, Path path, Path project, Path linkTargets, boolean copy,
-		byte type, TarArchiveEntry entry) throws IOException
-	{
-		boolean readOnly = copy && (entry.getMode() & WRITE_BITS) == 0;
-		for (Path ancestor = path.getParent(); ancestor != null && ancestor.startsWith(project) &&
-			!ancestor.equals(project); ancestor = ancestor.getParent())
-		{
-			Path holder = copies.get(ancestor);
-			if (holder == null)
-				continue;
-			if (type == TarConstants.LF_SYMLINK)
-			{
-				throw new IOException("Request archive entry " + entry.getName() + " is a symbolic link in a copy of a " +
-					"project link's target");
-			}
-			if (!readOnly)
-			{
-				throw new IOException("Request archive entry " + entry.getName() + " is writable but lies in a " +
-					"read-only copy of a project link's target");
-			}
-			return holder.resolve(ancestor.relativize(path));
-		}
-		if (!copy)
-			return path;
-		if (!readOnly)
-		{
-			throw new IOException("Request archive entry " + entry.getName() + " is a writable copy of a project " +
-				"link's target");
-		}
-		Path destination = linkTargets.resolve(String.valueOf(copies.size()));
-		copies.put(path, destination);
-		return destination;
-	}
-
-	/**
-	 * Links each path in the extracted project that a copy of a link's target stands for to the copy.
-	 *
-	 * @param copies    the path in the project of each copy, and where it went instead
-	 * @param directory the extraction directory
-	 * @throws IOException if a copy's path lies inside another copy or holds another entry, or a link cannot be
-	 *                     created
-	 */
-	private static void linkCopies(Map<Path, Path> copies, Path directory) throws IOException
-	{
-		for (Entry<Path, Path> copy : copies.entrySet())
-		{
-			Path path = copy.getKey();
-			for (Path ancestor = path.getParent(); !ancestor.equals(directory); ancestor = ancestor.getParent())
-			{
-				if (copies.containsKey(ancestor))
-				{
-					throw new IOException("Request archive entry " + directory.relativize(path) + " comes before the " +
-						"read-only copy " + directory.relativize(ancestor) + " that holds it");
-				}
-			}
-			if (Files.exists(path, LinkOption.NOFOLLOW_LINKS))
-			{
-				throw new IOException("Request archive entry " + directory.relativize(path) + " is a read-only copy " +
-					"of a project link's target, which another entry lies in");
-			}
-			Files.createDirectories(path.getParent());
-			Files.createSymbolicLink(path, path.getParent().relativize(copy.getValue()));
-		}
+		// The targets are outside the extracted project, so no relative link depends on them
+		for (Entry<Path, Path> link : outsideLinks.entrySet())
+			Files.createSymbolicLink(link.getKey(), link.getValue());
+		return List.copyOf(outsideLinks.values());
 	}
 
 	/**
@@ -1083,9 +945,10 @@ public final class RequestArchive
 	 * @param target the extraction directory
 	 * @param path   the link's resolved path below {@code target}
 	 * @param entry  the link entry
-	 * @return the link's relative target
-	 * @throws IOException if the link lies outside the project and the workspace, has content, or names an absolute or
-	 *                     platform-specific target
+	 * @return the link's target, which is absolute only for a link of the project to a target outside it
+	 * @throws IOException if the link lies outside the project and the workspace, has content, names a target that is
+	 *                     platform-specific or invalid, or is a link of the workspace to an absolute target or a link
+	 *                     of the project to an absolute target that is not normalized
 	 */
 	private static Path linkTarget(Path target, Path path, TarArchiveEntry entry) throws IOException
 	{
@@ -1102,20 +965,36 @@ public final class RequestArchive
 		if (entry.getSize() != 0)
 			throw new IOException("Request archive symbolic link has content: " + entry.getName());
 		String link = entry.getLinkName();
-		if (link.isBlank() || link.startsWith("/") || link.contains("\\") || link.contains(":"))
+		if (link.isBlank() || link.contains("\\"))
 		{
-			throw new IOException("Request archive symbolic link " + entry.getName() + " has an absolute or " +
+			throw new IOException("Request archive symbolic link " + entry.getName() + " has an empty or " +
 				"platform-specific target: " + link);
 		}
+		Path parsed;
 		try
 		{
-			return Path.of(link);
+			parsed = Path.of(link);
 		}
 		catch (InvalidPathException e)
 		{
 			throw new IOException("Request archive symbolic link " + entry.getName() + " has an invalid target: " +
 				link, e);
 		}
+		if (parsed.isAbsolute())
+		{
+			if (!inProject || !parsed.equals(parsed.normalize()))
+			{
+				throw new IOException("Request archive symbolic link " + entry.getName() + " has an absolute target " +
+					"that only a link of the project may have, as a normalized path: " + link);
+			}
+			return parsed;
+		}
+		if (link.startsWith("/") || link.contains(":"))
+		{
+			throw new IOException("Request archive symbolic link " + entry.getName() + " has an absolute or " +
+				"platform-specific target: " + link);
+		}
+		return parsed;
 	}
 
 	/**
@@ -1207,11 +1086,7 @@ public final class RequestArchive
 		/**
 		 * A file of the project itself, which travels with its mode.
 		 */
-		PROJECT,
-		/**
-		 * A file of a copy of a project link's target, which travels read-only with {@link RequestArchive#COPY_BIT}.
-		 */
-		COPY
+		PROJECT
 	}
 
 	/**
