@@ -376,7 +376,7 @@ public final class WritablePathEntriesTest
 			for (Writable entry : failed)
 			{
 				requireThat(entry.grant(), "failed.grant").isEqualTo(possible);
-				requireThat(entry.couldNotTest().get(), "failed.cause").contains("the sandbox program did not start");
+				requireThat(entry.couldNotTest().get(), "failed.cause").isEqualTo("the sandbox program did not start");
 			}
 		}
 	}

@@ -125,7 +125,7 @@ public final class CodexSandboxStatusTest
 
 			requireThat(sessions.getFirst().selection(), "selection").isEqualTo(new Selection.Legacy("sandbox_mode"));
 			requireThat(report, "report").contains("- " + toolsBin + ": may be writable, because").
-				contains("could not test: the write test could not run: the session selects its sandbox with " +
+				contains("; could not test: the session selects its sandbox with " +
 					"sandbox_mode, not with a permissions profile");
 		}
 	}

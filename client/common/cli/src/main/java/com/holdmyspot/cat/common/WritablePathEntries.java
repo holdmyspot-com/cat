@@ -403,7 +403,7 @@ public final class WritablePathEntries
 				{
 					String cause = "the write test gave no answer for this folder";
 					if (failure != null)
-						cause = "the write test could not run: " + failure;
+						cause = failure;
 					settled.add(new Finding.Uncertain(candidate.folder(), candidate.grant(), Optional.of(cause)));
 				}
 			}
