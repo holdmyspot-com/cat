@@ -4926,7 +4926,18 @@ command may have changed, CAT checks the folders of that path:
   from every settings layer that can apply, less the certain denials from `sandbox.filesystem.denyWrite`, the `Edit`
   deny rules and its built-in denials. Codex's grants are its writable roots: the working directory, `--add-dir`,
   `sandbox_workspace_write.writable_roots`, the temporary folders and the write entries of the permissions profile that
-  the session uses, from every configuration layer that can apply. A session with no sandbox in effect has no grant to
+  the session uses, from every configuration layer that can apply. When CAT can read the session's command line and
+  every file that Codex may apply, step 1 resolves the Codex grants as Codex 0.172.0 does, from its observed behaviour
+  (recorded in a test fixture): the layers merge in Codex's order (the machine-wide file, the user's file, the
+  `-p` profile's file, the `.codex/config.toml` of each trusted folder from the project root down to the working
+  directory, the `-c` overrides, then the managed file), tables key by key and any other value, an array included,
+  replaced by the higher layer; `--sandbox`, or the highest layer that sets `sandbox_mode` and no `default_permissions`,
+  selects the legacy mode, and otherwise `default_permissions` selects a built-in or a named profile, which may extend
+  another; and a form that Codex rejects when it loads the configuration, a value of the wrong type, an entry with a
+  relative path, `~user`, a path with a variable, a pattern with write access (except a trailing `/**`, which grants the
+  folder before it) or an access that is none of `read`, `write`, `deny` and `none`, grants nothing, because the session
+  would not start. A configuration that holds `profile` or `[profiles.*]`, a file that CAT cannot read, or a command
+  line that CAT cannot read, keeps the overestimating reading above. A session with no sandbox in effect has no grant to
   check and gets no warning, because the missing sandbox already says that a command may write anywhere (user ruling,
   2026-11-27: "If no sandbox is set, you shouldn't warn about protected folders being writeable. It's implied by the
   lack of sandbox."): for Claude Code, `sandbox.enabled` is not set to true by any layer, or the session runs on native
