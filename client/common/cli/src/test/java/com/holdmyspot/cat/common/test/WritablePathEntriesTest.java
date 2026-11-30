@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WritablePathEntries;
+import com.holdmyspot.cat.common.WritablePathEntries.Finding;
 import com.holdmyspot.cat.common.WritablePathEntries.Writable;
 import com.holdmyspot.cat.common.WriteGrant;
 import java.io.File;
@@ -493,5 +494,147 @@ public final class WritablePathEntriesTest
 			requireThat(notice, "notice").contains(bin + ", which may be writable").
 				contains("a pattern in settings.json").contains("could not test: codex is not installed");
 		}
+	}
+
+	/**
+	 * The check gives every folder on the search path once, in its order: writable for certain from the reading, writable
+	 * because the write test created a file, not writable because the test was refused, may be writable because the test
+	 * could not run, not writable because no grant covers it, and not writable because a denial covers it. Each tested
+	 * folder says how it was settled.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void checkGivesEveryFolderAndHowItWasSettled() throws IOException
+	{
+		// Requirement: R-I60, R-I57, R-I58
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path certain = Files.createDirectories(root.resolve("certain/bin"));
+			Path created = Files.createDirectories(root.resolve("possible/created"));
+			Path refused = Files.createDirectories(root.resolve("possible/refused"));
+			Path untested = Files.createDirectories(root.resolve("possible/untested"));
+			Path uncovered = Files.createDirectories(root.resolve("uncovered"));
+			Path denied = Files.createDirectories(root.resolve("certain/denied"));
+			WriteGrant certainGrant = new WriteGrant(root.resolve("certain"), "sandbox.filesystem.allowWrite");
+			WriteGrant possible = new WriteGrant(root.resolve("possible"), "a pattern in settings.json", true);
+			WritabilityProbe probe = folders ->
+			{
+				Map<Path, Result> answers = new LinkedHashMap<>();
+				answers.put(created, Result.Created.INSTANCE);
+				answers.put(refused, new Result.Refused("Read-only file system"));
+				answers.put(untested, new Result.CouldNotRun("codex is not installed"));
+				return answers;
+			};
+			String searchPath = String.join(File.pathSeparator, certain.toString(), created.toString(),
+				refused.toString(), untested.toString(), uncovered.toString(), denied.toString(), certain.toString());
+
+			List<Finding> findings = WritablePathEntries.check(searchPath, root,
+				new SandboxWrites(List.of(certainGrant, possible), List.of(denied)), probe);
+
+			requireThat(findings.stream().map(Finding::folder).toList(), "folders").isEqualTo(List.of(certain,
+				created, refused, untested, uncovered, denied));
+			requireThat(findings.get(0), "certain").isEqualTo(new Finding.Certain(certain, certainGrant, false));
+			requireThat(findings.get(1), "created").isEqualTo(new Finding.Certain(created,
+				new WriteGrant(possible.path(), possible.setting()), true));
+			requireThat(findings.get(2), "refused").isInstanceOf(Finding.Unwritable.class);
+			requireThat(((Finding.Unwritable) findings.get(2)).reason(), "refused.reason").
+				contains("the write test was refused").contains("Read-only file system");
+			requireThat(findings.get(3), "untested").isEqualTo(new Finding.Uncertain(untested, possible,
+				Optional.of("codex is not installed")));
+			requireThat(findings.get(4), "uncovered").isInstanceOf(Finding.Unwritable.class);
+			requireThat(findings.get(5), "denied").isInstanceOf(Finding.Unwritable.class);
+			requireThat(((Finding.Unwritable) findings.get(5)).reason(), "denied.reason").contains("denial");
+		}
+	}
+
+	/**
+	 * The report names each folder as writable, not writable, may be writable naming the setting, or could not test
+	 * naming the cause; says how a tested folder was settled; and states that it covers sandboxed commands only.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportNamesEachFolder() throws IOException
+	{
+		// Requirement: R-I60, R-I29
+		Path root = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath();
+		Path certain = root.resolve("certain");
+		Path created = root.resolve("created");
+		Path refused = root.resolve("refused");
+		Path untested = root.resolve("untested");
+		Path uncovered = root.resolve("uncovered");
+		WriteGrant grant = new WriteGrant(certain, "sandbox.filesystem.allowWrite in settings.json");
+		WriteGrant possible = new WriteGrant(root, "a pattern in settings.json", true);
+
+		String report = WritablePathEntries.report("Claude Code", List.of(
+			new Finding.Certain(certain, grant, false),
+			new Finding.Certain(created, new WriteGrant(root, "a pattern in settings.json"), true),
+			new Finding.Unwritable(refused, "the write test was refused: Read-only file system"),
+			new Finding.Uncertain(untested, possible, Optional.of("claude did not start")),
+			new Finding.Uncertain(uncovered, possible, Optional.empty())), List.of());
+
+		requireThat(report, "report").contains("Claude Code session").
+			contains("- " + certain + ": writable, granted by sandbox.filesystem.allowWrite in settings.json").
+			contains("- " + created + ": writable, granted by a pattern in settings.json; the write test created a " +
+				"file there").
+			contains("- " + refused + ": not writable: the write test was refused: Read-only file system").
+			contains("- " + untested + ": may be writable, because a pattern in settings.json may grant it and CAT " +
+				"cannot tell whether the sandbox applies it; could not test: claude did not start").
+			contains("- " + uncovered + ": may be writable, because a pattern in settings.json may grant it").
+			contains(WritablePathEntries.COVERAGE).doesNotContain("could not check");
+	}
+
+	/**
+	 * A session whose reading finds no grant, as a session with no sandbox in effect, gets a report that names no
+	 * folder and runs no test; a report for settings that CAT could not read at all says that it could not check the
+	 * folders and names what failed.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportWithoutSandboxOrSettings() throws IOException
+	{
+		// Requirement: R-I60, R-I59, R-I29
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("writable-path-")).toRealPath();
+			Path bin = Files.createDirectories(root.resolve("bin"));
+			List<List<Path>> asked = new ArrayList<>();
+
+			List<Finding> findings = WritablePathEntries.check(bin.toString(), root, SandboxWrites.NONE,
+				probe(asked, Result.Created.INSTANCE));
+			String noSandbox = WritablePathEntries.report("Codex", findings, List.of());
+			String unread = WritablePathEntries.report("Codex", List.of(),
+				List.of("CAT could not read /home/u/.codex/config.toml: Permission denied"));
+
+			requireThat(asked, "asked").isEmpty();
+			requireThat(findings, "findings").isEmpty();
+			requireThat(noSandbox, "noSandbox").doesNotContain(bin.toString()).contains("no sandbox in effect").
+				contains(WritablePathEntries.COVERAGE);
+			requireThat(unread, "unread").contains("could not check the folders on PATH").
+				contains("CAT could not read /home/u/.codex/config.toml: Permission denied").
+				contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * A report whose reading could not read every setting gives the folders that it found and says that other folders
+	 * may be writable.
+	 */
+	@Test
+	public void reportWithFoldersAndProblems()
+	{
+		// Requirement: R-I60
+		Path bin = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve("bin");
+		WriteGrant grant = new WriteGrant(bin, "sandbox_workspace_write.writable_roots");
+
+		String report = WritablePathEntries.report("Codex", List.of(new Finding.Certain(bin, grant, false)),
+			List.of("CAT could not read the session's command line"));
+
+		requireThat(report, "report").contains("- " + bin + ": writable, granted by " + grant.setting()).
+			contains("CAT could not read everything that can grant a write, so other folders may be writable:").
+			contains("- CAT could not read the session's command line");
 	}
 }
