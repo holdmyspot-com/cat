@@ -38,11 +38,6 @@ public final class NpmInstalls
 		exit 1
 		""";
 	/**
-	 * The start of a native executable, which holds bytes that no script holds.
-	 */
-	private static final byte[] NATIVE = {0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 'M', 'Z', 0};
-
-	/**
 	 * Prevents instantiation.
 	 */
 	private NpmInstalls()
@@ -87,7 +82,8 @@ public final class NpmInstalls
 	{
 		requireThat(file, "file").isNotNull();
 		Files.createDirectories(file.getParent());
-		Files.write(file, NATIVE);
+		// The start of a native executable, which holds bytes that no script holds
+		Files.write(file, new byte[]{0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 'M', 'Z', 0});
 		requireThat(file.toFile().setExecutable(true), "setExecutable").isTrue();
 		return file;
 	}
