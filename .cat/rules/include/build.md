@@ -60,7 +60,7 @@ client/mvnw -q -f client/pom.xml -Dcat.session.temp=<clone>/.cat-tmp -Djava.io.t
 ```
 
 Add `-pl <modules> -am` for a scoped build. Do not add `clean` or `-Dmaven.repo.local`. Disable the cache, for that
-invocation only, only for a need that `maven.md` names, such as repeating a test to check for a race, and say why when
+invocation only, only for a need that `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md` names, such as repeating a test to check for a race, and say why when
 you report the result.
 
 ### Verifying independent builds
