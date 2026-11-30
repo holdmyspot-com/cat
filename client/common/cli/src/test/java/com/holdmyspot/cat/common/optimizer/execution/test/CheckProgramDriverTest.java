@@ -501,7 +501,7 @@ public final class CheckProgramDriverTest
 	{
 		return new DriverContext(base.fileLocks(), base.store(), base.sessions(), base.workspace(), base.interrupts(),
 			base.clock(), base.overlays(), base.judge(), base.triage(), base.ranking(), base.promptAuthor(), base.values(),
-			base.deliverer(), base.calibrator(), base.terminator(), base.leftoverSessions(), base.authority(),
+			base.deliverer(), base.calibrator(), base.terminator(), base.leftoverSessions(), base.editableFiles(),
 			base.promptSources(), base.environment(), base.lockFile(), base.random(), base.settings(), base.json(),
 			base.candidateJudges(), base.judgeRecords(), base.evaluationSessions(), base.temporaryDirectory(), check);
 	}

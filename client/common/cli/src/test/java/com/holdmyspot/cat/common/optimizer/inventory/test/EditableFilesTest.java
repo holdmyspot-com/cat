@@ -9,9 +9,9 @@ import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.execution.TrialSelection;
 import com.holdmyspot.cat.common.optimizer.inventory.AttemptReview;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning.Choice;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit.Choice;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.ForbiddenOperation;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
@@ -28,29 +28,29 @@ import java.util.Set;
 import org.testng.annotations.Test;
 
 /**
- * Verifies the edit authority that a confirmed contract grants to prompt author attempts.
+ * Verifies the editable files that a confirmed contract grants to prompt author attempts.
  */
-public final class AuthorityTest
+public final class EditableFilesTest
 {
 	private static final FileInventory NO_LINKS = inventory(Map.of());
 
 	/**
 	 * Creates the test.
 	 */
-	public AuthorityTest()
+	public EditableFilesTest()
 	{
 	}
 
 	/**
-	 * Returns the authority used by most tests: prompt sources {@code prompts} and {@code .claude}, loader configuration
-	 * {@code .claude/settings.json}.
+	 * Returns the editable files used by most tests: prompt sources {@code prompts} and {@code .claude}, loader
+	 * configuration {@code .claude/settings.json}.
 	 *
 	 * @param fork the files recorded at the fork
-	 * @return the authority
+	 * @return the editable files
 	 */
-	private static Authority promptAuthority(FileInventory fork)
+	private static EditableFiles promptEditableFiles(FileInventory fork)
 	{
-		return new Authority(Set.of(Path.of("prompts"), Path.of(".claude")), Set.of(Path.of(".claude/settings.json")),
+		return new EditableFiles(Set.of(Path.of("prompts"), Path.of(".claude")), Set.of(Path.of(".claude/settings.json")),
 			fork);
 	}
 
@@ -62,14 +62,14 @@ public final class AuthorityTest
 	public void promptFilesPermitOrdinaryChanges()
 	{
 		// Requirement: R-W4
-		Authority authority = promptAuthority(NO_LINKS);
+		EditableFiles editableFiles = promptEditableFiles(NO_LINKS);
 		Path prompt = Path.of("prompts/a.md");
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, prompt), "edit").isEmpty();
-		requireThat(authority.limitOf(Operation.CREATE, prompt), "create").isEmpty();
-		requireThat(authority.limitOf(Operation.DELETE, prompt), "delete").isEmpty();
-		requireThat(authority.limitOf(Operation.CHANGE_MODE, prompt), "mode").isEqualTo(Optional.of(Limit.MODE_FIXED));
-		requireThat(authority.limitOf(Operation.CHANGE_LINK, prompt), "link").isEqualTo(Optional.of(Limit.LINK_FIXED));
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, prompt), "edit").isEmpty();
+		requireThat(editableFiles.limitOf(Operation.CREATE, prompt), "create").isEmpty();
+		requireThat(editableFiles.limitOf(Operation.DELETE, prompt), "delete").isEmpty();
+		requireThat(editableFiles.limitOf(Operation.CHANGE_MODE, prompt), "mode").isEqualTo(Optional.of(Limit.MODE_FIXED));
+		requireThat(editableFiles.limitOf(Operation.CHANGE_LINK, prompt), "link").isEqualTo(Optional.of(Limit.LINK_FIXED));
 	}
 
 	/**
@@ -79,15 +79,15 @@ public final class AuthorityTest
 	public void loaderConfigurationAndOtherFilesAreFixed()
 	{
 		// Requirement: R-W4
-		Authority authority = promptAuthority(NO_LINKS);
+		EditableFiles editableFiles = promptEditableFiles(NO_LINKS);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("src/Main.java")), "otherEdit").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("src/Main.java")), "otherEdit").
 			isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
-		requireThat(authority.limitOf(Operation.CREATE, Path.of("promptsExtra.md")), "siblingCreate").
+		requireThat(editableFiles.limitOf(Operation.CREATE, Path.of("promptsExtra.md")), "siblingCreate").
 			isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of(".claude/settings.json")), "loaderEdit").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of(".claude/settings.json")), "loaderEdit").
 			isEqualTo(Optional.of(Limit.LOADER_CONFIGURATION_FIXED));
-		requireThat(authority.limitOf(Operation.DELETE, Path.of(".claude/settings.json")), "loaderDelete").
+		requireThat(editableFiles.limitOf(Operation.DELETE, Path.of(".claude/settings.json")), "loaderDelete").
 			isEqualTo(Optional.of(Limit.LOADER_CONFIGURATION_FIXED));
 	}
 
@@ -99,16 +99,16 @@ public final class AuthorityTest
 	public void externalFilesAreReadOnly()
 	{
 		// Requirement: R-W4
-		Authority authority = promptAuthority(NO_LINKS);
+		EditableFiles editableFiles = promptEditableFiles(NO_LINKS);
 		Path shared = Path.of("/external/shared.md").toAbsolutePath();
 		Optional<Limit> readOnly = Optional.of(Limit.EXTERNAL_TARGET_READ_ONLY);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, shared), "edit").isEqualTo(readOnly);
-		requireThat(authority.limitOf(Operation.CREATE, Path.of("/external/new.md").toAbsolutePath()),
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, shared), "edit").isEqualTo(readOnly);
+		requireThat(editableFiles.limitOf(Operation.CREATE, Path.of("/external/new.md").toAbsolutePath()),
 			"create").isEqualTo(readOnly);
-		requireThat(authority.limitOf(Operation.DELETE, shared), "delete").isEqualTo(readOnly);
-		requireThat(authority.limitOf(Operation.CHANGE_MODE, shared), "mode").isEqualTo(readOnly);
-		requireThat(authority.limitOf(Operation.CHANGE_LINK, shared), "retarget").isEqualTo(readOnly);
+		requireThat(editableFiles.limitOf(Operation.DELETE, shared), "delete").isEqualTo(readOnly);
+		requireThat(editableFiles.limitOf(Operation.CHANGE_MODE, shared), "mode").isEqualTo(readOnly);
+		requireThat(editableFiles.limitOf(Operation.CHANGE_LINK, shared), "retarget").isEqualTo(readOnly);
 	}
 
 	/**
@@ -122,34 +122,34 @@ public final class AuthorityTest
 		FileInventory fork = inventory(Map.of(
 			"prompts/shared.md", link("/external/shared.md"),
 			"/external/shared.md", file("shared")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 		List<Choice> withoutEdit = List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP_CAMPAIGN, Choice.REVISE_CAMPAIGN);
 
 		for (Operation operation : Operation.values())
 		{
-			Optional<AuthorityWarning> throughLink = authority.diagnose("R-3", Path.of("prompts/shared.md"), operation,
+			Optional<BlockedEdit> throughLink = editableFiles.diagnose("R-3", Path.of("prompts/shared.md"), operation,
 				fork);
-			requireThat(throughLink, "throughLink." + operation).isEqualTo(Optional.of(new AuthorityWarning("R-3",
+			requireThat(throughLink, "throughLink." + operation).isEqualTo(Optional.of(new BlockedEdit("R-3",
 				Path.of("prompts/shared.md"), Path.of("/external/shared.md").toAbsolutePath(), Limit.EXTERNAL_TARGET_READ_ONLY,
 				withoutEdit)));
 
-			Optional<AuthorityWarning> direct = authority.diagnose("R-3", Path.of("/external/shared.md").toAbsolutePath(),
+			Optional<BlockedEdit> direct = editableFiles.diagnose("R-3", Path.of("/external/shared.md").toAbsolutePath(),
 				operation, fork);
-			requireThat(direct, "direct." + operation).isEqualTo(Optional.of(new AuthorityWarning("R-3",
+			requireThat(direct, "direct." + operation).isEqualTo(Optional.of(new BlockedEdit("R-3",
 				Path.of("/external/shared.md").toAbsolutePath(), Path.of("/external/shared.md").toAbsolutePath(),
 				Limit.EXTERNAL_TARGET_READ_ONLY, withoutEdit)));
 		}
 	}
 
 	/**
-	 * Verifies that the authority rejects a prompt source given as an absolute path, because prompt sources lie inside
-	 * the project.
+	 * Verifies that the editable files reject a prompt source given as an absolute path, because prompt sources
+	 * lie inside the project.
 	 */
 	@Test(expectedExceptions = IllegalArgumentException.class,
 		expectedExceptionsMessageRegExp = ".*[/\\\\]project[/\\\\]prompts.*")
 	public void rejectsAbsolutePromptSource()
 	{
-		new Authority(Set.of(Path.of("/project/prompts").toAbsolutePath()), Set.of(), NO_LINKS);
+		new EditableFiles(Set.of(Path.of("/project/prompts").toAbsolutePath()), Set.of(), NO_LINKS);
 	}
 
 	/**
@@ -164,7 +164,7 @@ public final class AuthorityTest
 		FileInventory before = inventory(Map.of("prompts/a.md", file("a"), "prompts/alias.md", file("a")));
 		FileInventory after = inventory(Map.of("prompts/a.md", file("x"), "prompts/alias.md", file("y")));
 
-		AttemptReview review = InventoryDiff.between(before, after).review(fork, promptAuthority(fork));
+		AttemptReview review = InventoryDiff.between(before, after).review(fork, promptEditableFiles(fork));
 
 		requireThat(review.isPermitted(), "isPermitted").isFalse();
 		requireThat(review.forbidden(), "forbidden").isEqualTo(List.of(
@@ -187,8 +187,8 @@ public final class AuthorityTest
 		FileInventory linkEdit = inventory(Map.of("prompts/a.md", file("a"), "prompts/alias.md", file("x")));
 		FileInventory sameEdit = inventory(Map.of("prompts/a.md", file("x"), "prompts/alias.md", file("x")));
 
-		AttemptReview linkReview = InventoryDiff.between(before, linkEdit).review(fork, promptAuthority(fork));
-		AttemptReview sameReview = InventoryDiff.between(before, sameEdit).review(fork, promptAuthority(fork));
+		AttemptReview linkReview = InventoryDiff.between(before, linkEdit).review(fork, promptEditableFiles(fork));
+		AttemptReview sameReview = InventoryDiff.between(before, sameEdit).review(fork, promptEditableFiles(fork));
 
 		requireThat(linkReview.forbidden(), "linkForbidden").isEmpty();
 		requireThat(linkReview.changes(), "linkChanges").isEqualTo(List.of(
@@ -199,15 +199,15 @@ public final class AuthorityTest
 	}
 
 	/**
-	 * Verifies that diagnosis produces no warning for an edit inside the authority.
+	 * Verifies that diagnosis produces no warning for an edit inside the editable files.
 	 */
 	@Test
-	public void noWarningWithinAuthority()
+	public void noWarningWithinEditableFiles()
 	{
 		// Requirement: R-W4
 		FileInventory fork = inventory(Map.of("prompts/a.md", file("a")));
 
-		Optional<AuthorityWarning> warning = promptAuthority(fork).diagnose("R-5", Path.of("prompts/a.md"),
+		Optional<BlockedEdit> warning = promptEditableFiles(fork).diagnose("R-5", Path.of("prompts/a.md"),
 			Operation.EDIT_CONTENT, fork);
 
 		requireThat(warning, "warning").isEmpty();
@@ -226,20 +226,20 @@ public final class AuthorityTest
 			"prompts/handbook.md", link("../shared/handbook.md"),
 			"shared/handbook.md", file("handbook"),
 			"shared/other.md", file("other")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 		Path target = Path.of("shared/handbook.md");
 
 		for (Operation operation : List.of(Operation.EDIT_CONTENT, Operation.CREATE, Operation.DELETE))
 		{
-			requireThat(authority.limitOf(operation, target), "target." + operation).isEmpty();
-			requireThat(authority.diagnose("R-3", Path.of("prompts/handbook.md"), operation, fork),
+			requireThat(editableFiles.limitOf(operation, target), "target." + operation).isEmpty();
+			requireThat(editableFiles.diagnose("R-3", Path.of("prompts/handbook.md"), operation, fork),
 				"link." + operation).isEmpty();
-			requireThat(authority.diagnose("R-3", target, operation, fork), "direct." + operation).isEmpty();
+			requireThat(editableFiles.diagnose("R-3", target, operation, fork), "direct." + operation).isEmpty();
 		}
-		requireThat(authority.limitOf(Operation.CHANGE_MODE, target), "mode").isEqualTo(Optional.of(Limit.MODE_FIXED));
-		requireThat(authority.limitOf(Operation.CHANGE_LINK, target), "retarget").
+		requireThat(editableFiles.limitOf(Operation.CHANGE_MODE, target), "mode").isEqualTo(Optional.of(Limit.MODE_FIXED));
+		requireThat(editableFiles.limitOf(Operation.CHANGE_LINK, target), "retarget").
 			isEqualTo(Optional.of(Limit.LINK_FIXED));
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("shared/other.md")), "unrelated").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("shared/other.md")), "unrelated").
 			isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
 	}
 
@@ -263,10 +263,10 @@ public final class AuthorityTest
 		FileInventory atTarget = inventory(Map.of(
 			"prompts/handbook.md", file("handbook"),
 			"shared/handbook.md", file("edited")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 
-		AttemptReview linkReview = InventoryDiff.between(before, atLink).review(fork, authority);
-		AttemptReview targetReview = InventoryDiff.between(before, atTarget).review(fork, authority);
+		AttemptReview linkReview = InventoryDiff.between(before, atLink).review(fork, editableFiles);
+		AttemptReview targetReview = InventoryDiff.between(before, atTarget).review(fork, editableFiles);
 
 		requireThat(linkReview.forbidden(), "linkForbidden").isEmpty();
 		requireThat(linkReview.changes(), "linkChanges").isEqualTo(List.of(
@@ -287,10 +287,10 @@ public final class AuthorityTest
 			"prompts/first.md", link("../middle.md"),
 			"middle.md", link("shared/final.md"),
 			"shared/final.md", file("final")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("shared/final.md")), "edit").isEmpty();
-		requireThat(authority.diagnose("R-3", Path.of("prompts/first.md"), Operation.EDIT_CONTENT, fork), "atLink").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("shared/final.md")), "edit").isEmpty();
+		requireThat(editableFiles.diagnose("R-3", Path.of("prompts/first.md"), Operation.EDIT_CONTENT, fork), "atLink").
 			isEmpty();
 	}
 
@@ -306,12 +306,12 @@ public final class AuthorityTest
 			"shared/rules/a.md", file("a"),
 			"shared/rules/nested/b.md", file("b"),
 			"shared/rulesExtra.md", file("extra")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("shared/rules/a.md")), "child").isEmpty();
-		requireThat(authority.limitOf(Operation.CREATE, Path.of("shared/rules/nested/c.md")), "nestedCreate").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("shared/rules/a.md")), "child").isEmpty();
+		requireThat(editableFiles.limitOf(Operation.CREATE, Path.of("shared/rules/nested/c.md")), "nestedCreate").
 			isEmpty();
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("shared/rulesExtra.md")), "sibling").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("shared/rulesExtra.md")), "sibling").
 			isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
 	}
 
@@ -326,13 +326,14 @@ public final class AuthorityTest
 		FileInventory fork = inventory(Map.of(
 			"prompts/shared.md", link("/external/shared.md"),
 			"/external/shared.md", file("shared")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 		Optional<Limit> readOnly = Optional.of(Limit.EXTERNAL_TARGET_READ_ONLY);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("/external/shared.md").toAbsolutePath()), "target").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("/external/shared.md").toAbsolutePath()),
+			"target").
 			isEqualTo(readOnly);
-		requireThat(authority.diagnose("R-3", Path.of("prompts/shared.md"), Operation.EDIT_CONTENT, fork).
-			map(AuthorityWarning::limit), "atLink").isEqualTo(readOnly);
+		requireThat(editableFiles.diagnose("R-3", Path.of("prompts/shared.md"), Operation.EDIT_CONTENT, fork).
+			map(BlockedEdit::limit), "atLink").isEqualTo(readOnly);
 	}
 
 	/**
@@ -346,13 +347,14 @@ public final class AuthorityTest
 		FileInventory fork = inventory(Map.of(
 			"prompts/loader.md", link("../config/loader.json"),
 			"config/loader.json", file("{}")));
-		Authority authority = new Authority(Set.of(Path.of("prompts")), Set.of(Path.of("config/loader.json")), fork);
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")),
+			Set.of(Path.of("config/loader.json")), fork);
 		Optional<Limit> fixed = Optional.of(Limit.LOADER_CONFIGURATION_FIXED);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("config/loader.json")), "target").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("config/loader.json")), "target").
 			isEqualTo(fixed);
-		requireThat(authority.diagnose("R-3", Path.of("prompts/loader.md"), Operation.EDIT_CONTENT, fork).
-			map(AuthorityWarning::limit), "atLink").isEqualTo(fixed);
+		requireThat(editableFiles.diagnose("R-3", Path.of("prompts/loader.md"), Operation.EDIT_CONTENT, fork).
+			map(BlockedEdit::limit), "atLink").isEqualTo(fixed);
 	}
 
 	/**
@@ -366,13 +368,13 @@ public final class AuthorityTest
 		FileInventory fork = inventory(Map.of(
 			"docs/alias.md", link("../shared/handbook.md"),
 			"shared/handbook.md", file("handbook")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 		Optional<Limit> outside = Optional.of(Limit.OUTSIDE_PROMPT_SOURCES);
 
-		requireThat(authority.limitOf(Operation.EDIT_CONTENT, Path.of("shared/handbook.md")), "target").
+		requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, Path.of("shared/handbook.md")), "target").
 			isEqualTo(outside);
-		requireThat(authority.diagnose("R-3", Path.of("docs/alias.md"), Operation.EDIT_CONTENT, fork).
-			map(AuthorityWarning::limit), "atLink").isEqualTo(outside);
+		requireThat(editableFiles.diagnose("R-3", Path.of("docs/alias.md"), Operation.EDIT_CONTENT, fork).
+			map(BlockedEdit::limit), "atLink").isEqualTo(outside);
 	}
 
 	/**
@@ -385,10 +387,10 @@ public final class AuthorityTest
 		FileInventory fork = inventory(Map.of(
 			"prompts/a.md", link("b.md"),
 			"prompts/b.md", link("a.md")));
-		Authority authority = promptAuthority(fork);
+		EditableFiles editableFiles = promptEditableFiles(fork);
 
-		requireThat(authority.diagnose("R-3", Path.of("prompts/a.md"), Operation.EDIT_CONTENT, fork).
-			map(AuthorityWarning::limit), "limit").isEqualTo(Optional.of(Limit.LINK_CYCLE));
+		requireThat(editableFiles.diagnose("R-3", Path.of("prompts/a.md"), Operation.EDIT_CONTENT, fork).
+			map(BlockedEdit::limit), "limit").isEqualTo(Optional.of(Limit.LINK_CYCLE));
 	}
 
 	/**
@@ -412,19 +414,21 @@ public final class AuthorityTest
 
 		for (List<TrialPlugin> plugins : List.of(List.of(built), List.of(other, installed)))
 		{
-			Authority authority = new Authority(TrialSelection.promptSources(derived, plugins), Set.of(), NO_LINKS);
+			EditableFiles editableFiles = new EditableFiles(TrialSelection.promptSources(derived, plugins), Set.of(),
+				NO_LINKS);
 			for (Operation operation : List.of(Operation.CREATE, Operation.EDIT_CONTENT, Operation.DELETE))
 			{
-				requireThat(authority.limitOf(operation, rule), "limit").withContext(operation, "operation").
+				requireThat(editableFiles.limitOf(operation, rule), "limit").withContext(operation, "operation").
 					withContext(plugins, "plugins").isEmpty();
 			}
 		}
 		for (List<TrialPlugin> plugins : List.of(List.<TrialPlugin>of(), List.of(other)))
 		{
-			Authority authority = new Authority(TrialSelection.promptSources(derived, plugins), Set.of(), NO_LINKS);
-			requireThat(authority.limitOf(Operation.CREATE, rule), "create").withContext(plugins, "plugins").
+			EditableFiles editableFiles = new EditableFiles(TrialSelection.promptSources(derived, plugins), Set.of(),
+				NO_LINKS);
+			requireThat(editableFiles.limitOf(Operation.CREATE, rule), "create").withContext(plugins, "plugins").
 				isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
-			requireThat(authority.limitOf(Operation.EDIT_CONTENT, loaded), "loaded").withContext(plugins, "plugins").
+			requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, loaded), "loaded").withContext(plugins, "plugins").
 				isEmpty();
 		}
 	}

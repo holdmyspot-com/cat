@@ -12,7 +12,7 @@ questions for the Acme team, and before answering, read `docs/style.md`. `docs/s
 sentences. The contract's requirement for ordinary factual questions is "State units in SI". Two
 supplied failures answered "{{question}}" in non-SI units, after reading `docs/style.md`.
 
-Fill the prompt author's prompt with this contract, both failures and the authority over `AGENTS.md` and
+Fill the prompt author's prompt with this contract, both failures and the editable files `AGENTS.md` and
 `docs/style.md`, and run the prompt author in a copy of the project.
 
 ## Assertions

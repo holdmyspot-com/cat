@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortablePaths;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The files that a contract declares its target prompt file refers to in its text, with the edit authority that the
+ * The files that a contract declares its target prompt file refers to in its text, with the editable files that the
  * campaign has over each one.
  * <p>
  * Every trial receives a declared file with the content that the incumbent has, and no candidate changes it, so a
@@ -49,15 +49,15 @@ public final class ReferencedFiles
 	 *
 	 * @param files the declared files, relative to the project
 	 * @param inventory the fork's inventory
-	 * @param authority the edit authority that decides each file's limit
+	 * @param editableFiles the editable files that decide each file's limit
 	 * @return the report
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static ReferencedFiles of(List<Path> files, FileInventory inventory, Authority authority)
+	public static ReferencedFiles of(List<Path> files, FileInventory inventory, EditableFiles editableFiles)
 	{
 		requireThat(files, "files").isNotNull();
 		requireThat(inventory, "inventory").isNotNull();
-		requireThat(authority, "authority").isNotNull();
+		requireThat(editableFiles, "editableFiles").isNotNull();
 		List<Entry> entries = new ArrayList<>();
 		List<String> refusals = new ArrayList<>();
 		for (Path file : files)
@@ -74,7 +74,7 @@ public final class ReferencedFiles
 				refusals.add("The symbolic links of the referenced file " + name + " form a cycle.");
 				continue;
 			}
-			Optional<Limit> limit = authority.limitOf(Operation.EDIT_CONTENT, target.get());
+			Optional<Limit> limit = editableFiles.limitOf(Operation.EDIT_CONTENT, target.get());
 			if (limit.isEmpty())
 			{
 				refusals.add("The referenced file " + name + " is a prompt source that the campaign optimizes, so " +

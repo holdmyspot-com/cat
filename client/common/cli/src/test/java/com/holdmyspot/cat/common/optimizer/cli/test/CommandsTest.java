@@ -885,10 +885,10 @@ public final class CommandsTest
 	}
 
 	/**
-	 * Verifies that the authority-warning choice that continues within the confirmed authority reaches the core.
+	 * Verifies that the choice that continues with the editable files after a blocked-edit warning reaches the core.
 	 */
 	@Test
-	public void dispatchesAuthorityWarningChoices() throws IOException
+	public void dispatchesBlockedEditChoices() throws IOException
 	{
 		// Requirement: R-W4
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())

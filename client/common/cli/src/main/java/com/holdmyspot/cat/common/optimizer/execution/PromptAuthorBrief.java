@@ -17,7 +17,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Reference;
 import com.holdmyspot.cat.common.optimizer.campaign.Round;
 import com.holdmyspot.cat.common.optimizer.campaign.SoundTest;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -59,7 +59,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
  *                            project, keyed by the link's path; a link whose links form a cycle is absent
  * @param campaignEdits       the unified diff of prompt files from confirmation to the working candidate
- * @param answeredWarnings    the needed edits outside the edit authority that the user declined by choosing to use an
+ * @param answeredWarnings    the needed edits outside the editable files that the user declined by choosing to use an
  *                            authorized source, in the order they were answered; the prompt author is told not to
  *                            report them again
  * @param earlierManifests    the manifests of the lineage's earlier prompt author attempts with their promotion
@@ -70,7 +70,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Contract contract,
 	List<Failure> developmentFailures, Map<String, String> evidenceSections, Map<String, CellCounts> developmentCounts,
 	List<EndedAttempt> endedAttempts, Map<Path, Path> links, String campaignEdits,
-	List<AuthorityWarning> answeredWarnings, List<EarlierManifest> earlierManifests, List<SoundTest> soundTests)
+	List<BlockedEdit> answeredWarnings, List<EarlierManifest> earlierManifests, List<SoundTest> soundTests)
 {
 	/**
 	 * Creates a brief.
@@ -88,7 +88,7 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	 * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
 	 *                            project, keyed by the link's path; a link whose links form a cycle is absent
 	 * @param campaignEdits       the unified diff since confirmation, empty if there are no prompt edits
-	 * @param answeredWarnings    the needed edits outside the edit authority that the user declined by choosing to use an
+	 * @param answeredWarnings    the needed edits outside the editable files that the user declined by choosing to use an
 	 *                            authorized source, in the order they were answered
 	 * @param earlierManifests    the manifests of the lineage's earlier prompt author attempts with their promotion
 	 *                            results, in the order CAT retained them

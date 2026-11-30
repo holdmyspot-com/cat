@@ -260,7 +260,7 @@ public final class DeliveryPlan
 	}
 
 	/**
-	 * Refuses a candidate that changes an external file. External files are read-only, so edit authority never
+	 * Refuses a candidate that changes an external file. External files are read-only, so the editable files never
 	 * permits such a change and delivery never writes one.
 	 *
 	 * @param candidate the candidate

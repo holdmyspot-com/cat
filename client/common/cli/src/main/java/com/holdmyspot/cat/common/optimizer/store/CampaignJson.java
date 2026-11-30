@@ -105,7 +105,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
@@ -343,7 +343,7 @@ final class CampaignJson
 			pending.add(writeDecision(decision));
 		root.put("revision_requested", campaign.revisionRequested());
 		ArrayNode answered = root.putArray("answered_warnings");
-		for (AuthorityWarning warning : campaign.answeredWarnings())
+		for (BlockedEdit warning : campaign.answeredWarnings())
 			writeWarning(answered.addObject(), warning);
 		root.set("test_revisions", writeTestRevisions(campaign.testRevisions()));
 		if (campaign.plugins().isEmpty())
@@ -426,7 +426,7 @@ final class CampaignJson
 			if (!changesOnlyRetiredConditions(node))
 				pending.add(readDecision(node));
 		}
-		List<AuthorityWarning> answered = new ArrayList<>();
+		List<BlockedEdit> answered = new ArrayList<>();
 		for (JsonNode node : elements(root, "answered_warnings"))
 			answered.add(readWarning(node));
 		DeliveryRequest delivery = null;
@@ -2729,11 +2729,11 @@ final class CampaignJson
 				node.put("type", "certification_unavailable");
 				node.put("outcome", EnumNames.lowerCase(unavailable.outcome()));
 			}
-			case PendingDecision.AuthorityWarnings warnings ->
+			case PendingDecision.BlockedEdits warnings ->
 			{
-				node.put("type", "authority_warnings");
+				node.put("type", "blocked_edits");
 				ArrayNode array = node.putArray("warnings");
-				for (AuthorityWarning warning : warnings.warnings())
+				for (BlockedEdit warning : warnings.warnings())
 					writeWarning(array.addObject(), warning);
 			}
 			case PendingDecision.TestRevisionBlocked blocked ->
@@ -2749,19 +2749,19 @@ final class CampaignJson
 	}
 
 	/**
-	 * Writes a warning about an edit outside the edit authority.
+	 * Writes a warning about an edit outside the editable files.
 	 *
 	 * @param node the empty object that receives the warning's requirement, path, target, limit and choices
 	 * @param warning the warning
 	 */
-	private static void writeWarning(ObjectNode node, AuthorityWarning warning)
+	private static void writeWarning(ObjectNode node, BlockedEdit warning)
 	{
 		node.put("requirement", warning.requirement());
 		node.put("path", PortablePaths.text(warning.path()));
 		node.put("target", PortablePaths.text(warning.target()));
 		node.put("limit", EnumNames.lowerCase(warning.limit()));
 		ArrayNode choices = node.putArray("choices");
-		for (AuthorityWarning.Choice choice : warning.choices())
+		for (BlockedEdit.Choice choice : warning.choices())
 			choices.add(EnumNames.lowerCase(choice));
 	}
 
@@ -2829,12 +2829,12 @@ final class CampaignJson
 			case "regression_trade_off" -> new PendingDecision.RegressionTradeOff(integer(node, "attempt"));
 			case "certification_unavailable" ->
 				new PendingDecision.CertificationUnavailable(constant(node, "outcome", Outcome.class));
-			case "authority_warnings" ->
+			case "blocked_edits" ->
 			{
-				List<AuthorityWarning> warnings = new ArrayList<>();
+				List<BlockedEdit> warnings = new ArrayList<>();
 				for (JsonNode element : elements(node, "warnings"))
 					warnings.add(readWarning(element));
-				yield new PendingDecision.AuthorityWarnings(warnings);
+				yield new PendingDecision.BlockedEdits(warnings);
 			}
 			case "test_revision_blocked" -> new PendingDecision.TestRevisionBlocked(text(node, "test"),
 				constant(node, "reason", PendingDecision.TestRevisionBlocked.Reason.class), text(node, "reasons"),
@@ -2844,17 +2844,17 @@ final class CampaignJson
 	}
 
 	/**
-	 * Converts a document to a warning about an edit outside the edit authority.
+	 * Converts a document to a warning about an edit outside the editable files.
 	 *
 	 * @param node the object that holds the warning's requirement, path, target, limit and choices
 	 * @return the warning
 	 */
-	private static AuthorityWarning readWarning(JsonNode node)
+	private static BlockedEdit readWarning(JsonNode node)
 	{
-		List<AuthorityWarning.Choice> choices = new ArrayList<>();
+		List<BlockedEdit.Choice> choices = new ArrayList<>();
 		for (JsonNode choice : elements(node, "choices"))
-			choices.add(constantValue(choice, "choices", AuthorityWarning.Choice.class));
-		return new AuthorityWarning(text(node, "requirement"), pathValue(field(node, "path"), "path"),
+			choices.add(constantValue(choice, "choices", BlockedEdit.Choice.class));
+		return new BlockedEdit(text(node, "requirement"), pathValue(field(node, "path"), "path"),
 			pathValue(field(node, "target"), "target"), constant(node, "limit", Limit.class), choices);
 	}
 

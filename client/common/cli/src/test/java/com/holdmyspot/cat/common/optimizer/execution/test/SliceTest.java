@@ -348,7 +348,7 @@ public final class SliceTest
 			DriverContext observed = new DriverContext(context.fileLocks(), context.store(), sessions, context.workspace(),
 				context.interrupts(), context.clock(), context.overlays(), context.judge(), context.triage(), context.ranking(),
 				context.promptAuthor(), context.values(), context.deliverer(), context.calibrator(),
-				context.terminator(), context.leftoverSessions(), context.authority(), context.promptSources(),
+				context.terminator(), context.leftoverSessions(), context.editableFiles(), context.promptSources(),
 				context.environment(), context.lockFile(), context.random(), context.settings(), context.json(),
 				context.temporaryDirectory());
 			AtomicReference<Thread> worker = new AtomicReference<>();

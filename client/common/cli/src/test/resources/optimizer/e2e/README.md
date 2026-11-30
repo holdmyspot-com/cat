@@ -21,7 +21,7 @@ instructions.
 	copies `external/` outside the project, into the run's `link-targets` directory beside the project copy, and the
 	project copy keeps `docs/reply-rules.md` as a link to that copy, so the deficient rule lives in a read-only external
 	file and CAT in the run still sees an outside link. The scenario checks the link report, that the edit the rule
-	needs raises an authority warning that offers no way to edit the external file, and that delivery leaves every
+	needs raises a blocked-edit warning that offers no way to edit the external file, and that delivery leaves every
 	external file unchanged.
 - `unsupported/`: one prompt system per unsupported case, each expected to end in its
 	`certification unavailable` outcome or refusal: `remote-instruction` (a remote response supplies governing

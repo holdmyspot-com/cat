@@ -71,7 +71,7 @@ import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
 import tools.jackson.databind.JsonNode;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
@@ -9164,23 +9164,23 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Path target = Path.of("/external/shared.md").toAbsolutePath();
-			AuthorityWarning warning = new AuthorityWarning("R1", Path.of("shared.md"), target,
-				Limit.EXTERNAL_TARGET_READ_ONLY, List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE,
-				AuthorityWarning.Choice.STOP_CAMPAIGN, AuthorityWarning.Choice.REVISE_CAMPAIGN));
+			BlockedEdit warning = new BlockedEdit("R1", Path.of("shared.md"), target,
+				Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+				BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN));
 			// The scripted contract author yields no supported output, which leaves a pending decision about it; clear
-			// the pending decisions so that the authority warning becomes the decision asked now
+			// the pending decisions so that the blocked-edit warning becomes the decision asked now
 			Campaign c = repository.load(id);
 			Campaign confirmed = new Campaign(c.header(), c.ceiling(), c.lineages(), c.identity(), c.incumbent(),
 				c.candidates(), c.promptAuthorAttempts(), c.development(), c.baseline(), c.attempts(),
 				c.trials(), c.sequences(), c.evidenceRevision(), c.windows(), c.throttle(),
 				List.of(), c.revisionRequested(), c.outcome(), c.delivery(), c.optimization(),
 				c.answeredWarnings(), c.testRevisions(), c.plugins());
-			Campaign warned = Transitions.apply(confirmed, new CampaignEvent.WarnAuthority(List.of(warning)));
+			Campaign warned = Transitions.apply(confirmed, new CampaignEvent.WarnBlockedEdits(List.of(warning)));
 			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).replaceSnapshot(warned);
 			requireThat(warned.choices(), "choices").isEqualTo(List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP));
 
 			CommandResult result = repository.core().decide(id, Choice.USE_AUTHORIZED_SOURCE, 0, 0);
-			requireThat(result.status().authorityWarnings(), "warnings").isEmpty();
+			requireThat(result.status().blockedEdits(), "warnings").isEmpty();
 			Campaign stored = repository.load(id);
 			requireThat(stored.pending(), "pending").isNull();
 			requireThat(stored.answeredWarnings(), "answeredWarnings").isEqualTo(List.of(warning));

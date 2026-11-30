@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
 import java.util.ArrayList;
@@ -45,7 +45,7 @@ import java.util.Set;
  * @param outcome the outcome that the campaign reports, or {@code null} if none
  * @param delivery the candidate that the campaign decided to deliver, or {@code null} if none
  * @param optimization the retained prompt author and minimality evidence
- * @param answeredWarnings the warnings about edits outside the edit authority that the user answered by choosing to
+ * @param answeredWarnings the warnings about edits outside the editable files that the user answered by choosing to
  *   use an authorized source, each once, in the order they were answered; a later warning equal to one of them raises
  *   no decision
  * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported sound
@@ -60,7 +60,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	IncumbentBaseline baseline, List<CertificationAttempt> attempts, List<LogicalTrial> trials,
 	Map<SequenceGroup, Long> sequences, long evidenceRevision, ConcurrencyWindows windows, Throttle throttle,
 	List<PendingDecision> pendingDecisions, boolean revisionRequested, Outcome outcome,
-	DeliveryRequest delivery, OptimizationEvidence optimization, List<AuthorityWarning> answeredWarnings,
+	DeliveryRequest delivery, OptimizationEvidence optimization, List<BlockedEdit> answeredWarnings,
 	TestRevisions testRevisions, Optional<List<TrialPlugin>> plugins, Map<String, DevelopmentJudge> judges,
 	Map<Harness, List<TrialPlugin>> evaluatorPlugins)
 {
@@ -107,7 +107,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 * @param outcome the outcome that the campaign reports, or {@code null} if none
 	 * @param delivery the candidate that the campaign decided to deliver, or {@code null} if none
 	 * @param optimization the retained prompt author and minimality evidence
-	 * @param answeredWarnings the warnings about edits outside the edit authority that the user answered by choosing
+	 * @param answeredWarnings the warnings about edits outside the editable files that the user answered by choosing
 	 *   to use an authorized source, each once, in the order they were answered
 	 * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported
 	 *   sound
@@ -207,7 +207,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 * @param outcome the outcome that the campaign reports, or {@code null} if none
 	 * @param delivery the candidate that the campaign decided to deliver, or {@code null} if none
 	 * @param optimization the retained prompt author and minimality evidence
-	 * @param answeredWarnings the warnings about edits outside the edit authority that the user answered
+	 * @param answeredWarnings the warnings about edits outside the editable files that the user answered
 	 * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported
 	 *   sound
 	 * @param plugins the trial plugins that every trial installs, in configuration order
@@ -219,7 +219,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 		IncumbentBaseline baseline, List<CertificationAttempt> attempts, List<LogicalTrial> trials,
 		Map<SequenceGroup, Long> sequences, long evidenceRevision, ConcurrencyWindows windows, Throttle throttle,
 		List<PendingDecision> pendingDecisions, boolean revisionRequested, Outcome outcome,
-		DeliveryRequest delivery, OptimizationEvidence optimization, List<AuthorityWarning> answeredWarnings,
+		DeliveryRequest delivery, OptimizationEvidence optimization, List<BlockedEdit> answeredWarnings,
 		TestRevisions testRevisions, Optional<List<TrialPlugin>> plugins)
 	{
 		this(header, ceiling, lineages, identity, incumbent, candidates, promptAuthorAttempts, development, baseline,
@@ -250,7 +250,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 * @param outcome the outcome that the campaign reports, or {@code null} if none
 	 * @param delivery the candidate that the campaign decided to deliver, or {@code null} if none
 	 * @param optimization the retained prompt author and minimality evidence
-	 * @param answeredWarnings the warnings about edits outside the edit authority that the user answered
+	 * @param answeredWarnings the warnings about edits outside the editable files that the user answered
 	 * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported
 	 *   sound
 	 * @param plugins the trial plugins that every trial installs, in configuration order
@@ -263,7 +263,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 		IncumbentBaseline baseline, List<CertificationAttempt> attempts, List<LogicalTrial> trials,
 		Map<SequenceGroup, Long> sequences, long evidenceRevision, ConcurrencyWindows windows, Throttle throttle,
 		List<PendingDecision> pendingDecisions, boolean revisionRequested, Outcome outcome,
-		DeliveryRequest delivery, OptimizationEvidence optimization, List<AuthorityWarning> answeredWarnings,
+		DeliveryRequest delivery, OptimizationEvidence optimization, List<BlockedEdit> answeredWarnings,
 		TestRevisions testRevisions, Optional<List<TrialPlugin>> plugins, Map<String, DevelopmentJudge> judges)
 	{
 		this(header, ceiling, lineages, identity, incumbent, candidates, promptAuthorAttempts, development, baseline,
@@ -625,7 +625,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 				if (acceptable)
 					choices.add(Choice.ACCEPT_WITHOUT_CERTIFICATION);
 			}
-			case PendingDecision.AuthorityWarnings _ -> choices.add(Choice.USE_AUTHORIZED_SOURCE);
+			case PendingDecision.BlockedEdits _ -> choices.add(Choice.USE_AUTHORIZED_SOURCE);
 			case PendingDecision.TestRevisionBlocked blocked ->
 			{
 				if (!blocked.proposedChange().isBlank())

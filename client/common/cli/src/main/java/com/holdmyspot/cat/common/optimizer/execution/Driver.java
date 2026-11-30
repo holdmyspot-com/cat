@@ -88,8 +88,8 @@ import com.holdmyspot.cat.common.optimizer.execution.SessionEvents.Event;
 import com.holdmyspot.cat.common.optimizer.execution.SessionEvents.SessionEnded;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.AttemptReview;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
@@ -2762,7 +2762,7 @@ public final class Driver implements AutoCloseable
 	private SourceSelection trialSelection()
 	{
 		Harness harness = campaign.header().harness();
-		Set<Path> loaderConfiguration = context.authority().loaderConfiguration();
+		Set<Path> loaderConfiguration = context.editableFiles().loaderConfiguration();
 		if (!campaign.isConfirmed())
 		{
 			return TrialSelection.base(harness, context.promptSources(), loaderConfiguration,
@@ -2874,11 +2874,11 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Validates a completed prompt author attempt against its starting snapshot and submits its candidate, then checks
-	 * the edits that the prompt author reported needing against the edit authority. An attempt with a forbidden
+	 * the edits that the prompt author reported needing against the editable files. An attempt with a forbidden
 	 * operation or a malformed report contributes no candidate and counts as an infrastructure failure. A rejected
 	 * manifest is retained and contributes no candidate. An attempt that classifies no kind routing or guidance offers
 	 * its working snapshot, which is no candidate. A needed
-	 * edit outside the authority raises an {@code awaiting_user} decision that holds the warnings. A valid conflict
+	 * edit outside the editable files raises an {@code awaiting_user} decision that holds the warnings. A valid conflict
 	 * report discards the candidate and pauses for the user's resolution.
 	 *
 	 * @param promptAuthor the session
@@ -2893,15 +2893,15 @@ public final class Driver implements AutoCloseable
 			promptAuthorFailed("The prompt author's report of needed edits is malformed");
 			return;
 		}
-		Authority authority = context.authority();
+		EditableFiles editableFiles = context.editableFiles();
 		FileInventory fork = promptAuthor.overlay().fork();
-		List<AuthorityWarning> warnings = new ArrayList<>();
+		List<BlockedEdit> warnings = new ArrayList<>();
 		for (NeededEdit edit : report.get().neededEdits())
-			authority.diagnose(edit.requirement(), edit.path(), edit.operation(), fork).ifPresent(warnings::add);
+			editableFiles.diagnose(edit.requirement(), edit.path(), edit.operation(), fork).ifPresent(warnings::add);
 
 		// The session edits the runner's copy of the authoring copy, so its edits are in the effects directory
 		FileInventory after = context.workspace().scanPromptAuthorEffects(promptAuthor.copy(), completed.effects());
-		AttemptReview review = InventoryDiff.between(promptAuthor.before(), after).review(fork, authority);
+		AttemptReview review = InventoryDiff.between(promptAuthor.before(), after).review(fork, editableFiles);
 		if (!review.isPermitted())
 		{
 			promptAuthorFailed("The prompt author attempt made forbidden changes: " + review.forbidden());
@@ -2972,7 +2972,7 @@ public final class Driver implements AutoCloseable
 		if (!warnings.isEmpty() && campaign.lifecycle() == Lifecycle.ACTIVE && campaign.isConfirmed() &&
 			!campaign.revisionRequested())
 		{
-			record(new CampaignEvent.WarnAuthority(warnings));
+			record(new CampaignEvent.WarnBlockedEdits(warnings));
 		}
 	}
 
@@ -3919,7 +3919,7 @@ public final class Driver implements AutoCloseable
 		measurePrompt(campaign.development().working().snapshot());
 		measurePrompt(campaign.incumbent().snapshot());
 		Overlay working = context.overlays().require(campaign.development().working().snapshot());
-		boolean symbolicLinks = !LinkReport.of(working.fork(), context.authority()).entries().isEmpty();
+		boolean symbolicLinks = !LinkReport.of(working.fork(), context.editableFiles()).entries().isEmpty();
 		Instant sharedHoldUntil = context.sessions().sharedHoldUntil(context.clock().instant()).orElse(null);
 		CertifiedEnvironment environment = null;
 		if (delivery != null)

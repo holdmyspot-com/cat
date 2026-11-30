@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.campaign;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortablePaths;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 
 import java.util.ArrayList;
@@ -429,13 +429,13 @@ public sealed interface PendingDecision
 	}
 
 	/**
-	 * A prompt author reported edits that its requirements need but that lie outside the edit authority.
+	 * A prompt author reported edits that its requirements need but that lie outside the editable files.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param warnings the warnings, in report order
 	 */
-	record AuthorityWarnings(List<AuthorityWarning> warnings) implements PendingDecision
+	record BlockedEdits(List<BlockedEdit> warnings) implements PendingDecision
 	{
 		/**
 		 * Creates the decision.
@@ -444,7 +444,7 @@ public sealed interface PendingDecision
 		 * @throws NullPointerException if {@code warnings} is null or contains null
 		 * @throws IllegalArgumentException if {@code warnings} is empty
 		 */
-		public AuthorityWarnings
+		public BlockedEdits
 		{
 			requireThat(warnings, "warnings").isNotEmpty();
 			warnings = List.copyOf(warnings);

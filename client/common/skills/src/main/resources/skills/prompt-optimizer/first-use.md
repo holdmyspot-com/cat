@@ -224,7 +224,7 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		`attempt`. For `more_evidence`, ask the user for a review point above the entry's `review_point_above` and add
 		`--review-point <N>`. A review point is the trial count at which the campaign next pauses the entry's category
 		for review.
-	- For an entry of `authority_warnings`, show its `requirement`, `path`, `target` and `limit`. Pass
+	- For a blocked edit, an entry of `blocked_edits`, show its `requirement`, `path`, `target` and `limit`. Pass
 		`use_authorized_source` and `stop` as `decide <campaign> <choice>`, and `request-changes` as
 		`request-changes <campaign> <feedback>` with the user's words.
 	- For a conflict pause, the choices are the conflict's resolutions and `stop`. Mark the entry whose `recommended` is

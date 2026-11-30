@@ -39,7 +39,7 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
@@ -1180,16 +1180,16 @@ public final class Markdown
 			return;
 		heading("Referenced files");
 		text.append("The target prompt file refers to these files in its text, and no loader loads them. Every trial " +
-			"receives each with the content that the incumbent has, and no candidate changes it. The authority over " +
-			"each file lies outside what the campaign optimizes, so the campaign cannot repair a requirement whose " +
-			"fix needs a change to it. Confirming the proposal accepts this.\n\n");
+			"receives each with the content that the incumbent has. Each file is read-only: it lies outside what the " +
+			"campaign optimizes and no candidate changes it, so the campaign cannot repair a requirement whose fix " +
+			"needs a change to it. Confirming the proposal accepts this.\n\n");
 		for (ReferencedFiles.Entry entry : referencedFiles.entries())
 		{
 			text.append("- `").append(PortablePaths.text(entry.file())).append('`');
 			if (!entry.target().equals(entry.file()))
 				text.append(" -> `").append(PortablePaths.text(entry.target())).append('`');
 			text.append(": ");
-			if (Authority.isExternal(entry.target()))
+			if (EditableFiles.isExternal(entry.target()))
 				text.append("outside the project; ");
 			else
 				text.append("inside the project; ");

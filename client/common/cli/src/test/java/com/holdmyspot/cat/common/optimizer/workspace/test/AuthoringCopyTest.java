@@ -9,7 +9,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.inventory.AttemptReview;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
@@ -103,9 +103,9 @@ public final class AuthoringCopyTest
 			InventoryDiff diff = InventoryDiff.between(before, after);
 			requireThat(diff.changes().stream().map(PathChange::path).toList(), "changedPaths").
 				isEqualTo(List.of(Path.of("docs/a.md"), Path.of("rules/c.md")));
-			Authority authority = new Authority(Set.of(Path.of("rules"), Path.of("prompt.md")), Set.of(),
+			EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("rules"), Path.of("prompt.md")), Set.of(),
 				project.tree().inventory());
-			AttemptReview review = diff.review(project.tree().inventory(), authority);
+			AttemptReview review = diff.review(project.tree().inventory(), editableFiles);
 			requireThat(review.isPermitted(), "isPermitted").isTrue();
 			requireThat(review.changes().stream().anyMatch(change ->
 				change instanceof TargetWrite write && write.target().equals(Path.of("rules/a.md")) &&

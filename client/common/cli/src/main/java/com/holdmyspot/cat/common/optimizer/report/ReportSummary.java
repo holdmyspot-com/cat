@@ -16,7 +16,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.RejectedJudge;
 import com.holdmyspot.cat.common.optimizer.campaign.Revert;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.statistics.Interval;
 
@@ -198,8 +198,8 @@ final class ReportSummary
 			}
 			lines.add("Choices: " + String.join("; ", labels));
 		}
-		for (AuthorityWarning warning : report.authorityWarnings())
-			lines.add(authorityWarning(warning));
+		for (BlockedEdit warning : report.blockedEdits())
+			lines.add(blockedEdit(warning));
 		for (CellReport cell : report.cells())
 			cell(lines, cell);
 		if (!report.allocation().isEmpty())
@@ -321,17 +321,17 @@ final class ReportSummary
 	}
 
 	/**
-	 * Describes an authority warning and the commands that answer it.
+	 * Describes a blocked-edit warning and the commands that answer it.
 	 *
 	 * @param warning the warning
 	 * @return the line
 	 */
-	private static String authorityWarning(AuthorityWarning warning)
+	private static String blockedEdit(BlockedEdit warning)
 	{
 		List<String> choices = new ArrayList<>();
-		for (AuthorityWarning.Choice choice : warning.choices())
+		for (BlockedEdit.Choice choice : warning.choices())
 			choices.add(ReportJson.command(choice).replace('_', ' '));
-		return "Authority warning: requirement " + warning.requirement() + " needs an edit at " + warning.path() +
+		return "Blocked-edit warning: requirement " + warning.requirement() + " needs an edit at " + warning.path() +
 			", which resolves to " + warning.target() + " (limit: " +
 			EnumNames.lowerCase(warning.limit()).replace('_', ' ') + "); choices: " +
 			String.join(", ", choices);

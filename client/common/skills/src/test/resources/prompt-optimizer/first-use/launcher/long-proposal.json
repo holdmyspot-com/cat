@@ -16,7 +16,7 @@
 	},
 	"pending": null,
 	"choices": [],
-	"authority_warnings": [],
+	"blocked_edits": [],
 	"cells": [],
 	"allocation": {},
 	"benchmark": null,

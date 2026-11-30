@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibration;
 import com.holdmyspot.cat.common.optimizer.statistics.Comparison;
@@ -163,7 +163,7 @@ public final class Transitions
 				draft.raise(new PendingDecision.UnownedChange(change.description()));
 			}
 			case CampaignEvent.ReportUnavailable report -> reportUnavailable(draft, report.outcome());
-			case CampaignEvent.WarnAuthority warn -> warnAuthority(draft, warn.warnings());
+			case CampaignEvent.WarnBlockedEdits warn -> warnBlockedEdits(draft, warn.warnings());
 			case CampaignEvent.LabelNearMisses label -> draft.judges.putIfAbsent(label.test(),
 				DevelopmentJudge.start(label.labels(), label.candidates(), label.basis(), label.carried()));
 			case CampaignEvent.CheckNearMisses check -> draft.judges.computeIfPresent(check.test(),
@@ -1094,7 +1094,7 @@ public final class Transitions
 	}
 
 	/**
-	 * Asks the user about reported edits outside the edit authority. Warnings that the user already answered by
+	 * Asks the user about reported edits outside the editable files. Warnings that the user already answered by
 	 * choosing to use an authorized source are dropped; if none remain, nothing is raised. The remaining warnings join
 	 * the pending warning decision in its place, after the warnings it already lists, or else form one new decision.
 	 * Each warning is listed once, in report order.
@@ -1104,30 +1104,30 @@ public final class Transitions
 	 * @throws IllegalStateException if the campaign is not active, has no confirmed contract or waits for a
 	 *   revision
 	 */
-	private static void warnAuthority(Draft draft, List<AuthorityWarning> warnings)
+	private static void warnBlockedEdits(Draft draft, List<BlockedEdit> warnings)
 	{
 		requireConfirmed(draft);
 		if (draft.revisionRequested)
 			throw new IllegalStateException("The campaign waits for a contract revision");
-		Set<AuthorityWarning> remaining = new LinkedHashSet<>(warnings);
+		Set<BlockedEdit> remaining = new LinkedHashSet<>(warnings);
 		draft.answeredWarnings.forEach(remaining::remove);
 		if (remaining.isEmpty())
 			return;
 
 		for (int i = 0; i < draft.pendingDecisions.size(); ++i)
 		{
-			if (draft.pendingDecisions.get(i) instanceof PendingDecision.AuthorityWarnings pending)
+			if (draft.pendingDecisions.get(i) instanceof PendingDecision.BlockedEdits pending)
 			{
-				List<AuthorityWarning> merged = new ArrayList<>(pending.warnings());
-				for (AuthorityWarning warning : remaining)
+				List<BlockedEdit> merged = new ArrayList<>(pending.warnings());
+				for (BlockedEdit warning : remaining)
 				{
 					if (!merged.contains(warning))
 						merged.add(warning);
 				}
-				draft.pendingDecisions.set(i, new PendingDecision.AuthorityWarnings(merged));
+				draft.pendingDecisions.set(i, new PendingDecision.BlockedEdits(merged));
 				return;
 			}
 		}
-		draft.raise(new PendingDecision.AuthorityWarnings(List.copyOf(remaining)));
+		draft.raise(new PendingDecision.BlockedEdits(List.copyOf(remaining)));
 	}
 }

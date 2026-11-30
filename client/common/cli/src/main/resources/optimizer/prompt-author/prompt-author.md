@@ -5,8 +5,8 @@
 - Edit the prompt files in the current directory, a copy of the prompt files currently being evaluated (the working
 	candidate), so that the failing prompt test's assertions hold more reliably across its test cases, without weakening
 	any other requirement.
-- Keep every change inside the confirmed edit authority below. CAT rejects the whole attempt when any change falls
-	outside it.
+- Keep every change inside the confirmed editable files below. CAT rejects the whole attempt when any change falls
+	outside them.
 - Address every kind of supplied failure: group the failures by the first action where each failing trial departs from
 	the contract, and correct every kind that a prompt edit can correct. CAT rejects an attempt whose manifest leaves a
 	supplied failure outside every kind or names no hunk for such a kind.
@@ -16,7 +16,7 @@
 - Make the smallest evidence-backed correction, naming an analogous case and a dissimilar confirmed-contract test id
 	for every changed hunk. CAT rejects missing or invalid dissimilar evidence, but never asks for a test that the
 	contract lacks: the id of any one of its tests is valid. Report its manifest.
-	Also report each needed edit outside your authority, except one that the user declined. CAT checks the manifest
+	Also report each needed edit outside the editable files, except one that the user declined. CAT checks the manifest
 	against the copy's changes and supplied failures, then measures the attempt itself.
 - Put each correction in the file that owns the decision, and guidance that no existing instruction covers where it
 	loads in the sessions that need it and no others.
@@ -57,10 +57,10 @@
 
 - An edit made at a link path applies to the link's resolved target. Never change one target differently through two
 	paths.
-- When a requirement needs an edit outside this authority, do not make it. Report the requirement, the path, the
+- When a requirement needs an edit outside the editable files, do not make it. Report the requirement, the path, the
 	operation and, where the path is a link, its resolved target in your final response. CAT asks the user how to
 	continue.
-- The user declined these edits outside your authority. Do not report them again; meet each one's requirement through
+- The user declined these edits outside the editable files. Do not report them again; meet each one's requirement through
 	the editable prompt sources above instead:
 
 {{declined_edits}}
@@ -216,7 +216,7 @@ The hunk definition used by both manifest validation and reduction:
 
 {{hunk_definition}}
 
-Report an empty `needed_edits` array when every edit you needed lies inside your authority. CAT treats any other final
+Report an empty `needed_edits` array when every edit you needed lies inside the editable files. CAT treats any other final
 response as a failed attempt.
 
 ## Rules

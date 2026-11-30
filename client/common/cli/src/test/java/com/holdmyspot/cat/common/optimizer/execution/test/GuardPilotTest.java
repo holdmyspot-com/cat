@@ -51,7 +51,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
@@ -3282,7 +3282,7 @@ public final class GuardPilotTest
 	private static LinkReport noLinks()
 	{
 		FileInventory inventory = new FileInventory(Path.of("/project").toAbsolutePath(), Map.of());
-		return LinkReport.of(inventory, new Authority(Set.of(PROMPT), Set.of(), inventory));
+		return LinkReport.of(inventory, new EditableFiles(Set.of(PROMPT), Set.of(), inventory));
 	}
 
 	/**

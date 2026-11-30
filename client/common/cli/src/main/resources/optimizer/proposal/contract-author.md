@@ -17,7 +17,7 @@
 	the target's text and the user can confirm each one. A part that also serves another purpose stays out of the list.
 - Declare in `referenced_files` each file that the target prompt file refers to in its text, that no loader of the prompt
 	system loads and that a requirement depends on, so that every trial receives it with the incumbent's content and the
-	user confirms the warning that its authority lies outside the campaign. Declare no file that the campaign may edit,
+	user confirms the read-only warning for it. Declare no file that the campaign may edit,
 	that a loader already loads or that is the target, and leave the list empty when the target refers to no such file.
 - Write each prompt test to prove its requirements' outcomes with the least work that can still fail them, and without
 	telling the agent the expected outcome or that it is being tested.
@@ -242,7 +242,7 @@ campaign optimizes only the target prompt file and the files it may edit.
 	optimizes or a file that a loader above already loads: `contract check` refuses the target, and CAT blocks the
 	proposal's confirmation for a file that the campaign may edit.
 - A file must exist, be a regular file after its links resolve, and not lie below a symbolic link to a directory. The
-	proposal shows each listed file with a warning that its authority lies outside what the campaign optimizes; the user
+	proposal shows each listed file with a read-only warning that it lies outside what the campaign optimizes; the user
 	confirms that warning with the proposal.
 - Leave the list empty when the target refers to no such file.
 

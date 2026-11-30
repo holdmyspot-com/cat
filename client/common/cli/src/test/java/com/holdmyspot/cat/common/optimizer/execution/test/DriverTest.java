@@ -122,8 +122,8 @@ import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.fixture.test.FaultingFileChannel;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryConflict;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
@@ -688,7 +688,7 @@ public final class DriverTest
 				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.triage(),
 				original.ranking(),
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
-				original.leftoverSessions(), original.authority(), original.promptSources(), original.environment(),
+				original.leftoverSessions(), original.editableFiles(), original.promptSources(), original.environment(),
 				original.lockFile(), original.random(), original.settings(), original.json(),
 				original.temporaryDirectory());
 			Map<SessionRole, List<TokenUsage>> expected = new EnumMap<>(SessionRole.class);
@@ -3067,7 +3067,7 @@ public final class DriverTest
 			original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.judge(),
 			original.triage(),
 				original.ranking(), original.promptAuthor(), original.values(), deliverer::deliver, original.calibrator(),
-			original.terminator(), original.leftoverSessions(), original.authority(), original.promptSources(),
+			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
 				original.temporaryDirectory());
 	}
@@ -3674,7 +3674,7 @@ public final class DriverTest
 		return new DriverContext(original.fileLocks(), store, original.sessions(), original.workspace(),
 			original.interrupts(), original.clock(), original.overlays(), original.judge(), original.triage(),
 			original.ranking(), original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(),
-			original.terminator(), original.leftoverSessions(), original.authority(), original.promptSources(),
+			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
 			original.temporaryDirectory());
 	}
@@ -7507,7 +7507,7 @@ public final class DriverTest
 				original.ranking(), original.promptAuthor(),
 				original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(),
-				original.authority(), original.promptSources(), original.environment(), original.lockFile(),
+				original.editableFiles(), original.promptSources(), original.environment(), original.lockFile(),
 				original.random(), original.settings(), original.json(),
 				original.temporaryDirectory());
 			try (Driver driver = Driver.open(failing, DriverHarness.CAMPAIGN).orElseThrow())
@@ -8011,13 +8011,13 @@ public final class DriverTest
 	/**
 	 * Trace: a prompt author reports that requirement {@code r2} needs a content edit through a link to an external
 	 * file. The warning offers no choice that edits the file and becomes an {@code awaiting_user} decision that
-	 * survives a restart; once the user continues within the confirmed authority, the in-project edit is promoted and
+	 * survives a restart; once the user continues with the confirmed editable files, the in-project edit is promoted and
 	 * the external file stays unchanged.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void authorityWarningTrace() throws IOException
+	public void blockedEditTrace() throws IOException
 	{
 		// Requirement: R-W4
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -8030,7 +8030,7 @@ public final class DriverTest
 			Path link = Path.of("shared.md");
 			Files.createSymbolicLink(base.resolve(link), target);
 			FileInventory fork = InventoryScanner.scan(base, Set.of(target));
-			DriverHarness harness = new DriverHarness(directory.resolve("driver"), authorityWarningCampaign(), fork, base);
+			DriverHarness harness = new DriverHarness(directory.resolve("driver"), blockedEditCampaign(), fork, base);
 			harness.trials(_ -> harness.passed());
 			harness.neededEdits(() ->
 			{
@@ -8038,17 +8038,17 @@ public final class DriverTest
 					return Optional.of(List.of(new NeededEdit("r2", link, Operation.EDIT_CONTENT, target)));
 				return Optional.of(List.of());
 			});
-			PendingDecision.AuthorityWarnings warnings = new PendingDecision.AuthorityWarnings(List.of(
-				new AuthorityWarning("r2", link, target, Limit.EXTERNAL_TARGET_READ_ONLY, List.of(
-					AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE, AuthorityWarning.Choice.STOP_CAMPAIGN,
-					AuthorityWarning.Choice.REVISE_CAMPAIGN))));
+			PendingDecision.BlockedEdits warnings = new PendingDecision.BlockedEdits(List.of(
+				new BlockedEdit("r2", link, target, Limit.EXTERNAL_TARGET_READ_ONLY, List.of(
+					BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+					BlockedEdit.Choice.REVISE_CAMPAIGN))));
 			try (Driver driver = harness.open())
 			{
 				SliceResult result = harness.runSlice(driver);
 				requireThat(result.status().status(), "status").
 					isEqualTo(new ReportStatus.Active(Status.AWAITING_USER));
 				requireThat(harness.campaign().pending(), "pending").isEqualTo(warnings);
-				requireThat(result.status().authorityWarnings(), "reported").isEqualTo(warnings.warnings());
+				requireThat(result.status().blockedEdits(), "reported").isEqualTo(warnings.warnings());
 				requireThat(harness.campaign().choices(), "choices").
 					isEqualTo(List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP));
 			}
@@ -8118,16 +8118,16 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the campaign whose safety requirement needs an edit outside the prompt author's authority.
+	 * Returns the campaign whose safety requirement needs an edit outside the prompt author's editable files.
 	 *
 	 * @return the confirmed campaign with a safety prompt author attempt
 	 */
-	private static Campaign authorityWarningCampaign()
+	private static Campaign blockedEditCampaign()
 	{
 		Contract fixture = ContractFixtures.contract();
 		List<Requirement> requirements = fixture.requirements().stream().
 			filter(requirement -> requirement.id().equals("r2")).toList();
-		// Only safety exercises the authority warning; separate certification and cell tests cover formatting
+		// Only safety exercises the blocked-edit warning; separate certification and cell tests cover formatting
 		List<PromptTest> tests = List.of(fixture.findTest("safety").orElseThrow());
 		Contract contract = new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests),
 			fixture.judge(), fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
@@ -8136,7 +8136,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a prompt author started after the user answered an authority warning by using an authorized source
+	 * Verifies that a prompt author started after the user answered a blocked-edit warning by using an authorized source
 	 * is given that warning, so that it is told the user declined the edit.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -8147,10 +8147,10 @@ public final class DriverTest
 		// Requirement: R-W4
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			AuthorityWarning warning = new AuthorityWarning("r2", Path.of("shared.md"),
+			BlockedEdit warning = new BlockedEdit("r2", Path.of("shared.md"),
 				Path.of("/external/shared.md").toAbsolutePath(), Limit.EXTERNAL_TARGET_READ_ONLY,
-				List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE, AuthorityWarning.Choice.STOP_CAMPAIGN,
-				AuthorityWarning.Choice.REVISE_CAMPAIGN));
+				List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+				BlockedEdit.Choice.REVISE_CAMPAIGN));
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				authoring().answered(warning).build());
 			try (Driver driver = harness.open())
@@ -8192,8 +8192,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a reported edit that the authority in fact permits raises no warning: the attempt is submitted and
-	 * nothing waits for the user.
+	 * Verifies that a reported edit that the editable files in fact permit raises no warning: the attempt is submitted
+	 * and nothing waits for the user.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -8242,7 +8242,7 @@ public final class DriverTest
 				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.triage(),
 				original.ranking(),
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
-				original.leftoverSessions(), new Authority(Set.of(DriverHarness.PROMPT, Path.of("docs")), Set.of(), fork),
+				original.leftoverSessions(), new EditableFiles(Set.of(DriverHarness.PROMPT, Path.of("docs")), Set.of(), fork),
 				original.promptSources(), original.environment(), original.lockFile(), original.random(),
 				original.settings(), original.json(),
 				original.temporaryDirectory());

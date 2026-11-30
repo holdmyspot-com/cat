@@ -1,6 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.campaign;
 
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -74,7 +74,7 @@ final class UserChoices
 				draft.outcome = Outcome.NOT_CERTIFIED;
 				finish(draft, new DeliveryRequest(draft.working, 0, Outcome.NOT_CERTIFIED));
 			}
-			case USE_AUTHORIZED_SOURCE -> useAuthorizedSource(draft, (PendingDecision.AuthorityWarnings) pending);
+			case USE_AUTHORIZED_SOURCE -> useAuthorizedSource(draft, (PendingDecision.BlockedEdits) pending);
 			case RESOLUTION -> throw new IllegalArgumentException("Choose a numbered resolution of the conflict");
 			case PROPOSED_CHANGE -> throw new IllegalArgumentException("Revise the contract with the proposed change");
 			case MORE_ROUNDS -> answerNotReproduced(draft, (PendingDecision.FailuresNotReproduced) pending,
@@ -223,9 +223,9 @@ final class UserChoices
 	 * @param draft the state
 	 * @param pending the warning decision that the user answered
 	 */
-	private static void useAuthorizedSource(Draft draft, PendingDecision.AuthorityWarnings pending)
+	private static void useAuthorizedSource(Draft draft, PendingDecision.BlockedEdits pending)
 	{
-		for (AuthorityWarning warning : pending.warnings())
+		for (BlockedEdit warning : pending.warnings())
 		{
 			if (!draft.answeredWarnings.contains(warning))
 				draft.answeredWarnings.add(warning);

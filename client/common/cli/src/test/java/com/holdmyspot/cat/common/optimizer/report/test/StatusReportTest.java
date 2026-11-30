@@ -65,7 +65,7 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.PromptMeasurements;
 import com.holdmyspot.cat.common.optimizer.execution.test.DriverHarness;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
@@ -2115,29 +2115,29 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that a pending authority warning shows its requirement, link path, resolved target, limit and choices,
+	 * Verifies that a pending blocked-edit warning shows its requirement, link path, resolved target, limit and choices,
 	 * in the JSON and in a summary line.
 	 */
 	@Test
-	public void authorityWarningIsShown()
+	public void blockedEditIsShown()
 	{
 		// Requirement: R-W4
 		Path link = Path.of("rules/shared.md");
 		Path target = Path.of("/external/shared.md").toAbsolutePath();
-		AuthorityWarning warning = new AuthorityWarning("R1", link, target, Limit.EXTERNAL_TARGET_READ_ONLY, List.of(
-				AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE, AuthorityWarning.Choice.STOP_CAMPAIGN,
-				AuthorityWarning.Choice.REVISE_CAMPAIGN));
-		Campaign campaign = confirmed().pending(new PendingDecision.AuthorityWarnings(List.of(warning))).build();
+		BlockedEdit warning = new BlockedEdit("R1", link, target, Limit.EXTERNAL_TARGET_READ_ONLY, List.of(
+				BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+				BlockedEdit.Choice.REVISE_CAMPAIGN));
+		Campaign campaign = confirmed().pending(new PendingDecision.BlockedEdits(List.of(warning))).build();
 
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
 		requireThat(report.status().label(), "status").isEqualTo("awaiting_user");
 		requireThat(report.pending(), "pending").isNotNull().contains("R1");
-		requireThat(report.authorityWarnings(), "authorityWarnings").isEqualTo(List.of(warning));
+		requireThat(report.blockedEdits(), "blockedEdits").isEqualTo(List.of(warning));
 		requireThat(report.choices().stream().map(ChoiceItem::id).toList(), "choices").
 			isEqualTo(List.of("use_authorized_source", "stop"));
 		ObjectNode json = report.toJson(JsonMapper.builder().build());
-		JsonNode shown = json.path("authority_warnings").get(0);
+		JsonNode shown = json.path("blocked_edits").get(0);
 		requireThat(shown.path("requirement").asString(), "requirement").isEqualTo("R1");
 		requireThat(shown.path("path").asString(), "path").isEqualTo(link.toString());
 		requireThat(shown.path("target").asString(), "target").isEqualTo(target.toString());
@@ -2148,7 +2148,7 @@ public final class StatusReportTest
 		requireThat(choices, "warningChoices").
 			isEqualTo(List.of("use_authorized_source", "stop", "request-changes"));
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
-			contains("Authority warning: requirement R1 needs an edit at " + link + ", which resolves to " + target +
+			contains("Blocked-edit warning: requirement R1 needs an edit at " + link + ", which resolves to " + target +
 				" (limit: external target read only); " +
 				"choices: use authorized source, stop, request-changes");
 	}

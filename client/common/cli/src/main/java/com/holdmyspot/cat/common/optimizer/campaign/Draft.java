@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -178,7 +178,7 @@ final class Draft
 	/**
 	 * The warnings that the user answered by choosing to use an authorized source, each once, in answer order.
 	 */
-	final List<AuthorityWarning> answeredWarnings;
+	final List<BlockedEdit> answeredWarnings;
 	/**
 	 * The pending test revision requests, the applied test revisions and the tests reported sound.
 	 */

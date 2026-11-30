@@ -44,7 +44,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibration;
@@ -1335,11 +1335,11 @@ public final class TransitionsTest
 	 * @param link the link path
 	 * @return the warning
 	 */
-	private static AuthorityWarning externalWarning(String link)
+	private static BlockedEdit externalWarning(String link)
 	{
-		return new AuthorityWarning("R1", Path.of(link), Path.of("/external").toAbsolutePath().resolve(link),
-			Limit.EXTERNAL_TARGET_READ_ONLY, List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE,
-				AuthorityWarning.Choice.STOP_CAMPAIGN, AuthorityWarning.Choice.REVISE_CAMPAIGN));
+		return new BlockedEdit("R1", Path.of(link), Path.of("/external").toAbsolutePath().resolve(link),
+			Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+				BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN));
 	}
 
 	/**
@@ -1352,14 +1352,14 @@ public final class TransitionsTest
 		// Requirement: R-W4
 		PendingDecision unowned = new PendingDecision.UnownedChange("edited CLAUDE.md");
 		Campaign campaign = new Builder().confirmed().working(1).pending(unowned).build();
-		AuthorityWarning shared = externalWarning("shared.md");
-		AuthorityWarning other = externalWarning("other.md");
+		BlockedEdit shared = externalWarning("shared.md");
+		BlockedEdit other = externalWarning("other.md");
 
-		campaign = Transitions.apply(campaign, new CampaignEvent.WarnAuthority(List.of(shared)));
-		campaign = Transitions.apply(campaign, new CampaignEvent.WarnAuthority(List.of(other, shared, other)));
+		campaign = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(shared)));
+		campaign = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(other, shared, other)));
 
 		requireThat(campaign.pendingDecisions(), "pendingDecisions").isEqualTo(List.of(unowned,
-			new PendingDecision.AuthorityWarnings(List.of(shared, other))));
+			new PendingDecision.BlockedEdits(List.of(shared, other))));
 	}
 
 	/**
@@ -1370,12 +1370,12 @@ public final class TransitionsTest
 	public void answeredWarningRaisesNothing()
 	{
 		// Requirement: R-W4
-		AuthorityWarning shared = externalWarning("shared.md");
+		BlockedEdit shared = externalWarning("shared.md");
 		Campaign campaign = Transitions.apply(new Builder().confirmed().working(1).build(),
-			new CampaignEvent.WarnAuthority(List.of(shared)));
+			new CampaignEvent.WarnBlockedEdits(List.of(shared)));
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
 
-		Campaign warnedAgain = Transitions.apply(campaign, new CampaignEvent.WarnAuthority(List.of(shared, shared)));
+		Campaign warnedAgain = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(shared, shared)));
 
 		requireThat(warnedAgain.pending(), "pending").isNull();
 		requireThat(warnedAgain.answeredWarnings(), "answeredWarnings").isEqualTo(List.of(shared));
@@ -1388,14 +1388,14 @@ public final class TransitionsTest
 	public void newWarningAfterAnswerListsOnlyIt()
 	{
 		// Requirement: R-W4
-		AuthorityWarning shared = externalWarning("shared.md");
-		AuthorityWarning other = externalWarning("other.md");
+		BlockedEdit shared = externalWarning("shared.md");
+		BlockedEdit other = externalWarning("other.md");
 		Campaign campaign = new Builder().confirmed().working(1).answered(shared).build();
 
-		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnAuthority(List.of(shared, other)));
+		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(shared, other)));
 
 		requireThat(warned.pending(), "pending").
-			isEqualTo(new PendingDecision.AuthorityWarnings(List.of(other)));
+			isEqualTo(new PendingDecision.BlockedEdits(List.of(other)));
 	}
 
 	/**
@@ -1406,7 +1406,7 @@ public final class TransitionsTest
 	{
 		// Requirement: R-W4
 		Campaign campaign = new Builder().confirmed().working(1).
-			pending(new PendingDecision.AuthorityWarnings(List.of(externalWarning("shared.md")))).build();
+			pending(new PendingDecision.BlockedEdits(List.of(externalWarning("shared.md")))).build();
 
 		Campaign stopped = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.STOP));
 		Campaign revised = Transitions.apply(campaign, new CampaignEvent.Revise());

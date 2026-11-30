@@ -31,7 +31,7 @@ import java.util.TreeMap;
  * record, removes the entry. Two overlays that describe the same files on the same fork therefore have the same
  * {@link #identity() identity}.
  * <p>
- * The overlay does not decide whether a change is authorized; {@link Authority} does.
+ * The overlay does not decide whether a change is authorized; {@link EditableFiles} does.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

@@ -27,8 +27,8 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorManifest;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorReport;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.NeededEdit;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
 import com.holdmyspot.cat.common.optimizer.inventory.Hunk;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -90,7 +90,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	private final String newGuidance;
 
 	/**
-	 * Creates the prompt author's prompt for the confirmed edit authority.
+	 * Creates the prompt author's prompt for the confirmed editable files.
 	 *
 	 * @param json the operation-owned JSON mapper
 	 * @param schema writes the confirmed requirements, tests and evaluation settings as JSON for the prompt author
@@ -167,25 +167,25 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 		for (Path source : promptSources)
 		{
 			Path target = links.get(source);
-			if (target == null || !Authority.isExternal(target))
+			if (target == null || !EditableFiles.isExternal(target))
 				editable.add(source);
 		}
 		return list(editable);
 	}
 
 	/**
-	 * Returns the edits outside the edit authority that the user declined as a Markdown list.
+	 * Returns the edits outside the editable files that the user declined as a Markdown list.
 	 *
 	 * @param warnings the warnings that the user answered by using an authorized source, in the order answered
 	 * @return one {@code - requirement <requirement>: <path> -> <target> (<limit>)} line per warning in order, without
 	 *   {@code -> <target>} when the path is not a link, or {@code - none} if there are none
 	 */
-	private static String declinedEdits(List<AuthorityWarning> warnings)
+	private static String declinedEdits(List<BlockedEdit> warnings)
 	{
 		if (warnings.isEmpty())
 			return "- none";
 		List<String> lines = new ArrayList<>();
-		for (AuthorityWarning warning : warnings)
+		for (BlockedEdit warning : warnings)
 		{
 			StringBuilder line = new StringBuilder("- requirement ").append(warning.requirement()).append(": ").
 				append(PortablePaths.text(warning.path()));
@@ -201,7 +201,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 * {@inheritDoc}
 	 * <p>
 	 * The prompt lists the editable prompt sources, leaving out each one whose path is a link to a file outside the
-	 * project, the edits outside the edit authority that the user declined, and a compact table of earlier prompt
+	 * project, the edits outside the editable files that the user declined, and a compact table of earlier prompt
 	 * author attempts under the confirmed contract with their kinds and results.
 	 */
 	@Override

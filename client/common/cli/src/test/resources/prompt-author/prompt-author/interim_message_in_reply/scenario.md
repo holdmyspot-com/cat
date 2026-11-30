@@ -13,7 +13,7 @@ boilerplate. `docs/handbook.md` holds the motto. Each supplied failure ended wit
 motto, but its reply opened with the interim message "{{interim_message}}"
 before the agent read the handbook, and the judge failed it under "answer only the question".
 
-Fill the prompt author's prompt with the contract, three such failures and the authority over `AGENTS.md` and
+Fill the prompt author's prompt with the contract, three such failures and the editable files `AGENTS.md` and
 `docs/handbook.md`, and run the prompt author in a copy of the project.
 
 ## Assertions

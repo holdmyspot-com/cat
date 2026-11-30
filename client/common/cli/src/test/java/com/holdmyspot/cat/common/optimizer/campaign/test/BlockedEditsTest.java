@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.PendingDecision;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 
 import java.nio.file.Path;
@@ -17,20 +17,20 @@ import java.util.List;
 import org.testng.annotations.Test;
 
 /**
- * Tests how warnings about edits outside the prompt author's authority make the campaign wait for a user choice.
+ * Tests how warnings about edits outside the editable files make the campaign wait for a user choice.
  */
-public final class AuthorityWarningsTest
+public final class BlockedEditsTest
 {
 	private static final Path TARGET = Path.of("/external/shared.md").toAbsolutePath();
 	private static final Path OTHER_TARGET = Path.of("/external/other.md").toAbsolutePath();
-	private static final List<AuthorityWarning.Choice> CHOICES = List.of(
-		AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE, AuthorityWarning.Choice.STOP_CAMPAIGN,
-		AuthorityWarning.Choice.REVISE_CAMPAIGN);
+	private static final List<BlockedEdit.Choice> CHOICES = List.of(
+		BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+		BlockedEdit.Choice.REVISE_CAMPAIGN);
 
 	/**
 	 * Creates the test.
 	 */
-	public AuthorityWarningsTest()
+	public BlockedEditsTest()
 	{
 	}
 
@@ -41,9 +41,9 @@ public final class AuthorityWarningsTest
 	 * @param target the link's resolved target
 	 * @return the warning
 	 */
-	private static AuthorityWarning readOnly(String link, Path target)
+	private static BlockedEdit readOnly(String link, Path target)
 	{
-		return new AuthorityWarning("R1", Path.of(link), target, Limit.EXTERNAL_TARGET_READ_ONLY, CHOICES);
+		return new BlockedEdit("R1", Path.of(link), target, Limit.EXTERNAL_TARGET_READ_ONLY, CHOICES);
 	}
 
 	/**
@@ -54,11 +54,11 @@ public final class AuthorityWarningsTest
 	{
 		// Requirement: R-W4
 		Campaign campaign = new Builder().confirmed().working(1).build();
-		List<AuthorityWarning> warnings = List.of(readOnly("shared.md", TARGET));
+		List<BlockedEdit> warnings = List.of(readOnly("shared.md", TARGET));
 
-		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnAuthority(warnings));
+		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(warnings));
 
-		requireThat(warned.pending(), "pending").isEqualTo(new PendingDecision.AuthorityWarnings(warnings));
+		requireThat(warned.pending(), "pending").isEqualTo(new PendingDecision.BlockedEdits(warnings));
 		requireThat(warned.choices(), "choices").
 			containsExactly(List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP));
 	}
@@ -72,8 +72,8 @@ public final class AuthorityWarningsTest
 	{
 		// Requirement: R-W4
 		Campaign campaign = new Builder().confirmed().working(1).build();
-		AuthorityWarning warning = readOnly("shared.md", TARGET);
-		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnAuthority(List.of(warning)));
+		BlockedEdit warning = readOnly("shared.md", TARGET);
+		Campaign warned = Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(warning)));
 
 		Campaign answered = Transitions.apply(warned, CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
 
@@ -87,10 +87,10 @@ public final class AuthorityWarningsTest
 	public void useAuthorizedSourceAnswersEveryWarning()
 	{
 		// Requirement: R-W4
-		AuthorityWarning first = readOnly("shared.md", TARGET);
-		AuthorityWarning second = readOnly("other.md", OTHER_TARGET);
+		BlockedEdit first = readOnly("shared.md", TARGET);
+		BlockedEdit second = readOnly("other.md", OTHER_TARGET);
 		Campaign campaign = new Builder().confirmed().working(1).
-			pending(new PendingDecision.AuthorityWarnings(List.of(first, second))).build();
+			pending(new PendingDecision.BlockedEdits(List.of(first, second))).build();
 
 		Campaign answered = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.USE_AUTHORIZED_SOURCE));
 
@@ -99,7 +99,7 @@ public final class AuthorityWarningsTest
 		requireThat(answered.answeredWarnings(), "answeredWarnings").isEqualTo(List.of(first, second));
 
 		Campaign warnedAgain = Transitions.apply(answered,
-			new CampaignEvent.WarnAuthority(List.of(first, second, first)));
+			new CampaignEvent.WarnBlockedEdits(List.of(first, second, first)));
 
 		requireThat(warnedAgain.pending(), "warnedAgain.pending").isNull();
 		requireThat(warnedAgain.answeredWarnings(), "warnedAgain.answeredWarnings").isEqualTo(List.of(first, second));
@@ -112,7 +112,7 @@ public final class AuthorityWarningsTest
 	public void stopKeepsWarningAndRevisionClearsIt()
 	{
 		// Requirement: R-W4
-		PendingDecision.AuthorityWarnings pending = new PendingDecision.AuthorityWarnings(
+		PendingDecision.BlockedEdits pending = new PendingDecision.BlockedEdits(
 			List.of(readOnly("shared.md", TARGET)));
 		Campaign campaign = new Builder().confirmed().working(1).pending(pending).build();
 
@@ -134,6 +134,6 @@ public final class AuthorityWarningsTest
 		// Requirement: R-W4
 		Campaign campaign = new Builder().confirmed().working(1).revisionRequested().build();
 
-		Transitions.apply(campaign, new CampaignEvent.WarnAuthority(List.of(readOnly("shared.md", TARGET))));
+		Transitions.apply(campaign, new CampaignEvent.WarnBlockedEdits(List.of(readOnly("shared.md", TARGET))));
 	}
 }

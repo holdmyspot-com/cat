@@ -6,7 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -47,7 +47,7 @@ public final class LinkReportTest
 
 	/**
 	 * Verifies that a link to a file inside the project reports its link path, its resolved target, that the target
-	 * lies inside the project, and the target's edit authority.
+	 * lies inside the project, and the target's editable files.
 	 */
 	@Test
 	public void reportsLinkInsideProject()
@@ -56,9 +56,9 @@ public final class LinkReportTest
 		FileInventory inventory = inventory(Map.of(
 			Path.of("prompts/main.md"), file("main"),
 			Path.of("alias.md"), new SymbolicLink(Path.of("prompts/main.md"))));
-		Authority authority = new Authority(Set.of(Path.of("prompts")), Set.of(), inventory);
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
 
-		LinkReport report = LinkReport.of(inventory, authority);
+		LinkReport report = LinkReport.of(inventory, editableFiles);
 
 		requireThat(report.entries(), "entries").isEqualTo(List.of(
 			new Entry(Path.of("alias.md"), Optional.of(Path.of("prompts/main.md")), Status.RESOLVED, Optional.empty())));
@@ -83,8 +83,8 @@ public final class LinkReportTest
 			Path.of("shared/handbook.md"), file("handbook")));
 		Set<Path> sources = Set.of(Path.of("prompts"));
 
-		LinkReport promptReport = LinkReport.of(prompt, new Authority(sources, Set.of(), prompt));
-		LinkReport unrelatedReport = LinkReport.of(unrelated, new Authority(sources, Set.of(), unrelated));
+		LinkReport promptReport = LinkReport.of(prompt, new EditableFiles(sources, Set.of(), prompt));
+		LinkReport unrelatedReport = LinkReport.of(unrelated, new EditableFiles(sources, Set.of(), unrelated));
 
 		requireThat(promptReport.entries(), "promptEntries").isEqualTo(List.of(new Entry(
 			Path.of("prompts/handbook.md"), Optional.of(Path.of("shared/handbook.md")), Status.RESOLVED,
@@ -98,14 +98,14 @@ public final class LinkReportTest
 	 * Verifies that a link to an external file reports that the target lies outside the project and is read-only.
 	 */
 	@Test
-	public void reportsExternalTargetAuthority()
+	public void reportsExternalTargetAsReadOnly()
 	{
 		// Requirement: R-W6
 		FileInventory inventory = inventory(Map.of(
 			Path.of("rules.md"), new SymbolicLink(EXTERNAL),
 			EXTERNAL, file("rules")));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(Path.of("prompts")), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory));
 
 		Entry entry = report.entries().getFirst();
 		requireThat(entry.target(), "target").isEqualTo(Optional.of(EXTERNAL));
@@ -142,7 +142,7 @@ public final class LinkReportTest
 
 			FileInventory inventory = InventoryScanner.scan(project, Set.of(copy));
 			LinkReport report = LinkReport.of(inventory,
-				new Authority(Set.of(Path.of("prompts")), Set.of(), inventory));
+				new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory));
 
 			requireThat(report.entries(), "entries").isEqualTo(List.of(new Entry(Path.of("docs/rules.md"),
 				Optional.of(copy), Status.RESOLVED, Optional.of(Limit.EXTERNAL_TARGET_READ_ONLY))));
@@ -162,7 +162,7 @@ public final class LinkReportTest
 			Path.of("notes/n.md"), file("notes"),
 			Path.of("alias.md"), new SymbolicLink(Path.of("notes/n.md"))));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(Path.of("prompts")), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory));
 
 		requireThat(report.entries().getFirst().editLimit(), "editLimit").
 			isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
@@ -180,7 +180,7 @@ public final class LinkReportTest
 			Path.of("middle.md"), new SymbolicLink(Path.of("final.md")),
 			Path.of("first.md"), new SymbolicLink(Path.of("middle.md"))));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(Path.of("final.md")), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(Path.of("final.md")), Set.of(), inventory));
 
 		requireThat(report.entries().stream().map(Entry::link).toList(), "links").
 			isEqualTo(List.of(Path.of("first.md"), Path.of("middle.md")));
@@ -199,7 +199,7 @@ public final class LinkReportTest
 			Path.of("a"), new SymbolicLink(Path.of("b")),
 			Path.of("b"), new SymbolicLink(Path.of("a"))));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(), Set.of(), inventory));
 
 		requireThat(report.blocking().stream().map(Entry::link).toList(), "blockingLinks").
 			isEqualTo(List.of(Path.of("a"), Path.of("b")));
@@ -222,7 +222,7 @@ public final class LinkReportTest
 			Path.of("docs/a.md"), file("a"),
 			Path.of("docs/self"), new SymbolicLink(Path.of("."))));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(), Set.of(), inventory));
 
 		Entry entry = report.entries().getFirst();
 		requireThat(entry.link(), "link").isEqualTo(Path.of("docs/self"));
@@ -243,7 +243,7 @@ public final class LinkReportTest
 			Path.of("right/r.md"), file("r"),
 			Path.of("right/to-left"), new SymbolicLink(Path.of("../left"))));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(), Set.of(), inventory));
 
 		requireThat(report.blocking(), "blocking").isNotEmpty();
 		requireThat(report.blocking().stream().map(Entry::status).distinct().toList(), "statuses").
@@ -262,7 +262,7 @@ public final class LinkReportTest
 			Path.of("gone.md"), new SymbolicLink(Path.of("nowhere.md")),
 			Path.of("outside.md"), new SymbolicLink(Path.of("/not/recorded.md").toAbsolutePath())));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(), Set.of(), inventory));
 
 		requireThat(report.blocking().stream().map(Entry::status).toList(), "statuses").
 			isEqualTo(List.of(Status.MISSING_TARGET, Status.MISSING_TARGET));
@@ -281,7 +281,7 @@ public final class LinkReportTest
 		// Requirement: R-W6
 		FileInventory inventory = inventory(Map.of(Path.of("main.md"), file("main")));
 
-		LinkReport report = LinkReport.of(inventory, new Authority(Set.of(), Set.of(), inventory));
+		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(), Set.of(), inventory));
 
 		requireThat(report.entries(), "entries").isEmpty();
 		requireThat(LinkReport.STAGING_CONSEQUENCE, "consequence").contains("regular copy").contains("link metadata").

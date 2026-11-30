@@ -69,7 +69,7 @@ public enum Choice
 	 */
 	ACCEPT_WITHOUT_CERTIFICATION,
 	/**
-	 * Continue development within the confirmed edit authority, leaving the warned edit unmade.
+	 * Continue development within the confirmed editable files, leaving the warned edit unmade.
 	 */
 	USE_AUTHORIZED_SOURCE,
 	/**

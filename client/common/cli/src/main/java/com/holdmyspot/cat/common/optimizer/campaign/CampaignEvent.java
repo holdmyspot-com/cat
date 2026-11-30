@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
@@ -1029,7 +1029,7 @@ public sealed interface CampaignEvent
 	 *
 	 * @param warnings the warnings, in report order
 	 */
-	record WarnAuthority(List<AuthorityWarning> warnings) implements CampaignEvent
+	record WarnBlockedEdits(List<BlockedEdit> warnings) implements CampaignEvent
 	{
 		/**
 		 * Creates the event.
@@ -1038,7 +1038,7 @@ public sealed interface CampaignEvent
 		 * @throws NullPointerException if {@code warnings} is null or contains null
 		 * @throws IllegalArgumentException if {@code warnings} is empty
 		 */
-		public WarnAuthority
+		public WarnBlockedEdits
 		{
 			requireThat(warnings, "warnings").isNotEmpty();
 			warnings = List.copyOf(warnings);

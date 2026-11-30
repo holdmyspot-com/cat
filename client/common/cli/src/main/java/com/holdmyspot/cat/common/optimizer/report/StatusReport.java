@@ -33,7 +33,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.statistics.Comparison;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
@@ -83,7 +83,7 @@ import tools.jackson.databind.node.ObjectNode;
  * @param deliveryAttempt the certification index of the delivered snapshot, or 0 if none or uncertified
  * @param pending a description of the decision that the campaign waits for, or {@code null} if none
  * @param choices the answers that the user may give now
- * @param authorityWarnings the warnings of a pending authority decision, empty if none is asked now
+ * @param blockedEdits the warnings of a pending blocked-edit decision, empty if none is asked now
  * @param cells the four outputs of each cell
  * @param allocation the adopted outcomes of each cell in the reported phase; allocation is not a benchmark
  *   weight
@@ -113,7 +113,7 @@ import tools.jackson.databind.node.ObjectNode;
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
 	String delivery, int deliveryAttempt, String pending,
-	List<ChoiceItem> choices, List<AuthorityWarning> authorityWarnings, List<CellReport> cells,
+	List<ChoiceItem> choices, List<BlockedEdit> blockedEdits, List<CellReport> cells,
 	Map<String, Integer> allocation,
 	Benchmark benchmark, TrialProfiles trialProfiles, CellTierReport cellTier, RemainingWork remaining,
 	TokenStatistics tokens,
@@ -242,7 +242,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param deliveryAttempt the certification index of the delivered snapshot, or 0 if none or uncertified
 	 * @param pending a description of the decision that the campaign waits for, or {@code null} if none
 	 * @param choices the answers that the user may give now
-	 * @param authorityWarnings the warnings of a pending authority decision, empty if none is asked now
+	 * @param blockedEdits the warnings of a pending blocked-edit decision, empty if none is asked now
 	 * @param cells the four outputs of each cell
 	 * @param allocation the adopted outcomes of each cell in the reported phase
 	 * @param benchmark the benchmark weights, or {@code null} before a contract is confirmed
@@ -283,7 +283,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		requireThat(snapshot, "snapshot").isNotBlank();
 		requireThat(deliveryAttempt, "deliveryAttempt").isNotNegative();
 		requireThat(choices, "choices").isNotNull();
-		requireThat(authorityWarnings, "authorityWarnings").isNotNull();
+		requireThat(blockedEdits, "blockedEdits").isNotNull();
 		requireThat(cells, "cells").isNotNull();
 		requireThat(allocation, "allocation").isNotNull();
 		requireThat(remaining, "remaining").isNotNull();
@@ -296,7 +296,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		requireThat(conditions, "conditions").isNotNull();
 		requireThat(optimization, "optimization").isNotNull();
 		choices = List.copyOf(choices);
-		authorityWarnings = List.copyOf(authorityWarnings);
+		blockedEdits = List.copyOf(blockedEdits);
 		cells = List.copyOf(cells);
 		allocation = Map.copyOf(allocation);
 		attempts = List.copyOf(attempts);
@@ -402,7 +402,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		return new StatusReport(status(campaign, evidence), campaign.header().id(), campaign.lifecycle(),
 			phase, attemptIndex,
 			candidate.number(), candidate.snapshot().hex(), outcome, outcomeDetail, delivery, deliveryAttempt,
-			describe(campaign, evidence), choices(campaign), authorityWarnings(campaign), cells, allocation,
+			describe(campaign, evidence), choices(campaign), blockedEdits(campaign), cells, allocation,
 			benchmark, trialProfiles, CellTierReport.of(campaign), RemainingWork.of(campaign),
 			TokenStatistics.of(campaign.optimization().tokenUsage()),
 			concurrency(campaign, evidence.sharedHoldUntil(), commands(campaign, phase, attemptIndex)),
@@ -527,12 +527,12 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			case PendingDecision.RegressionTradeOff tradeOff ->
 				"attempt " + tradeOff.attempt() + " certified but is proven worse in a cell";
 			case PendingDecision.CertificationUnavailable unavailable -> unavailable.outcome().label();
-			case PendingDecision.AuthorityWarnings warnings ->
+			case PendingDecision.BlockedEdits warnings ->
 			{
 				List<String> edits = new ArrayList<>();
-				for (AuthorityWarning warning : warnings.warnings())
+				for (BlockedEdit warning : warnings.warnings())
 					edits.add("requirement " + warning.requirement() + " at " + warning.path());
-				yield "a prompt author needs edits outside the edit authority: " + String.join("; ", edits);
+				yield "a prompt author needs edits outside the editable files: " + String.join("; ", edits);
 			}
 			case PendingDecision.TestRevisionBlocked blocked -> describeBlocked(blocked);
 			case PendingDecision.DevelopmentStalled stalled -> describeStalled(campaign, stalled);
@@ -654,15 +654,15 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	}
 
 	/**
-	 * Returns the warnings of the authority decision that a campaign asks for now.
+	 * Returns the warnings of the blocked-edit decision that a campaign asks for now.
 	 *
 	 * @param campaign the campaign
-	 * @return the warnings, empty if the campaign asks for no authority decision now
+	 * @return the warnings, empty if the campaign asks for no blocked-edit decision now
 	 */
-	private static List<AuthorityWarning> authorityWarnings(Campaign campaign)
+	private static List<BlockedEdit> blockedEdits(Campaign campaign)
 	{
 		if (campaign.lifecycle() == Lifecycle.ACTIVE &&
-			campaign.pending() instanceof PendingDecision.AuthorityWarnings warnings)
+			campaign.pending() instanceof PendingDecision.BlockedEdits warnings)
 		{
 			return warnings.warnings();
 		}

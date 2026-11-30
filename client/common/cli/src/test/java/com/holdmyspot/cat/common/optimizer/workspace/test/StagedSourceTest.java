@@ -20,7 +20,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.TrialSelection;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -276,15 +276,15 @@ public final class StagedSourceTest
 		{
 			LinkedProject project = ProjectFixtures.linkedProject(cleanup.add(Files.createTempDirectory("cat-staged-")));
 			FileInventory fork = project.tree().inventory();
-			Authority authority = new Authority(Set.of(Path.of("alias.md"), Path.of("docs"), Path.of("shared.md")),
-				Set.of(), fork);
+			EditableFiles editableFiles = new EditableFiles(
+				Set.of(Path.of("alias.md"), Path.of("docs"), Path.of("shared.md")), Set.of(), fork);
 			StagedSources sources = new StagedSources(project.tree(), project.campaign().resolve("staged"));
 			WorkspacePort port = new Workspace(project.tree(), project.campaign(), project.campaign().resolve("worktree"),
 				PlainWorktreeLinks.INSTANCE);
 
 			Path staged = sources.stage(ControlSource.of(port, fork, Path.of("prompt.md"), List.of(), JSON), Set.of());
 
-			requireThat(authority.promptFiles(fork), "promptFiles").
+			requireThat(editableFiles.promptFiles(fork), "promptFiles").
 				isEqualTo(Set.of(Path.of("prompt.md"), Path.of("rules/a.md"), Path.of("rules/b.md")));
 			Map<Path, FileEntry> entries = InventoryScanner.scan(staged, Set.of()).entries();
 			requireThat(entries.get(Path.of("prompt.md")), "target").isEqualTo(file(""));

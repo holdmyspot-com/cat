@@ -42,7 +42,7 @@ public final class SliceReports
 	{
 		return new StatusReport(status, report.campaignId(), report.lifecycle(), report.phase(), report.attempt(),
 			report.candidate(), report.snapshot(), report.outcome(), report.outcomeDetail(), report.delivery(),
-			report.deliveryAttempt(), pending, report.choices(), report.authorityWarnings(), report.cells(),
+			report.deliveryAttempt(), pending, report.choices(), report.blockedEdits(), report.cells(),
 			report.allocation(), report.benchmark(), report.trialProfiles(), report.cellTier(), report.remaining(),
 			report.tokens(),
 			report.concurrency(), report.earlyEndShare(), report.assumptions(), report.attempts(), report.keepOffers(),

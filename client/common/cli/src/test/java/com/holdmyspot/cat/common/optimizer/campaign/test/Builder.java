@@ -54,7 +54,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
@@ -148,7 +148,7 @@ public final class Builder
 	private OptimizationEvidence optimization = OptimizationEvidence.EMPTY;
 	private final Map<SequenceGroup, Long> sequences = new HashMap<>();
 	private long evidenceRevision;
-	private final List<AuthorityWarning> answeredWarnings = new ArrayList<>();
+	private final List<BlockedEdit> answeredWarnings = new ArrayList<>();
 	private TestRevisions testRevisions = TestRevisions.NONE;
 
 	/**
@@ -774,7 +774,7 @@ public final class Builder
 	 * @param value the warning
 	 * @return this builder
 	 */
-	public Builder answered(AuthorityWarning value)
+	public Builder answered(BlockedEdit value)
 	{
 		answeredWarnings.add(value);
 		return this;

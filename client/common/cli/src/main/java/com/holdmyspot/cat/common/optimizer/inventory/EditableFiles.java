@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning.Choice;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit.Choice;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 
@@ -27,11 +27,11 @@ import java.util.TreeSet;
  *   <li>External files, whether reached through links or read directly from outside the project, are read-only: no
  *   operation may change one.</li>
  * </ul>
- * Authority applies to resolved targets: an edit made at a link path applies to the link's target.
+ * The editable files apply to resolved targets: an edit made at a link path applies to the link's target.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class Authority
+public final class EditableFiles
 {
 	private static final List<Choice> CHOICES = List.of(Choice.USE_AUTHORIZED_SOURCE, Choice.STOP_CAMPAIGN,
 		Choice.REVISE_CAMPAIGN);
@@ -54,7 +54,7 @@ public final class Authority
 	private final Set<Path> linkTargets;
 
 	/**
-	 * Creates an authority.
+	 * Creates the editable files.
 	 *
 	 * @param promptSources the in-project prompt files and directories, relative to the project directory; every
 	 *                      ordinary file at or below one may be edited, created or deleted
@@ -66,7 +66,7 @@ public final class Authority
 	 * @throws IllegalArgumentException if a path is empty, not normalized or starts with {@code ..}, or if a prompt
 	 *                                  source is absolute
 	 */
-	public Authority(Set<Path> promptSources, Set<Path> loaderConfiguration, FileInventory fork)
+	public EditableFiles(Set<Path> promptSources, Set<Path> loaderConfiguration, FileInventory fork)
 	{
 		for (Path promptSource : promptSources)
 		{
@@ -213,9 +213,9 @@ public final class Authority
 	}
 
 	/**
-	 * Checks an edit that diagnosis found a requirement needs, and warns the user when the edit lies outside this
-	 * authority. Every warning offers the same choices, none of which widens the authority: continue within it, stop
-	 * the campaign or revise it.
+	 * Checks an edit that diagnosis found a requirement needs, and warns the user when the edit lies outside the
+	 * editable files. Every warning offers the same choices, none of which widens the editable files: continue with them,
+	 * stop the campaign or revise it.
 	 *
 	 * @param requirement the identifier of the requirement that needs the edit
 	 * @param path the path at which the edit is needed, relative to the project directory or absolute
@@ -226,16 +226,16 @@ public final class Authority
 	 * @throws IllegalArgumentException if {@code requirement} is blank, or if {@code path} is empty, not normalized or
 	 *                                  starts with {@code ..}
 	 */
-	public Optional<AuthorityWarning> diagnose(String requirement, Path path, Operation operation, FileInventory fork)
+	public Optional<BlockedEdit> diagnose(String requirement, Path path, Operation operation, FileInventory fork)
 	{
 		requireThat(requirement, "requirement").isNotBlank();
 		requireThat(operation, "operation").isNotNull();
 		Optional<Path> resolved = fork.resolve(path);
 		if (resolved.isEmpty())
-			return Optional.of(new AuthorityWarning(requirement, path, path, Limit.LINK_CYCLE, CHOICES));
+			return Optional.of(new BlockedEdit(requirement, path, path, Limit.LINK_CYCLE, CHOICES));
 
 		Path target = resolved.get();
 		return limitOf(operation, target).
-			map(limit -> new AuthorityWarning(requirement, path, target, limit, CHOICES));
+			map(limit -> new BlockedEdit(requirement, path, target, limit, CHOICES));
 	}
 }

@@ -9,7 +9,7 @@ import java.nio.file.Path;
 
 /**
  * An edit that a prompt author reported a requirement needs but that it did not make, because the edit seemed to lie
- * outside its edit authority. The driver checks each one against the authority.
+ * outside its editable files. The driver checks each one against the editable files.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *

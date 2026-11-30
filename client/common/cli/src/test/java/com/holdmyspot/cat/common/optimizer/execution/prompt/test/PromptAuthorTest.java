@@ -31,7 +31,7 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EndedAtte
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.NeededEdit;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -351,7 +351,7 @@ public final class PromptAuthorTest
 	 */
 	// Requirement: R-D3
 	@Test
-	public void requestStatesTheAuthorityAndTheBrief()
+	public void requestStatesTheEditableFilesAndTheBrief()
 	{
 		// Requirement: R-E13
 		Contract contract = ContractFixtures.contract();
@@ -662,11 +662,11 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that an empty authority list is stated as {@code none} rather than left blank.
+	 * Verifies that an empty list of files is stated as {@code none} rather than left blank.
 	 */
 	// Requirement: R-D3
 	@Test
-	public void statesAnEmptyAuthorityListAsNone()
+	public void statesAnEmptyFileListAsNone()
 	{
 		// Requirement: R-E13
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
@@ -681,7 +681,7 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that the prompt author is told each edit outside its authority that the user declined, with its
+	 * Verifies that the prompt author is told each edit outside the editable files that the user declined, with its
 	 * requirement, path, resolved target and limit, and that a warning whose path is not a link names no target.
 	 */
 	@Test
@@ -690,12 +690,12 @@ public final class PromptAuthorTest
 		// Requirement: R-W4
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")),
 			Set.of(Path.of(".claude/settings.json")));
-		List<AuthorityWarning.Choice> choices = List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE,
-			AuthorityWarning.Choice.STOP_CAMPAIGN, AuthorityWarning.Choice.REVISE_CAMPAIGN);
-		List<AuthorityWarning> declined = List.of(
-			new AuthorityWarning("R1", Path.of("shared.md"), Path.of("/external/shared.md").toAbsolutePath(),
+		List<BlockedEdit.Choice> choices = List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+			BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN);
+		List<BlockedEdit> declined = List.of(
+			new BlockedEdit("R1", Path.of("shared.md"), Path.of("/external/shared.md").toAbsolutePath(),
 				Limit.EXTERNAL_TARGET_READ_ONLY, choices),
-			new AuthorityWarning("R2", Path.of(".claude/settings.json"), Path.of(".claude/settings.json"),
+			new BlockedEdit("R2", Path.of(".claude/settings.json"), Path.of(".claude/settings.json"),
 				Limit.LOADER_CONFIGURATION_FIXED, choices));
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
@@ -703,7 +703,7 @@ public final class PromptAuthorTest
 
 		String turn = prompt.request(brief, COPY).turns().getFirst();
 
-		requireThat(turn, "turn").contains("- The user declined these edits outside your authority. Do not report " +
+		requireThat(turn, "turn").contains("- The user declined these edits outside the editable files. Do not report " +
 			"them again; meet each one's requirement through\n\tthe editable prompt sources above instead:\n\n" +
 			"- requirement R1: shared.md -> " + Path.of("/external/shared.md").toAbsolutePath() +
 			" (external_target_read_only)\n" +

@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 import java.util.List;
 
 /**
- * The validation of one prompt author attempt's changes against its edit authority.
+ * The validation of one prompt author attempt's changes against its editable files.
  * <p>
  * The attempt is admitted only if no operation is forbidden. Any forbidden operation rejects the whole attempt: it
  * contributes no candidate, even if some of its changes are permitted.

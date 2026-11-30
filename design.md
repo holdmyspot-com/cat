@@ -548,7 +548,7 @@ CAT:
 The failure's diagnosis and impact are retained either way.
 
 **Candidate generation and promotion.** A prompt author session edits a copy of the working candidate inside the
-confirmed authority ([§4.3](#43-candidates-and-edit-authority)). It receives the failing test cases, each failing
+confirmed editable files ([§4.3](#43-candidates-and-editable-files)). It receives the failing test cases, each failing
 trial's evidence section ([§6.4](#64-judge)) with its tool calls, their exit statuses and outputs, the judge rationales
 and built-in tool results, the diagnoses and the contract (D56). It also receives a compact table of the lineage's
 earlier attempts with their kinds and results, so it can tell which kinds of failure an earlier correction already
@@ -814,7 +814,7 @@ evidence does not need. It divides the attempt's changed hunks into groups and r
 
 The pass ends when no single remaining hunk can be removed. These replays are targeted diagnostics: they never enter
 representative or formal counts and never consume allowance. Removing a hunk can only drop text the prompt author added
-or changed, so the result stays inside the attempt's authority. The minimal attempt is the one CAT promotes. A promoted
+or changed, so the result stays inside the attempt's editable files. The minimal attempt is the one CAT promotes. A promoted
 working candidate then receives representative trials from zero.
 
 For `h` hunks, the pass needs at most a number of reductions that grows with the square of `h`, and usually far
@@ -1746,10 +1746,10 @@ measures them ([§7](#7-campaign-lifecycle)). Candidates of earlier lineages sta
 
 Base-worktree edits after the fork do not invalidate the campaign; delivery handles them ([§4.7](#47-delivery)).
 
-### 4.3 Candidates and edit authority
+### 4.3 Candidates and editable files
 
 A candidate is an exact snapshot: the fork's prompt system plus an **overlay** of content edits and ordinary-file
-creates, renames and deletes. Its identity is a hash of the overlay and the fork identity. Authority comes from the
+creates, renames and deletes. Its identity is a hash of the overlay and the fork identity. The editable files come from the
 confirmed contract:
 
 - In-project prompt files, which are the target prompt file and every in-project file that the prompt system loads:
@@ -1766,14 +1766,14 @@ confirmed contract:
 - An edit made at a link path applies to its resolved target. If an attempt makes different edits to the same target
 	through two paths, CAT rejects it as ambiguous.
 
-When diagnosis finds that a requirement needs an edit outside this authority, CAT warns the user. The warning names the
-requirement, the path, the resolved target, the limit and the viable choices: continue within this authority, for
-example through an in-project prompt file, stop the campaign, or revise its contract through `request-changes`. No
-choice makes an external file editable.
+When diagnosis finds that a requirement needs an edit outside the editable files (a **blocked edit**), CAT shows a
+**blocked-edit warning**. The warning names the requirement, the path, the resolved target, the limit and the viable
+choices: continue with the editable files, for example through an in-project prompt file, stop the campaign, or revise
+its contract through `request-changes`. No choice makes an external file editable.
 
 The warning is an `awaiting-user` decision. The prompt author reports each edit it needed but did not make, and CAT
-checks each one against this authority. The warnings that the prompt authors of one round report form one decision, with
-each distinct warning listed once. When the user chooses to continue within this authority, CAT records the answered
+checks each one against the editable files. The warnings that the prompt authors of one round report form one decision,
+with each distinct warning listed once. When the user chooses to continue with the editable files, CAT records the answered
 warnings for the rest of the campaign and does not raise an answered warning again. Every later prompt author is told
 that the user declined those edits and must meet their requirements through the in-project prompt files. The prompt
 author's list of editable paths names only in-project prompt files: a link to an external file appears only among the
@@ -2152,16 +2152,16 @@ Before confirmation, the proposal lists every symbolic link that it finds in the
 shows:
 
 - the link path and its resolved target;
-- whether the target is inside or outside the project, and its edit authority;
+- whether the target is inside or outside the project, and whether it is editable or read-only;
 - the staging consequence: trials see a regular copy at the link path, so a prompt or tool that inspects link metadata
 	or resolved paths may behave differently in trials than in production.
 
 This consequence is also recorded as a limitation of every result.
 
 The proposal also lists each declared referenced file ("Referenced files") with its resolved target, whether that
-target is inside or outside the project, and its edit authority, under this warning: the authority over each file lies
-outside what the campaign optimizes and no candidate changes it, so the campaign cannot repair a requirement whose fix
-needs a change to it, and confirming the proposal accepts this. When the prompt system has symbolic links, the status
+target is inside or outside the project, and whether it is editable or read-only, under this **read-only warning**: each
+file lies outside what the campaign optimizes and no candidate changes it, so the campaign cannot repair a requirement
+whose fix needs a change to it, and confirming the proposal accepts this. When the prompt system has symbolic links, the status
 text says that trials hold a regular copy of each link's target and only the files that the prompt system loads and the
 contract declares, that a file named only in prompt text is absent from trials, and that the user runs `request-changes`
 with feedback naming the file so that the contract declares it.
@@ -2180,7 +2180,7 @@ absent ([§4.2](#42-fork-and-optimization-worktree)). CAT compares them:
 	change. An edit that is made and reverted before an observation can escape this check; CAT does not claim to detect
 	every write.
 
-The authority, conflict and merge decisions are pure functions over in-memory inventories
+The editability, conflict and merge decisions are pure functions over in-memory inventories
 ([§10](#10-testability-contract)).
 
 ### 4.7 Delivery
@@ -2447,7 +2447,7 @@ proposal file holds only what belongs to this contract and to no prompt test:
 	interaction it cannot cover;
 - the minimum pass rate, the judge's rubric and decision rule, the dependents, the conflicts and the limitations;
 - `referenced_files`: the project files that the target refers to in its text and that no loader loads, each as a
-	path relative to the project; the user reviews each with its authority warning before confirming.
+	path relative to the project; the user reviews each with its read-only warning before confirming.
 
 A recorded prompt test that the author leaves unchanged therefore costs it nothing to carry, and the user reviews the
 same files that delivery writes ([§4.7](#47-delivery)). The draft directory lies in the contract author's session
@@ -5405,7 +5405,7 @@ and launchers live in `client/claude/cli` and `client/codex/cli`.
 | `optimizer.statistics` | Betting tests and exact decisions, cap calibration, confidence bounds, Wilson bounds | pure |
 | `optimizer.contract` | Contract model, proposal schema, scenario loader, test cases and the expected-outcome split, value generators, the values file, seeded draw streams, judge profile, built-in tools, the trial record, trial profiles, bindings and profile sets | pure |
 | `optimizer.campaign` | Immutable campaign model and its transitions. Commit gate, edit-or-continue, prompt-author-manifest validation, promotion rule, the choice among concurrent attempts, minimality reduction steps, decision table, and the `Scheduler` that makes allocation and concurrency decisions | pure |
-| `optimizer.inventory` | Inventory model, edit authority, delivery conflict planning; one scanner reads the file system without following links | pure, plus one I/O adapter |
+| `optimizer.inventory` | Inventory model, editable files, delivery conflict planning; one scanner reads the file system without following links | pure, plus one I/O adapter |
 | `optimizer.store` | Campaign snapshot and trial records, written atomically | I/O |
 | `optimizer.workspace` | Fork and optimization worktree with its registration operations (served outside the sandbox, §4.2), the session directories' `.gitignore` check, staged sources with link dereferencing and exclusions, authoring copies and delta capture, the symbolic-link report | I/O |
 | `optimizer.execution` | The slice driver: reconciliation, admission, in-flight tracking, ordered adoption, interrupts, throttling | orchestration over ports |
@@ -5423,7 +5423,7 @@ The core owns these ports; adapters implement them at the edges:
 	without a file system.
 - **`CampaignStore`** is the file-system boundary for campaign persistence. Production has one implementation. Driver
 	tests use an in-memory implementation from test sources, and both implementations pass the same contract tests.
-- **`CandidateOverlays`** saves each candidate's overlay ([§4.3](#43-candidates-and-edit-authority)) under its snapshot
+- **`CandidateOverlays`** saves each candidate's overlay ([§4.3](#43-candidates-and-editable-files)) under its snapshot
 	and returns it, so the driver can stage trial sources, prepare authoring copies, and materialize and deliver a
 	candidate. Its file implementation and its in-memory test implementation pass the same contract tests.
 - **`HostInterruptSignal`** reports whether the host turn was interrupted after a given instant (Codex rollout, Claude
@@ -5481,7 +5481,7 @@ five-platform build nor waits again for the scarcest runner (D179). This handoff
 Every implementation change must keep these properties; reviewers reject changes that break them.
 
 - **T1 — Functional core:**
-	- Statistics, scheduling, gate and decision policies, state transitions, authority, and conflict planning are pure
+	- Statistics, scheduling, gate and decision policies, state transitions, editability, and conflict planning are pure
 		functions over immutable values.
 	- They perform no I/O, read no clock, and draw no randomness except through an injected generator.
 - **T2 — Direct state construction:**
@@ -5784,7 +5784,7 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D136 | Guard-pilot trials follow the formal infrastructure rule: CAT retries a trial that ends without an outcome, 3 failures of one logical trial pause the pilot with retry and stop, an interruption by CAT is not an infrastructure attempt, and an unfinished pilot cannot be confirmed (user rulings, 2026-11-09: "Retry like trials", "Don't count"). | An interrupt killed all 80 pilot trials of an end-to-end run and the proposal was still confirmable with 0 decided trials. | A paused or unfinished pilot blocks confirmation until it runs to its end; a resume reuses the decided trials and their test cases. A stored pilot predating the supported formats requires a fresh pilot. |
 | D137 | Superseded by D162 and D163: the Claude runner classifies the user's login from key names and states the class to its sessions in `CAT_HOST_LOGIN` (user rulings, 2026-11-09: "Read the store", "Runner states it"). | A session's commands are denied reading the login file, so every trial recorded its login as `unknown`; lifting the denial for key names would break the guarantee that commands cannot read the login. | The variable carries only a class word; a caller's own value is never inherited. A macOS Keychain-only login stays `unknown`. |
 | D138 | Never add guidance to a session's instructions; a session that may request sessions learns how from CAT's lazy-loaded rules and its run's files, and the run enforces its limits by refusal (user rulings, 2026-11-09: "never eagerly inject this prompt into a session"). | Injected request instructions reached optimizer trials, which a user's own sessions never see, so tests and production ran different prompts. | A session without CAT installed has no rules telling it how to request a session; its caller passes `--install-cat` or explains it in its own prompt. Whether a session finds the launcher from the rules alone needs a live check. |
-| D139 | The contract declares the files that its target refers to in its text; CAT copies each into every trial unchanged, never optimizes it, and shows its authority warning in the proposal; undeclared references in prose stay absent (user ruling, 2026-11-10: option A). | The end-to-end E7 run's target referred to `docs/reply-rules.md`, a link to a file outside the project, which no trial held, and the status text hid why; reading prose for references would make the staged files depend on guesses. | A referenced file that the contract author does not declare is absent from trials until a revision declares it; a declared file that the campaign cannot edit limits what it can repair; contracts that declare files change identity. |
+| D139 | The contract declares the files that its target refers to in its text; CAT copies each into every trial unchanged, never optimizes it, and shows its read-only warning in the proposal; undeclared references in prose stay absent (user ruling, 2026-11-10: option A). | The end-to-end E7 run's target referred to `docs/reply-rules.md`, a link to a file outside the project, which no trial held, and the status text hid why; reading prose for references would make the staged files depend on guesses. | A referenced file that the contract author does not declare is absent from trials until a revision declares it; a declared file that the campaign cannot edit limits what it can repair; contracts that declare files change identity. |
 | D140 | Every nested session of the optimizer runs in a reusable slot, a session folder at a fixed path that CAT empties and rebuilds after the previous session's processes end (user rulings, 2026-11-12). | Each session's own home and project put different paths into the system prompt, so both harnesses' prompt caches reused only the shared prefix; an E1 campaign wrote about 88 million of its 91 million cache-write tokens on first calls. Options that move parts of the system prompt would change what sessions receive, and mount namespaces work only on Linux. | A slot's reuse depends on emptying it completely; a session may wait for a slot; paths that sessions see change once, which no identity includes. |
 | D141 | `start` and `request-changes` run the guard pilot in slices and return `running` until it ends; repeating `start` continues it, and `continue` continues the pilot of a test revision (user ruling, 2026-11-12: option B). | One call ran a pilot for 81 minutes in E5 r2; past Claude's 10-minute tool timeout the command moves to the background (H7), so the agent waits with no status or progress, and anything that ends the command, such as the session ending or the user pressing ESC (H6), loses the trials in flight; a detached worker is ruled out (H6). A background command run through the host's shell tool is not detached, and `--background` runs the whole pilot in one command with no slice (D142). | More calls and agent turns per pilot; a pilot's last slice may run past the budget by the grace period. |
 | D142 | Run the driver as a background command where the host's shell tool keeps one running after the agent's turn, with no slice and no time cap, and keep foreground slices as the fallback. The agent learns of the end from the host's exit notice where there is one and otherwise from a message that the driver queues to its own session, and on Codex the `prompt-optimizer` launcher runs outside the session's sandbox so that it can (user ruling, 2026-11-13: "yes, run driver outside of sandbox"). Delivery also refuses a target that changed in the base during the campaign (user rulings, 2026-11-12). | A detached worker is killed by the Claude sandbox (H6), which D5 and D141 rely on, but a command the host itself runs in the background is tracked and survives the turn and an unrelated ESC (H36, H38). A flag file that the skill tests at every turn start would still leave an idle Codex agent waiting for the user's next message; a queued message wakes it (H39), and Claude's own notice already does (H38), so no flag is kept. Inside Codex's sandbox the queue write is refused (H39). A heartbeat that detects a dead driver protects only the abnormal-death case, which no requirement names. Ending a run on a host interrupt would let an unrelated ESC stop it. Delivering over a base edit would apply a candidate that was measured against a different target. | The agent learns of a dead driver only when the user asks or the session resumes. `stop` takes up to the grace period plus 30 seconds. The Codex `prompt-optimizer` launcher joins the request server among the commands that run outside the session's sandbox, so every argument and environment variable it accepts is untrusted input that it validates (D133); where Codex keeps an allowed command sandboxed (openai/codex#38318), `--background` is refused and foreground slices remain. A queued message appears to the agent as a user message. A foreground host keeps the 480-second gap, and a long campaign needs a harness that supports background commands. |

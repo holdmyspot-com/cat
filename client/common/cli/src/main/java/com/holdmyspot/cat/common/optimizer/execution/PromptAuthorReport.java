@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * The complete final report of a prompt author session.
  *
- * @param neededEdits the edits requiring further authority
+ * @param neededEdits the edits that lie outside the editable files
  * @param manifest the prompt author's classifications and change evidence
  * @param conflicts the conflicts requiring the user's resolution
  */
@@ -17,7 +17,7 @@ public record PromptAuthorReport(List<NeededEdit> neededEdits, PromptAuthorManif
 	/**
 	 * Creates the report.
 	 *
-	 * @param neededEdits the edits requiring further authority
+	 * @param neededEdits the edits that lie outside the editable files
 	 * @param manifest the classifications and change evidence
 	 * @param conflicts the conflicts requiring the user's resolution
 	 * @throws NullPointerException if an argument or a collection element is null

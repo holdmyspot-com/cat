@@ -28,7 +28,8 @@ import java.util.TreeSet;
  * <p>
  * An empty difference between the inventory CAT expects, such as a candidate's {@link Overlay#snapshot() snapshot},
  * and a fresh scan shows that nothing changed outside CAT's recorded operations. A difference between a prompt author's
- * copy before and after an attempt is the attempt's delta, which {@link #review(FileInventory, Authority)} validates.
+ * copy before and after an attempt is the attempt's delta, which
+ * {@link #review(FileInventory, EditableFiles)} validates.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -110,19 +111,19 @@ public final class InventoryDiff
 	 *   change;</li>
 	 *   <li>an added or removed special file: forbidden as {@link Limit#NOT_ORDINARY_FILE}.</li>
 	 * </ul>
-	 * {@code authority} decides which of these are forbidden. Changes that leave one target in different states
+	 * {@code editableFiles} decides which of these are forbidden. Changes that leave one target in different states
 	 * through different paths are forbidden as {@link Limit#AMBIGUOUS_EDIT}.
 	 *
 	 * @param fork the files recorded at the fork, whose symbolic links resolve each changed path
-	 * @param authority the edit authority
+	 * @param editableFiles the editable files
 	 * @return the forbidden operations and the permitted target changes
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public AttemptReview review(FileInventory fork, Authority authority)
+	public AttemptReview review(FileInventory fork, EditableFiles editableFiles)
 	{
 		requireThat(fork, "fork").isNotNull();
-		requireThat(authority, "authority").isNotNull();
-		Review review = new Review(fork, authority);
+		requireThat(editableFiles, "editableFiles").isNotNull();
+		Review review = new Review(fork, editableFiles);
 		for (PathChange change : changes)
 			review.classify(change);
 		return review.finish();
@@ -134,7 +135,7 @@ public final class InventoryDiff
 	private static final class Review
 	{
 		private final FileInventory fork;
-		private final Authority authority;
+		private final EditableFiles editableFiles;
 		private final List<ForbiddenOperation> forbidden = new ArrayList<>();
 		private final SortedMap<Path, List<Outcome>> outcomesByTarget = new TreeMap<>();
 
@@ -142,12 +143,12 @@ public final class InventoryDiff
 		 * Creates a review.
 		 *
 		 * @param fork the files recorded at the fork
-		 * @param authority the edit authority
+		 * @param editableFiles the editable files
 		 */
-		Review(FileInventory fork, Authority authority)
+		Review(FileInventory fork, EditableFiles editableFiles)
 		{
 			this.fork = fork;
-			this.authority = authority;
+			this.editableFiles = editableFiles;
 		}
 
 		/**
@@ -237,7 +238,8 @@ public final class InventoryDiff
 		}
 
 		/**
-		 * Checks an operation against the authority, recording it as forbidden or as a permitted outcome for its target.
+		 * Checks an operation against the editable files, recording it as forbidden or as a permitted outcome for its
+		 * target.
 		 *
 		 * @param path the path in the prompt author's copy
 		 * @param resolved the path's resolved target, or null if the fork's links form a cycle
@@ -251,7 +253,7 @@ public final class InventoryDiff
 				forbid(path, null, operation, Limit.LINK_CYCLE);
 				return;
 			}
-			Optional<Limit> limit = authority.limitOf(operation, resolved);
+			Optional<Limit> limit = editableFiles.limitOf(operation, resolved);
 			if (limit.isPresent())
 			{
 				forbid(path, resolved, operation, limit.get());

@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -17,7 +17,8 @@ import java.util.Optional;
 
 /**
  * Every symbolic link that a proposal finds in the prompt system: the link path, its
- * resolved target, whether the target lies inside the project, its edit authority, and whether the link can be staged.
+ * resolved target, whether the target lies inside the project, whether it is editable or read-only, and whether the
+ * link can be staged.
  * <p>
  * A link cycle and a link to a missing target block confirmation until the user resolves them.
  * <p>
@@ -47,14 +48,14 @@ public final class LinkReport
 	 * Reports the links in an inventory.
 	 *
 	 * @param inventory the fork's inventory, which covers the prompt system
-	 * @param authority the edit authority that decides each target's limit
+	 * @param editableFiles the editable files that decide each target's limit
 	 * @return the report
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static LinkReport of(FileInventory inventory, Authority authority)
+	public static LinkReport of(FileInventory inventory, EditableFiles editableFiles)
 	{
 		requireThat(inventory, "inventory").isNotNull();
-		requireThat(authority, "authority").isNotNull();
+		requireThat(editableFiles, "editableFiles").isNotNull();
 		Map<Path, Status> problems = Dereferenced.of(inventory).problems();
 		List<Entry> entries = new ArrayList<>();
 		for (Map.Entry<Path, FileEntry> entry : inventory.entries().entrySet())
@@ -64,7 +65,7 @@ public final class LinkReport
 			Path link = entry.getKey();
 			Status status = problems.getOrDefault(link, Status.RESOLVED);
 			Optional<Path> target = inventory.resolve(link);
-			entries.add(new Entry(link, target, status, limitOf(authority, target.orElse(null), status)));
+			entries.add(new Entry(link, target, status, limitOf(editableFiles, target.orElse(null), status)));
 		}
 		return new LinkReport(entries);
 	}
@@ -72,19 +73,19 @@ public final class LinkReport
 	/**
 	 * Returns the edit limit of a link's target.
 	 *
-	 * @param authority the edit authority
+	 * @param editableFiles the editable files
 	 * @param target the resolved target, or null if the links on the path form a cycle
 	 * @param status whether the link can be staged
 	 * @return the limit, or empty if the target's content may be edited
 	 */
-	private static Optional<Limit> limitOf(Authority authority, Path target, Status status)
+	private static Optional<Limit> limitOf(EditableFiles editableFiles, Path target, Status status)
 	{
 		if (target == null || status == Status.CYCLE)
 			return Optional.of(Limit.LINK_CYCLE);
 		// The project directory as a whole is not a prompt source that a content edit can name
 		if (target.toString().isEmpty())
 			return Optional.of(Limit.OUTSIDE_PROMPT_SOURCES);
-		return authority.limitOf(Operation.EDIT_CONTENT, target);
+		return editableFiles.limitOf(Operation.EDIT_CONTENT, target);
 	}
 
 	/**

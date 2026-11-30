@@ -50,7 +50,7 @@ import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -429,7 +429,7 @@ public final class ProposalTest
 	private static LinkReport noLinks()
 	{
 		FileInventory inventory = new FileInventory(Path.of("/project").toAbsolutePath(), Map.of());
-		return LinkReport.of(inventory, new Authority(Set.of(Path.of("prompts")), Set.of(), inventory));
+		return LinkReport.of(inventory, new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory));
 	}
 
 	/**
@@ -454,7 +454,7 @@ public final class ProposalTest
 			entries.put(Path.of("loop-b.md"), new FileEntry.SymbolicLink(Path.of("loop-a.md")));
 		}
 		FileInventory inventory = new FileInventory(Path.of("/project").toAbsolutePath(), entries);
-		return LinkReport.of(inventory, new Authority(Set.of(Path.of("prompts")), Set.of(), inventory));
+		return LinkReport.of(inventory, new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory));
 	}
 
 	/**
@@ -1368,7 +1368,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that every symbolic link is shown with its target, whether the target lies inside the project, its
-	 * edit authority and the staging consequence, which the confirmed contract also records as a limitation.
+	 * editable files and the staging consequence, which the confirmed contract also records as a limitation.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1391,24 +1391,24 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the proposal lists each file that the contract declares the target refers to, with a warning that
-	 * its authority lies outside what the campaign optimizes, that the confirmed contract carries the declaration, and
-	 * that a proposal that declares none has no such section.
+	 * each is read-only, that the confirmed contract carries the declaration, and that a proposal that declares none has
+	 * no such section.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void warnsAboutReferencedFilesAuthority() throws InvalidProposalException
+	public void warnsThatReferencedFilesAreReadOnly() throws InvalidProposalException
 	{
 		FileInventory inventory = referencedInventory();
-		Authority authority = new Authority(Set.of(Path.of("prompts")), Set.of(), inventory);
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
 		DerivedProposal derived = declaring(Path.of("docs/reply-rules.md"), Path.of("docs/local.md"));
 
 		Proposal declared = referencingProposal(derived, ReferencedFiles.of(derived.contract().referencedFiles(),
-			inventory, authority));
+			inventory, editableFiles));
 
 		requireThat(declared.render(), "render").
 			contains("## Referenced files").
-			contains("The authority over each file lies outside what the campaign optimizes").
+			contains("Each file is read-only: it lies outside what the campaign optimizes").
 			contains("Confirming the proposal accepts this.").
 			contains("- `docs/reply-rules.md` -> `" + Path.of("/shared/reply-rules.md").toAbsolutePath() +
 				"`: outside the project; external target read only").
@@ -1430,11 +1430,11 @@ public final class ProposalTest
 	public void blocksOnUnusableReferencedFiles() throws InvalidProposalException
 	{
 		FileInventory inventory = referencedInventory();
-		Authority authority = new Authority(Set.of(Path.of("prompts")), Set.of(), inventory);
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
 		DerivedProposal derived = declaring(Path.of("prompts/main.md"), Path.of("docs/gone.md"), Path.of("loop-a.md"));
 
 		Proposal refused = referencingProposal(derived, ReferencedFiles.of(derived.contract().referencedFiles(),
-			inventory, authority));
+			inventory, editableFiles));
 
 		requireThat(refused.isConfirmable(CertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
 		requireThat(refused.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").

@@ -42,7 +42,7 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPromp
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
@@ -458,7 +458,7 @@ public final class DriverHarness
 			calibrator, terminator,
 			LeftoverNestedSessionsSecrets.getLeftoverNestedSessionsAccess().create(sessions, JsonMapper.builder().build(),
 				liveness),
-			new Authority(Set.of(PROMPT), Set.of(), fork), promptSources,
+			new EditableFiles(Set.of(PROMPT), Set.of(), fork), promptSources,
 			new MeasurementIdentity(environment, cellConditions), directory.resolve("campaign.lock"), new Random(7),
 			settings, json,
 			candidateJudges, judgeRecords, evaluators, temporaryDirectory);

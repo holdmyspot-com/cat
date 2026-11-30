@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * A warning to the user that a requirement needs an edit outside the campaign's edit authority.
+ * A warning to the user that a requirement needs an edit outside the campaign's editable files.
  *
  * @param requirement the identifier of the requirement that needs the edit
  * @param path the path at which the edit is needed, which may be a link path
@@ -15,7 +15,7 @@ import java.util.List;
  * @param limit the limit that forbids the edit
  * @param choices the choices the user has, in the order to present them
  */
-public record AuthorityWarning(String requirement, Path path, Path target, Limit limit, List<Choice> choices)
+public record BlockedEdit(String requirement, Path path, Path target, Limit limit, List<Choice> choices)
 {
 	/**
 	 * Creates a warning.
@@ -29,7 +29,7 @@ public record AuthorityWarning(String requirement, Path path, Path target, Limit
 	 * @throws NullPointerException if any of the arguments are null, or if {@code choices} contains null
 	 * @throws IllegalArgumentException if {@code requirement} is blank or {@code choices} is empty
 	 */
-	public AuthorityWarning
+	public BlockedEdit
 	{
 		requireThat(requirement, "requirement").isNotBlank();
 		requireThat(path, "path").isNotNull();

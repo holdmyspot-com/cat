@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.port.CandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
@@ -47,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param terminator requests termination of processes that an earlier driver left running
  * @param leftoverSessions finds the processes of sessions that an earlier driver left running, in the session
  *   port's results folders
- * @param authority the confirmed edit authority, which validates prompt author attempts and diagnoses the edits that
+ * @param editableFiles the confirmed editable files, which validate prompt author attempts and diagnose the edits that
  *   prompt authors report needing
  * @param promptSources the in-project prompt sources, relative to the project
  * @param environment the campaign-wide and per-cell conditions that the driver observes outside trials; it records no
@@ -70,8 +70,9 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
 	TriageProtocol triage, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor, ValuesProtocol values,
 	Deliverer deliverer,
-	CapCalibrator calibrator, ProcessTerminator terminator, LeftoverNestedSessions leftoverSessions, Authority authority,
-	Set<Path> promptSources, MeasurementIdentity environment, Path lockFile, RandomGenerator random,
+	CapCalibrator calibrator, ProcessTerminator terminator, LeftoverNestedSessions leftoverSessions,
+	EditableFiles editableFiles, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
+	RandomGenerator random,
 	SliceSettings settings, JsonMapper json, List<TrialProfile> candidateJudges, DevelopmentJudgeRecords judgeRecords,
 	Map<Harness, SessionPort> evaluationSessions, Path temporaryDirectory, CheckProgramEvaluation checkPrograms)
 {
@@ -96,7 +97,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param terminator requests termination of processes that an earlier driver left running
 	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running, in the session
 	 *   port's results folders
-	 * @param authority the confirmed edit authority, which validates prompt author attempts and diagnoses the edits
+	 * @param editableFiles the confirmed editable files, which validates prompt author attempts and diagnoses the edits
 	 *   that prompt authors report needing
 	 * @param promptSources the in-project prompt sources, relative to the project
 	 * @param environment the measurement conditions that the driver observes outside trials
@@ -130,7 +131,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		requireThat(calibrator, "calibrator").isNotNull();
 		requireThat(terminator, "terminator").isNotNull();
 		requireThat(leftoverSessions, "leftoverSessions").isNotNull();
-		requireThat(authority, "authority").isNotNull();
+		requireThat(editableFiles, "editableFiles").isNotNull();
 		requireThat(promptSources, "promptSources").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		Set<MeasurementCondition> trialOnly = Set.of(MeasurementCondition.MODEL, MeasurementCondition.REASONING,
@@ -173,7 +174,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param calibrator calibrates the cap of a certification attempt
 	 * @param terminator stops processes that an earlier driver left running
 	 * @param leftoverSessions finds those earlier sessions
-	 * @param authority the confirmed edit authority
+	 * @param editableFiles the confirmed editable files
 	 * @param promptSources the project-relative prompt sources
 	 * @param environment the measurement conditions observed outside trials
 	 * @param lockFile the campaign's write-lock file
@@ -191,13 +192,13 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge, TriageProtocol triage,
 		ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor, ValuesProtocol values, Deliverer deliverer,
 		CapCalibrator calibrator, ProcessTerminator terminator, LeftoverNestedSessions leftoverSessions,
-		Authority authority, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
+		EditableFiles editableFiles, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
 		RandomGenerator random, SliceSettings settings, JsonMapper json, List<TrialProfile> candidateJudges,
 		DevelopmentJudgeRecords judgeRecords,
 		Map<Harness, SessionPort> evaluationSessions, Path temporaryDirectory)
 	{
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, triage, ranking, promptAuthor,
-			values, deliverer, calibrator, terminator, leftoverSessions, authority, promptSources, environment, lockFile,
+			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
 			random, settings, json, candidateJudges, judgeRecords, evaluationSessions, temporaryDirectory,
 			CheckProgramEvaluation.UNAVAILABLE);
 	}
@@ -221,7 +222,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param calibrator calibrates the cap of a certification attempt
 	 * @param terminator requests termination of processes that an earlier driver left running
 	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running
-	 * @param authority the confirmed edit authority
+	 * @param editableFiles the confirmed editable files
 	 * @param promptSources the in-project prompt sources, relative to the project
 	 * @param environment the measurement conditions that the driver observes outside trials
 	 * @param lockFile the campaign's write-lock file
@@ -236,12 +237,12 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
 		TriageProtocol triage, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
 		ValuesProtocol values, Deliverer deliverer, CapCalibrator calibrator, ProcessTerminator terminator,
-		LeftoverNestedSessions leftoverSessions, Authority authority, Set<Path> promptSources,
+		LeftoverNestedSessions leftoverSessions, EditableFiles editableFiles, Set<Path> promptSources,
 		MeasurementIdentity environment,
 		Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json, Path temporaryDirectory)
 	{
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, triage, ranking, promptAuthor,
-			values, deliverer, calibrator, terminator, leftoverSessions, authority, promptSources, environment, lockFile,
+			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
 			random, settings, json, List.of(), DevelopmentJudgeRecords.none(), Map.of(), temporaryDirectory);
 	}
 
@@ -264,7 +265,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param calibrator calibrates the cap of a certification attempt
 	 * @param terminator requests termination of processes that an earlier driver left running
 	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running
-	 * @param authority the confirmed edit authority
+	 * @param editableFiles the confirmed editable files
 	 * @param promptSources the in-project prompt sources, relative to the project
 	 * @param environment the measurement conditions that the driver observes outside trials
 	 * @param lockFile the campaign's write-lock file
@@ -280,12 +281,12 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
 		TriageProtocol triage, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
 		ValuesProtocol values, Deliverer deliverer, CapCalibrator calibrator, ProcessTerminator terminator,
-		LeftoverNestedSessions leftoverSessions, Authority authority, Set<Path> promptSources,
+		LeftoverNestedSessions leftoverSessions, EditableFiles editableFiles, Set<Path> promptSources,
 		MeasurementIdentity environment, Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json,
 		List<TrialProfile> candidateJudges, Path temporaryDirectory)
 	{
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, triage, ranking, promptAuthor,
-			values, deliverer, calibrator, terminator, leftoverSessions, authority, promptSources, environment, lockFile,
+			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
 			random, settings, json, candidateJudges, DevelopmentJudgeRecords.none(), Map.of(), temporaryDirectory);
 	}
 }

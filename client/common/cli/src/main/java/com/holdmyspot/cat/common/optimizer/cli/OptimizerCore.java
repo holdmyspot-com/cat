@@ -80,7 +80,7 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
-import com.holdmyspot.cat.common.optimizer.inventory.Authority;
+import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
@@ -2102,7 +2102,7 @@ public final class OptimizerCore implements Core
 			store.replaceSnapshot(withoutPlugins);
 			return withoutPlugins;
 		}
-		SortedSet<Path> promptFiles = authority(root, campaign, fork.inventory()).promptFiles(fork.inventory());
+		SortedSet<Path> promptFiles = editableFiles(root, campaign, fork.inventory()).promptFiles(fork.inventory());
 		List<TrialPlugin> mapped = prepareTrialPlugins(root, fork, relativeTarget(campaign), promptFiles, configured,
 			scope.harness());
 		Map<String, String> versions = pluginVersions(fork.workspace(), scope.harness(), mapped);
@@ -4689,8 +4689,8 @@ public final class OptimizerCore implements Core
 		Map<String, PilotResult> pilots, PluginCheck plugin) throws IOException
 	{
 		FileInventory inventory = fork.inventory();
-		Authority authority = authority(root, campaign, inventory);
-		LinkReport links = LinkReport.of(inventory, authority);
+		EditableFiles editableFiles = editableFiles(root, campaign, inventory);
+		LinkReport links = LinkReport.of(inventory, editableFiles);
 		CertificationStatus incumbent = null;
 		CertificationHistory history = history(root, relativeTarget(campaign));
 		if (!history.entries().isEmpty())
@@ -4710,7 +4710,7 @@ public final class OptimizerCore implements Core
 			scope.calibrator(), schema, incumbent, pilots, plugin, controlRefusals(campaign, fork, derived, plugin),
 			trialFiles, new HookReportFile(campaignDirectory(campaign.header().id()), scope.json(),
 			scope.fileReplacer()).read(), ReferencedFiles.of(derived.contract().referencedFiles(), inventory,
-			authority));
+			editableFiles));
 	}
 
 	/**
@@ -4829,7 +4829,7 @@ public final class OptimizerCore implements Core
 		List<TrialPlugin> plugins, Optional<EvaluatorMetadata> observed) throws IOException
 	{
 		FileInventory inventory = fork.inventory();
-		SortedSet<Path> promptFiles = authority(root, campaign, inventory).promptFiles(inventory);
+		SortedSet<Path> promptFiles = editableFiles(root, campaign, inventory).promptFiles(inventory);
 		List<PluginBase> bases = bases(plugins, fork.workspace());
 		Optional<EvaluatorObservations> observations = observed.flatMap(EvaluatorMetadata::observations);
 		LoadedSources loaded;
@@ -5683,7 +5683,7 @@ public final class OptimizerCore implements Core
 		{
 			ForkView fork = scope.forks().open(root, directory);
 			FileInventory inventory = fork.inventory();
-			links = !LinkReport.of(inventory, authority(root, campaign, inventory)).entries().isEmpty();
+			links = !LinkReport.of(inventory, editableFiles(root, campaign, inventory)).entries().isEmpty();
 		}
 		Instant sharedHoldUntil = scope.sessions().sharedHoldUntil(scope.clock().instant()).orElse(null);
 		ReportEvidence evidence = new ReportEvidence(List.of(), links, false, null).
@@ -5848,7 +5848,7 @@ public final class OptimizerCore implements Core
 		ForkView fork = openFork(root, campaign);
 		FileInventory inventory = fork.inventory();
 		CampaignStore store = scope.store();
-		Authority authority = authority(root, campaign, inventory);
+		EditableFiles editableFiles = editableFiles(root, campaign, inventory);
 		Path triageDirectory = directory.resolve("triage");
 		Files.createDirectories(triageDirectory);
 		Path valuesDirectory = directory.resolve("values");
@@ -5871,9 +5871,9 @@ public final class OptimizerCore implements Core
 			new ApproachRankingPrompt(scope.json(), triageDirectory), promptAuthor,
 			values,
 			new Delivery(store, fork.workspace(), scope.forks(), scope.json(), scope.fileReplacer(),
-				authority.loaderConfiguration())::deliver,
+				editableFiles.loaderConfiguration())::deliver,
 			scope.calibrator(),
-			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), authority,
+			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), editableFiles,
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
 			runSettings(), scope.json(), scope.profiles().candidateJudgeProfiles(), scope.judgeRecords(),
 			evaluators,
@@ -5999,17 +5999,17 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the edit authority of a campaign.
+	 * Returns the editable files of a campaign.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
 	 * @param inventory the campaign fork's inventory
-	 * @return the authority
+	 * @return the editable files
 	 * @throws IOException if the stored proposal cannot be read
 	 */
-	private Authority authority(Path root, Campaign campaign, FileInventory inventory) throws IOException
+	private EditableFiles editableFiles(Path root, Campaign campaign, FileInventory inventory) throws IOException
 	{
-		return new Authority(promptSources(root, campaign), loaderFiles(campaign), inventory);
+		return new EditableFiles(promptSources(root, campaign), loaderFiles(campaign), inventory);
 	}
 
 	/**

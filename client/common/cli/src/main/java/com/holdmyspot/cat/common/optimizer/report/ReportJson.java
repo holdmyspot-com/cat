@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.statistics.Interval;
 
@@ -60,7 +60,7 @@ final class ReportJson
 		delivery.put("attempt", report.deliveryAttempt());
 		putText(root, "pending", report.pending());
 		choices(root.putArray("choices"), report);
-		authorityWarnings(root.putArray("authority_warnings"), report);
+		blockedEdits(root.putArray("blocked_edits"), report);
 		ArrayNode cells = root.putArray("cells");
 		for (CellReport cell : report.cells())
 			cell(cells.addObject(), cell);
@@ -244,14 +244,14 @@ final class ReportJson
 	}
 
 	/**
-	 * Adds the warnings of a pending authority decision.
+	 * Adds the warnings of a pending blocked-edit decision.
 	 *
 	 * @param array the array
 	 * @param report the report
 	 */
-	private static void authorityWarnings(ArrayNode array, StatusReport report)
+	private static void blockedEdits(ArrayNode array, StatusReport report)
 	{
-		for (AuthorityWarning warning : report.authorityWarnings())
+		for (BlockedEdit warning : report.blockedEdits())
 		{
 			ObjectNode node = array.addObject();
 			node.put("requirement", warning.requirement());
@@ -259,18 +259,18 @@ final class ReportJson
 			node.put("target", warning.target().toString());
 			node.put("limit", EnumNames.lowerCase(warning.limit()));
 			ArrayNode choices = node.putArray("choices");
-			for (AuthorityWarning.Choice choice : warning.choices())
+			for (BlockedEdit.Choice choice : warning.choices())
 				choices.add(command(choice));
 		}
 	}
 
 	/**
-	 * Returns the command that gives a choice of an authority warning.
+	 * Returns the command that gives a choice of a blocked-edit warning.
 	 *
 	 * @param choice the choice
 	 * @return the {@code decide} identifier, or {@code request-changes} for a contract revision
 	 */
-	static String command(AuthorityWarning.Choice choice)
+	static String command(BlockedEdit.Choice choice)
 	{
 		return switch (choice)
 		{

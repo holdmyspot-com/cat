@@ -76,7 +76,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
-import com.holdmyspot.cat.common.optimizer.inventory.AuthorityWarning;
+import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
@@ -346,8 +346,8 @@ public abstract class CampaignStoreContract
 	 * infrastructure attempts, the judge's rationale and the failed requirements for each judged trial and each failure,
 	 * the contract's split salt and outcome-changing variables, the diagnostic reruns of each development failure, a
 	 * regression test case whose failing working-candidate outcome is settled, an ended attempt's failure groups with
-	 * their rounds and counts, a reproduction trial, the campaign's evidence revision, a pending authority warning and a
-	 * pause over unreproduced failures, survives a reload unchanged.
+	 * their rounds and counts, a reproduction trial, the campaign's evidence revision, a pending blocked-edit
+	 * warning and a pause over unreproduced failures, survives a reload unchanged.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -731,13 +731,13 @@ public abstract class CampaignStoreContract
 		// Requirement: R-W4
 		try (StoreFixture fixture = open())
 		{
-			List<AuthorityWarning.Choice> choices = List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE,
-				AuthorityWarning.Choice.STOP_CAMPAIGN, AuthorityWarning.Choice.REVISE_CAMPAIGN);
+			List<BlockedEdit.Choice> choices = List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+				BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN);
 			Campaign campaign = new Builder().header(header("campaign-answered")).confirmed().working(1).
-				answered(new AuthorityWarning("R1", Path.of("docs/reply-rules.md"),
+				answered(new BlockedEdit("R1", Path.of("docs/reply-rules.md"),
 				Path.of("/external/reply-rules.md").toAbsolutePath(),
 					Limit.EXTERNAL_TARGET_READ_ONLY, choices)).
-				answered(new AuthorityWarning("R2", Path.of("rules/loop.md"), Path.of("rules/loop.md"), Limit.LINK_CYCLE,
+				answered(new BlockedEdit("R2", Path.of("rules/loop.md"), Path.of("rules/loop.md"), Limit.LINK_CYCLE,
 					choices)).
 				build();
 			fixture.store().replaceSnapshot(campaign);
@@ -1566,13 +1566,13 @@ public abstract class CampaignStoreContract
 			pending(new PendingDecision.RegressionTradeOff(2)).
 			pending(new PendingDecision.CertificationUnavailable(Outcome.UNSUPPORTED_TEST_INTERACTION)).
 			pending(new PendingDecision.FailuresNotReproduced(1)).
-			pending(new PendingDecision.AuthorityWarnings(List.of(
-				new AuthorityWarning("R1", Path.of("rules/shared.md"), Path.of("/external/shared.md").toAbsolutePath(),
-					Limit.EXTERNAL_TARGET_READ_ONLY, List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE,
-						AuthorityWarning.Choice.STOP_CAMPAIGN, AuthorityWarning.Choice.REVISE_CAMPAIGN)),
-				new AuthorityWarning("R2", Path.of("rules/loop.md"), Path.of("rules/loop.md"), Limit.LINK_CYCLE,
-					List.of(AuthorityWarning.Choice.USE_AUTHORIZED_SOURCE, AuthorityWarning.Choice.STOP_CAMPAIGN,
-						AuthorityWarning.Choice.REVISE_CAMPAIGN))))).
+			pending(new PendingDecision.BlockedEdits(List.of(
+				new BlockedEdit("R1", Path.of("rules/shared.md"), Path.of("/external/shared.md").toAbsolutePath(),
+					Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE,
+						BlockedEdit.Choice.STOP_CAMPAIGN, BlockedEdit.Choice.REVISE_CAMPAIGN)),
+				new BlockedEdit("R2", Path.of("rules/loop.md"), Path.of("rules/loop.md"), Limit.LINK_CYCLE,
+					List.of(BlockedEdit.Choice.USE_AUTHORIZED_SOURCE, BlockedEdit.Choice.STOP_CAMPAIGN,
+						BlockedEdit.Choice.REVISE_CAMPAIGN))))).
 			pending(new PendingDecision.TestRevisionBlocked("safety",
 				PendingDecision.TestRevisionBlocked.Reason.REQUIREMENT_CHANGE, "r2 names no observable outcome.",
 				"Require a question before any deletion.")).
