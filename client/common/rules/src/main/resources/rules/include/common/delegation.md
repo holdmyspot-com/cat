@@ -73,6 +73,8 @@
 	claimed outcome that the acceptance condition decides through the check that decides it, and reuse that decision
 	until an input it depended on changes, so acceptance time goes to the claims that decide it rather than to evidence
 	that decides nothing or to repeated checks of the same result.
+- Keep a brief and a delegate's setup from running unintended commands, committing under another identity or taking
+	another agent's resources.
 
 ## Guidance
 
@@ -162,7 +164,10 @@ results, remain where the new delegate can find them, name in the contract each 
 supersedes and tell the delegate not to read it; put an earlier output that still applies in the reading list instead. A
 subtask's gates are its focused checks: the compilation, static analysis and tests that its owned paths affect. The
 parent runs the full build once, after integrating the subtasks' results, so that concurrent subtasks neither run it nor
-wait for one another's.
+wait for one another's. When you write a brief with a shell here-document, quote its delimiter, as in `<<'EOF'`, so
+that the shell does not run backticks or expand `$` in the brief. Give a delegate that owns a resource, such as a slot,
+a session or a folder, the identifier of that resource in its brief, and have it use only that identifier, never the
+newest resource that it finds.
 
 For every write-capable delegation, supply a task contract with an exact write allowlist, verification commands,
 workspace mode, and acceptance evidence. The contract requires the delegate's completion report to name, for each
@@ -184,7 +189,7 @@ contradicts the claim. Do not check the integrity or provenance of the returned 
 payload hashes, re-validating archive contents, or comparing source identities, unless the task names tampering,
 corruption in transit, or a stale input as a risk; that check then decides the outcome the risk threatens. Reuse an
 accepted result afterwards: a later review, integration, or status report does not check it again unless an input it
-depended on changed.
+depended on changed. When you copy evidence out of a delegate's clone, copy only the files that those checks read.
 
 When a high-judgment reviewer prepares a task for a mechanical executor, require its returned plan amendment to make
 the task decision-free: exact API/schema and failure semantics, factory and registration points, static-analysis-safe
@@ -261,8 +266,9 @@ collection on it. Give the delegate an independent copy of the repository instea
 period or the delegate cannot read the source's object store. For example, in Git a `git worktree` of the parent's
 repository shares its references, configuration, hooks, and stash, so it is not isolated; `git clone --shared <source>
 <worktree root>` followed by a checkout of the snapshot commit is, and a clone without `--shared` is an independent
-copy. The isolated worktree changes only where the delegate works: its result still reaches the parent through the
-integration described below.
+copy. Set a clone's `user.name` and `user.email` to the source repository's before the delegate commits, so that its
+commits carry the repository's identity. The isolated worktree changes only where the delegate works: its result
+still reaches the parent through the integration described below.
 
 A build or test run writes to its working tree too, for example when a clean step deletes compiled output and
 archives, so a delegate that only builds or tests counts as write-capable here. When you delegate two or more pieces of

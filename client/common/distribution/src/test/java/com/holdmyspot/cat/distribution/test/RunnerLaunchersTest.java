@@ -669,6 +669,28 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that the bundled delegation rule tells the parent to quote brief here-documents, set a clone's commit
+	 * identity, give a delegate the identifier of the resources it owns, and copy only the evidence its checks need.
+	 *
+	 * @throws IOException if the rule cannot be read
+	 */
+	@Test
+	public void delegationRuleCoversBriefAndCloneSetup() throws IOException
+	{
+		List<URL> rules = resources("rules/include/common/delegation.md");
+		requireThat(rules, "rules").size().isEqualTo(1);
+		String text = read(rules.getFirst()).replaceAll("\\s+", " ");
+		requireThat(text, "delegation.md").
+			contains("quote its delimiter, as in `<<'EOF'`, so that the shell does not run backticks or expand `$` " +
+				"in the brief").
+			contains("Set a clone's `user.name` and `user.email` to the source repository's before the delegate " +
+				"commits").
+			contains("the identifier of that resource in its brief, and have it use only that identifier, never the " +
+				"newest resource that it finds").
+			contains("copy only the files that those checks read");
+	}
+
+	/**
 	 * Returns the names of launchers.
 	 *
 	 * @param launchers the launchers
