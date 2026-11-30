@@ -1,8 +1,6 @@
 package com.holdmyspot.cat.claude.policy.test;
 
-import com.holdmyspot.cat.claude.policy.ClaudePolicyReader;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
-import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
@@ -605,26 +603,6 @@ public final class ClaudePolicyReaderTest
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true, "network": {"httpProxyPort": 8888}}}""");
 			requireThat(fixture.refusal(), "refusal").contains("httpProxyPort");
-		}
-	}
-
-	/**
-	 * Verifies that a hook environment without {@code CLAUDE_PID} is refused.
-	 */
-	@Test
-	public void missingProcessIdIsRefused()
-	{
-		// Requirement: R-I11
-		try
-		{
-			ClaudeSession session = ClaudeSession.fromHookEnvironment(Map.of("CLAUDE_PROJECT_DIR", "/work"),
-				Path.of("/home/user").toAbsolutePath(), "user");
-			throw new AssertionError("The session was not refused: " + session);
-		}
-		catch (PolicyRefusal e)
-		{
-			requireThat(e.messageFor(ClaudePolicyReader.HARNESS_NAME), "refusal").startsWith(REFUSAL).
-				contains("CLAUDE_PID");
 		}
 	}
 

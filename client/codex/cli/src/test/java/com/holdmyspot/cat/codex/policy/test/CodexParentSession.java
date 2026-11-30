@@ -3,7 +3,6 @@ package com.holdmyspot.cat.codex.policy.test;
 import com.holdmyspot.cat.codex.CodexPathCheck;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.codex.policy.CodexHookSandbox;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
@@ -308,30 +307,6 @@ public final class CodexParentSession
 	public ParentPolicy readForCommandWithSandboxHelper(String... arguments) throws IOException, PolicyRefusal
 	{
 		return reader().readForCommand(sessionWithSandboxHelper(arguments), Optional.empty());
-	}
-
-	/**
-	 * Returns what a hook of the session needs to read the session's sandbox, when Codex runs with some arguments.
-	 *
-	 * @param arguments the arguments of the Codex process after its executable
-	 * @return the sandbox source
-	 */
-	public CodexHookSandbox sandbox(String... arguments)
-	{
-		return new CodexHookSandbox(session(arguments).ancestors(), reader(), home, platform);
-	}
-
-	/**
-	 * Returns what a hook of the session needs to read the session's sandbox, when no ancestor process is Codex.
-	 *
-	 * @return the sandbox source
-	 */
-	public CodexHookSandbox sandboxWithoutCodex()
-	{
-		List<ProcessDescription> ancestors = List.of(
-			new ProcessDescription(101, Optional.empty(), Optional.of("/bin/sh"), Optional.empty(),
-				Optional.of(List.of("-c", "hook"))));
-		return new CodexHookSandbox(ancestors, reader(), home, platform);
 	}
 
 	/**

@@ -12,7 +12,7 @@ import java.util.Optional;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * A Claude Code session whose sandbox policy CAT reads, as a hook of the session finds it.
+ * A Claude Code session whose sandbox policy CAT reads, as a command of the session finds it.
  *
  * @param processId               the ID of the session's Claude Code process
  * @param projectDirectory        the absolute project folder, which is the folder that the session started in
@@ -29,12 +29,6 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	Optional<Path> temporaryDirectory, Path managedDirectory, List<Path> otherManagedDirectories,
 	List<Path> unreadableManagedSources)
 {
-	/**
-	 * The fix of a refusal that the hook environment causes.
-	 */
-	private static final String ENVIRONMENT_FIX = "Start the session with Claude Code " + ClaudeRelease.VERSION +
-		" or later";
-
 	/**
 	 * Creates a session.
 	 *
@@ -80,31 +74,6 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 		requireThat(path, name).isNotNull();
 		if (!path.isAbsolute())
 			throw new IllegalArgumentException(name + " must be absolute: " + path);
-	}
-
-	/**
-	 * Returns the session that runs a hook, from the hook's environment and the computer's operating system.
-	 *
-	 * @param environment the hook's environment variables
-	 * @param userHome    the user's absolute home folder
-	 * @param userName    the user's login name
-	 * @return the session
-	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code userHome} is not absolute
-	 * @throws PolicyRefusal            if the environment does not name the session's process or project folder
-	 */
-	public static ClaudeSession fromHookEnvironment(Map<String, String> environment, Path userHome, String userName)
-		throws PolicyRefusal
-	{
-		requireThat(environment, "environment").isNotNull();
-		requireAbsolute(userHome, "userHome");
-		requireThat(userName, "userName").isNotNull();
-		long processId = processId(environment.get("CLAUDE_PID"));
-		Path projectDirectory = absolute(environment, "CLAUDE_PROJECT_DIR").orElseThrow(() ->
-			new PolicyRefusal("the hook environment does not name the session's project folder in " +
-				"CLAUDE_PROJECT_DIR", ENVIRONMENT_FIX));
-		return of(environment, processId, projectDirectory, configurationDirectory(environment, userHome), userHome,
-			userName);
 	}
 
 	/**
@@ -173,34 +142,6 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 		return absolute(environment, "CLAUDE_CONFIG_DIR").orElseThrow(() ->
 			new PolicyRefusal("the session's CLAUDE_CONFIG_DIR \"" + configuration + "\" is not an absolute path",
 				"Set CLAUDE_CONFIG_DIR to an absolute path, then start a new session"));
-	}
-
-	/**
-	 * Returns the process ID that the hook environment gives.
-	 *
-	 * @param value the value of {@code CLAUDE_PID}, or null
-	 * @return the process ID
-	 * @throws PolicyRefusal if the value is absent or not a process ID
-	 */
-	private static long processId(String value) throws PolicyRefusal
-	{
-		if (value == null || value.isBlank())
-		{
-			throw new PolicyRefusal("the hook environment does not name the session's Claude Code process in " +
-				"CLAUDE_PID", ENVIRONMENT_FIX);
-		}
-		try
-		{
-			long processId = Long.parseLong(value.strip());
-			if (processId > 0)
-				return processId;
-		}
-		catch (NumberFormatException _)
-		{
-			// Refused below
-		}
-		throw new PolicyRefusal("the hook environment's CLAUDE_PID \"" + value + "\" is not a process ID",
-			ENVIRONMENT_FIX);
 	}
 
 	/**

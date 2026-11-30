@@ -6,12 +6,10 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.Pause;
-import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Injects CAT rules into a Claude SessionStart context.
@@ -28,18 +26,16 @@ public final class ClaudeSessionStartHook
 	static
 	{
 		ClaudeSessionStartHookSecrets.setClaudeSessionStartHookAccess((args, input, output, error, environment,
-			waiting, git, processes) ->
+			waiting, git) ->
 		{
 			requireThat(args, "args").isNotNull();
 			requireThat(input, "input").isNotNull();
 			requireThat(output, "output").isNotNull();
 			requireThat(error, "error").isNotNull();
 			requireThat(environment, "environment").isNotNull();
-				requireThat(waiting, "waiting").isNotNull();
+			requireThat(waiting, "waiting").isNotNull();
 			requireThat(git, "git").isNotNull();
-			requireThat(processes, "processes").isNotNull();
-			ClaudeRuleInjectionHook.run("SessionStart", args, input, output, error, environment, waiting, git,
-				processes);
+			ClaudeRuleInjectionHook.run("SessionStart", args, input, output, error, environment, waiting, git);
 		});
 	}
 
@@ -77,8 +73,7 @@ public final class ClaudeSessionStartHook
 		requireThat(environment, "environment").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
 		ClaudeRuleInjectionHook.run("SessionStart", args, input, output, error, environment, waiting,
-			SessionIgnore.GIT_PROCESS,
-			Optional.of(HarnessProcesses.system()));
+			SessionIgnore.GIT_PROCESS);
 	}
 
 	/**
