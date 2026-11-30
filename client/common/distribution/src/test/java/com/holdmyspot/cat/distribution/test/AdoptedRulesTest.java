@@ -332,6 +332,32 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that a change tested on a hosted run goes to the platform with the most available runners, and then the
+	 * fastest, unless the change is specific to a scarcer platform, that the limits are learned from queueing, that the
+	 * acceptance gate keeps every platform it requires, that a slow target starts first only when the targets can run at
+	 * the same time, and that the routing index loads the rule for such a run.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void testsRunOnPlatformWithMostRunners() throws IOException
+	{
+		String routing = "rules/include/common/rule-routing/testing-and-builds.md";
+		requireThat(bundled(routing), routing).contains("lazy load `../expensive-verification-runs.md`");
+		String name = "rules/include/common/expensive-verification-runs.md";
+		requireThat(bundled(name), name).
+			contains("differ in how many runners they allow at once or how long their jobs queue").
+			contains("platform that has the most runners available, and among those the fastest").
+			contains("as long as that platform can exercise the change").
+			contains("only when the change is specific to it or its behavior is what is under test").
+			contains("The acceptance run still runs on every platform that the acceptance gate requires").
+			contains("a job that waited long to start while jobs on other platforms started at once").
+			contains("start that target first or in parallel with the others only when it can run at the same time").
+			contains("the round takes the sum of their times in any order").
+			contains("start that target last in the acceptance run too");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path

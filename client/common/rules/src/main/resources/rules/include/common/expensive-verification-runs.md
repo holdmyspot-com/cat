@@ -27,6 +27,8 @@
 - Spend a slow or scarce target's run only when it is likely to answer for the revision that ships: after the other
 	targets pass while the workflow is being changed or repaired, and without waiting for them once the round is
 	expected to pass.
+- A change is tested on the platform with the most available runners, and among those the fastest, that can exercise
+	it, so that its run does not queue behind a platform that allows few runners.
 - While runs are in progress on shared or hosted runners, independent work that needs a runner starts at once, up to the
 	provider's concurrency limit, instead of waiting behind one run, when the extra runner time is free. Extra runs that
 	would cost money wait for the user's permission, and no run is started only to fill the limit.
@@ -136,10 +138,20 @@ likely:
 	replace the revision, so a slow or scarce run started earlier would answer for a revision that no longer exists. Start
 	that target last, after the other targets pass on the same revision.
 - Once the workflow is stable and the round is expected to pass, such as the acceptance run on the revision that ships,
-	start that target first or in parallel with the others: it is probably the critical path, and starting it last only
-	lengthens the wait.
+	start that target first or in parallel with the others only when it can run at the same time as the others, because
+	the concurrency limit or the runners allow it: it is probably the critical path, and starting it last only lengthens
+	the wait. When the targets run one after another, such as under a concurrency limit of one or on a shared runner,
+	the round takes the sum of their times in any order, and running the slow target first only delays the report of a
+	failure on a fast one, so start that target last in the acceptance run too.
 
 The ordering decides when to start each target. It never removes a target that the acceptance gate requires.
+
+When the platforms that a change affects differ in how many runners they allow at once or how long their jobs queue,
+test the change on the platform that has the most runners available, and among those the fastest, as long as that
+platform can exercise the change. Use a scarcer platform only when the change is specific to it or its behavior is what
+is under test. The acceptance run still runs on every platform that the acceptance gate requires. Learn the limits as
+the paragraph on the concurrency limit below describes, or from a job that waited long to start while jobs on other
+platforms started at once.
 
 Before you dispatch onto shared capacity, look at what is queued and running there, including runs that other agents or
 people started, and at the record that the agents on this task share, such as the plan or task record. Start the run
