@@ -158,6 +158,28 @@ public final class ClaudeCommandSessionTest
 	}
 
 	/**
+	 * Verifies that a transcript that Claude Code's {@code projects} folder lists under two names, because one project
+	 * folder is a link to the other, is one transcript.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the session is refused
+	 */
+	@Test
+	public void findsTranscriptOfLinkedProjectFolder() throws IOException, PolicyRefusal
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path transcript = fixture.transcript("-project", fixture.project, fixture.project);
+			Files.createSymbolicLink(fixture.configuration.resolve("projects/-linked-project"), Path.of("-project"));
+
+			ClaudeCommandSession found = fixture.find(fixture.environment());
+
+			requireThat(Files.isSameFile(found.transcript(), transcript), "isTranscript").isTrue();
+			requireThat(found.session().projectDirectory(), "project").isEqualTo(fixture.project);
+		}
+	}
+
+	/**
 	 * Verifies that a transcript whose first records name no absolute working directory is refused.
 	 *
 	 * @throws IOException if the fixture cannot be written

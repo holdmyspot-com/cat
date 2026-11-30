@@ -132,6 +132,63 @@ public final class SessionProjectTest
 	}
 
 	/**
+	 * Verifies that a record that is reached through a project folder and through a link to that folder is one record,
+	 * so that the session's project is found instead of the session being refused for having two records.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void linkedFolderRecordIsOneRecord() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path configuration = cleanup.add(Files.createTempDirectory("cat-configuration-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path record = SessionRecords.write(HARNESS_A, configuration, SESSION_ID, project);
+			Path alias = record.getParent().resolveSibling("alias-of-project-folder");
+			Files.createSymbolicLink(alias, record.getParent().getFileName());
+
+			SessionProject found = SessionProject.resolve(HARNESS_A, SESSION_ID, configuration, JSON);
+
+			requireThat(found.project(), "project").isEqualTo(project.toAbsolutePath().normalize());
+			requireThat(Files.isSameFile(found.transcript(), record), "isRecord").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a record that is reached through a link, and a different file that holds the same session, are two
+	 * records and are refused.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void refusesLinkedFolderAndOtherFile() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path configuration = cleanup.add(Files.createTempDirectory("cat-configuration-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path record = SessionRecords.write(HARNESS_A, configuration, SESSION_ID, project);
+			Files.createSymbolicLink(record.getParent().resolveSibling("alias-of-project-folder"),
+				record.getParent().getFileName());
+			Path other = configuration.resolve("projects/other/" + SESSION_ID + ".jsonl");
+			Files.createDirectories(other.getParent());
+			Files.writeString(other, project + "\n");
+			try
+			{
+				SessionProject.resolve(HARNESS_A, SESSION_ID, configuration, JSON);
+				throw new AssertionError("Accepted two records");
+			}
+			catch (SessionRecordException e)
+			{
+				requireThat(e.getMessage(), "message").contains("more than one record").contains(other.toString());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a record that names no project folder is refused, naming the session and the record.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
