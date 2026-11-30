@@ -224,7 +224,8 @@ These go in `rules/cat-installer.rules` and `config.toml` in the harness home.
 ## Let sessions run CAT's runners
 
 CAT's `claude-runner` and `codex-runner` start an isolated Claude Code or Codex session. They need no configuration,
-but the session that starts them needs a credential and a working sandbox:
+but the session that starts them needs a credential, and a working sandbox only to run the prompt optimizer. For the
+credential:
 
 - A Claude session uses the Claude credential of your home folder: an `apiKeyHelper` or a token in the `env` of the
   `settings.json` of your Claude folder, the one that `CLAUDE_CONFIG_DIR` names when it is set, or else `.claude` in
@@ -294,7 +295,8 @@ token, `status` found a usable file or `remove` left no file; with 2 when it ref
 
 ### Claude Code sandbox requirements
 
-Every Claude Code session that a runner starts must run inside Claude Code's sandbox. macOS needs no setup. On Linux,
+When the session that starts a runner has Claude Code's sandbox, every Claude Code session that the runner starts runs
+inside it; on native Windows, where Claude Code has no sandbox, it never does. macOS needs no setup. On Linux,
 install `bubblewrap` and `socat`:
 
 ```bash
