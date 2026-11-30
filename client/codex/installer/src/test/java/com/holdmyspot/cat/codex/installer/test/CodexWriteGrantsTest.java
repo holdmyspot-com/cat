@@ -144,6 +144,44 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
+	 * A session that sets no sandbox mode and no permissions profile gets Codex's default sandbox, which is the
+	 * workspace-write access when the user's configuration trusts the project and none otherwise: the working
+	 * directory and the temporary folders are certain grants for a trusted project, and a project that the user
+	 * distrusts or has not decided gets none, with the command line known or not.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void givesTrustedProjectDefaultWorkspaceWrite() throws IOException
+	{
+		// Requirement: R-I26
+		// Requirement: R-I55
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Files.createDirectories(fixture.project.resolve(".git"));
+			String project = "[projects." + Fixture.toml(fixture.project) + "]\ntrust_level = ";
+
+			fixture.write(fixture.codexHome.resolve("config.toml"), project + "\"trusted\"\n");
+			SandboxWrites trusted = CodexWriteGrants.read(fixture.known());
+			SandboxWrites trustedUnknown = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
+			fixture.write(fixture.codexHome.resolve("config.toml"), project + "\"untrusted\"\n");
+			SandboxWrites untrusted = CodexWriteGrants.read(fixture.known());
+			SandboxWrites untrustedUnknown = CodexWriteGrants.read(fixture.session(Optional.empty(), List.of()));
+			fixture.write(fixture.codexHome.resolve("config.toml"), "");
+			SandboxWrites undecided = CodexWriteGrants.read(fixture.known());
+
+			requireThat(fixture.grantAt(trusted, fixture.project).possible(), "trustedProject").isFalse();
+			requireThat(fixture.grantAt(trusted, fixture.project).setting(), "setting").contains("working directory");
+			requireThat(trusted.denials().contains(fixture.project.resolve(".git")), "trustedGit").isTrue();
+			requireThat(fixture.grantAt(trustedUnknown, fixture.project).possible(), "trustedUnknown").isTrue();
+			requireThat(untrusted.grants(), "untrusted").isEmpty();
+			requireThat(untrustedUnknown.grants(), "untrustedUnknown").isEmpty();
+			requireThat(undecided.grants(), "undecided").isEmpty();
+		}
+	}
+
+	/**
 	 * The sandbox-free mode gives no grant even when CAT cannot read the session's command line, because the setting
 	 * says that the session has no sandbox.
 	 *

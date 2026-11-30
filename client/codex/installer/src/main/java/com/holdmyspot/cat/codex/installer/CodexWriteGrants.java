@@ -258,6 +258,7 @@ public final class CodexWriteGrants
 		private final Set<Path> certainWorkspaceRoots = new LinkedHashSet<>();
 		private final List<Path> denials = new ArrayList<>();
 		private Optional<CodexManagedPreferences.Layer> managedPreferences = Optional.empty();
+		private final Set<String> projectSources = new LinkedHashSet<>();
 		private boolean certainMode;
 
 		/**
@@ -309,6 +310,8 @@ public final class CodexWriteGrants
 					permissionsInUse = true;
 			}
 			launch.flatMap(Launch::sandboxMode).ifPresent(modes::add);
+			if (modes.isEmpty() && !permissionsInUse && trustsProject())
+				modes.add(WORKSPACE_WRITE);
 			if (!permissionsInUse && (hasNoSandbox(modes) || launchKnown && NO_WRITE_MODES.containsAll(modes)))
 				return result(session.recorded());
 			certainMode = launchKnown && !permissionsInUse && modes.equals(Set.of(WORKSPACE_WRITE));
@@ -325,6 +328,30 @@ public final class CodexWriteGrants
 			}
 			launch.ifPresent(this::addAddedFolders);
 			return result(session.recorded());
+		}
+
+		/**
+		 * Indicates whether the configuration above the projects trusts the session's working directory, which gives a
+		 * session that sets no sandbox mode and no permissions profile Codex's default workspace-write mode.
+		 *
+		 * @return {@code true} if it does
+		 */
+		private boolean trustsProject()
+		{
+			ObjectNode merged = TomlText.table();
+			for (Layer layer : layers)
+			{
+				if (!projectSources.contains(layer.source()) && layer.document() instanceof ObjectNode document)
+					CodexResolvedWrites.mergeInto(merged, document);
+			}
+			try
+			{
+				return CodexProjectTrust.of(merged, session.workingDirectory()).trusts(session.workingDirectory());
+			}
+			catch (IOException _)
+			{
+				return false;
+			}
 		}
 
 		/**
@@ -444,7 +471,10 @@ public final class CodexWriteGrants
 			{
 				Path file = folder.resolve(".codex").resolve("config.toml");
 				if (!file.normalize().equals(userConfiguration))
+				{
+					projectSources.add(file.toString());
 					addFile(file, false, folder);
+				}
 			}
 			launch.ifPresent(options -> options.overrides().forEach(this::addOverride));
 			Optional<Path> managed = session.system().managedConfig();

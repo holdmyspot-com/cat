@@ -37,7 +37,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code sandbox_mode} and no {@code default_permissions}, selects the legacy mode, whose grants are the working
  * directory, {@code --add-dir}, {@code sandbox_workspace_write.writable_roots}, {@code /tmp} and the temporary folder.
  * Otherwise {@code default_permissions} names a built-in profile or a {@code [permissions.<name>]} profile, which may
- * extend another, and whose entries are the grants. A session that sets neither has no sandbox that CAT reports.
+ * extend another, and whose entries are the grants. A session that sets neither gets the workspace-write mode if the
+ * user's configuration trusts its working directory, and no grant otherwise.
  * <p>
  * Codex rejects a configuration with a value of the wrong type, or a profile with an entry that it cannot read, when
  * it loads it, so the session would not start and grants nothing.
@@ -170,6 +171,7 @@ final class CodexResolvedWrites
 	private final Set<Path> protectedRoots = new LinkedHashSet<>();
 	private final List<Path> denials = new ArrayList<>();
 	private ObjectNode merged = TomlText.table();
+	private CodexProjectTrust trust;
 	private boolean workspaceWrite;
 
 	/**
@@ -333,7 +335,7 @@ final class CodexResolvedWrites
 
 		List<Layer> withoutProjects = new ArrayList<>(lower);
 		withoutProjects.addAll(upper);
-		CodexProjectTrust trust = CodexProjectTrust.of(merge(withoutProjects), session.workingDirectory());
+		trust = CodexProjectTrust.of(merge(withoutProjects), session.workingDirectory());
 		layers.addAll(lower);
 		for (Path folder : trust.projectFolders())
 		{
@@ -507,8 +509,9 @@ final class CodexResolvedWrites
 	 * @return {@code false} if CAT cannot work out how Codex reads a setting
 	 * @throws Unresolvable                  if CAT cannot work out a path the way Codex does
 	 * @throws CodexProfileEntries.Rejected if Codex rejects the selected profile
+	 * @throws IOException                   if a folder's real path cannot be read
 	 */
-	private boolean select() throws Unresolvable, CodexProfileEntries.Rejected
+	private boolean select() throws Unresolvable, CodexProfileEntries.Rejected, IOException
 	{
 		JsonNode selected = merged.path(DEFAULT_PERMISSIONS);
 		if (!selected.isMissingNode() && !selected.isString())
@@ -524,7 +527,14 @@ final class CodexResolvedWrites
 			return true;
 		}
 		if (selected.isMissingNode())
+		{
+			if (trust.trusts(session.workingDirectory()))
+			{
+				workspaceWrite = true;
+				addWorkspaceWrite();
+			}
 			return true;
+		}
 		switch (selected.stringValue())
 		{
 			case ":danger-full-access", ":read-only" ->
