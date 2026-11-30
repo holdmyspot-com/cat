@@ -14,10 +14,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
@@ -35,6 +38,15 @@ import tools.jackson.databind.json.JsonMapper;
  * A session whose settings never enable the sandbox has no grant to report, not even for its project folder: the
  * missing sandbox already lets commands write anywhere. Settings that disagree on whether the sandbox is enabled leave
  * it possibly on, so their grants are possible.
+ * <p>
+ * The reading follows Claude Code 2.1.318. The settings of the highest scope that sets a value decide it, in the order
+ * managed, command line, local, project, user. A path that starts with {@code //} is the absolute path after the first
+ * slash, and a path that starts with {@code ~/} is below the user's home folder. Any other path, including one that
+ * starts with {@code ~user} or holds {@code $VAR}, is literal text: a relative path. A relative path of the sandbox's
+ * file settings is relative to the user's configuration folder for the user's settings, to the file's folder for a
+ * settings file of the command line, and to the working folder for every other scope. Only {@code *}, {@code ?},
+ * {@code [} and {@code ]} make a path a pattern. On Linux and WSL the sandbox drops a pattern, and on macOS and Windows
+ * it matches what the pattern spells.
  */
 public final class ClaudeWriteGrants
 {
@@ -94,8 +106,10 @@ public final class ClaudeWriteGrants
 	 */
 	public static final String WSL_INHERITS_WINDOWS_SETTINGS = "wslInheritsWindowsSettings";
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
+	private static final List<Scope> SCOPES_HIGHEST_FIRST = List.of(Scope.MANAGED, Scope.FLAG, Scope.LOCAL, Scope.PROJECT,
+		Scope.USER);
 	private static final Pattern RULE = Pattern.compile("([A-Za-z][A-Za-z0-9_]*)(?:\\((.*)\\))?");
-	private static final String GLOB_CHARACTERS = "*?[{";
+	private static final String GLOB_CHARACTERS = "*?[]";
 	private static final Pattern WINDOWS_ABSOLUTE = Pattern.compile("^(?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])");
 	private static final Pattern RULE_DRIVE = Pattern.compile("^/([A-Za-z])(/.*)?$");
 
@@ -154,10 +168,12 @@ public final class ClaudeWriteGrants
 	 * @param managedDirectories      the folders that may hold managed settings
 	 * @param unreadableManagedSources the managed sources that CAT cannot read, which count as a problem if they exist
 	 * @param launch                  the command line options, or empty if the command line is not known
+	 * @param platform                the platform that Claude Code runs on, which decides how its sandbox reads a path
+	 *                                that holds a pattern
 	 */
 	public record Session(Path userHome, Path configurationDirectory, List<Path> projectDirectories,
 		boolean projectKnown, Optional<Path> temporaryDirectory, List<Path> managedDirectories,
-		List<Path> unreadableManagedSources, Optional<Launch> launch)
+		List<Path> unreadableManagedSources, Optional<Launch> launch, Platform platform)
 	{
 		/**
 		 * Creates the description.
@@ -171,6 +187,7 @@ public final class ClaudeWriteGrants
 		 * @param managedDirectories      the folders that may hold managed settings
 		 * @param unreadableManagedSources the managed sources that CAT cannot read
 		 * @param launch                  the command line options, or empty if the command line is not known
+		 * @param platform                the platform that Claude Code runs on
 		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if a path is relative
 		 */
@@ -183,6 +200,7 @@ public final class ClaudeWriteGrants
 			managedDirectories = List.copyOf(managedDirectories);
 			unreadableManagedSources = List.copyOf(unreadableManagedSources);
 			requireThat(launch, "launch").isNotNull();
+			requireThat(platform, "platform").isNotNull();
 			for (Path project : projectDirectories)
 				requireThat(project, "project").isAbsolute();
 			temporaryDirectory.ifPresent(path -> requireThat(path, "temporaryDirectory").isAbsolute());
@@ -294,7 +312,8 @@ public final class ClaudeWriteGrants
 	 * @param scope    the scope of the settings
 	 * @param source   the source as the user knows it
 	 * @param settings the settings
-	 * @param root     the folder that relative paths of the settings are relative to
+	 * @param root     the folder that relative paths of the settings are relative to, or {@code null} if they are
+	 *                 relative to the session's working folder
 	 * @param certain  {@code true} if CAT is certain that the settings apply to the session
 	 */
 	private record Layer(Scope scope, String source, JsonNode settings, Path root, boolean certain)
@@ -312,12 +331,23 @@ public final class ClaudeWriteGrants
 	}
 
 	/**
-	 * The folders that a spelled path may name.
+	 * The folders that a relative path may be relative to.
 	 *
-	 * @param paths the spelled folders, or empty if the path names another user's home
-	 * @param exact {@code true} if the release reads the path in this one way
+	 * @param folders the folders
+	 * @param exact   {@code true} if the path is relative to this one folder and no other
 	 */
-	private record Candidates(List<String> paths, boolean exact)
+	private record Bases(List<Path> folders, boolean exact)
+	{
+	}
+
+	/**
+	 * What the settings decide about a Boolean setting.
+	 *
+	 * @param mayBeTrue  {@code true} if the settings may set it to {@code true}
+	 * @param mayBeFalse {@code true} if the settings may set it to {@code false} or leave it unset
+	 * @param source     the first layer that may set it to {@code true}, or {@code null} if none does
+	 */
+	private record Decision(boolean mayBeTrue, boolean mayBeFalse, Layer source)
 	{
 	}
 
@@ -371,35 +401,67 @@ public final class ClaudeWriteGrants
 						"registry policies that CAT cannot read, so they may grant writes that CAT does not know");
 				}
 			}
-			boolean enabled = false;
-			boolean disabled = false;
-			boolean certainlyEnabled = false;
-			for (Layer layer : layers)
-			{
-				Optional<Boolean> value = bool(layer, "sandbox", "enabled");
-				if (value.isEmpty())
-					continue;
-				if (value.get())
-				{
-					enabled = true;
-					if (layer.certain())
-						certainlyEnabled = true;
-				}
-				else
-					disabled = true;
-			}
-			managedRulesOnly = anyTrue(Scope.MANAGED, "allowManagedPermissionRulesOnly") ||
-				anyTrue(Scope.MANAGED, "sandbox", "network", "allowManagedDomainsOnly");
+			Decision enabled = decide(layer -> bool(layer, "sandbox", "enabled"));
+			managedRulesOnly = anyTrue(Scope.MANAGED, "allowManagedPermissionRulesOnly");
 			projectRestricted = anyTrue(Scope.MANAGED, "sandbox", "network", "allowManagedDomainsOnly") ||
 				anyFalse(Scope.MANAGED, "sandbox", "allowUnsandboxedCommands") ||
 				anyFalse(Scope.FLAG, "sandbox", "allowUnsandboxedCommands");
-			if (!enabled)
+			if (!enabled.mayBeTrue())
 				return new SandboxWrites(List.of(), List.of(), List.copyOf(problems));
-			uncertainEverything = disabled || !certainlyEnabled;
+			uncertainEverything = enabled.mayBeFalse();
 			addGrants();
 			addDenials();
 			return new SandboxWrites(distinct(grants), List.copyOf(new LinkedHashSet<>(denials)),
 				List.copyOf(problems));
+		}
+
+		/**
+		 * Decides a Boolean setting from the layers. The scopes rank managed, command line, local, project and user from
+		 * the highest, and the highest scope that sets the setting decides it. A scope whose layers may not apply, or
+		 * that disagree among themselves, leaves the lower scopes' values possible too. A setting that no scope sets
+		 * stays {@code false}.
+		 *
+		 * @param value returns the value that a layer sets, or empty if it does not set it
+		 * @return what the layers may decide
+		 */
+		private Decision decide(Function<Layer, Optional<Boolean>> value)
+		{
+			boolean mayBeTrue = false;
+			boolean mayBeFalse = false;
+			Layer source = null;
+			boolean decided = false;
+			for (Scope scope : SCOPES_HIGHEST_FIRST)
+			{
+				boolean sets = false;
+				boolean allCertain = true;
+				for (Layer layer : layers)
+				{
+					if (layer.scope() != scope)
+						continue;
+					Optional<Boolean> set = value.apply(layer);
+					if (set.isEmpty())
+						continue;
+					sets = true;
+					if (set.get())
+					{
+						mayBeTrue = true;
+						if (source == null)
+							source = layer;
+					}
+					else
+						mayBeFalse = true;
+					if (!layer.certain())
+						allCertain = false;
+				}
+				if (sets && allCertain)
+				{
+					decided = true;
+					break;
+				}
+			}
+			if (!decided)
+				mayBeFalse = true;
+			return new Decision(mayBeTrue, mayBeFalse, source);
 		}
 
 		/**
@@ -418,7 +480,7 @@ public final class ClaudeWriteGrants
 			if (Files.exists(remote))
 			{
 				List<Layer> group = new ArrayList<>();
-				fileLayer(Scope.MANAGED, remote, session.configurationDirectory(), true, group);
+				fileLayer(Scope.MANAGED, remote, null, true, group);
 				if (!group.isEmpty())
 					managed.add(group);
 			}
@@ -484,10 +546,7 @@ public final class ClaudeWriteGrants
 				JsonNode settings = parse(value, source);
 				if (settings != null)
 				{
-					Path root = session.userHome();
-					if (!session.projectDirectories().isEmpty())
-						root = session.projectDirectories().getFirst();
-					layers.add(new Layer(Scope.FLAG, source, settings, root, true));
+					layers.add(new Layer(Scope.FLAG, source, settings, null, true));
 				}
 				return;
 			}
@@ -549,11 +608,11 @@ public final class ClaudeWriteGrants
 				}
 				files.sort(Comparator.comparing((Path file) -> file.getFileName().toString()));
 				for (Path file : files)
-					fileLayer(Scope.MANAGED, file, directory, true, group);
+					fileLayer(Scope.MANAGED, file, null, true, group);
 			}
 			Path file = directory.resolve(MANAGED_FILE);
 			if (Files.exists(file))
-				fileLayer(Scope.MANAGED, file, directory, true, group);
+				fileLayer(Scope.MANAGED, file, null, true, group);
 			return group;
 		}
 
@@ -562,7 +621,8 @@ public final class ClaudeWriteGrants
 		 *
 		 * @param scope   the scope of the settings
 		 * @param file    the file
-		 * @param root    the folder that relative paths of the settings are relative to
+		 * @param root    the folder that relative paths of the settings are relative to, or {@code null} if they are
+		 *                relative to the session's working folder
 		 * @param certain {@code true} if CAT is certain that the settings apply to the session
 		 * @param into    the list that receives the layer
 		 */
@@ -647,15 +707,14 @@ public final class ClaudeWriteGrants
 				grant(root, "Claude Code's built-in write folders", false);
 			session.temporaryDirectory().ifPresent(directory -> grant(directory, "the session's temporary folder",
 				false));
-			boolean filesystemDisabledTrue = false;
 			for (Layer layer : layers)
 			{
-				boolean ignoredProject = layer.scope() == Scope.PROJECT && projectRestricted;
+				boolean untrusted = (layer.scope() == Scope.PROJECT || layer.scope() == Scope.LOCAL) && projectRestricted;
 				boolean notManaged = managedRulesOnly && layer.scope() != Scope.MANAGED;
 				for (String entry : grantStrings(layer, "sandbox", "filesystem", "allowWrite"))
 				{
 					addEntry(entry, Syntax.SANDBOX, layer, "sandbox.filesystem.allowWrite in " + layer.source(),
-						layer.certain() && !ignoredProject && isList(layer, "sandbox", "filesystem", "allowWrite"));
+						layer.certain() && !untrusted && isList(layer, "sandbox", "filesystem", "allowWrite"));
 				}
 				for (String entry : grantStrings(layer, "permissions", "additionalDirectories"))
 				{
@@ -668,35 +727,20 @@ public final class ClaudeWriteGrants
 					if (specifier.isPresent())
 					{
 						addEntry(specifier.get(), Syntax.RULE, layer, "permissions.allow in " + layer.source(),
-							layer.certain() && !notManaged && !ignoredProject && isList(layer, "permissions", "allow"));
+							layer.certain() && !notManaged && !untrusted && isList(layer, "permissions", "allow"));
 					}
-				}
-				Optional<Boolean> lifted = grantBool(layer, "sandbox", "filesystem", "disabled");
-				if (lifted.isPresent() && lifted.get())
-				{
-					filesystemDisabledTrue = true;
-					for (Path root : FileSystems.getDefault().getRootDirectories())
-						grant(root, "sandbox.filesystem.disabled in " + layer.source(), !layer.certain());
 				}
 			}
-			if (filesystemDisabledTrue)
+			Map<Layer, Optional<Boolean>> lifted = new IdentityHashMap<>();
+			for (Layer layer : layers)
+				lifted.put(layer, grantBool(layer, "sandbox", "filesystem", "disabled"));
+			Decision filesystemLifted = decide(lifted::get);
+			if (filesystemLifted.mayBeTrue())
 			{
-				// A layer that sets the opposite makes the lifting uncertain
-				boolean opposite = false;
-				for (Layer layer : layers)
+				for (Path root : FileSystems.getDefault().getRootDirectories())
 				{
-					Optional<Boolean> lifted = bool(layer, "sandbox", "filesystem", "disabled");
-					if (lifted.isPresent() && !lifted.get())
-						opposite = true;
-				}
-				if (opposite)
-				{
-					for (int i = 0; i < grants.size(); ++i)
-					{
-						WriteGrant grant = grants.get(i);
-						if (grant.setting().startsWith("sandbox.filesystem.disabled"))
-							grants.set(i, new WriteGrant(grant.path(), grant.setting(), true));
-					}
+					grant(root, "sandbox.filesystem.disabled in " + filesystemLifted.source().source(),
+						filesystemLifted.mayBeFalse());
 				}
 			}
 		}
@@ -712,7 +756,7 @@ public final class ClaudeWriteGrants
 		 */
 		private void addEntry(String entry, Syntax syntax, Layer layer, String setting, boolean certain)
 		{
-			for (Named named : name(entry, syntax, layer.root()))
+			for (Named named : name(entry, syntax, layer))
 				grant(named.path(), setting, !certain || !named.certain());
 		}
 
@@ -740,21 +784,23 @@ public final class ClaudeWriteGrants
 				if (!layer.certain())
 					continue;
 				for (String entry : strings(layer, "sandbox", "filesystem", "denyWrite"))
-					addDenial(entry, Syntax.SANDBOX, layer.root());
+					addDenial(entry, Syntax.SANDBOX, layer);
 				for (String rule : strings(layer, "permissions", "deny"))
 				{
 					Optional<String> specifier = specifier(rule, "Edit");
 					if (specifier.isPresent())
-						addDenial(specifier.get(), Syntax.RULE, layer.root());
+						addDenial(specifier.get(), Syntax.RULE, layer);
 				}
 			}
 			if (session.launch().isPresent() && session.projectKnown() && !session.projectDirectories().isEmpty())
 			{
+				Layer commandLine = new Layer(Scope.FLAG, "Claude Code's option --disallowedTools",
+					MAPPER.createObjectNode(), null, true);
 				for (String rule : session.launch().get().deniedTools())
 				{
 					Optional<String> specifier = specifier(rule, "Edit");
 					if (specifier.isPresent())
-						addDenial(specifier.get(), Syntax.RULE, session.projectDirectories().getFirst());
+						addDenial(specifier.get(), Syntax.RULE, commandLine);
 				}
 			}
 			denials.add(session.configurationDirectory());
@@ -773,13 +819,13 @@ public final class ClaudeWriteGrants
 		 *
 		 * @param entry  the entry
 		 * @param syntax the syntax of the entry
-		 * @param root   the folder that a relative path is relative to
+		 * @param layer  the layer that holds the entry
 		 */
-		private void addDenial(String entry, Syntax syntax, Path root)
+		private void addDenial(String entry, Syntax syntax, Layer layer)
 		{
 			if (entry.isBlank() || entry.equals("**") || entry.equals("//**"))
 				return;
-			List<Named> named = name(entry, syntax, root);
+			List<Named> named = name(entry, syntax, layer);
 			if (named.size() == 1 && named.getFirst().certain() && !isPattern(entry))
 				denials.add(named.getFirst().path());
 		}
@@ -789,134 +835,132 @@ public final class ClaudeWriteGrants
 		 *
 		 * @param entry  the entry
 		 * @param syntax the syntax of the entry
-		 * @param root   the folder that a relative path is relative to
-		 * @return the folders
+		 * @param layer  the layer that holds the entry
+		 * @return the folders, which are none if the sandbox drops the entry
 		 */
-		private List<Named> name(String entry, Syntax syntax, Path root)
+		private List<Named> name(String entry, Syntax syntax, Layer layer)
 		{
 			if (entry.isBlank())
 				return List.of();
-			Candidates candidates = candidates(entry, syntax, root);
-			if (candidates.paths().isEmpty())
+			String spelled = entry;
+			if (windows)
 			{
-				// Another user's home folder could be any folder beneath the folder that holds the home folders
-				Path parent = session.userHome().getParent();
-				if (parent == null)
-					return List.of();
-				return List.of(new Named(parent, false));
+				if (WINDOWS_ABSOLUTE.matcher(entry).find())
+					return place(List.of(entry.replace('\\', '/')), true);
+				spelled = entry.replace('\\', '/');
 			}
+			if (spelled.equals("~") || spelled.startsWith("~/"))
+				return place(List.of(join(session.userHome(), spelled.substring(1))), true);
+			if (spelled.startsWith("//"))
+			{
+				String absolute = spelled.substring(1);
+				if (syntax == Syntax.RULE)
+					absolute = ruleDrive(absolute);
+				return place(List.of(absolute), true);
+			}
+			if (spelled.startsWith("/") && syntax == Syntax.SANDBOX)
+				return place(List.of(spelled), true);
+			// The other paths are literal text, even one that starts with ~user or holds $VAR
+			Bases bases;
+			String relative;
+			if (spelled.startsWith("/"))
+			{
+				bases = settingsFolders(layer);
+				relative = spelled;
+			}
+			else if (syntax == Syntax.SANDBOX)
+			{
+				bases = settingsFolders(layer);
+				relative = "/" + spelled;
+			}
+			else
+			{
+				bases = workingFolders(layer);
+				relative = "/" + spelled;
+				if (spelled.startsWith("./"))
+					relative = spelled.substring(1);
+			}
+			if (bases.folders().isEmpty())
+			{
+				problems.add("CAT does not know the working folder, so it cannot tell what the path " + entry + " in " +
+					layer.source() + " names");
+				return List.of();
+			}
+			Set<String> paths = new LinkedHashSet<>();
+			for (Path folder : bases.folders())
+				paths.add(join(folder, relative));
+			return place(List.copyOf(paths), bases.exact());
+		}
+
+		/**
+		 * Returns the folders that a relative path of the settings is relative to.
+		 *
+		 * @param layer the layer that holds the path
+		 * @return the folders
+		 */
+		private Bases settingsFolders(Layer layer)
+		{
+			if (layer.root() != null)
+				return new Bases(List.of(layer.root()), true);
+			return workingFolders(layer);
+		}
+
+		/**
+		 * Returns the folders that the session's working folder may be.
+		 *
+		 * @param layer the layer that holds the path
+		 * @return the folders
+		 */
+		private Bases workingFolders(Layer layer)
+		{
+			if ((layer.scope() == Scope.LOCAL || layer.scope() == Scope.PROJECT) && layer.root() != null)
+				return new Bases(List.of(layer.root()), true);
+			List<Path> projects = session.projectDirectories();
+			return new Bases(projects, projects.size() == 1 && session.projectKnown());
+		}
+
+		/**
+		 * Returns the folders that spelled paths grant, after the sandbox has read them.
+		 *
+		 * @param candidates the spelled absolute paths that the entry may name
+		 * @param exact      {@code true} if the entry names these paths and no others
+		 * @return the folders
+		 */
+		private List<Named> place(List<String> candidates, boolean exact)
+		{
 			List<Named> named = new ArrayList<>();
-			for (String candidate : candidates.paths())
+			for (String candidate : candidates)
 			{
 				String path = candidate;
 				if (path.endsWith("/**"))
 					path = path.substring(0, path.length() - "/**".length());
 				if (path.isEmpty())
 					path = "/";
-				boolean pattern = isPattern(path);
-				if (pattern)
-					path = literalAncestor(path);
+				boolean certain = exact && candidates.size() == 1;
 				try
 				{
-					Path folder = Path.of(path).normalize();
-					boolean certain = candidates.exact() && candidates.paths().size() == 1 && !pattern;
-					named.add(new Named(folder, certain));
+					if (isPattern(path))
+					{
+						if (session.platform().isLinux())
+						{
+							// The sandbox drops a pattern on Linux and WSL, unless a path is named like the pattern
+							Path literal = Path.of(path).normalize();
+							if (Files.exists(literal))
+								named.add(new Named(literal, false));
+							continue;
+						}
+						certain = false;
+						path = literalAncestor(path);
+					}
+					named.add(new Named(Path.of(path).normalize(), certain));
 				}
 				catch (InvalidPathException _)
 				{
-					problems.add("CAT cannot read the path " + candidate + ": it is not a path");
+					if (!isPattern(path))
+						problems.add("CAT cannot read the path " + candidate + ": it is not a path");
 				}
 			}
 			return named;
-		}
-
-		/**
-		 * Returns the ways that the release may read a spelled path.
-		 *
-		 * @param entry  the entry
-		 * @param syntax the syntax of the entry
-		 * @param root   the folder that a relative path is relative to
-		 * @return the candidates, which are empty if the path names another user's home folder
-		 */
-		private Candidates candidates(String entry, Syntax syntax, Path root)
-		{
-			String spelled = entry;
-			if (windows)
-			{
-				if (WINDOWS_ABSOLUTE.matcher(entry).find())
-					return new Candidates(List.of(entry.replace('\\', '/')), true);
-				spelled = entry.replace('\\', '/');
-			}
-			if (spelled.equals("~") || spelled.startsWith("~/"))
-				return new Candidates(List.of(join(session.userHome(), spelled.substring(1))), true);
-			if (spelled.startsWith("~"))
-				return new Candidates(List.of(), false);
-			return switch (syntax)
-			{
-				case SANDBOX -> sandboxCandidates(spelled, root);
-				case RULE -> ruleCandidates(spelled, root);
-			};
-		}
-
-		/**
-		 * Returns the ways that the release may read a path of the sandbox's file settings.
-		 *
-		 * @param entry the entry
-		 * @param root  the settings' root
-		 * @return the candidates
-		 */
-		private Candidates sandboxCandidates(String entry, Path root)
-		{
-			// "//" may start a network path, which the release does not treat as a local folder
-			if (entry.startsWith("//"))
-				return new Candidates(List.of(entry.substring(1)), false);
-			if (entry.startsWith("/"))
-				return new Candidates(List.of(entry), true);
-			Set<String> paths = new LinkedHashSet<>();
-			paths.add(join(root, "/" + entry));
-			for (Path project : session.projectDirectories())
-				paths.add(join(project, "/" + entry));
-			// The release may resolve the path against the project, which CAT may not know
-			boolean exact = paths.size() == 1 && session.projectKnown();
-			return new Candidates(List.copyOf(paths), exact);
-		}
-
-		/**
-		 * Returns the ways that the release may read the specifier of a permission rule.
-		 *
-		 * @param entry the specifier
-		 * @param root  the settings' root
-		 * @return the candidates
-		 */
-		private Candidates ruleCandidates(String entry, Path root)
-		{
-			if (entry.startsWith("//"))
-				return new Candidates(List.of(ruleDrive(entry.substring(1))), true);
-			if (entry.startsWith("/"))
-			{
-				String fromRoot = join(root, entry);
-				if (fromRoot.equals(entry))
-					return new Candidates(List.of(entry), true);
-				// Whether such a path is relative to the settings' root or absolute is not certain
-				return new Candidates(List.of(fromRoot, entry), false);
-			}
-			String relative = entry;
-			boolean bare = false;
-			if (relative.startsWith("./"))
-				relative = relative.substring(2);
-			else if (!relative.contains("/"))
-				bare = true;
-			Set<String> paths = new LinkedHashSet<>();
-			List<Path> projects = session.projectDirectories();
-			if (projects.isEmpty())
-				projects = List.of(root);
-			for (Path project : projects)
-			{
-				paths.add(join(project, "/" + relative));
-				if (bare)
-					paths.add(join(project, "/**/" + relative));
-			}
-			return new Candidates(List.copyOf(paths), paths.size() == 1 && session.projectKnown());
 		}
 
 		/**

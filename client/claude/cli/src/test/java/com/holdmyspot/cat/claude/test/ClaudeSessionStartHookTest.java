@@ -1790,8 +1790,9 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
-	 * Verifies that a SessionStart whose sandbox settings grant a pattern that may match a folder of {@code PATH}
-	 * tells the user that the folder may be writable, names the setting, and says what the check covers.
+	 * Verifies that a SessionStart whose sandbox settings grant a folder of {@code PATH} in a form that CAT cannot
+	 * interpret with certainty, a single string where Claude Code documents a list, tells the user that the folder may be
+	 * writable, names the setting, and says what the check covers.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -1808,8 +1809,8 @@ public final class ClaudeSessionStartHookTest
 			Path bin = Files.createDirectories(tools.resolve("bin"));
 			copyBundledRules(plugin);
 			Path settings = project.resolve(".claude/settings.json");
-			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
-				jsonPattern(tools, "b*") + "]}}}");
+			write(project, ".claude/settings.json", "{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":" +
+				jsonString(tools) + "}}}");
 
 			Map<String, String> environment = sandboxEnvironment(project, plugin, cleanup, bin);
 			HookResult result = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
@@ -1985,17 +1986,17 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
-	 * Verifies that a SessionStart whose settings disagree on whether the sandbox is on, because the user's settings
-	 * enable it and the project's disable it, tells the user that the folder that the user's settings grant may be
-	 * writable, because CAT cannot tell which setting the session applies.
+	 * Verifies that a SessionStart adds nothing when the user's settings enable the sandbox and grant a folder of
+	 * {@code PATH} but the project's settings disable it, because the project's settings rank above the user's, so the
+	 * session has no sandbox.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void warnsOfPossibleFolderOnSplitSettings() throws IOException
+	public void addsNothingWhenProjectDisablesSandbox() throws IOException
 	{
 		// Requirement: R-I25
-		// Requirement: R-I27
+		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toRealPath();
@@ -2011,9 +2012,8 @@ public final class ClaudeSessionStartHookTest
 
 			HookResult result = invokeInSandbox(cwdInput(project), environment, project, runningClaude());
 
-			String message = scope.json().readTree(result.output()).path("systemMessage").asString();
-			requireThat(message, "systemMessage").contains(bin.toString()).contains("may be writable").
-				contains("sandbox.filesystem.allowWrite").contains(userSettings.toString());
+			requireThat(scope.json().readTree(result.output()).has("systemMessage"), "hasSystemMessage").isFalse();
+			requireThat(result.error(), "error").isEmpty();
 		}
 	}
 

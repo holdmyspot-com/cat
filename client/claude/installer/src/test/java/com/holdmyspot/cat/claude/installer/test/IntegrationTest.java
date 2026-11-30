@@ -2088,8 +2088,8 @@ public final class IntegrationTest
 	/**
 	 * The user-level settings' write grants and denials are what the installer warns of: the {@code allowWrite} and
 	 * {@code additionalDirectories} entries are grants that name the setting and the file that holds them, an entry
-	 * that holds a wildcard is a possible grant of the folder that its literal part names, a relative entry is a
-	 * possible grant of each folder that the release may resolve it to, and {@code denyWrite} entries are denials.
+	 * that holds a wildcard grants nothing on Linux, where the sandbox drops it, a relative entry of the user's settings
+	 * is a certain grant of the folder below the configuration folder, and {@code denyWrite} entries are denials.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -2098,6 +2098,7 @@ public final class IntegrationTest
 	{
 		// Requirement: R-I28
 		// Requirement: R-I26
+		// Requirement: R-I55
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(testDirectory()).toRealPath();
@@ -2117,8 +2118,8 @@ public final class IntegrationTest
 				contains(settings.toString());
 			requireThat(grant(writes, userHome.resolve("extra")).setting(), "additionalSetting").
 				contains("permissions.additionalDirectories").contains(settings.toString());
-			requireThat(grant(writes, home.resolve("bin")).possible(), "relativePossible").isTrue();
-			requireThat(grant(writes, userHome).possible(), "wildcardPossible").isTrue();
+			requireThat(grant(writes, home.resolve("bin")).possible(), "relativePossible").isFalse();
+			requireThat(writes.grants().stream().anyMatch(grant -> grant.path().equals(userHome)), "wildcard").isFalse();
 			requireThat(writes.denials(), "denials").contains(userHome.resolve("tools/private"));
 			requireThat(writes.problems(), "problems").isEmpty();
 		}

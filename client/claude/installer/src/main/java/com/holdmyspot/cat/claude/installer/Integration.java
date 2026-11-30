@@ -358,7 +358,7 @@ public final class Integration implements HarnessIntegration
 		return ClaudeWriteGrants.read(new ClaudeWriteGrants.Session(userHome, home, projects, false,
 			Optional.empty(), managedDirectories,
 			ClaudeWriteGrants.unreadableManagedSources(platform, System.getProperty("user.name", "")),
-			Optional.empty()));
+			Optional.empty(), platform));
 	}
 
 	/**
