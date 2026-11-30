@@ -691,6 +691,22 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
+	 * Verifies that the bundled rule on cleaning up working files tells the agent to search briefs and running work
+	 * for an artifact's path before it deletes the artifact.
+	 *
+	 * @throws IOException if the rule cannot be read
+	 */
+	@Test
+	public void agentCleanupSearchesReferences() throws IOException
+	{
+		List<URL> rules = resources("rules/include/common/temporary-resources/agent-cleanup.md");
+		requireThat(rules, "rules").size().isEqualTo(1);
+		String text = read(rules.getFirst()).replaceAll("\\s+", " ");
+		requireThat(text, "agent-cleanup.md").
+			contains("search the briefs and running work for its path before you delete it");
+	}
+
+	/**
 	 * Returns the names of launchers.
 	 *
 	 * @param launchers the launchers

@@ -43,6 +43,8 @@ Keep an artifact while any of these holds, and delete it once none does:
 	the base branch.
 - A report that you have not yet delivered cites it, or you told the user or another agent that they can inspect it.
 - A background process, delegate, or other session that is still running uses it or was given its path.
+- A brief that no agent has used yet, or running work, still refers to it; search the briefs and running work for its
+	path before you delete it.
 
 When an artifact must outlive your work, such as a clone of unmerged work that you hand back, name its path in your
 hand-back or final reply, say what still needs it, and say who deletes it. The agent that integrates a handed-back clone
