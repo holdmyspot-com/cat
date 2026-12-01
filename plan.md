@@ -29,6 +29,10 @@ background process was left running.
 		and only once `sandboxgrants` (item 2) has said what the repair changes. The user then starts a new session.
 2. **Clones in flight at transfer.** Each one: read its brief, review the diff, finish it, show that the new tests fail
 	first, run the brief's gate, commit, then integrate it.
+	- **Status 2026-12-01 22:40 UTC:** `rollback` is integrated as `0de74ab5b` (WI-209), `choicelabels` as `d9bed41ff`
+		(WI-212) and `e7link` as `f7d647439`; all pushed with gate 1 green. `no-check-programs` and `sandboxgrants` are
+		being finished by agents in their clones. The gate-4 scenarios name no check program; a contract author may still
+		propose one until the removal ships, so reruns that count are those on the build after it.
 	- `worktrees/no-check-programs` (base `dc6c11670`; 35 files, about 6,400 lines removed). Done so far: the
 		check-program, startup-diagnosis and Seatbelt classes and their tests are deleted. `DistributionMain`,
 		`jlink-launchers.bats`, `BuiltInToolTest` and `ScenarioTest` are edited. New `RuntimeModulesTest` and
