@@ -770,11 +770,14 @@ public final class Invocation
 			{
 				// One result reports the whole operation: the installed version's installer adds what it says about
 				// the entries that it rewrote
+				List<String> notices = reportedSentences(run.output(), "notices");
+				List<String> warnings = reportedSentences(run.output(), "warnings");
+				if (notices.isEmpty() && warnings.isEmpty())
+					notices = notesInMessage(run.output());
 				return new UpdateResult(update.result(), update.harness(), update.version(), update.previousVersion(),
 					update.message(), update.paths(), update.consistent(), update.keyIds(), update.aotCache(),
 					update.exitDeletions(), update.notices(), update.warnings(), update.command()).
-					withNotices(reportedSentences(run.output(), "notices")).
-					withWarnings(reportedSentences(run.output(), "warnings"));
+					withNotices(notices).withWarnings(warnings);
 			}
 			reason = "It exited with status " + run.exitCode() + " and reported: " + reported;
 		}
@@ -865,6 +868,36 @@ public final class Invocation
 			// The output is no result, so it lists none
 		}
 		return sentences;
+	}
+
+	/**
+	 * Returns the notes that the result of an installer from a release that lists no notices or warnings apart from
+	 * its message holds in the message: such a release joins them to the sentence that states the outcome, which comes
+	 * first, so that the notes of the installed version's installer are not lost when it is such a release.
+	 *
+	 * @param output the installer's standard output
+	 * @return the message's text after its first sentence as one notice, or nothing when the output holds no result
+	 * 	or the message is one sentence
+	 */
+	private List<String> notesInMessage(String output)
+	{
+		String message;
+		try
+		{
+			message = mapper.readTree(output.strip()).path("message").stringValue("");
+		}
+		catch (JacksonException _)
+		{
+			// The output is no result, so it holds no notes
+			return List.of();
+		}
+		int end = message.indexOf(". ");
+		if (end == -1)
+			return List.of();
+		String notes = message.substring(end + 2).strip();
+		if (notes.isEmpty())
+			return List.of();
+		return List.of(notes);
 	}
 
 	/**

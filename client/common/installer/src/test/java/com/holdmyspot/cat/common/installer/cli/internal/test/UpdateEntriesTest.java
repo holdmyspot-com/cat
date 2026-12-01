@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -441,6 +442,63 @@ public final class UpdateEntriesTest
 	}
 
 	/**
+	 * When the installed version's installer is from a release whose result wrote its notes into its message after
+	 * the message's first sentence, and listed no notices or warnings apart from it, the update's one result keeps
+	 * those notes as a notice; the message of a result that lists its notes apart, whose first sentence is all of it,
+	 * adds nothing.
+	 *
+	 * @param installedResult what the installed version's installer prints as its result
+	 * @param notices         the notices that the update's result lists
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test(dataProvider = "installedResults")
+	public void installedRunNotesJoinResult(String installedResult, List<String> notices)
+		throws IOException, TrustException
+	{
+		// Requirement: R-I73
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-older-notes-")), OTHER_BUILD);
+			fixture.installedResult = installedResult;
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			requireThat(fixture.started, "started").size().isEqualTo(1);
+			JsonNode result = update.result();
+			requireThat(result.path("result").stringValue(), "result").isEqualTo("updated");
+			requireThat(ReportedSentences.of(result, "notices"), "notices").withContext(result, "result").
+				isEqualTo(notices);
+		}
+	}
+
+	/**
+	 * Supplies the results that the installed version's installer prints after it finds its version active.
+	 *
+	 * @return each result and the notices that the update's result lists
+	 */
+	@DataProvider
+	public Object[][] installedResults()
+	{
+		// A release whose installer lists no notices or warnings joins them to the message, after its first sentence
+		String older = ("{\"result\":\"up_to_date\",\"harness\":\"harness-a\",\"version\":\"%s\"," +
+			"\"message\":\"CAT is up to date. %s The release could not be kept for reuse: disk full.\"," +
+			"\"paths\":[],\"consistent\":true,\"key_ids\":[\"cat-release\"]}").
+			formatted(PluginArchive.VERSION, Fixture.NEW_NOTICE);
+		// A release whose installer lists its notes apart from the message, here none
+		String current = ("{\"result\":\"up_to_date\",\"harness\":\"harness-a\",\"version\":\"%s\"," +
+			"\"message\":\"CAT is up to date.\",\"paths\":[],\"consistent\":true," +
+			"\"key_ids\":[\"cat-release\"]}").formatted(PluginArchive.VERSION);
+		return new Object[][]
+			{
+				{older, List.of(Fixture.NEW_NOTICE + " The release could not be kept for reuse: disk full.")},
+				{current, List.of()}
+			};
+	}
+
+	/**
 	 * The command that names how to write the installed version's entries asks for {@code --json} last exactly when
 	 * the install asked for it, so that whoever runs it reads the result as the install's reader does.
 	 *
@@ -714,6 +772,11 @@ public final class UpdateEntriesTest
 		 * The reason why no process starts, or null when processes start.
 		 */
 		private String startFailure;
+		/**
+		 * The standard output of an installer of release 1.2 from a build whose code this test cannot run, which a
+		 * started installer prints in place of running release 1.2's code with status 0, or null to run that code.
+		 */
+		private String installedResult;
 		/**
 		 * The answer that the user types on the terminal of the active version's installer, or null when that
 		 * installer has no terminal.
@@ -1002,6 +1065,12 @@ public final class UpdateEntriesTest
 				++launcher;
 			Path image = Path.of(command.get(launcher)).getParent().getParent();
 			List<String> arguments = List.copyOf(command.subList(launcher + 1, command.size()));
+			if (installedResult != null)
+			{
+				Run run = new Run(0, installedResult, "");
+				started.add(new Started(image, arguments, Map.copyOf(builder.environment()), run, true));
+				return new ExitedProgram(new CommandResult(run.status, run.output));
+			}
 			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(),
 				builder.environment(), nested ->
 				{
