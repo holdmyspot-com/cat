@@ -4657,11 +4657,14 @@ no unknown tags. Of the current rows without a test tag, R-I34, R-I41 and R-I48 
 receipts above. R-I1 still needs installed end-to-end proof. The new R-I63 tags cover 11 passing Java cases for
 runner link preservation and rejection, optimizer copies, and the blocked-edit trace. Native E7 stays open.
 The [Linux Bats run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/traceability-bats.log)
-passed all 102 cases. R-I65's tagged launcher and hook tests cover the POSIX environment. The Windows plugin batch
-test checks the caller after the launcher returns. It leaves the Java child's environment unchecked. The Windows
-installer output test captures a fake Java process's JSON; R-I70 still needs a real console code-page check.
+passed all 102 cases. R-I65's tagged launcher and hook tests cover the POSIX environment. The Windows batch suite
+now checks the Java child's environment with a fake native `java.exe`, covering all seven launcher variables set
+and unset and the five removed JVM options. A [Bats assertion probe](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/batch-environment-yLelpN/assertion-verification.log)
+rejected simulated receipts with an overwritten value, an injected variable, and a retained JVM option. Native
+execution and a caller-supplied empty value remain open. The Windows installer output test captures a fake Java
+process's JSON; R-I70 still needs a real console code-page check.
 
-R-I72's tagged POSIX tests cover download and digest selection, argument and harness routing, and cleanup. The 18
+R-I72's tagged POSIX tests cover download and digest selection, argument and harness routing, and cleanup. The 19
 Windows Bats cases parsed on Linux and remain unrun on Windows for this candidate. The PowerShell caller-isolation
 test now checks the progress preference, error preference, strict mode, and helper scope on success and installer
 failure. The [PowerShell 7 Linux probe](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/powershell-scope-huNDbd/scope-verification.log)
