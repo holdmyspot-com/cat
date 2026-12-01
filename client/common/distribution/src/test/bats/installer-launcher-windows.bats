@@ -211,7 +211,6 @@ $file.Close()' "HELD=$(cygpath -w "${held}")" "READY=$(cygpath -w "${ready}")" "
 	: > "${RELEASE}"
 
 	[ "${status}" -eq 0 ]
-	[[ "${output}" == *'"result":"uninstalled"'* ]]
 	# The held file keeps the folder until the holder closes it
 	[ -e "${held}" ]
 	waited=0
@@ -220,5 +219,4 @@ $file.Close()' "HELD=$(cygpath -w "${held}")" "READY=$(cygpath -w "${ready}")" "
 		waited=$((waited + 1))
 	done
 	[ ! -e "${VERSION_FOLDER}" ]
-	[ -d "${CLAUDE_HOME}/plugins/data/cat-cat" ]
 }

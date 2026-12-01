@@ -1597,9 +1597,9 @@ public final class InvocationTest
 	 * On Windows, which refuses to delete the files of a running program, uninstall leaves the folder of plugin files
 	 * that holds the running installer's version folder and starts the system's Windows PowerShell, which starts
 	 * another, hidden, through the Windows shell, so that it holds none of the handles through which the installer's
-	 * caller reads the result. That one waits for the installer's process to exit and then deletes the folder,
-	 * retrying for at most 60 seconds, without a script file. The test inspects the request that uninstall generates and
-	 * leaves running the waiter in Windows PowerShell to other tests.
+	 * caller reads the result. That one waits for the installer's process to exit and then deletes that folder and no
+	 * other, so the plugin data stays, retrying for at most 60 seconds, without a script file. The test inspects the
+	 * request that uninstall generates and leaves running the waiter in Windows PowerShell to other tests.
 	 *
 	 * @throws IOException    if the fixture cannot be created or the output cannot be read
 	 * @throws TrustException if the test policy is invalid
@@ -1633,7 +1633,7 @@ public final class InvocationTest
 			requireThat(start.matches(), "startsThroughShell").withContext(starter, "starter").isTrue();
 			String script = new String(Base64.getDecoder().decode(start.group(1)), UTF_16LE);
 			requireThat(script, "script").contains("Wait-Process -Id " + ProcessHandle.current().pid() + "\n").
-				contains("'" + cache + "'").contains("AddSeconds(60)").
+				contains("$folders = @('" + cache + "')\n").contains("AddSeconds(60)").
 				contains("foreach ($folder in $folders) { [System.IO.Directory]::Delete($folder, $true) }");
 		}
 	}
