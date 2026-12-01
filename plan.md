@@ -4621,6 +4621,24 @@ same file names, descendants and 499 sibling slots. Across five runs per variant
 record a median of 4.059 to 0.696 seconds for the glob cases together and 1.170 to 0.739 seconds for the sibling
 case. The final package-scoped helper passed all 163 cases across its seven caller test classes.
 
+The active Codex installation `1.0+b1345051c3811` contains the foreground optimizer's rollout watcher. A
+[smoke check against the installed module](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/codex-watcher-ULAedM/result.txt)
+located this Codex thread's readable rollout and detected a synthetic `turn_aborted` event in a separate fixture.
+E2 still needs the user-driven ESC and the resulting cancellation and resume receipts on the final artifact.
+
+The instrumented clean uncached build at `20716f102` produced both Linux plugin trees as `1.0+b20716f1029e0`.
+Its [build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/build-summary.json)
+records 8,019 cases, zero failures or errors and 21 skips. The test home stayed absent, and all 547 Surefire reports
+recorded the intended home and JVM temporary directory. All 102 cases in the eight Linux Gate 1 Bats suites passed.
+The slowest of the revised glob and sibling checks took 0.411 seconds. The instrumented run records 79 cases at or above
+one second. Its timings include the overhead of recording real Git invocations and do not replace the preceding timing run.
+
+The [Linux Git process audit](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/final-attribution.txt)
+attributed all 664 calls through the logged `PATH`: 656 to the Java suites named in §8, seven read-only queries to
+the named Bats suites, and one checkout revision lookup to the distribution build. The initial classifier did not
+recognize two allowed fixtures using the CAT session's temp directory. The independent attribution checked those
+fixture roots and the method-specific exceptions against source and frozen Surefire reports.
+
 ### Continuation after the transfer
 
 - Commit `aa7b81c56468180bd4cd8c6ab4ac4d3b1594b468` passed the five-platform
