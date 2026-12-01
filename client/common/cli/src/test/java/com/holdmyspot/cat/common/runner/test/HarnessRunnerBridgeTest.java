@@ -641,6 +641,8 @@ public final class HarnessRunnerBridgeTest
 	 * Verifies that the runner of a nested session runs a check program for a command that asks from inside the
 	 * session's sandbox, under the policy that its live session was started with: a path that the policy denies stays
 	 * unreadable to the program.
+	 * The bridge starts Bubblewrap and compiles the Java check there while a turn is active. The returned result
+	 * shows that the check ran under the live session's policy.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */

@@ -2130,6 +2130,8 @@ public final class RequestServerTest
 	 * Verifies that the server runs a check program for a command that runs in the served session's sandbox, under the
 	 * server's reading of the session's policy, so that a path that the session may not read stays unreadable to the
 	 * program, and that it leaves nothing of the run in the session's responses.
+	 * The request server starts Bubblewrap and compiles the Java check there, so the returned result shows that
+	 * the server enforced the policy in the program's process.
 	 *
 	 * @throws IOException          if the fixture cannot be created or a request cannot be served
 	 * @throws InterruptedException if the run is interrupted

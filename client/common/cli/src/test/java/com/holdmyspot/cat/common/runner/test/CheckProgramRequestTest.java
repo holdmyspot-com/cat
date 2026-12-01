@@ -61,6 +61,7 @@ public final class CheckProgramRequestTest
 	 * Verifies that a nested session's runner runs a program under the policy that it applied to the session, so that a
 	 * path that the session may not read stays unreadable to the program, and that it leaves nothing of the run in the
 	 * session's responses.
+	 * The test starts Bubblewrap and compiles the Java check there so the result records an actual denied read.
 	 *
 	 * @throws IOException          if a file cannot be written or the program cannot run
 	 * @throws InterruptedException if the run is interrupted
@@ -101,6 +102,8 @@ public final class CheckProgramRequestTest
 	/**
 	 * Verifies that a path that the request names as held out stays hidden from the program even when the session's
 	 * policy lets the session read it, and that the same program reads the path when the request names none.
+	 * Each request starts Bubblewrap and compiles the Java check there. The successful read in the control run
+	 * shows that the held-out path in the other request caused the denial.
 	 *
 	 * @throws IOException          if a file cannot be written
 	 * @throws InterruptedException if the test is interrupted
@@ -152,6 +155,8 @@ public final class CheckProgramRequestTest
 	 * Verifies that the contract tool, which runs in a contract author session's sandbox, has the nested session's runner
 	 * run its check programs: here the tool's own search path leads only to a Bubblewrap that refuses to start, as the
 	 * one inside a nested session's sandbox does, and the runner's policy denies a path that the program tries to read.
+	 * The runner starts Bubblewrap and compiles the Java check there, so the returned result verifies the read denial
+	 * on the route from the contract tool to the runner.
 	 *
 	 * @throws IOException          if a file cannot be written or the program cannot run
 	 * @throws InterruptedException if the run is interrupted

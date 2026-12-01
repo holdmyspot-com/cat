@@ -177,6 +177,8 @@ public final class CheckProgramTest
 	/**
 	 * Reports a Java compilation failure as a program error with the compiler's full report, which quotes the
 	 * failing source line.
+	 * The sandboxed Java source launcher attempts to compile the invalid fixture and produces the diagnostic that
+	 * the check captures.
 	 *
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
@@ -211,6 +213,8 @@ public final class CheckProgramTest
 
 	/**
 	 * Leaves compiler warnings, which quote the program's source, out of the observed value of a program that runs.
+	 * Compiling and running the fixture in the sandbox exercises the boundary between compiler diagnostics and the
+	 * program output that the check keeps.
 	 *
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
@@ -327,6 +331,8 @@ public final class CheckProgramTest
 
 	/**
 	 * Reads staged data and writes a scratch file with the fixed environment and literal command-line arguments.
+	 * A real sandboxed Java source launcher proves that an argument beginning with {@code @} reaches the check
+	 * program literally, alongside an argument containing shell metacharacters.
 	 *
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted

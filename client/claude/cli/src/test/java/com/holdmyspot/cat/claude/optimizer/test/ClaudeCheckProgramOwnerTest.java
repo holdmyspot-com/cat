@@ -47,6 +47,8 @@ public final class ClaudeCheckProgramOwnerTest
 	 * session's runner applied to the session, outside the session's sandbox: here the command's own search path leads
 	 * only to a Bubblewrap that refuses to start, as the one inside a nested session's sandbox does, and the session's
 	 * policy denies reading a folder, which the program cannot read.
+	 * The runner starts Bubblewrap and compiles the Java check in its sandbox. The check's output proves that
+	 * the runner provided a working sandbox and that the sandbox enforced the read denial.
 	 *
 	 * @throws IOException          if a file cannot be written or the programs cannot run
 	 * @throws InterruptedException if the run is interrupted

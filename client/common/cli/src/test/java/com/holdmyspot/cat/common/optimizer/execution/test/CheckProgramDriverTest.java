@@ -277,7 +277,8 @@ public final class CheckProgramDriverTest
 
 	/**
 	 * Runs the staged Java source against recorded project snapshots and preserves ordinary built-in assertion order.
-	 * The test requires one sandboxed JVM to observe both snapshots and the substituted argument.
+	 * One sandboxed JVM runs the staged source to prove that the program can read both snapshots and receives the
+	 * substituted argument when invoked by the evaluator.
 	 *
 	 * @throws IOException if the fixture cannot be staged or the sandbox cannot launch
 	 * @throws InterruptedException if the check is interrupted

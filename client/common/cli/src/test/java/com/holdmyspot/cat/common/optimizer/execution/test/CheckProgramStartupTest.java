@@ -157,6 +157,8 @@ public final class CheckProgramStartupTest
 	 * keeps the processor busy and never prints the ready line, so that the limit always ends first, whatever the speed
 	 * of the host, and by a shell script that prints the ready line and exits, for the run that reaches ready.
 	 * {@code StartupDiagnosisTest} verifies the rest of the wording.
+	 * Both slow invocations must reach their deadlines to exercise the failure report before and after a successful
+	 * start has supplied a measurement.
 	 *
 	 * @throws IOException          if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted
@@ -210,6 +212,8 @@ public final class CheckProgramStartupTest
 	/**
 	 * A launcher that starts and then waits without using processor time is stalled. The Java runtime of the sandbox
 	 * is replaced by a shell script that does that, and the report names the stage that it stalled in.
+	 * The test measures a successful sandboxed launch first to give the process sampler time to observe the waiting
+	 * launcher before the second launch reaches its deadline.
 	 *
 	 * @throws IOException          if a fixture cannot be prepared or inspected
 	 * @throws InterruptedException if a process wait is interrupted
