@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
+import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import com.holdmyspot.cat.claude.runner.ClaudeRunner;
@@ -1703,7 +1704,7 @@ public final class ClaudeSessionStartHookTest
 	/**
 	 * Verifies that a SessionStart in a session whose sandbox lets commands write a folder of {@code PATH} still tells
 	 * the user about a rule reference relative to its rule's directory and about the lines that CAT added to the
-	 * project's {@code .gitignore}, and says nothing about the folder.
+	 * project's {@code .gitignore}, and gives no notice about the folders on {@code PATH}.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -1724,12 +1725,10 @@ public final class ClaudeSessionStartHookTest
 			requireThat(message, "systemMessage").
 				contains(start.project().resolve(".cat/rules/common/team.md") + ":3: `../include/build.md`").
 				contains("CAT added /.cat/sessions/ to " + start.project().resolve(".gitignore")).
-				doesNotContain(start.bin().toString());
-			// The temporary folder's own name may contain these words
-			String withoutPaths = message.
-				replace(Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString(), "").
-				replace(System.getProperty("java.io.tmpdir"), "");
-			requireThat(withoutPaths, "withoutPaths").doesNotContain("PATH").doesNotContain("sandbox");
+				doesNotContain(start.bin().toString()).
+				// Each PATH notice that CAT writes ends with this sentence, including one that names no folder because CAT
+				// could not read the sandbox's settings
+				doesNotContain(WritablePathEntries.COVERAGE);
 		}
 	}
 
