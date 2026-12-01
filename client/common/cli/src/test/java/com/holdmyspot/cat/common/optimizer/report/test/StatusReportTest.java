@@ -1375,6 +1375,7 @@ public final class StatusReportTest
 	{
 		// Requirement: R-P1
 		// Requirement: R-F6
+		// Requirement: R-E12
 		// Attempt 1 boundaries: certifies at 100 + 50F; proven better than the incumbent at 60 + 40F; frozen
 		// UI = 0.9000, LI = 0.8000.
 		// formatting: S = 120, F = 0 -> certified (120 >= 100) and proven better (120 >= 60)
@@ -1417,6 +1418,7 @@ public final class StatusReportTest
 		CellReport safety = cell(report, "safety");
 		requireThat(safety.comparison().state(), "safetyState").isEqualTo("undecided");
 		requireThat(safety.improvement().state(), "safetyImprovementState").isEqualTo("undecided");
+		requireNoForecast(report.toJson(JsonMapper.builder().build()), report.summary(ZoneOffset.UTC));
 	}
 
 	/**
@@ -2087,12 +2089,25 @@ public final class StatusReportTest
 		requireThat(first.path("cell").asString(), "cell").isEqualTo("formatting");
 		requireThat(first.path("pass_rate").path("label").asString(), "label").isEqualTo("development estimate");
 		requireThat(first.path("comparison").path("state").asString(), "state").isEqualTo("not certified");
+		String summary = report.summary(ZoneOffset.UTC);
+		requireThat(summary.toLowerCase(java.util.Locale.ROOT), "summary").
+			contains("minimum remaining trials if every remaining trial passes: 319").
+			contains("token usage per session (median / 90th percentile):").contains("trial (1 sessions): input 30 / 30");
+		requireNoForecast(json, summary);
+	}
+
+	/**
+	 * Checks that the machine-readable status and the human summary omit forecasts.
+	 *
+	 * @param json the machine-readable status
+	 * @param summary the rendered human summary
+	 */
+	private static void requireNoForecast(ObjectNode json, String summary)
+	{
 		String text = json.toString().toLowerCase(java.util.Locale.ROOT);
 		requireThat(text, "text").doesNotContain("\"token_total\":").doesNotContain("\"time_estimate\":").
 			doesNotContain("\"completion_probability\":").doesNotContain("\"remaining_time\":");
-		String summary = report.summary(ZoneOffset.UTC).toLowerCase(java.util.Locale.ROOT);
-		requireThat(summary, "summary").contains("minimum remaining trials if every remaining trial passes: 319").
-			contains("token usage per session (median / 90th percentile):").contains("trial (1 sessions): input 30 / 30").
+		requireThat(summary.toLowerCase(java.util.Locale.ROOT), "summary").
 			doesNotContain("token total").doesNotContain("total tokens").doesNotContain("time estimate").
 			doesNotContain("estimated time").doesNotContain("completion probability").doesNotContain("remaining time").
 			doesNotContain("time remaining");
