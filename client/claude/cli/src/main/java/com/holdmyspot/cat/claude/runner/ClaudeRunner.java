@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.runner.TurnMode;
 import com.holdmyspot.cat.common.runner.UserRuleTree;
 import com.holdmyspot.cat.common.runner.policy.ChildNeedsReport;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.SeatbeltProfile;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -258,7 +259,12 @@ public final class ClaudeRunner
 			{
 				manager.copyProject(project, nestedSession);
 				if (workspace != null)
-					manager.copyWorkspace(workspace, nestedSession);
+				{
+					ParentPolicy caller = null;
+					if (bound != null)
+						caller = bound.asParentPolicy();
+					manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks);
+				}
 				manager.snapshotProject(nestedSession);
 				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
 					nestedSession.directory(), environment, executables);

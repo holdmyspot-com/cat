@@ -7,6 +7,8 @@ import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.TRUNCATE_EXISTING;
+import static java.nio.file.StandardOpenOption.WRITE;
 import static java.nio.file.attribute.PosixFilePermission.OWNER_EXECUTE;
 import static java.nio.file.attribute.PosixFilePermission.OWNER_READ;
 import static java.nio.file.attribute.PosixFilePermission.OWNER_WRITE;
@@ -16,12 +18,17 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.ExclusiveFileLock;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerAccess;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerSecrets;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
@@ -37,6 +44,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -1480,11 +1488,9 @@ public final class NestedSessionManager
 
 	/**
 	 * Copies workspace files into the project of an owned nested session, on top of the files that {@link
-	 * #copyProject(Path, NestedSession)} copied. Nothing is replaced: a workspace file whose path exists in the project
-	 * already is refused. A workspace file whose path lies below a link to a directory outside the project is written
-	 * through the link, into the real directory, as the runner's caller may write it. A symbolic link is copied as a link
-	 * with the same relative target and is never followed, so that a link of a draft directory reaches the project file
-	 * that it names. A workspace file that the sandbox has replaced with a placeholder is left out.
+	 * #copyProject(Path, NestedSession)} copied. Existing project paths are preserved. An outside path cannot be
+	 * written without the caller's policy. Workspace links keep their relative targets. Files that the sandbox has
+	 * replaced with placeholders are left out.
 	 *
 	 * @param source the directory that holds the workspace files at their paths relative to the project root
 	 * @param nestedSession the owned nested session
@@ -1495,6 +1501,21 @@ public final class NestedSessionManager
 	public void copyWorkspace(Path source, NestedSession nestedSession) throws IOException
 	{
 		copyWorkspace(source, nestedSession, RequestArchive.NULL_DEVICE);
+	}
+
+	/**
+	 * Copies workspace files into a nested session using the caller's policy for paths outside the project.
+	 *
+	 * @param source        the directory that holds the workspace files
+	 * @param nestedSession the owned nested session
+	 * @param caller        the caller's policy, or {@code null} if no policy authorizes outside writes
+	 * @param readOnlyLinks whether outside link targets are read-only for this launch
+	 * @throws IOException if the workspace cannot be copied
+	 */
+	public void copyWorkspace(Path source, NestedSession nestedSession, ParentPolicy caller, boolean readOnlyLinks)
+		throws IOException
+	{
+		copyWorkspace(source, nestedSession, RequestArchive.NULL_DEVICE, caller, readOnlyLinks);
 	}
 
 	/**
@@ -1513,14 +1534,34 @@ public final class NestedSessionManager
 	 */
 	public void copyWorkspace(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
+		copyWorkspace(source, nestedSession, nullDevice, null, true);
+	}
+
+	/**
+	 * Plans the overlay before making changes. A denied entry must leave the outside files and directories as they
+	 * were before the overlay. Mutations use the resolved paths checked against the caller's policy.
+	 *
+	 * @param source        the workspace to overlay
+	 * @param nestedSession the owned nested session
+	 * @param nullDevice    the device used for sandbox placeholders
+	 * @param caller        the caller's policy, or {@code null} when unavailable
+	 * @param readOnlyLinks whether the launch denies all outside link writes
+	 * @throws IOException if the overlay cannot be applied
+	 */
+	private void copyWorkspace(Path source, NestedSession nestedSession, Path nullDevice, ParentPolicy caller,
+		boolean readOnlyLinks) throws IOException
+	{
 		requireThat(source, "source").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(nullDevice, "nullDevice").isNotNull();
 		Path normalized = source.toAbsolutePath().normalize();
 		if (Files.isSymbolicLink(normalized) || !Files.isDirectory(normalized, NOFOLLOW_LINKS))
 			throw new IOException("Workspace source is not a real directory");
-		Path destination = nestedSession.directory().resolve("project");
+		Path destination = nestedSession.directory().resolve("project").toAbsolutePath().normalize();
 		Path realDestination = destination.toRealPath();
+		List<WorkspaceMutation> mutations = new ArrayList<>();
+		List<WorkspaceFileUpdate> updates = new ArrayList<>();
+		Set<Path> missingDirectories = new HashSet<>();
 		Files.walkFileTree(normalized, new SimpleFileVisitor<>()
 		{
 			@Override
@@ -1530,10 +1571,18 @@ public final class NestedSessionManager
 				if (Files.isSymbolicLink(directory))
 					throw new IOException("Workspace files contain a symbolic-link directory");
 				Path target = destination.resolve(normalized.relativize(directory));
-				// A link to a directory outside the project passes the files below it to the real directory
-				if (Files.isSymbolicLink(target) && !leavesProject(target))
+				Path resolved = RealPaths.resolve(target);
+				if (Files.isSymbolicLink(target) &&
+					(resolved.startsWith(realDestination) || !Files.isDirectory(resolved, NOFOLLOW_LINKS)))
+				{
 					throw new IOException("The project holds a symbolic link where a workspace directory goes: " + target);
-				Files.createDirectories(target);
+				}
+				if (Files.isDirectory(resolved, NOFOLLOW_LINKS) || !missingDirectories.add(resolved))
+					return CONTINUE;
+				requireUnoccupiedWorkspacePath(resolved);
+				requireWorkspaceWrite(resolved, realDestination, caller, readOnlyLinks);
+				requireWorkspaceWrite(resolved.getParent(), realDestination, caller, readOnlyLinks);
+				mutations.add(() -> Files.createDirectory(resolved));
 				return CONTINUE;
 			}
 
@@ -1544,46 +1593,151 @@ public final class NestedSessionManager
 				if (SandboxPlaceholders.isPlaceholder(file, attributes, nullDevice))
 					return CONTINUE;
 				Path copy = destination.resolve(normalized.relativize(file));
-				if (Files.isSymbolicLink(file))
+				Path parent = RealPaths.resolve(copy.getParent());
+				Path target = parent.resolve(copy.getFileName());
+				if (attributes.isSymbolicLink())
 				{
-					Path target = Files.readSymbolicLink(file);
-					if (target.isAbsolute() || !copy.getParent().resolve(target).normalize().startsWith(destination))
+					Path link = Files.readSymbolicLink(file);
+					if (link.isAbsolute() || !copy.getParent().resolve(link).normalize().startsWith(destination))
 					{
 						throw new IOException("The workspace file " + normalized.relativize(file) + " is a symbolic link " +
-							"to " + target + ", which lies outside the project");
+							"to " + link + ", which lies outside the project");
 					}
 					// The link's relative target is read where the link is, so below a link that leaves the project it
 					// would lead somewhere else than the workspace's author meant
-					if (!copy.getParent().toRealPath().startsWith(realDestination))
+					if (!parent.startsWith(realDestination))
 					{
 						throw new IOException("The workspace file " + normalized.relativize(file) + " is a symbolic link " +
 							"below a link to a directory outside the project");
 					}
 				}
-				// Without REPLACE_EXISTING, a workspace file that collides with a project file is refused
-				Files.copy(file, copy, NOFOLLOW_LINKS);
+				if (attributes.isRegularFile() && Files.isSymbolicLink(target))
+				{
+					Path resolved = target.toRealPath();
+					if (resolved.startsWith(realDestination) || !Files.isRegularFile(resolved, NOFOLLOW_LINKS))
+						throw new FileAlreadyExistsException(target.toString());
+					requireWorkspaceWrite(resolved, realDestination, caller, readOnlyLinks);
+					if (!Files.isSameFile(file, resolved))
+						updates.add(new WorkspaceFileUpdate(file, resolved));
+					return CONTINUE;
+				}
+				requireUnoccupiedWorkspacePath(target);
+				requireWorkspaceWrite(target, realDestination, caller, readOnlyLinks);
+				requireWorkspaceWrite(parent, realDestination, caller, readOnlyLinks);
+				mutations.add(() -> Files.copy(file, target, NOFOLLOW_LINKS));
 				return CONTINUE;
 			}
-
-			/**
-			 * Indicates whether a link of the project leads outside the project.
-			 *
-			 * @param link the link
-			 * @return {@code true} if it leads to an existing directory outside the project
-			 */
-			private boolean leavesProject(Path link)
-			{
-				try
-				{
-					Path target = link.toRealPath();
-					return Files.isDirectory(target) && !target.startsWith(realDestination);
-				}
-				catch (IOException _)
-				{
-					return false;
-				}
-			}
 		});
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			List<WorkspaceFileUpdate> prepared = List.of();
+			if (!updates.isEmpty())
+			{
+				Path payloads = cleanup.add(Files.createTempDirectory(
+					nestedSession.directory().resolve(CONTROL_DIRECTORY), "workspace-payloads-"));
+				prepared = captureWorkspacePayloads(payloads, updates);
+			}
+			for (WorkspaceMutation mutation : mutations)
+				mutation.apply();
+			for (WorkspaceFileUpdate update : prepared)
+				overwriteWorkspaceTarget(update.source(), update.target());
+		}
+	}
+
+	/**
+	 * Checks that a workspace overlay may add a path without changing an existing entry.
+	 *
+	 * @param path the resolved path
+	 * @throws IOException if the path exists or cannot be checked
+	 */
+	private static void requireUnoccupiedWorkspacePath(Path path) throws IOException
+	{
+		if (!Files.notExists(path, NOFOLLOW_LINKS))
+			throw new FileAlreadyExistsException(path.toString());
+	}
+
+	/**
+	 * Checks a path that the overlay would change. Creation checks the parent directory separately.
+	 *
+	 * @param path          the resolved path
+	 * @param project       the resolved project directory
+	 * @param caller        the caller's policy, or {@code null} when unavailable
+	 * @param readOnlyLinks whether outside link targets are read-only
+	 * @throws IOException if the caller cannot write the path
+	 */
+	private static void requireWorkspaceWrite(Path path, Path project, ParentPolicy caller, boolean readOnlyLinks)
+		throws IOException
+	{
+		if (!path.startsWith(project) && (readOnlyLinks || caller == null || !caller.mayWrite(path)))
+			throw new AccessDeniedException(path.toString(), null, "The workspace cannot write this outside link target");
+	}
+
+	/**
+	 * Captures the supplied bytes before any target changes. A target can also be the input of another workspace
+	 * update, and each update uses the input that the caller supplied at the start of the copy.
+	 *
+	 * @param directory the private scratch directory
+	 * @param updates   the authorized in-place updates
+	 * @return the same updates with captured inputs
+	 * @throws IOException if an input cannot be captured
+	 */
+	private static List<WorkspaceFileUpdate> captureWorkspacePayloads(Path directory, List<WorkspaceFileUpdate> updates)
+		throws IOException
+	{
+		List<WorkspaceFileUpdate> prepared = new ArrayList<>(updates.size());
+		for (WorkspaceFileUpdate update : updates)
+		{
+			Path payload = directory.resolve(Integer.toString(prepared.size()));
+			try (InputStream input = Files.newInputStream(update.source(), NOFOLLOW_LINKS))
+			{
+				Files.copy(input, payload);
+			}
+			prepared.add(new WorkspaceFileUpdate(payload, update.target()));
+		}
+		return prepared;
+	}
+
+	/**
+	 * Updates a regular file reached through a project link. It retains the file and its directory entry because the
+	 * caller may have a grant to the file alone.
+	 *
+	 * @param source the workspace file
+	 * @param target the resolved target
+	 * @throws IOException if the target cannot be updated
+	 */
+	private static void overwriteWorkspaceTarget(Path source, Path target) throws IOException
+	{
+		if (!Files.isRegularFile(target, NOFOLLOW_LINKS))
+			throw new IOException("The outside workspace target is no longer a regular file: " + target);
+		try (InputStream input = Files.newInputStream(source, NOFOLLOW_LINKS);
+			OutputStream output = Files.newOutputStream(target, WRITE, TRUNCATE_EXISTING, NOFOLLOW_LINKS))
+		{
+			input.transferTo(output);
+		}
+	}
+
+	/**
+	 * A workspace file and the existing outside file that it replaces in place.
+	 *
+	 * @param source the supplied or captured input
+	 * @param target the resolved outside file
+	 */
+	private record WorkspaceFileUpdate(Path source, Path target)
+	{
+	}
+
+	/**
+	 * An overlay operation validated before any overlay entries are written.
+	 */
+	@FunctionalInterface
+	private interface WorkspaceMutation
+	{
+		/**
+		 * Applies the mutation.
+		 *
+		 * @throws IOException if the filesystem operation fails
+		 */
+		void apply() throws IOException;
 	}
 
 	/**

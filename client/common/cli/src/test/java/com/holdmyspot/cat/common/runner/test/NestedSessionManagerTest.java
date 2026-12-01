@@ -29,6 +29,8 @@ import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
 import com.holdmyspot.cat.common.runner.ProcessHandleLiveness;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
+import com.holdmyspot.cat.common.runner.policy.HostAccess;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.secrets.HarnessProcessesSecrets;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerSecrets;
@@ -37,7 +39,7 @@ import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -1488,11 +1490,13 @@ public final class NestedSessionManagerTest
 	@Test
 	public void writesWorkspaceFileBelowOutsideLink() throws IOException
 	{
+		// Requirement: R-I64
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
-			Files.writeString(Files.createDirectories(root.resolve("outside/tree")).resolve("a.md"), "a");
+			Path outside = Files.createDirectories(root.resolve("outside/tree"));
+			Files.writeString(outside.resolve("a.md"), "a");
 			Path project = Files.createDirectories(root.resolve("project"));
 			Files.createSymbolicLink(project.resolve("tree"), Path.of("../outside/tree"));
 			Files.writeString(Files.createDirectories(root.resolve("workspace/tree/deeper")).resolve("added.md"),
@@ -1502,49 +1506,186 @@ public final class NestedSessionManagerTest
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			manager.copyProject(project, nestedSession);
+			ParentPolicy caller = new ParentPolicy(true, List.of(outside.toRealPath()), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
 
-			manager.copyWorkspace(root.resolve("workspace"), nestedSession);
+			manager.copyWorkspace(root.resolve("workspace"), nestedSession, caller, false);
 
 			Path copy = nestedSession.directory().resolve("project");
 			requireThat(Files.isSymbolicLink(copy.resolve("tree")), "treeIsLink").isTrue();
-			requireThat(Files.readString(root.resolve("outside/tree/deeper/added.md")), "added").isEqualTo("added");
-			requireThat(Files.readString(root.resolve("outside/tree/also.md")), "also").isEqualTo("also");
-			requireThat(Files.readString(root.resolve("outside/tree/a.md")), "existing").isEqualTo("a");
+			requireThat(Files.readString(outside.resolve("deeper/added.md")), "added").isEqualTo("added");
+			requireThat(Files.readString(outside.resolve("also.md")), "also").isEqualTo("also");
+			requireThat(Files.readString(outside.resolve("a.md")), "existing").isEqualTo("a");
 			requireThat(Files.readString(copy.resolve("tree/deeper/added.md")), "throughLink").isEqualTo("added");
 		}
 	}
 
 	/**
-	 * Verifies that a workspace file whose path is a link to a file outside the project is still refused, because the
-	 * workspace never replaces a path that the project holds.
+	 * Verifies that a workspace file copied through a link to an outside file updates the authorized target and
+	 * preserves the project link.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
 	@Test
-	public void refusesWorkspaceFileAtOutsideLink() throws IOException
+	public void writesWorkspaceFileAtOutsideLink() throws IOException
 	{
+		// Requirement: R-I64
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
-			Files.writeString(Files.createDirectories(root.resolve("outside")).resolve("notes.md"), "notes");
+			Path notes = Files.writeString(Files.createDirectories(root.resolve("outside")).resolve("notes.md"), "notes");
 			Path project = Files.createDirectories(root.resolve("project"));
 			Files.createSymbolicLink(project.resolve("notes.md"), Path.of("../outside/notes.md"));
-			Files.writeString(Files.createDirectories(root.resolve("workspace")).resolve("notes.md"), "replaced");
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Files.writeString(workspace.resolve("notes.md"), "updated");
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			manager.copyProject(project, nestedSession);
-			try
-			{
-				manager.copyWorkspace(root.resolve("workspace"), nestedSession);
-				throw new AssertionError("A workspace file replaced a project path");
-			}
-			catch (FileAlreadyExistsException _)
-			{
-				// The path exists in the project
-			}
-			requireThat(Files.readString(root.resolve("outside/notes.md")), "notes").isEqualTo("notes");
+			Path copiedLink = nestedSession.directory().resolve("project/notes.md");
+			Path copiedTarget = Files.readSymbolicLink(copiedLink);
+			ParentPolicy caller = new ParentPolicy(true, List.of(notes.toRealPath()), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			manager.copyWorkspace(workspace, nestedSession, caller, false);
+
+			requireThat(Files.readSymbolicLink(copiedLink), "copiedLinkTarget").isEqualTo(copiedTarget);
+			requireThat(Files.readString(notes), "notes").isEqualTo("updated");
+		}
+	}
+
+	/**
+	 * Verifies that an overlay preserves a file that names itself and uses original input bytes when two targets
+	 * also supply each other's inputs.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void preservesInputWhenItIsAlsoTarget() throws IOException
+	{
+		// Requirement: R-I64
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Path notes = Files.writeString(workspace.resolve("notes.md"), "workspace notes");
+			Path first = Files.writeString(workspace.resolve("first.md"), "first");
+			Path second = Files.writeString(workspace.resolve("second.md"), "second");
+			Files.createSymbolicLink(project.resolve("notes.md"), Path.of("../workspace/notes.md"));
+			Files.createSymbolicLink(project.resolve("first.md"), Path.of("../workspace/second.md"));
+			Files.createSymbolicLink(project.resolve("second.md"), Path.of("../workspace/first.md"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			ParentPolicy caller = new ParentPolicy(true, List.of(notes, first, second), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			manager.copyWorkspace(workspace, nestedSession, caller, false);
+
+			Path copiedLink = nestedSession.directory().resolve("project/notes.md");
+			requireThat(Files.isSameFile(copiedLink, notes), "copiedLinkNamesWorkspaceFile").isTrue();
+			requireThat(Files.isSymbolicLink(copiedLink), "copiedPathIsLink").isTrue();
+			requireThat(Files.readString(notes), "workspaceBytes").isEqualTo("workspace notes");
+			requireThat(Files.readString(first), "first").isEqualTo("second");
+			requireThat(Files.readString(second), "second").isEqualTo("first");
+		}
+	}
+
+	/**
+	 * Verifies that a denied file update prevents all outside changes before the overlay starts.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void deniesExactLinkBeforeApplyingOverlay() throws IOException
+	{
+		// Requirement: R-I64
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path allowed = Files.writeString(outside.resolve("allowed.md"), "original allowed");
+			Path denied = Files.writeString(outside.resolve("denied.md"), "original denied");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.createSymbolicLink(project.resolve("allowed.md"), Path.of("../outside/allowed.md"));
+			Files.createSymbolicLink(project.resolve("denied.md"), Path.of("../outside/denied.md"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Files.writeString(workspace.resolve("allowed.md"), "updated allowed");
+			Files.writeString(workspace.resolve("denied.md"), "updated denied");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			ParentPolicy caller = new ParentPolicy(true, List.of(outside), List.of(denied), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			AccessDeniedException refusal = expectThrows(AccessDeniedException.class,
+				() -> manager.copyWorkspace(workspace, nestedSession, caller, false));
+
+			requireThat(refusal.getFile(), "refusedTarget").isEqualTo(denied.toRealPath().toString());
+			requireThat(Files.readString(allowed), "allowedBytes").isEqualTo("original allowed");
+			requireThat(Files.readString(denied), "deniedBytes").isEqualTo("original denied");
+		}
+	}
+
+	/**
+	 * Supplies policies that deny workspace writes through symbolic links.
+	 *
+	 * @return whether the caller grants writes and whether links are read-only
+	 */
+	@DataProvider
+	public Object[][] deniedOutsideWorkspaceWrites()
+	{
+		return new Object[][]{{false, false}, {true, true}};
+	}
+
+	/**
+	 * Verifies that refusing a workspace write below an outside directory link preserves the target's files and
+	 * creates no directory.
+	 *
+	 * @param callerGrantsWrite whether the caller grants writes
+	 * @param readOnlyLinks     whether links are read-only
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test(dataProvider = "deniedOutsideWorkspaceWrites")
+	public void deniesWorkspaceFileBelowOutsideLink(boolean callerGrantsWrite, boolean readOnlyLinks)
+		throws IOException
+	{
+		// Requirement: R-I64
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path outside = Files.createDirectories(root.resolve("outside/tree"));
+			Path notes = Files.writeString(outside.resolve("notes.md"), "notes");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.createSymbolicLink(project.resolve("tree"), Path.of("../outside/tree"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Path newFolder = Files.createDirectories(workspace.resolve("tree/deeper"));
+			Files.writeString(newFolder.resolve("added.md"), "added");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			Path copiedLink = nestedSession.directory().resolve("project/tree");
+			Path copiedTarget = Files.readSymbolicLink(copiedLink);
+			List<Path> writeRoots = List.of();
+			if (callerGrantsWrite)
+				writeRoots = List.of(outside.toRealPath());
+			ParentPolicy caller = new ParentPolicy(true, writeRoots, List.of(), List.of(), List.of(), HostAccess.NONE,
+				false, List.of());
+
+			expectThrows(AccessDeniedException.class,
+				() -> manager.copyWorkspace(workspace, nestedSession, caller, readOnlyLinks));
+
+			requireThat(Files.readSymbolicLink(copiedLink), "copiedLinkTarget").isEqualTo(copiedTarget);
+			requireThat(Files.readString(notes), "notes").isEqualTo("notes");
+			requireThat(Files.exists(outside.resolve("deeper")), "outsideDirectoryCreated").isFalse();
 		}
 	}
 

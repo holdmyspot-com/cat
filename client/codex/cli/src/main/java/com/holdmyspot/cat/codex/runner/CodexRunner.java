@@ -267,7 +267,7 @@ public final class CodexRunner
 			{
 				manager.copyProject(project, nestedSession);
 				if (workspace != null)
-					manager.copyWorkspace(workspace, nestedSession);
+					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks);
 				manager.snapshotProject(nestedSession);
 				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
 					nestedSession.directory(), environment, executables);
