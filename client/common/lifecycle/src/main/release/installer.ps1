@@ -23,6 +23,12 @@
 	# as they are, so the digests start at the beginning of each line.
 	$CatHarness = '@CAT_HARNESS@'
 	$CatReleaseTag = '@CAT_RELEASE_TAG@'
+	if ($args.Count -gt 0)
+	{
+		throw "Usage: $CatHarness-installer.ps1. This script installs only CAT $CatReleaseTag and takes no argument. " +
+			"To install another release, run that release's own $CatHarness-installer.ps1."
+	}
+
 	$CatSha256Sums = @'
 @CAT_SHA256SUMS@
 '@
@@ -113,4 +119,4 @@
 	{
 		Remove-Item -LiteralPath $work -Recurse -Force
 	}
-}
+} @args

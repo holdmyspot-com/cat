@@ -4,9 +4,10 @@
 # when Windows PowerShell runs them through Invoke-Expression, as the installation instructions do: which plugin archive
 # each downloads, how it checks the archive's digest, which install of the plugin's installer it runs and from where,
 # how the installer's output and exit status reach the caller, that it deletes its temporary folder, and that it leaves
-# nothing of its own in the caller's session. The tests publish a fake release whose installer only records how it was
-# run. Only the Windows build runs this file; bootstrap-common.bats, bootstrap-claude.bats and bootstrap-codex.bats test
-# the POSIX entry scripts.
+# nothing of its own in the caller's session. It also checks that direct invocation rejects arguments before download,
+# while Invoke-Expression does not treat its caller's argument as an installer argument. The fake release's installer
+# records its invocation. Only the Windows build runs this file; bootstrap-common.bats, bootstrap-claude.bats and
+# bootstrap-codex.bats test the POSIX entry scripts.
 
 bats_require_minimum_version 1.5.0
 
@@ -77,6 +78,8 @@ SCRIPT
 #   $2... - NAME=VALUE assignments of the environment that the agent's shell adds.
 #
 # Environment:
+#   CALLER_SENTINEL - When passed in the environment assignments, invokes the entry script through Invoke-Expression
+#     inside a caller that has this positional argument.
 #   FAKE_RELEASE_DIRECTORY - The fake release, from create_windows_release.
 #   CLAUDE_CONFIG_DIR, CODEX_HOME - The harness homes.
 #   TMPDIR - The folder that the script receives as TEMP, for its temporary folder.
@@ -105,7 +108,18 @@ function Invoke-WebRequest
 $global:LASTEXITCODE = 0
 try
 {
-	Invoke-Expression ([IO.File]::ReadAllText((Join-Path $env:FAKE_RELEASE_DIRECTORY "'"${harness}"'-installer.ps1")))
+	$entryScript = [IO.File]::ReadAllText((Join-Path $env:FAKE_RELEASE_DIRECTORY "'"${harness}"'-installer.ps1"))
+	if ($env:CALLER_SENTINEL)
+	{
+		& {
+			Invoke-Expression $entryScript
+			[Console]::Out.WriteLine("caller: " + $args[0])
+		} $env:CALLER_SENTINEL
+	}
+	else
+	{
+		Invoke-Expression $entryScript
+	}
 	[Console]::Out.WriteLine("session: " + $ProgressPreference + " " +
 		@(Get-Command -CommandType Function -Name "*-CatVerifiedAsset" -ErrorAction SilentlyContinue).Count)
 }
@@ -128,6 +142,55 @@ catch
 			"INSTALL_LOCATION=$(cygpath -w "${INSTALL_LOCATION}")" \
 			"URL_LOG=$(cygpath -w "${URL_LOG}")" \
 			"$@" < /dev/null
+	)
+}
+
+# Runs a generated PowerShell entry script by direct invocation with one argument, with a function in place of the
+# downloader so an unexpected download is recorded locally instead of reaching the network.
+#
+# Arguments:
+#   $1 - The harness, claude or codex.
+#
+# Environment:
+#   FAKE_RELEASE_DIRECTORY - The fake release from create_windows_release.
+#   TEMP - The test's temporary folder for the installer.
+#   URL_LOG - The file that records attempted downloads.
+#
+# Output:
+#   Writes PowerShell's output; standard input is empty.
+#
+# Exit status:
+#   Returns PowerShell's exit status.
+run_direct_entry()
+{
+	local harness="$1"
+	local script='$ErrorActionPreference = "Stop"
+function Invoke-WebRequest
+{
+	param([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing)
+	[IO.File]::AppendAllText($env:URL_LOG, "$Uri`n")
+	$name = $Uri.Substring($Uri.LastIndexOf("/") + 1)
+	Copy-Item -LiteralPath (Join-Path $env:FAKE_RELEASE_DIRECTORY $name) -Destination $OutFile
+}
+try
+{
+	& $env:ENTRY_SCRIPT $env:ENTRY_ARGUMENT
+	[Console]::Out.WriteLine("unexpected success")
+}
+catch
+{
+	[Console]::Out.WriteLine("error: " + $_.Exception.Message)
+	exit 1
+}'
+	: > "${URL_LOG}"
+	(
+		unset PSModulePath
+		powershell_command "${script}" \
+			"FAKE_RELEASE_DIRECTORY=$(cygpath -w "${FAKE_RELEASE_DIRECTORY}")" \
+			"TEMP=$(cygpath -w "${TMPDIR}")" \
+			"URL_LOG=$(cygpath -w "${URL_LOG}")" \
+			"ENTRY_SCRIPT=$(cygpath -w "${FAKE_RELEASE_DIRECTORY}/${harness}-installer.ps1")" \
+			ENTRY_ARGUMENT=unexpected < /dev/null
 	)
 }
 
@@ -181,6 +244,43 @@ $1" ]
 
 	[ "${status}" -eq 0 ]
 	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"session: Continue 0"* ]]
+}
+
+@test "direct invocation of the Claude PowerShell entry rejects arguments before downloading or installing" {
+	create_windows_release
+
+	run --separate-stderr run_direct_entry claude
+
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"Usage: claude-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
+	[[ "${output}" == *"To install another release, run that release's own claude-installer.ps1."* ]]
+	[ ! -s "${URL_LOG}" ]
+	[ ! -e "${INSTALL_ARGUMENTS}" ]
+	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
+@test "direct invocation of the Codex PowerShell entry rejects arguments before downloading or installing" {
+	create_windows_release
+
+	run --separate-stderr run_direct_entry codex
+
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"Usage: codex-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
+	[[ "${output}" == *"To install another release, run that release's own codex-installer.ps1."* ]]
+	[ ! -s "${URL_LOG}" ]
+	[ ! -e "${INSTALL_ARGUMENTS}" ]
+	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
+@test "Invoke-Expression ignores the caller's positional argument when installing" {
+	create_windows_release
+
+	run --separate-stderr run_entry claude CALLER_SENTINEL=caller-sentinel
+
+	[ "${status}" -eq 0 ]
+	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"caller: caller-sentinel"* ]]
+	[[ "${output}" == *'session: Continue 0'* ]]
+	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
 }
 
 @test "a PowerShell entry script passes the installer's nonzero exit status to its caller and still deletes its temporary folder" {
