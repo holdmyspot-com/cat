@@ -123,6 +123,9 @@ public final class CheckProgramTest
 
 	/**
 	 * Maps ordinary Java exit codes to the check's outcomes and keeps stdout before stderr.
+	 * <p>
+	 * Each case runs a small shell fixture inside the sandbox. It retains the native exit status and separate output
+	 * streams that the check must collect before it can report the outcome.
 	 *
 	 * @param status the program's exit status
 	 * @param expected the corresponding check outcome
@@ -248,6 +251,9 @@ public final class CheckProgramTest
 
 	/**
 	 * Counts the bytes from both streams against a single limit and retains bounded UTF-8 output.
+	 * <p>
+	 * A sandboxed shell fixture writes multibyte text to both native streams so the check exercises their combined
+	 * byte count and the decoded output it actually retains.
 	 *
 	 * @throws IOException if a fixture or process cannot be used
 	 * @throws InterruptedException if a process wait is interrupted

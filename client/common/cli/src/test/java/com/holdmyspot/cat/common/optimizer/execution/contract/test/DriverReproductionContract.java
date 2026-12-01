@@ -57,6 +57,9 @@ public final class DriverReproductionContract
 	 * Verifies that the campaign reproduces the same failure in the lowest effort cell under the recorded output
 	 * limit and carries that limit into development trials.
 	 * <p>
+	 * The driver starts from an unfinished reproduction round and saves the scripted results while it advances into
+	 * development. Both phases are needed to verify that the limit survives the transition.
+	 * <p>
 	 * The supplied session results exercise campaign policy; they do not prove native harness execution or output-limit
 	 * enforcement.
 	 *

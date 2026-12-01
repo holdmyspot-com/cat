@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -120,6 +121,9 @@ public final class ClaudeRequestedLaterEntriesTest
 	 * Verifies that a requested session whose requester's plugin lies in the results folder is denied reading an entry
 	 * that appears after its settings are written beside the folders that lead to the plugin, and is still not denied
 	 * the plugin, its own folders or the folder that holds them.
+	 * <p>
+	 * The fixture writes the parent and requested session's settings before creating the later files. Checking all
+	 * levels of the plugin's path proves that the written rules cover future siblings while keeping the plugin usable.
 	 *
 	 * @param platform the platform that the broker is told
 	 * @throws IOException if the fixture cannot be created
@@ -136,6 +140,7 @@ public final class ClaudeRequestedLaterEntriesTest
 				toRealPath();
 
 			Written written = write(jvm, scope, root, platform);
+			Predicate<Path> denied = ReadRules.deniedPaths(written.rules());
 
 			List<Path> later = new ArrayList<>();
 			Path chain = written.results();
@@ -160,17 +165,17 @@ public final class ClaudeRequestedLaterEntriesTest
 			{
 				Path file = path.resolve("secret.txt");
 				boolean pluginContents = path.startsWith(written.plugin());
-				requireThat(ReadRules.denies(written.rules(), file), "denied").withContext(file, "path").
+				requireThat(denied.test(file), "denied").withContext(file, "path").
 					isEqualTo(!pluginContents);
 			}
 			List<Path> readable = List.of(written.plugin(), written.plugin().resolve("bin/prompt-optimizer"),
 				written.nested(), written.nested().resolve("project/.git"), written.nested().resolve("home/.claude"));
 			for (Path path : readable)
-				requireThat(ReadRules.denies(written.rules(), path), "denied").withContext(path, "path").isFalse();
+				requireThat(denied.test(path), "denied").withContext(path, "path").isFalse();
 			List<Path> existing = List.of(written.first().resolve("home/.claude/.credentials.json"),
 				written.first().resolve("control"), written.first().resolve("project"));
 			for (Path path : existing)
-				requireThat(ReadRules.denies(written.rules(), path), "denied").withContext(path, "path").isTrue();
+				requireThat(denied.test(path), "denied").withContext(path, "path").isTrue();
 		}
 	}
 }

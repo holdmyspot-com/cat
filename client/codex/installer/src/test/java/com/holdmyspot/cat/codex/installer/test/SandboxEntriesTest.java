@@ -558,6 +558,9 @@ public final class SandboxEntriesTest
 	 * A reinstall after CAT granted writes to another capacity locks folder, as an earlier installer did from a wrong
 	 * user home, leaves only the new folder granted in each form, keeps the user's own entries, and records only the
 	 * new grant.
+	 * <p>
+	 * Each case writes an actual configuration, applies the earlier installation entries, then runs the replacement
+	 * against that file and its ownership record to check the surviving grant and user entries.
 	 *
 	 * @param original the existing {@code config.toml}
 	 * @param key      the key under which the grant is recorded

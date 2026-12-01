@@ -2143,7 +2143,10 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a revision whose derivation a crash ended is reported as waiting for a derivation, with the
-	 * choice to retry or stop, by {@code status} and {@code continue} alike.
+	 * choice to retry or stop, by {@code status}.
+	 * <p>
+	 * The test uses a scripted crash after public start and approval. It reads the persisted pending revision and
+	 * retries through the public command to show that the original feedback reaches the next derivation.
 	 *
 	 * @throws Exception if the repository cannot be written or a command fails
 	 */
@@ -6933,6 +6936,10 @@ public final class OptimizerCoreTest
 	 * does: it reports {@code running} with the pilot's progress while the pilot is unfinished, repeating {@code start}
 	 * continues the pilot without rerunning its decided trials, and the slice that ends it presents the revised
 	 * proposal.
+	 * <p>
+	 * Three initial scripted pilots provide the results to reuse. After changing one test, repeated public commands
+	 * advance its pilot with a controlled clock and reload the stored campaign across slices. Final approval checks
+	 * that the proposal produced by the resumed pilot can be confirmed.
 	 */
 	@Test
 	public void reviseRunsRerunPilotInSlices() throws Exception
@@ -7789,6 +7796,9 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Approval reports missing examples in a stored earlier proposal, and feedback can regenerate it.
+	 * <p>
+	 * The test starts a campaign, edits its stored proposal, then runs the actual approval refusal, public revision
+	 * and approval. Those transitions check that a regenerated proposal replaces the old one and is confirmable.
 	 *
 	 * @throws Exception if the repository or command cannot be used
 	 */

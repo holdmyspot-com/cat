@@ -224,6 +224,9 @@ public final class ClaudeRunnerCliTest
 	/**
 	 * Verifies that a launch without {@code --model} or {@code --effort} is refused with a message that names the
 	 * missing option and where to list the supported values, before it takes a capacity slot or starts Claude.
+	 * <p>
+	 * A valid source home lets the in-process runner pass authentication and reach public option validation. A
+	 * capacity stub fails the test if validation admits the launch.
 	 *
 	 * @param profile  the launch's profile options
 	 * @param expected the start of the refusal
@@ -1261,6 +1264,9 @@ public final class ClaudeRunnerCliTest
 	/**
 	 * Verifies that a launch whose {@code --home} names a relative path, or an absolute path that is not a folder, is
 	 * refused with the refusal status before it creates a nested session, naming the option.
+	 * <p>
+	 * The test uses the runner's launch entry point and a real temporary directory so that it checks both path
+	 * validation and the absence of a results directory after refusal.
 	 *
 	 * @param relative {@code true} to name a relative path, {@code false} to name a missing absolute folder
 	 * @throws IOException if the test filesystem cannot be used
@@ -1335,6 +1341,9 @@ public final class ClaudeRunnerCliTest
 	/**
 	 * Verifies that a launch that declares a class of login other than {@code subscription} and {@code api_key} is
 	 * refused with the refusal status, naming {@code --gateway-login-class}.
+	 * <p>
+	 * The test calls the launch entry point with the policy-bound option that selects in-process validation and
+	 * checks the public refusal status and diagnostic before any results directory is created.
 	 *
 	 * @param loginClass the declared class
 	 * @throws IOException if the test filesystem cannot be used
