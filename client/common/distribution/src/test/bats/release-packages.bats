@@ -1,15 +1,14 @@
 #!/usr/bin/env bats
 # Tests how the Release workflow chooses the Build run whose packages it publishes, checks that run's artifacts, and
 # verifies the downloaded archives against the release tag, the release commit and the release public key. The tests
-# call the script's functions on sample run lists and on archives that they generate; they never reach GitHub.
+# run the script's commands, as the Build and Release workflows run them, on sample run lists and on archives that they
+# generate; they never reach GitHub.
 
 bats_require_minimum_version 1.5.0
 
 setup()
 {
 	SCRIPT="${BATS_TEST_DIRNAME}/../../../../../../.github/scripts/release-packages.sh"
-	# shellcheck source=/dev/null
-	source "${SCRIPT}"
 	export RUNNER_TEMP="${BATS_TEST_TMPDIR}"
 	REPOSITORY="example/cat"
 	FULL_COMMIT="0123456789abcdef0123456789abcdef01234567"
@@ -121,7 +120,7 @@ make_native()
 		build_run 300 push completed success "${FULL_COMMIT}" "${REPOSITORY}"
 		build_run 200 push completed success "${FULL_COMMIT}" "${REPOSITORY}"
 	} | runs_to "${RUNS}"
-	run --separate-stderr select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
+	run --separate-stderr "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
 	[ "${status}" -eq 0 ]
 	[ "${output}" = "300" ]
 }
@@ -129,7 +128,7 @@ make_native()
 # Requirement: R-I20
 @test "a passing run on a pull request is never used, even for the release commit" {
 	build_run 100 pull_request completed success "${FULL_COMMIT}" "${REPOSITORY}" | runs_to "${RUNS}"
-	run select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
+	run "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"No successful Build run on a push"* ]]
 	[[ "${output}" == *"run 100 (pull_request, completed, success)"* ]]
@@ -141,7 +140,7 @@ make_native()
 		build_run 100 push completed failure "${FULL_COMMIT}" "${REPOSITORY}"
 		build_run 200 push in_progress "" "${FULL_COMMIT}" "${REPOSITORY}"
 	} | runs_to "${RUNS}"
-	run select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
+	run "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"run 100 (push, completed, failure)"* ]]
 	[[ "${output}" == *"run 200 (push, in_progress, none)"* ]]
@@ -154,7 +153,7 @@ make_native()
 		build_run 100 push completed success "fedcba9876543210fedcba9876543210fedcba98" "${REPOSITORY}"
 		build_run 200 push completed success "${FULL_COMMIT}" "someone/cat"
 	} | runs_to "${RUNS}"
-	run select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
+	run "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"No successful Build run on a push"* ]]
 	[[ "${output}" != *"run 100"* ]]
@@ -163,7 +162,7 @@ make_native()
 # Requirement: R-I20
 @test "a commit that no Build ran for is refused with the next step" {
 	runs_to "${RUNS}" < /dev/null
-	run select_build_run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
+	run "${SCRIPT}" select-run "${FULL_COMMIT}" "${REPOSITORY}" "${RUNS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"${FULL_COMMIT}"* ]]
 	[[ "${output}" == *"No Build run was started for it"* ]]
@@ -173,7 +172,7 @@ make_native()
 # Requirement: R-I20
 @test "a run with exactly the five platform artifacts is accepted" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64
-	run check_build_artifacts 7 "${ARTIFACTS}"
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 0 ]
 }
 
@@ -181,14 +180,14 @@ make_native()
 @test "test reports of a failed attempt are not counted among the platform artifacts" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 \
 		test-reports-windows-x64
-	run check_build_artifacts 7 "${ARTIFACTS}"
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 0 ]
 }
 
 # Requirement: R-I20
 @test "an expired platform artifact is refused with advice to re-run the Build" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64:expired cat-macos-arm64 cat-windows-x64
-	run check_build_artifacts 7 "${ARTIFACTS}"
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-macos-x64"* ]]
 	[[ "${output}" == *"Re-run Build run 7"* ]]
@@ -197,7 +196,7 @@ make_native()
 # Requirement: R-I20
 @test "a platform whose Build job uploaded nothing is refused by name" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-arm64 cat-windows-x64
-	run check_build_artifacts 7 "${ARTIFACTS}"
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-macos-x64"* ]]
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY"* ]]
@@ -206,7 +205,7 @@ make_native()
 # Requirement: R-I20
 @test "an artifact of a platform that CAT does not release is refused" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 cat-freebsd-x64
-	run check_build_artifacts 7 "${ARTIFACTS}"
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-freebsd-x64"* ]]
 }
@@ -214,7 +213,7 @@ make_native()
 # Requirement: R-I20
 @test "the archives of a complete Build are accepted" {
 	make_native
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 0 ]
 }
 
@@ -223,7 +222,7 @@ make_native()
 	make_native
 	make_archive "${NATIVE}/cat-macos-arm64" codex macos-arm64 "1.0+bfedcba987654" "${KEY}"
 	refresh_platform macos-arm64 "${COMMIT}"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-codex-macos-arm64-v1.0.tar.gz"* ]]
 	[[ "${output}" == *"1.0+bfedcba987654"* ]]
@@ -233,7 +232,7 @@ make_native()
 # Requirement: R-I20
 @test "archives built for another version than the tag's are refused" {
 	make_native
-	run verify_packages "${NATIVE}" "v1.1" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "v1.1" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-linux-x64"* ]]
 	[[ "${output}" == *"v1.1"* ]]
@@ -241,7 +240,7 @@ make_native()
 
 # Requirement: R-I20
 @test "a tag that is not a version is refused before any archive is read" {
-	run verify_packages "${NATIVE}" "release-1" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "release-1" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"release-1"* ]]
 }
@@ -251,7 +250,7 @@ make_native()
 	make_native
 	make_archive "${NATIVE}/cat-linux-arm64" claude linux-arm64 "1.0+b${COMMIT}" "${KEY}"
 	printf 'tampered' >> "${NATIVE}/cat-linux-arm64/cat-claude-linux-arm64-v1.0.tar.gz"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-claude-linux-arm64-v1.0.tar.gz"* ]]
 	[[ "${output}" == *"SHA256SUMS.txt"* ]]
@@ -262,7 +261,7 @@ make_native()
 	make_native
 	make_archive "${NATIVE}/cat-windows-x64" claude windows-x64 "1.0+b${COMMIT}" ""
 	refresh_platform windows-x64 "${COMMIT}"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-claude-windows-x64-v1.0.tar.gz"* ]]
 	[[ "${output}" == *"release public key"* ]]
@@ -271,7 +270,7 @@ make_native()
 # Requirement: R-I20
 @test "archives that hold another release key than the secret's are refused" {
 	make_native
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"release public key"* ]]
 }
@@ -280,7 +279,7 @@ make_native()
 @test "a platform that the Build did not upload is refused" {
 	make_native
 	rm -rf -- "${NATIVE}/cat-macos-x64"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-macos-x64"* ]]
 }
@@ -289,7 +288,7 @@ make_native()
 @test "an artifact with a file besides its four is refused" {
 	make_native
 	printf 'extra' > "${NATIVE}/cat-linux-x64/notes.txt"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-linux-x64"* ]]
 	[[ "${output}" == *"notes.txt"* ]]
@@ -299,7 +298,7 @@ make_native()
 @test "a fragment that names another commit is refused" {
 	make_native
 	refresh_platform linux-arm64 "fedcba987654"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-release-assets-linux-arm64.json"* ]]
 	[[ "${output}" == *"fedcba987654"* ]]
@@ -311,7 +310,7 @@ make_native()
 	jq '.assets[0].sha256 = ("0" * 64)' "${NATIVE}/cat-linux-x64/cat-release-assets-linux-x64.json" \
 		> "${NATIVE}/fragment.json"
 	mv -- "${NATIVE}/fragment.json" "${NATIVE}/cat-linux-x64/cat-release-assets-linux-x64.json"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-release-assets-linux-x64.json"* ]]
 }
@@ -320,7 +319,7 @@ make_native()
 @test "an artifact that lacks one of its four files is refused" {
 	make_native
 	rm -- "${NATIVE}/cat-macos-arm64/cat-codex-macos-arm64-v1.0.tar.gz"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-macos-arm64"* ]]
 	[[ "${output}" == *"but it holds:"* ]]
@@ -341,7 +340,7 @@ make_native()
 		> "${staging}/${top}/bin/conf/installer/default-policy.json"
 	tar -czf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}" "${top}"
 	refresh_platform linux-x64 "${COMMIT}"
-	run verify_packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"${top}.tar.gz"* ]]
 	[[ "${output}" == *"release public key"* ]]
@@ -351,7 +350,7 @@ make_native()
 @test "the public key derived from a signing key is one line of base64 that decodes to an Ed25519 key" {
 	local private_key="${BATS_TEST_TMPDIR}/private.pem"
 	openssl genpkey -algorithm ed25519 -out "${private_key}"
-	CAT_RELEASE_SIGNING_KEY="$(cat "${private_key}")" run --separate-stderr derive_public_key
+	CAT_RELEASE_SIGNING_KEY="$(cat "${private_key}")" run --separate-stderr "${SCRIPT}" public-key
 	[ "${status}" -eq 0 ]
 	[ "${#lines[@]}" -eq 1 ]
 	[[ "${output}" == MCowBQYDK2VwAyEA* ]]
@@ -360,14 +359,14 @@ make_native()
 
 # Requirement: R-I20
 @test "an empty signing key is refused" {
-	CAT_RELEASE_SIGNING_KEY="" run derive_public_key
+	CAT_RELEASE_SIGNING_KEY="" run "${SCRIPT}" public-key
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY is empty or unavailable"* ]]
 }
 
 # Requirement: R-I20
 @test "text that is not a private key is refused" {
-	CAT_RELEASE_SIGNING_KEY="not a key" run derive_public_key
+	CAT_RELEASE_SIGNING_KEY="not a key" run "${SCRIPT}" public-key
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"holds no private key that openssl can read"* ]]
 }
