@@ -4,6 +4,9 @@
 
 - Reach each verdict of a test, a check, or a cause analysis only on evidence that rules out the other causes of the
 	same observation, so that a broken setup or a wrong diagnosis is not reported as an expected outcome.
+- Repair a test or other check that gives a wrong verdict so that its verdict depends on the behavior it is meant to
+	prove, shown by the repaired check passing with the input that misled it and failing when that behavior is broken, not
+	by keeping that input away from the check.
 
 ## Guidance
 
@@ -24,3 +27,22 @@ and it fails; it skips only when they grant none, and then names the privilege a
 that failed can reflect a bad credential, a DNS error, or an outage. Saying that the server is down needs evidence that
 excludes the others, such as the name resolving and the connection being refused or timing out while other hosts
 respond; when none separates these causes, report the cause as unknown.
+
+When a test or other check that you can change gives a wrong verdict on every run with some input, failing although the
+behavior it is meant to prove is correct or passing although that behavior is broken, repair the check. First state
+what it is meant to prove and the evidence that shows that behavior, such as the record, message or state that the
+behavior produces in the form its code writes it; then find what the verdict depended on instead. A change that only
+keeps the misleading input away from the check, such as filtering it out of the observed output, renaming a fixture or
+special-casing one value, is not a repair while the verdict still depends on that other property, however small the
+change is. Among the changes that make the verdict depend on the evidence of the behavior, choose the smallest. Before
+accepting it, show that the repaired check passes with the input that misled it and fails when the behavior it proves
+is broken, for example under a temporary defect in the code it checks. When no change you can make lets the check
+observe that evidence, make the narrower change and report it as a limitation, naming the inputs that can still give a
+wrong verdict.
+
+For example, a test meant to prove that a message carries no warning about a folder checked that the message lacked the
+word "sandbox", and failed when another notice in the message quoted a path inside a temporary folder whose name
+contained that word. Removing the temporary folder's path from the message before the search made it pass, but a
+project path containing the word would fail it again, and a reworded warning would pass it. The repair checks for a
+sentence that the code writing the warning puts in every such warning, taken from that code, and fails when that code
+adds the warning to the message.
