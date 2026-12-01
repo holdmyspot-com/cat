@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.file.StandardOpenOption.APPEND;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -24,8 +25,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.testng.annotations.Test;
 
@@ -313,68 +312,53 @@ public final class ResultsCopyTest
 	}
 
 	/**
-	 * Verifies that a session's pass over the nested sessions of its results folder never meets another session's results
-	 * copy while that run is being copied, when a manifest that does not yet identify its directory, or is partly copied,
-	 * would make the pass fail the session.
-	 * <p>
-	 * The case writes 800 real files into a session folder and copies it six times while a pruning thread runs against
-	 * the kept results folder, which takes over a second. The test keeps that boundary because it asserts the real copy
-	 * races.
+	 * Verifies that pruning skips a results copy whose manifest could not be published and recognizes the copy once
+	 * a rewritten manifest names the kept session. An invalid source manifest makes the first publication fail after
+	 * the payload has been copied, so pruning sees the real unpublished state without depending on thread scheduling.
 	 *
 	 * @throws IOException if fixture files cannot be created or copied
-	 * @throws InterruptedException if the test thread is interrupted
 	 */
 	@Test
-	public void copyNeverShowsAnotherIdentity() throws IOException, InterruptedException
+	public void copyNeverShowsAnotherIdentity() throws IOException
 	{
-		try (TestJvmScope jvm = new TestJvmScope();
-			TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path slots = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "kept-slot-"));
-			NestedSessionManager slot = new NestedSessionManager(jvm.fileLocks(), slots, Clock.systemUTC(),
-				Yielding.fileReplacer()).withFixedSlotId("s-1");
-			NestedSession child = slot.create("harness");
-			for (int i = 0; i < 800; ++i)
-				Files.writeString(Files.createDirectories(child.directory().resolve("project/d" + (i % 40))).
-					resolve("f" + i), "content");
-			slot.markCompleted(child);
-			Path kept = Files.createTempDirectory(jvm.temporaryDirectory(), "kept-root-");
-			cleanup.add(kept);
-			NestedSessionManager resultsCopies = new NestedSessionManager(jvm.fileLocks(), kept, Clock.systemUTC(),
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "kept-results-"));
+			NestedSessionManager slots = new NestedSessionManager(jvm.fileLocks(), root.resolve("slots"),
+				Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId("s-1");
+			NestedSession child = slots.create("harness");
+			Path project = Files.createDirectories(child.directory().resolve("project"));
+			Files.writeString(project.resolve("file"), "content");
+			slots.markCompleted(child);
+			Path sourceManifest = NestedSessionManager.manifestFile(child.directory());
+			String manifest = Files.readString(sourceManifest);
+			Files.writeString(sourceManifest, "{");
+
+			Path kept = root.resolve("kept");
+			Path keptHarness = kept.resolve("harness");
+			Path unpublished = keptHarness.resolve("unpublished");
+			NestedSessionManager results = new NestedSessionManager(jvm.fileLocks(), kept, Clock.systemUTC(),
 				Yielding.fileReplacer());
-			AtomicBoolean done = new AtomicBoolean();
-			AtomicReference<IOException> seen = new AtomicReference<>();
-			Thread pass = new Thread(() ->
-			{
-				while (!done.get())
-				{
-					try
-					{
-						resultsCopies.pruneTerminalRuntimes("harness");
-					}
-					catch (IOException e)
-					{
-						seen.compareAndSet(null, e);
-						return;
-					}
-				}
-			});
-			pass.start();
-			try
-			{
-				for (int round = 0; round < 6 && seen.get() == null; ++round)
-				{
-					String id = "kept-" + round;
-					ResultsCopy.copy(child.directory(), kept.resolve("harness").resolve(id), id,
-						child.directory().resolve("project"));
-				}
-			}
-			finally
-			{
-				done.set(true);
-				pass.join();
-			}
-			requireThat(seen.get(), "failureOfPass").isNull();
+
+			IOException failure = expectThrows(IOException.class, () ->
+				ResultsCopy.copy(child.directory(), unpublished, "unpublished", project));
+			requireThat(failure.getMessage(), "failure").contains("Session manifest is malformed");
+			requireThat(Files.readString(unpublished.resolve("project/file")), "unpublishedPayload").isEqualTo("content");
+			Path unpublishedHome = Files.createDirectory(unpublished.resolve("home"));
+			results.pruneTerminalRuntimes("harness");
+			requireThat(Files.exists(NestedSessionManager.manifestFile(unpublished)), "unpublishedManifest").isFalse();
+			requireThat(Files.isDirectory(unpublishedHome), "unpublishedRuntime").isTrue();
+
+			Files.writeString(sourceManifest, manifest);
+			String keptId = "kept-1";
+			Path published = keptHarness.resolve(keptId);
+			ResultsCopy.Result copied = ResultsCopy.copy(child.directory(), published, keptId, project);
+			requireThat(copied.incomplete(), "incomplete").isEmpty();
+			Path publishedHome = Files.createDirectory(published.resolve("home"));
+			results.pruneTerminalRuntimes("harness");
+			requireThat(Files.exists(publishedHome), "publishedRuntime").isFalse();
+			requireThat(Files.isDirectory(unpublishedHome), "unpublishedRuntimeAfterSuccess").isTrue();
+			requireThat(Files.readString(published.resolve("project/file")), "publishedPayload").isEqualTo("content");
 		}
 	}
 
