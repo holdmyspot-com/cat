@@ -267,7 +267,7 @@ public final class CodexConnectionConfigurationTest
 	@Test
 	public void reportsInstalledPluginUnwritable() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-L21
+		// Requirement: R-I82
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-plugin-policy-")).toRealPath();

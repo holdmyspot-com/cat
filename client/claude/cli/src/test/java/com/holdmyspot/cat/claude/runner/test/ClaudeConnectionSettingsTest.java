@@ -463,7 +463,7 @@ public final class ClaudeConnectionSettingsTest
 	@Test
 	public void keepsInstalledPluginUnwritable() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-L21
+		// Requirement: R-I82
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
