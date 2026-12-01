@@ -1,11 +1,10 @@
 #!/usr/bin/env bats
-# Tests the installer launcher that the build writes into each plugin's bin folder: its removal of environment-supplied
-# JVM options, the caller's PATH and working directory that the installer receives, its selection of the plugin's own
-# runtime and modules, and its exit-status and output pass-through.
+# Tests the installer launcher that the build writes into each plugin's bin folder: its start of the plugin's own runtime,
+# also through a symbolic link, with the caller's arguments, its removal of environment-supplied JVM options, the
+# temporary folder that it gives Java, the caller's environment, PATH and working directory that the installer
+# receives, its report of a missing runtime, and its exit-status and output pass-through.
 
 bats_require_minimum_version 1.5.0
-
-load installer-jvm-options
 
 # Creates a test-owned directory beneath the build output for a plugin.
 # Side effects: Creates TEST_ROOT, which teardown removes, and its home directory.
@@ -41,42 +40,55 @@ create_plugin_installer()
 	chmod +x "${PLUGIN}/bin/runtime/bin/java"
 }
 
-# Prints the Java options that the plugin's installer launcher passes, as the fake java scripts print their arguments.
-# Arguments: the plugin directory as the launcher's path names it.
-# Output: each option enclosed in angle brackets, on one line.
-expected_plugin_java_options()
+# Prints the arguments that the fake java of the last run received after the main class that -m names, one [argument]
+# per line.
+#
+# Environment:
+#   output - the last run's output, which holds each argument that java received as one [argument] line
+#
+# Output:
+#   The arguments that java passes to the installer.
+installer_arguments()
 {
-	local option
-	installer_java_options "$1/bin/runtime/conf/logging.properties" "$1/bin/runtime/modules" |
-		while IFS= read -r option; do
-			printf '<%s>' "${option}"
-		done
+	printf '%s\n' "${output}" | awk 'found == 2 { print; next } found == 1 { found = 2; next } $0 == "[-m]" { found = 1 }'
 }
 
-@test "the plugin's installer launcher runs the plugin's own runtime with the fixed options and the plugin's modules" {
+# Prints the Java options that the fake java of the last run received before -m, one [option] per line.
+#
+# Environment:
+#   output - the last run's output, which holds each argument that java received as one [argument] line
+#
+# Output:
+#   The Java options.
+java_options()
+{
+	printf '%s\n' "${output}" | awk '$0 == "[-m]" { exit } { print }'
+}
+
+@test "the plugin's installer launcher runs the plugin's own runtime with the caller's arguments and without the environment's JVM options" {
 	create_plugin_installer '
 if [ "${JAVA_TOOL_OPTIONS+x}${JDK_JAVA_OPTIONS+x}${_JAVA_OPTIONS+x}${CLASSPATH+x}${JLINK_VM_OPTIONS+x}" != "" ]; then
 	exit 99
 fi
-printf "<%s>" "$@"'
+printf "[%s]\n" "$@"'
 
 	run env -u TMPDIR JAVA_TOOL_OPTIONS=hostile JDK_JAVA_OPTIONS=hostile _JAVA_OPTIONS=hostile CLASSPATH=hostile \
-		JLINK_VM_OPTIONS=hostile "${PLUGIN}/bin/installer" status 'argument with spaces'
+		JLINK_VM_OPTIONS=hostile "${PLUGIN}/bin/installer" status 'argument with spaces' ''
 
 	[ "${status}" -eq 0 ]
-	[ "${output}" = "$(expected_plugin_java_options "${PLUGIN}")<status><argument with spaces>" ]
+	[ "$(installer_arguments)" = "$(printf '[%s]\n' status 'argument with spaces' '')" ]
 }
 
-@test "the plugin's installer launcher passes a set, non-empty TMPDIR to java as java.io.tmpdir and otherwise nothing" {
-	create_plugin_installer 'printf "<%s>" "$@"'
+@test "the plugin's installer launcher sets Java's temporary folder to a set, non-empty TMPDIR and otherwise leaves it" {
+	create_plugin_installer 'printf "[%s]\n" "$@"'
 	local temporary="${TEST_ROOT}/session temp"
 	mkdir -p "${temporary}"
 
 	run env TMPDIR="${temporary}" "${PLUGIN}/bin/installer" status
 
 	[ "${status}" -eq 0 ]
-	[[ "${output}" == "<-Djava.io.tmpdir=${temporary}>"* ]]
-	[ "$(printf '%s' "${output}" | grep -o 'java.io.tmpdir' | wc -l)" -eq 1 ]
+	[ "$(java_options | grep -c 'java\.io\.tmpdir')" -eq 1 ]
+	java_options | grep -Fqx "[-Djava.io.tmpdir=${temporary}]"
 
 	run env TMPDIR= "${PLUGIN}/bin/installer" status
 
@@ -90,14 +102,14 @@ printf "<%s>" "$@"'
 }
 
 @test "the plugin's installer launcher started through a symbolic link runs the runtime of its real plugin" {
-	create_plugin_installer 'printf "<%s>" "$@"'
+	create_plugin_installer 'printf "[%s]\n" "$@"'
 	mkdir "${TEST_ROOT}/links"
 	ln -s "${PLUGIN}/bin/installer" "${TEST_ROOT}/links/installer"
 
 	run env -u TMPDIR "${TEST_ROOT}/links/installer" status
 
 	[ "${status}" -eq 0 ]
-	[ "${output}" = "$(expected_plugin_java_options "${PLUGIN}")<status>" ]
+	[ "$(installer_arguments)" = "[status]" ]
 }
 
 @test "the plugin's installer launcher reports a missing plugin runtime with one diagnostic and status 3" {

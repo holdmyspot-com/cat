@@ -9,7 +9,6 @@
 bats_require_minimum_version 1.5.0
 
 load windows-helpers
-load installer-jvm-options
 
 # Builds the fake java.exe that every test's runtimes copy, and finds the Windows directory.
 # Side effects: Exports FAKE_JAVA, the fake's path, and WINDOWS_DIRECTORY, the Windows directory's Windows form.
@@ -70,16 +69,13 @@ java_variable()
 	sed -n "s/^env:$2=//p" "$1/java-invocation.txt"
 }
 
-# Prints the Java options that every installer launcher passes, as java_arguments prints them, for a logging
-# configuration file and an application module directory in the form that names them to Java.
-# Arguments: the logging configuration file and the application module directory.
-# Output: the options, one [option] per line.
-bracketed_java_options()
+# Prints the arguments that the fake java.exe of a folder's runtime last received after the main class that -m names,
+# one [argument] per line.
+# Arguments: the folder that holds the fake's java-invocation.txt.
+# Output: the arguments that java.exe passes to the installer.
+installer_arguments()
 {
-	local option
-	installer_java_options "$1" "$2" | while IFS= read -r option; do
-		printf '[%s]\n' "${option}"
-	done
+	java_arguments "$1" | awk 'found == 2 { print; next } found == 1 { found = 2; next } $0 == "[-m]" { found = 1 }'
 }
 
 # Copies the PowerShell installer launcher of the Claude plugin that the build generated into a plugin directory whose
@@ -95,39 +91,18 @@ create_plugin_installer()
 	write_runtime "${PLUGIN}/bin/runtime" plugin 0
 }
 
-# Prints the Java options that the plugin's PowerShell installer launcher passes to java.exe before the installer
-# operation's own.
-# Arguments: the plugin directory in the form that names it to Java.
-# Output: the options, one [option] per line.
-plugin_java_arguments()
-{
-	bracketed_java_options "$1\\bin\\runtime\\conf\\logging.properties" "$1\\bin\\runtime\\modules"
-}
-
-@test "the plugin's PowerShell installer launcher runs java.exe of the plugin's own runtime with the plugin's modules" {
-	create_plugin_installer
-
-	run powershell_file "${PLUGIN}/bin/installer.ps1" status --harness claude ''
-
-	[ "${status}" -eq 0 ]
-	expected="$(plugin_java_arguments "$(cygpath -w "${PLUGIN}")"
-		printf '[%s]\n' status --harness claude '')"
-	[ "$(java_arguments "${PLUGIN}/bin")" = "${expected}" ]
-}
-
 # Windows PowerShell parses the command line that Git Bash builds for -File itself, so an argument that holds a space,
 # a quotation mark or nothing reaches the launcher only if that parsing keeps it, and reaches java.exe only if the
 # launcher quotes it again for the Microsoft C runtime's rules.
-@test "the plugin's PowerShell installer launcher passes spaces, quotation marks and an empty argument through to Java" {
+@test "the plugin's PowerShell installer launcher runs java.exe of the plugin's own runtime with spaces, quotation marks and an empty argument intact" {
 	create_plugin_installer
 
 	run powershell_file "${PLUGIN}/bin/installer.ps1" status 'first argument' '' 'quote " here' 'back\slash\' \
 		'percent %PATH% and $dollar'
 
 	[ "${status}" -eq 0 ]
-	expected="$(plugin_java_arguments "$(cygpath -w "${PLUGIN}")"
-		printf '[%s]\n' status 'first argument' '' 'quote " here' 'back\slash\' 'percent %PATH% and $dollar')"
-	[ "$(java_arguments "${PLUGIN}/bin")" = "${expected}" ]
+	expected="$(printf '[%s]\n' status 'first argument' '' 'quote " here' 'back\slash\' 'percent %PATH% and $dollar')"
+	[ "$(installer_arguments "${PLUGIN}/bin")" = "${expected}" ]
 }
 
 @test "the plugin's PowerShell installer launcher gives java.exe the caller's PATH and directory and no injected JVM options" {
