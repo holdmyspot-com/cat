@@ -4600,8 +4600,8 @@ shell fixtures in the existing check-program boundary. No POM changed. The delta
 
 Gate 2 links R-I67, R-I68 and R-I70 to [14 installer test methods with 15 passing cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installer-proof-methods.txt).
 The tests cover completing a pending older handoff, recording Codex hook hashes silently while retaining failure
-diagnostics, and the installer's human and JSON results. R-I67 still needs direct evidence for training before the
-entry rewrite. R-I70 still needs native Windows console evidence.
+diagnostics, and the installer's human and JSON results. The later legacy handoff check below covers training before
+the entry rewrite. R-I70 still needs native Windows console evidence.
 
 All Surefire reports recorded the requested `user.home` and isolated JVM temporary directory. The Maven wrapper created
 a `.m2/wrapper` directory under that home before the tests began. The
@@ -4638,6 +4638,38 @@ attributed all 664 calls through the logged `PATH`: 656 to the Java suites named
 the named Bats suites, and one checkout revision lookup to the distribution build. The initial classifier did not
 recognize two allowed fixtures using the CAT session's temp directory. The independent attribution checked those
 fixture roots and the method-specific exceptions against source and frozen Surefire reports.
+
+### Native preflight for `20716f102`
+
+Both isolated installs of `1.0+b20716f1029e0` report `consistent: true` in the
+[Codex status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/codex-status.json)
+and [Claude Code status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/claude-status.json).
+Their [Codex login status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/codex-login-status.txt)
+and [Claude Code login status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/claude-login-status.json)
+show signed-out profiles. Start each fresh harness from the corresponding clean E1 project after authenticating its
+disposable profile. The Codex owner needs to review the installed CAT hooks. Start the request server from inside that
+owner using its installed absolute launcher path alone. Keep the install and rollout outside the owner's writable
+roots. The [security model](docs/security-model.md#the-request-server) describes how the server binds to the owner.
+The active installations and the original Claude session's campaign receipts were left in place.
+
+The refreshed Gate 2 inventory finds 219 requirement rows, 206 Java and three Bats IDs, with 209 distinct IDs and
+no unknown tags. Of the current rows without a test tag, R-I34, R-I41 and R-I48 have their named probe or review
+receipts above. R-I1 still needs installed end-to-end proof. The new R-I63 tags cover 11 passing Java cases for
+runner link preservation and rejection, optimizer copies, and the blocked-edit trace. Native E7 stays open.
+The [Linux Bats run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/traceability-bats.log)
+passed all 102 cases. R-I65's tagged launcher and hook tests cover the POSIX environment. The Windows plugin batch
+test checks the caller after the launcher returns. It leaves the Java child's environment unchecked. The Windows
+installer output test captures a fake Java process's JSON; R-I70 still needs a real console code-page check.
+
+R-I72's tagged POSIX tests cover download and digest selection, argument and harness routing, and cleanup. The 18
+Windows Bats cases parsed on Linux and remain unrun on Windows for this candidate. The PowerShell caller-isolation
+test checks the progress preference and leaked functions. It seeds the same error preference as the installer and
+does not exercise strict mode. The bootstrap fixture reads script text from disk, so the hosted `irm <URL> | iex`
+response boundary still needs its own proof.
+
+The [focused legacy handoff test](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/legacy-installer-test.xml)
+passed for R-I67. It observed the earlier permission entries when startup-cache training began, verified their
+replacement in the harness and ownership record, and confirmed one training attempt across the handoff and retry.
 
 ### Continuation after the transfer
 
