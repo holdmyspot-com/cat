@@ -86,9 +86,22 @@ public record InstallerState(Path directory)
 	}
 
 	/**
-	 * Returns the marker that an installer leaves when it activated a version but could not train its startup cache,
-	 * because the harness deleted the folder of the installer's runtime. Its presence alone asks the installer of the
-	 * activated version to train the cache the next time it completes an install; that installer deletes the marker.
+	 * Returns the folder that holds the copies of the installer that run updates, one folder for each copy, outside
+	 * every folder that a harness manages.
+	 *
+	 * @return the folder
+	 */
+	public Path installerCopies()
+	{
+		return directory.resolve("installers");
+	}
+
+	/**
+	 * Returns the marker that an installer of an earlier release leaves when it activated a version but could not train
+	 * its startup cache, because the harness deleted the folder of the installer's runtime. Its presence alone asks the
+	 * installer of the activated version to train the cache the next time it completes an install; that installer
+	 * deletes the marker. No installer of this release leaves it, because the copy of the installer that runs an
+	 * update keeps its runtime.
 	 *
 	 * @return the marker path
 	 */

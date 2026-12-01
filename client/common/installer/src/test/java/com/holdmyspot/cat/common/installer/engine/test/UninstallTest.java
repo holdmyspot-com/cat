@@ -105,6 +105,32 @@ public final class UninstallTest
 	}
 
 	/**
+	 * Uninstall removes a copy of the installer that an update which stopped before it deleted its copy left in the
+	 * installer state, so that no copy of a plugin outlives CAT's installation.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void removesLeftoverInstallerCopies() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("uninstall-copies-")));
+			Path installers = fixture.data.resolve("state/harness-a/installers");
+			Path leftover = Files.createDirectories(installers.resolve("copy-leftover/plugin/bin"));
+			Files.writeString(leftover.resolve("VERSION"), "1.0+b0123456789ab\n");
+
+			UpdateResult result = fixture.uninstaller(new RecordingIntegration()).uninstall(false).outcome();
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.UNINSTALLED);
+			requireThat(Files.exists(installers.resolve("copy-leftover"), NOFOLLOW_LINKS), "leftover").isFalse();
+		}
+	}
+
+	/**
 	 * With data deletion, uninstall still removes the permission entries that the plugin data records, lets the
 	 * harness delete the plugin data as its uninstall does, and leaves no plugin data behind.
 	 *

@@ -79,9 +79,22 @@ public final class HumanReport
 		if (entries != null && report.passed())
 			entries(entries, sections);
 		for (String warning : report.warnings())
-			sections.add(WARNING + " " + indent(warning, "   "));
+			sections.add(warning(warning));
 		report.next().ifPresent(next -> sections.add("Next: " + next));
 		return String.join(System.lineSeparator() + System.lineSeparator(), sections);
+	}
+
+	/**
+	 * Renders a warning as the block that a report shows it in.
+	 *
+	 * @param warning the sentence about something that did not go as intended, which may hold line breaks
+	 * @return the block, without a final line separator
+	 * @throws NullPointerException if {@code warning} is null
+	 */
+	public static String warning(String warning)
+	{
+		requireThat(warning, "warning").isNotNull();
+		return WARNING + " " + indent(warning, "   ");
 	}
 
 	/**

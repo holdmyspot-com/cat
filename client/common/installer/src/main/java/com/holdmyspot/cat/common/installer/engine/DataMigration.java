@@ -20,8 +20,7 @@ import java.util.Optional;
  * file records the target version of the newest migration that has shaped the data, not a release. The data migrations
  * that the release registers after that version, up to and including the release itself, run in registry order from
  * the release's version folder, and the file records each migration's target version once it succeeds. An install
- * that runs no migration leaves the file unchanged. An installer that can start no process, because the harness
- * deleted its folder while it registered the release, leaves the scripts to the installer of the release.
+ * that runs no migration leaves the file unchanged.
  * <p>
  * Without a data version file, the active release's version stands for it. Without either, the data is new: no
  * migration runs, and the file records the newest migration that the release registers up to its own version, whose
@@ -140,7 +139,8 @@ public final class DataMigration
 		requireThat(runner, "runner").isNotNull();
 		if (recorded == null)
 		{
-			recordNewData();
+			if (newest != null)
+				record(newest);
 			return;
 		}
 		ReleaseVersion from = recorded;
@@ -163,37 +163,6 @@ public final class DataMigration
 			record(migration.version());
 			from = migration.version();
 		}
-	}
-
-	/**
-	 * Runs no migration script, and leaves the pending ones to the installer of the release that this install
-	 * installs, which runs them when it finds its release active. That installer takes the active release for the
-	 * data version when the data version file is absent, which would be the installed release, so it would find no
-	 * migration pending; this method therefore records the data version that stands for an absent file, unless no
-	 * migration is pending. New data records the newest migration that the release registers, as {@link #apply} does.
-	 *
-	 * @throws IOException if the data version cannot be written
-	 */
-	public void leaveScriptsToInstalledRelease() throws IOException
-	{
-		if (recorded == null)
-		{
-			recordNewData();
-			return;
-		}
-		if (stored == null && !pending.isEmpty())
-			record(recorded);
-	}
-
-	/**
-	 * Records the newest migration that the release registers as the data version of new data, if it registers one.
-	 *
-	 * @throws IOException if the data version cannot be written
-	 */
-	private void recordNewData() throws IOException
-	{
-		if (newest != null)
-			record(newest);
 	}
 
 	/**

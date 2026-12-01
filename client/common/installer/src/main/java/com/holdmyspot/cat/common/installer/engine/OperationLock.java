@@ -86,7 +86,7 @@ final class OperationLock
 	 * @return the channel whose owner closes it
 	 * @throws IOException if opening the lock fails
 	 */
-	private static FileChannel open(Path file) throws IOException
+	static FileChannel open(Path file) throws IOException
 	{
 		StateFiles.requireNoLinks(file);
 		if (PortableFiles.hasModes(file))

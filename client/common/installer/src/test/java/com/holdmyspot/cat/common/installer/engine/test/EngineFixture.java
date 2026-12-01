@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
+import com.holdmyspot.cat.common.installer.engine.Preparation;
 import com.holdmyspot.cat.common.installer.engine.ReleaseSource;
 import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult;
@@ -126,6 +127,30 @@ final class EngineFixture
 	UpdateResult install(String tag, Path image) throws TrustException
 	{
 		return engine().install(tag, request(image));
+	}
+
+	/**
+	 * Prepares an install by an installer that runs from a plugin folder, which hands an update to a copy of the
+	 * newer installer.
+	 *
+	 * @param tag   the release tag, or null for the latest release
+	 * @param image the plugin folder that the running installer runs from
+	 * @return the preparation
+	 * @throws TrustException if the test policy is invalid
+	 */
+	Preparation prepare(String tag, Path image) throws TrustException
+	{
+		return engine().prepare(tag, request(image));
+	}
+
+	/**
+	 * Returns the folder that holds the copies of the installer that run updates.
+	 *
+	 * @return the folder
+	 */
+	Path installerCopies()
+	{
+		return data().resolve("state/harness-a/installers");
 	}
 
 	/**

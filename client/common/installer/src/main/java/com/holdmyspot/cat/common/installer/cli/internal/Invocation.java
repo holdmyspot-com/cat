@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.installer.engine.HttpsReleaseSource;
 import com.holdmyspot.cat.common.installer.engine.HarnessSession;
 import com.holdmyspot.cat.common.installer.engine.InstallCompletion;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
+import com.holdmyspot.cat.common.installer.engine.InstallerCopy;
 import com.holdmyspot.cat.common.installer.engine.UninstallResult;
 import com.holdmyspot.cat.common.installer.engine.Uninstaller;
 import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
@@ -31,12 +32,14 @@ import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.PermissionRecord;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
+import com.holdmyspot.cat.common.installer.engine.Preparation;
 import com.holdmyspot.cat.common.installer.engine.ProcessElevation;
 import com.holdmyspot.cat.common.installer.engine.ProcessMigrationRunner;
 import com.holdmyspot.cat.common.installer.engine.ReleaseConnection;
 import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
 import com.holdmyspot.cat.common.installer.engine.StagedInstall;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
+import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.installer.trust.TrustedKey;
@@ -51,10 +54,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -611,8 +616,9 @@ public final class Invocation
 	 * version folder the running installer runs from, from that harness's plugin of the running installer's release.
 	 * Install refuses, changing nothing, unless the environment sets the platform's home variable to an absolute path,
 	 * because the user's home holds the capacity locks and the harness homes that the environment does not name. An
-	 * install through the installation that activates another version then runs that version's installer once, which
-	 * rewrites the settings entries with that version's code.
+	 * install through the installation that registers a version runs none of its steps in the version folder, which
+	 * the harness may delete while it registers the version: it hands the install to a copy of the newer of the two
+	 * installers outside every folder that the harness manages, which runs every step.
 	 *
 	 * @param arguments the validated install operation
 	 * @return its printed result's status
@@ -654,20 +660,78 @@ public final class Invocation
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
 				platform.id(), clock, waiting);
 			UserConsent consent = new UserConsent(arguments.createProfile());
-			result = engine.install(arguments.tag(), request(managed, locations.image(), consent));
+			Preparation preparation = engine.prepare(arguments.tag(), request(managed, locations.image(), consent));
+			if (preparation instanceof Preparation.HandOff handOff)
+				return handOff(handOff, program, arguments, managed, locations);
+			result = ((Preparation.Completed) preparation).result();
 			if (result.result() == Result.REFUSED && consent.withheld(result.message()))
 				return print(result, withheld(result, consent, arguments, locations.image()), arguments, locations);
 		}
-		if (result.result() == Result.UPDATED || result.result() == Result.INSTALLED)
-		{
-			PluginVersion running = PluginVersion.parse(locations.image().getFileName().toString());
-			PluginVersion installed = PluginVersion.parse(result.version().orElseThrow());
-			if (!installed.equals(running))
-				result = writeInstalledEntries(result, managed, arguments, running, installed,
-					!Files.isDirectory(locations.image()));
-		}
 		result = program.report(result, locations.policy());
 		return print(result, arguments, locations);
+	}
+
+	/**
+	 * Runs the copy of the newer installer that an install hands itself to, with this installer's standard streams and
+	 * environment, the install's options, the installation's home, and the release's tag when the copy installs
+	 * another release; the environment names this installer's version folder in {@link InstallerProcess#STARTED_FROM}
+	 * and holds this installer's warnings in {@link InstallerProcess#WARNINGS}. It then deletes the copy and returns the
+	 * copy's status. The copy prints the install's one result, which lists this installer's warnings before its own.
+	 *
+	 * @param handOff   the hand-off
+	 * @param program   the checked harness program
+	 * @param arguments the validated install operation
+	 * @param managed   the checked installation
+	 * @param locations the installation that the running installer belongs to
+	 * @return the copy's exit status, or the printed failure's status when the copy could not be started
+	 */
+	private int handOff(Preparation.HandOff handOff, Program program, Arguments arguments, Managed managed,
+		Locations locations)
+	{
+		List<String> warnings = new ArrayList<>(handOff.warnings());
+		if (program.notice() != null)
+			warnings.add(program.notice());
+		Map<String, String> variables = new HashMap<>();
+		variables.put(InstallerProcess.STARTED_FROM, locations.image().toString());
+		if (!warnings.isEmpty())
+			variables.put(InstallerProcess.WARNINGS, mapper.writeValueAsString(warnings));
+		stderr.flush();
+		stdout.flush();
+		// The command line of the extracted plugin archive's install, which every release accepts
+		List<String> line = new ArrayList<>();
+		if (arguments.json())
+			line.add("--json");
+		line.addAll(List.of("--home", managed.home().toString()));
+		if (arguments.createProfile())
+			line.add("--create-profile");
+		line.addAll(List.of("install", "--harness", arguments.harness()));
+		handOff.copy().tag().ifPresent(line::add);
+		// Set by the copy's run or its failure to start, and kept when the copy cannot be deleted
+		int status = Result.FAILED.exitStatus();
+		try (InstallerCopy copy = handOff.copy())
+		{
+			Path launcher = PluginInstall.installer(copy.plugin(), platform.isWindows());
+			try
+			{
+				status = installers.relay(launcher, line, variables);
+			}
+			catch (IOException e)
+			{
+				status = print(failure(Result.FAILED, arguments.harness(), "The copy of CAT's installer that runs the " +
+					"install could not be started, so CAT changed nothing: " + e.getMessage(), List.of(launcher)).
+					withWarnings(warnings), arguments, locations);
+			}
+		}
+		catch (IOException e)
+		{
+			// The copy printed the result, so the warning follows it
+			String warning = "The copy of CAT's installer that ran the install could not be deleted, so the next " +
+				"install deletes it: " + e.getMessage();
+			if (describesToPerson)
+				warning = HumanReport.warning(warning);
+			stderr.println(warning);
+		}
+		return status;
 	}
 
 	/**
@@ -675,25 +739,21 @@ public final class Invocation
 	 * path of its launcher and with the install's arguments, except that they name the installed release, so that a
 	 * release published in between cannot make that run install again. The running installer's code wrote the
 	 * settings entries, and an older build's code may write entries that the installed version no longer writes; the
-	 * installed version's installer finds its version active and rewrites every entry with its own code. Where the
-	 * harness deleted the running installer's folder while it registered the version, the running installer could
-	 * start no process, so it left the data migrations, the startup cache and the approval of CAT's hooks to that
-	 * run, which reports whether it wrote the cache. That run asks no question, so what the user decided during the
-	 * install stands. The harness lock is free by then, so that run takes it.
+	 * installed version's installer finds its version active and rewrites every entry with its own code. That run asks
+	 * no question, so what the user decided during the install stands. The harness lock is free by then, so that run
+	 * takes it.
 	 *
 	 * @param update    the outcome of the install, which activated {@code installed}
 	 * @param managed   the checked installation
 	 * @param arguments the validated install operation
 	 * @param running   the plugin version of the running installer
 	 * @param installed the plugin version that the install activated
-	 * @param deleted   true if the harness deleted the running installer's version folder, so that the running
-	 *                  installer left the data migrations, the startup cache and the approval of CAT's hooks to that run
 	 * @return the install's outcome together with the outcome of that run, or, when that run fails, a failure that
-	 * 	names the command that completes the installed version's installation
+	 * 	names the command that writes the installed version's entries
 	 * @throws TrustException if the installed version's release is not a release version
 	 */
 	private UpdateResult writeInstalledEntries(UpdateResult update, Managed managed, Arguments arguments,
-		PluginVersion running, PluginVersion installed, boolean deleted) throws TrustException
+		PluginVersion running, PluginVersion installed) throws TrustException
 	{
 		Path folder = managed.session().integration().installation(managed.home()).versionFolder(installed);
 		List<String> line = installArguments(arguments, ReleaseVersion.parse(installed.release()).tag());
@@ -711,9 +771,8 @@ public final class Invocation
 				// One result reports the whole operation: the installed version's installer adds what it says about
 				// the entries that it rewrote
 				return new UpdateResult(update.result(), update.harness(), update.version(), update.previousVersion(),
-					update.message(), update.paths(), update.consistent(), update.keyIds(),
-					reportedStartupCache(run.output()).or(update::aotCache), update.exitDeletions(), update.notices(),
-					update.warnings(), update.command()).
+					update.message(), update.paths(), update.consistent(), update.keyIds(), update.aotCache(),
+					update.exitDeletions(), update.notices(), update.warnings(), update.command()).
 					withNotices(reportedSentences(run.output(), "notices")).
 					withWarnings(reportedSentences(run.output(), "warnings"));
 			}
@@ -733,19 +792,11 @@ public final class Invocation
 		}
 		if (arguments.json())
 			command.add("--json");
-		String consequence = "they are still those that CAT " + running + " wrote";
-		String purpose = "write the entries of CAT " + installed;
-		if (deleted)
-		{
-			consequence += ", and the data migrations, the startup cache and the approval of CAT's hooks, which CAT " +
-				running + "'s installer left to it because the harness deleted CAT " + running + "'s folder, are not made";
-			purpose = "complete the installation of CAT " + installed;
-		}
 		return new UpdateResult(Result.FAILED, update.harness(), update.version(), update.previousVersion(),
-			"The installer of CAT " + installed + " could not rewrite the settings entries, so " + consequence + ". " +
-				sentence(reason) + " To " + purpose + ", run the command below.", update.paths(), update.consistent(),
-			update.keyIds(), update.aotCache(), update.exitDeletions(), update.notices(), update.warnings(),
-			Optional.of(command.toString()));
+			"The installer of CAT " + installed + " could not rewrite the settings entries, so they are still those " +
+				"that CAT " + running + " wrote. " + sentence(reason) + " To write the entries of CAT " + installed +
+				", run the command below.", update.paths(), update.consistent(), update.keyIds(), update.aotCache(),
+			update.exitDeletions(), update.notices(), update.warnings(), Optional.of(command.toString()));
 	}
 
 	/**
@@ -814,27 +865,6 @@ public final class Invocation
 			// The output is no result, so it lists none
 		}
 		return sentences;
-	}
-
-	/**
-	 * Returns whether the result that an installer printed says that it wrote the startup cache.
-	 *
-	 * @param output the installer's standard output
-	 * @return the result's {@code aot_cache}, or empty when the output holds no result or the result states none
-	 */
-	private Optional<Boolean> reportedStartupCache(String output)
-	{
-		try
-		{
-			JsonNode written = mapper.readTree(output.strip()).path("aot_cache");
-			if (written.isBoolean())
-				return Optional.of(written.booleanValue());
-		}
-		catch (JacksonException _)
-		{
-			// The output is no result, so it states nothing about the cache
-		}
-		return Optional.empty();
 	}
 
 	/**
@@ -962,6 +992,11 @@ public final class Invocation
 	 * Only the user runs the archive's installer, through the CAT entry command, so where the existing policy lists no
 	 * release key, a successful install adds the signing keys that the archive's default policy names to it, keeping its
 	 * other values; a policy that lists a key keeps it.
+	 * <p>
+	 * The installer of a version folder runs a copy of itself or of the incoming plugin this way, with the folder in
+	 * {@link InstallerProcess#STARTED_FROM}, which this install then treats as the running installer's. A copy whose
+	 * build is the active one also installs a named release, the older one of a downgrade, and then runs the installed
+	 * version's installer once to rewrite the settings entries with that version's code.
 	 *
 	 * @param arguments the validated install operation
 	 * @return its printed result's status
@@ -971,12 +1006,6 @@ public final class Invocation
 	private int installArchive(Arguments arguments) throws IOException, TrustException
 	{
 		String harness = arguments.harness();
-		if (arguments.tag() != null)
-		{
-			return print(failure(Result.REFUSED, harness, "The extracted plugin archive installs only its own " +
-				"version; run the installer in the installed version folder to install release " + arguments.tag() +
-				".", List.of()), arguments, null);
-		}
 		Optional<HarnessIntegration> integration = integrations.stream().
 			filter(provider -> provider.harness().equals(harness)).findFirst();
 		if (integration.isEmpty())
@@ -993,15 +1022,17 @@ public final class Invocation
 		{
 			Path real = home.toRealPath();
 			HarnessInstallation installation = integration.get().installation(real);
-			if (Files.isRegularFile(installation.policy(), NOFOLLOW_LINKS) &&
-				activation.installed(real).version().isPresent())
+			Optional<String> active = activation.installed(real).version();
+			if (Files.isRegularFile(installation.policy(), NOFOLLOW_LINKS) && active.isPresent())
 			{
 				Managed managed = manage(harness, installation.policy(), false);
 				if (managed.refusal() == null && refuseOtherHome(harness, real, managed.home()).isEmpty())
 				{
+					if (arguments.tag() != null && !active.get().equals(ownVersion().toString()))
+						return print(withHandedWarnings(refuseTag(arguments)), arguments, null);
 					Program program = checkProgram(harness, installation.policy(), managed);
 					if (program.refusal() != null)
-						return print(program.refusal(), arguments, null);
+						return print(withHandedWarnings(program.refusal()), arguments, null);
 					managed = program.managed();
 					resolvedData = installation.dataDirectory();
 					resolvedHarness = harness;
@@ -1013,10 +1044,34 @@ public final class Invocation
 						UpdateEngine engine = new UpdateEngine(installation.dataDirectory(), managed.policy(), source,
 							activation, platform.id(), clock, waiting);
 						UserConsent consent = new UserConsent(arguments.createProfile());
-						UpdateResult result = engine.installFrom(image, request(managed, image, consent));
+						Optional<Path> startedFrom = startedFrom();
+						InstallRequest request = request(managed, startedFrom.orElse(image), consent);
+						UpdateResult result;
+						if (arguments.tag() == null)
+							result = engine.installFrom(image, request);
+						else
+							result = engine.install(arguments.tag(), request);
+						result = withHandedWarnings(result);
 						if (result.result() == Result.REFUSED && consent.withheld(result.message()))
-							return print(result, withheld(result, consent, arguments, null), arguments, null);
+						{
+							if (startedFrom.isEmpty())
+								return print(result, withheld(result, consent, arguments, null), arguments, null);
+							// The installer that started this copy repeats the install of the release that it names
+							Arguments repeated = new Arguments(arguments.operation(), harness,
+								Objects.requireNonNullElse(arguments.tag(), ReleaseVersion.parse(ownVersion().release()).
+									tag()), arguments.home(), arguments.deleteData(), arguments.createProfile(),
+								arguments.json(), arguments.verbose());
+							return print(result, withheld(result, consent, repeated, startedFrom.get()), arguments,
+								null);
+						}
 						boolean succeeded = result.result().exitStatus() == 0;
+						if (arguments.tag() != null && succeeded)
+						{
+							PluginVersion own = ownVersion();
+							PluginVersion installed = PluginVersion.parse(result.version().orElseThrow());
+							if (!installed.equals(own))
+								result = writeInstalledEntries(result, managed, arguments, own, installed);
+						}
 						if (succeeded && !releaseKeys.isEmpty())
 							result = addReleaseKeys(result, managed.policy(), installation.policy(), releaseKeys);
 						result = program.report(result, installation.policy());
@@ -1025,7 +1080,98 @@ public final class Invocation
 				}
 			}
 		}
+		if (arguments.tag() != null)
+			return print(refuseTag(arguments), arguments, null);
 		return installFirst(arguments, activation, integration.get());
+	}
+
+	/**
+	 * Returns the refusal of an install of a named release by an installer outside every version folder whose build is
+	 * not the active one.
+	 *
+	 * @param arguments the validated install operation, which names a release
+	 * @return the refusal
+	 */
+	private static UpdateResult refuseTag(Arguments arguments)
+	{
+		return failure(Result.REFUSED, arguments.harness(), "The extracted plugin archive installs only its own " +
+			"version; run the installer in the installed version folder to install release " + arguments.tag() + ".",
+			List.of());
+	}
+
+	/**
+	 * Returns the plugin version of the extracted plugin that the running installer belongs to.
+	 *
+	 * @return the version that its {@code bin/VERSION} states
+	 * @throws IOException if the version cannot be read
+	 */
+	private PluginVersion ownVersion() throws IOException
+	{
+		return PluginVersion.parse(Files.readString(image.resolve(PluginDirectory.VERSION), UTF_8).strip());
+	}
+
+	/**
+	 * Returns a result with the warnings of the installer that started this installer to run an install in its place
+	 * before the result's own, so that the install has one result.
+	 *
+	 * @param result the result of this installer
+	 * @return the result, with the warnings that {@link InstallerProcess#WARNINGS} lists first; {@code result} when it
+	 * 	lists none or is no JSON array of strings
+	 */
+	private UpdateResult withHandedWarnings(UpdateResult result)
+	{
+		String value = platform.environment(environment).get(InstallerProcess.WARNINGS);
+		if (value == null || value.isBlank())
+			return result;
+		List<String> warnings = handedWarnings(value);
+		if (warnings.isEmpty())
+			return result;
+		return new UpdateResult(result.result(), result.harness(), result.version(), result.previousVersion(),
+			result.message(), result.paths(), result.consistent(), result.keyIds(), result.aotCache(),
+			result.exitDeletions(), result.notices(), warnings, result.command()).withWarnings(result.warnings());
+	}
+
+	/**
+	 * Returns the warnings that the installer that started this installer passed.
+	 *
+	 * @param value the value of {@link InstallerProcess#WARNINGS}
+	 * @return the strings of the JSON array, or none when the value is no JSON array
+	 */
+	private List<String> handedWarnings(String value)
+	{
+		List<String> warnings = new ArrayList<>();
+		try
+		{
+			JsonNode array = mapper.readTree(value);
+			if (!array.isArray())
+				return List.of();
+			for (JsonNode warning : array)
+			{
+				if (warning.isString())
+					warnings.add(warning.stringValue());
+			}
+		}
+		catch (JacksonException _)
+		{
+			// The value is no JSON, so it passes no warning
+		}
+		return warnings;
+	}
+
+	/**
+	 * Returns the version folder of the installer that started this installer to run an install in its place.
+	 *
+	 * @return the folder that {@link InstallerProcess#STARTED_FROM} names, or empty when it names no absolute path
+	 */
+	private Optional<Path> startedFrom()
+	{
+		String value = platform.environment(environment).get(InstallerProcess.STARTED_FROM);
+		if (value == null || value.isBlank())
+			return Optional.empty();
+		Path folder = Path.of(value);
+		if (!folder.isAbsolute())
+			return Optional.empty();
+		return Optional.of(folder.normalize());
 	}
 
 	/**
@@ -1306,8 +1452,8 @@ public final class Invocation
 	 * @param refusal   the refusal, whose message is the question that install asked
 	 * @param consent   the user's answer
 	 * @param arguments the validated install operation
-	 * @param plugin    the version folder that the running installer runs from, or null when it runs from the
-	 *                  extracted plugin archive, which only the entry command runs
+	 * @param plugin    the version folder that the running installer runs from, or that the installer which started
+	 *                  it runs from, or null when the entry command ran the extracted plugin archive
 	 * @return the encoded refusal
 	 */
 	private ObjectNode withheld(UpdateResult refusal, UserConsent consent, Arguments arguments, Path plugin)

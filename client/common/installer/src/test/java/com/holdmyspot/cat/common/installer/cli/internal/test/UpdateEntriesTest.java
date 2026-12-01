@@ -34,34 +34,35 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests that an update ends with the settings entries of the version that it installs. The installer that installs
- * another version, whose code may write entries that the new version no longer writes, runs the new version folder's
+ * Tests that the newer of the two versions runs an update and that an update ends with the settings entries of the
+ * version that it installs. The installer of a version folder hands an update to a copy of the newer installer, which
+ * it places outside every folder that the harness manages and runs with its own standard streams; the copy runs every
+ * step. A copy of the active version that installs a named release of another build runs that version folder's
  * installer once with the same arguments, which finds its version active and writes every entry with its own code.
  * <p>
- * The installer of each version is CAT's real installer in this test process: the installer of release 1.0 stands for
- * an older build, and its harness integration writes no entry, while that of release 1.2 writes the entry
- * {@link Fixture#NEW_ENTRY}. The run of release 1.2's installer that the update starts is that real installer, given
- * the command line, environment and standard output of the process that the update starts.
+ * The installer of each version is CAT's real installer in this test process: the code of the active version, whose
+ * harness integration writes no entry, and the code of release 1.2's build {@link PluginArchive#VERSION}, whose
+ * integration writes the entry {@link Fixture#NEW_ENTRY}. Each process that an installer starts is that real
+ * installer, given the command line, environment and standard output of the process.
  */
 public final class UpdateEntriesTest
 {
 	/**
-	 * The command line of an update that names release 1.2, which is also the command line of the run of release
-	 * 1.2's installer that ends every update to release 1.2.
+	 * The command line of an update that names release 1.2.
 	 */
 	private static final List<String> UPDATE = List.of("install", "--harness", "harness-a", PluginRelease.TAG);
 	/**
-	 * The optional change that the harness integrations of releases 1.0 and 1.2 both ask the user to allow.
+	 * The optional change that the harness integrations of both versions ask the user to allow.
 	 */
 	private static final String QUESTION = "CAT can add a profile to the shared configuration.";
 	/**
@@ -70,6 +71,14 @@ public final class UpdateEntriesTest
 	 * as JSON, unless it already holds {@code --json}. The installer never sees this argument.
 	 */
 	private static final String REPORT_TO_PERSON = "<report to a person>";
+	/**
+	 * An active build of release 1.0, which an update to release 1.2 replaces.
+	 */
+	private static final String OLDER = "1.0+b0123456789ab";
+	/**
+	 * An active build of release 1.2 other than {@link PluginArchive#VERSION}.
+	 */
+	private static final String OTHER_BUILD = "1.2+bfedcba987654";
 
 	/**
 	 * Creates the test.
@@ -79,64 +88,73 @@ public final class UpdateEntriesTest
 	}
 
 	/**
-	 * An update to another version runs that version's installer once, by the absolute path of its launcher, with the
-	 * same arguments, and reports the update together with the result of that run, whose entries the new version's
-	 * code wrote.
+	 * An update by the installer of the replaced version runs none of the update's steps itself: it starts a copy of
+	 * the incoming version's installer, placed in the installer state, with the extracted archive's install command,
+	 * the installation's home and the folder of the installer that waits for it. The copy's code delivers the version
+	 * and writes the entries; its result is the update's, and the copy is deleted afterwards.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if a test policy is invalid
 	 */
 	@Test
-	public void updateRunsInstalledInstaller() throws IOException, TrustException
+	public void updateRunsCopyOfIncomingVersion() throws IOException, TrustException
 	{
+		// Requirement: R-I69
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-run-")));
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-run-")), OLDER);
 
 			Run update = fixture.update(UPDATE);
 
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
-			JsonNode result = update.result();
-			requireThat(result.path("result").stringValue(), "result").isEqualTo("updated");
-			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
-			requireThat(result.path("previous_version").stringValue(), "previousVersion").isEqualTo(Fixture.ACTIVE);
 			requireThat(fixture.started, "started").size().isEqualTo(1);
-			List<String> command = fixture.started.getFirst();
-			requireThat(fixture.fromLauncher(command), "command").isEqualTo(fixture.installedLine());
-			requireThat(Path.of(command.get(command.size() - UPDATE.size() - 2)), "launcher").isAbsolute();
+			Started copy = fixture.started.getFirst();
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").
+				isEqualTo(copy.run().status());
+			requireThat(update.output, "output").isEmpty();
+			requireThat(copy.image().startsWith(fixture.installerCopies()), "copyInInstallerState").isTrue();
+			requireThat(copy.arguments(), "arguments").isEqualTo(List.of("--json", "--home", fixture.home.toString(),
+				"install", "--harness", "harness-a"));
+			requireThat(copy.environment().get("CAT_INSTALLER_STARTED_FROM"), "startedFrom").
+				isEqualTo(fixture.versionFolder(OLDER).toString());
+			requireThat(copy.environment().containsKey("CAT_INSTALLER_NO_QUESTIONS"), "noQuestions").isFalse();
+			JsonNode result = copy.run().result();
+			requireThat(result.path("result").stringValue(), "result").withContext(copy.run().output(), "copyOutput").
+				withContext(copy.run().diagnostics(), "copyDiagnostics").isEqualTo("updated");
+			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
+			requireThat(result.path("previous_version").stringValue(), "previousVersion").isEqualTo(OLDER);
+			requireThat(ReportedSentences.of(result, "notices"), "notices").isEqualTo(List.of(Fixture.NEW_NOTICE));
+			requireThat(fixture.old.calls(), "oldCalls").doesNotContain("register").doesNotContain("installPermissions");
 			requireThat(fixture.installed.callsWithSubjects(), "installedCalls").
 				contains("installPermissions " + fixture.installedLauncher());
-			requireThat(ReportedSentences.of(result, "notices"), "notices").isEqualTo(List.of(Fixture.NEW_NOTICE));
+			requireThat(fixture.startedByInstalled, "startedByCopy").isEmpty();
+			requireThat(Fixture.entries(fixture.installerCopies()), "copiesLeft").isEmpty();
 		}
 	}
 
 	/**
-	 * An update that does not ask for {@code --json} describes its result to the person who ran it, and still runs the
-	 * installed version's installer with {@code --json} before the operation, because the update parses what that run
-	 * prints, as every installer release reads it.
+	 * An update that does not ask for {@code --json} starts the copy without it, so that the copy describes the result
+	 * to the person who ran the update.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if a test policy is invalid
 	 */
 	@Test
-	public void personUpdateStillParsesJson() throws IOException, TrustException
+	public void personUpdateRunsCopyForPerson() throws IOException, TrustException
 	{
+		// Requirement: R-I69
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-person-")));
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-person-")), OLDER);
 
 			Run update = fixture.updateForPerson(UPDATE);
 
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(update.output, "output").contains(PluginArchive.VERSION).doesNotContain("\"result\"");
-			requireThat(fixture.started, "started").size().isEqualTo(1);
-			requireThat(fixture.fromLauncher(fixture.started.getFirst()), "command").isEqualTo(fixture.installedLine());
-			// One result reports the whole operation: the first run's status line, then what the installed version's
-			// installer says about the entries that it rewrote
-			requireThat(update.output, "output").isEqualTo(String.join(System.lineSeparator(),
-				"\u2705 Updated: CAT for Product harness-a, " + Fixture.ACTIVE + " \u2192 " + PluginArchive.VERSION,
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			Started copy = fixture.started.getFirst();
+			requireThat(copy.arguments(), "arguments").isEqualTo(List.of("--home", fixture.home.toString(), "install",
+				"--harness", "harness-a"));
+			// The copy prints the one result of the whole update
+			requireThat(copy.run().output(), "copyOutput").isEqualTo(String.join(System.lineSeparator(),
+				"\u2705 Updated: CAT for Product harness-a, " + OLDER + " \u2192 " + PluginArchive.VERSION,
 				"",
 				Fixture.NEW_NOTICE,
 				"",
@@ -145,21 +163,359 @@ public final class UpdateEntriesTest
 	}
 
 	/**
-	 * An update whose installed version's installer fails reports one failure that names the command that completes
-	 * the installation, as the last line, and exits with the failure's status.
+	 * A warning of the installer that the user ran, such as that it replaced the harness program that install recorded
+	 * because that program is gone, is a warning of the copy's result, before the copy's own, rather than a line of its
+	 * own before that result.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if a test policy is invalid
 	 */
 	@Test
-	public void failedHandOffReportsOneFailure() throws IOException, TrustException
+	public void handOffWarningsJoinCopyResult() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-warnings-")), OLDER);
+			fixture.forgetProgram();
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			requireThat(update.diagnostics, "diagnostics").doesNotContain("that install recorded");
+			JsonNode result = fixture.started.getFirst().run().result();
+			List<String> warnings = ReportedSentences.of(result, "warnings");
+			requireThat(warnings, "warnings").withContext(result, "result").size().isEqualTo(1);
+			requireThat(warnings.getFirst(), "warning").contains("that install recorded no longer exists");
+		}
+	}
+
+	/**
+	 * A copy lists the warnings that the installer that started it passed, once, and does not pass them, or the folder
+	 * of that installer, to the installer of the version that it installed.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void copyListsHandedWarningsOnce() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-handed-")), OTHER_BUILD);
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE, Map.of("CAT_INSTALLER_WARNINGS", "[\"Handed.\"]",
+				"CAT_INSTALLER_STARTED_FROM", fixture.versionFolder(OTHER_BUILD).toString()));
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			requireThat(ReportedSentences.of(update.result(), "warnings"), "warnings").isEqualTo(List.of("Handed."));
+			Map<String, String> installed = fixture.started.getFirst().environment();
+			requireThat(installed.containsKey("CAT_INSTALLER_WARNINGS"), "warningsPassed").isFalse();
+			requireThat(installed.containsKey("CAT_INSTALLER_STARTED_FROM"), "startedFromPassed").isFalse();
+		}
+	}
+
+	/**
+	 * When the harness deletes the folder of the version that the update replaces, which holds the Java runtime of the
+	 * installer that started the copy, while the copy registers the new version, the copy's runtime is intact, the copy
+	 * asks the harness for the approval of CAT's hooks itself, and nothing of the replaced folder is put back.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void copySurvivesDeletedFolder() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-deleted-")), OLDER);
+			fixture.installed.deletingReplaced();
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			Started copy = fixture.started.getFirst();
+			requireThat(copy.runtimeAfterRun(), "copyRuntimeAfterRun").isTrue();
+			requireThat(Files.exists(fixture.versionFolder(OLDER)), "replacedExists").isFalse();
+			requireThat(fixture.installed.hookTrustRefreshes(), "refreshesByCopy").isEqualTo(1);
+			requireThat(fixture.old.hookTrustRefreshes(), "refreshesByReplaced").isEqualTo(0);
+			requireThat(Fixture.entries(fixture.installerCopies()), "copiesLeft").isEmpty();
+		}
+	}
+
+	/**
+	 * When the copy stops before the harness registers the new version, the update fails with the copy's status, the
+	 * earlier version stays registered, and the copy is deleted.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedCopyKeepsEarlierVersion() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-failed-")), OLDER);
+			fixture.installed.fail("register");
+
+			Run update = fixture.update(UPDATE);
+
+			Started copy = fixture.started.getFirst();
+			requireThat(copy.run().status(), "copyStatus").isNotEqualTo(0);
+			requireThat(update.status, "status").isEqualTo(copy.run().status());
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+			requireThat(fixture.versionFolder(OLDER), "earlierFolder").isDirectory();
+			requireThat(Fixture.entries(fixture.installerCopies()), "copiesLeft").isEmpty();
+		}
+	}
+
+	/**
+	 * When the copy cannot be started, the update reports the failure itself, changes nothing and deletes the copy.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void unstartedCopyChangesNothing() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-unstarted-")), OLDER);
+			fixture.startFailure = "The launcher cannot be executed";
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").isNotEqualTo(0);
+			requireThat(update.result().path("message").stringValue(), "message").
+				contains("The launcher cannot be executed");
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+			requireThat(Fixture.entries(fixture.installerCopies()), "copiesLeft").isEmpty();
+		}
+	}
+
+	/**
+	 * The copy asks the user what the update needs to ask, on the terminal that it shares with the installer that
+	 * started it, and the installer of the replaced version asks nothing.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void copyAsksTheUser() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-asks-")), OLDER);
+			Map<String, List<String>> profile = Map.of("config#profile", List.of("cat"));
+			fixture.old.askingOptionally(QUESTION, profile, "CAT added a profile.");
+			fixture.installed.askingOptionally(QUESTION, profile, "CAT added a profile.");
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			requireThat(fixture.askedByOld, "askedByOld").isEmpty();
+			requireThat(fixture.askedByInstalled, "askedByCopy").size().isEqualTo(1);
+			requireThat(fixture.installed.calls(), "copyCalls").contains("installConsentedEntries");
+		}
+	}
+
+	/**
+	 * When the user withholds a change that the copy needs, the copy names the command that repeats the update with
+	 * the permission: the launcher of the installer that started it, with {@code --create-profile} and the release's
+	 * tag.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void withheldChangeNamesStartingInstaller() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-withheld-")), OLDER);
+			fixture.installed.asking(QUESTION, Map.of("config#profile", List.of("cat")), "CAT added a profile.");
+			fixture.installedAnswer = null;
+
+			fixture.update(List.of("install", "--harness", "harness-a"));
+
+			Run copy = fixture.started.getFirst().run();
+			requireThat(copy.result().path("result").stringValue(), "result").withContext(copy.output(), "output").
+				isEqualTo("refused");
+			requireThat(copy.result().path("consent_command").stringValue(), "consentCommand").
+				startsWith(ConsentCommand.launcher(fixture.versionFolder(OLDER), Platform.current()) + " ").
+				endsWith("--create-profile install --harness harness-a " + PluginRelease.TAG + " --json");
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+		}
+	}
+
+	/**
+	 * An install that finds the requested release active writes the entries itself and starts no installer.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void upToDateInstallRunsNoInstaller() throws IOException, TrustException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-person-failed-")));
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-current-")), OLDER);
+			Run update = fixture.update(UPDATE);
+			requireThat(update.status, "updateStatus").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			fixture.started.clear();
+
+			Run current = fixture.runOld(PluginArchive.VERSION, UPDATE);
+
+			requireThat(current.status, "status").withContext(current.output, "output").
+				withContext(current.diagnostics, "diagnostics").isEqualTo(0);
+			requireThat(current.result().path("result").stringValue(), "result").isEqualTo("up_to_date");
+			requireThat(fixture.started, "started").isEmpty();
+		}
+	}
+
+	/**
+	 * An installer outside every version folder installs a named release only when its own build is the active one,
+	 * and otherwise refuses as an extracted plugin archive does.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void namedReleaseNeedsCopyOfActiveBuild() throws IOException, TrustException
+	{
+		// Requirement: R-I69
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-named-")), OLDER);
+
+			Run refused = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(refused.status, "status").withContext(refused.output, "output").isNotEqualTo(0);
+			requireThat(refused.result().path("message").stringValue(), "message").
+				contains("installs only its own version");
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+		}
+	}
+
+	/**
+	 * A copy of the active version that installs a named release of another build runs that version's installer
+	 * once, by the absolute path of its launcher, with the same arguments, and reports the install together with the
+	 * result of that run, whose entries the installed version's code wrote.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void copyRunsInstalledInstaller() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-run-")), OTHER_BUILD);
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			JsonNode result = update.result();
+			requireThat(result.path("result").stringValue(), "result").isEqualTo("updated");
+			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
+			requireThat(result.path("previous_version").stringValue(), "previousVersion").isEqualTo(OTHER_BUILD);
+			requireThat(fixture.started, "started").size().isEqualTo(1);
+			Started installed = fixture.started.getFirst();
+			requireThat(installed.image(), "image").isEqualTo(fixture.versionFolder(PluginArchive.VERSION));
+			requireThat(installed.arguments(), "arguments").isEqualTo(fixture.installedArguments());
+			requireThat(installed.environment().get("CAT_INSTALLER_NO_QUESTIONS"), "noQuestions").isEqualTo("1");
+			requireThat(fixture.installed.callsWithSubjects(), "installedCalls").
+				contains("installPermissions " + fixture.installedLauncher());
+			requireThat(ReportedSentences.of(result, "notices"), "notices").isEqualTo(List.of(Fixture.NEW_NOTICE));
+			requireThat(fixture.startedByInstalled, "startedByInstalled").isEmpty();
+		}
+	}
+
+	/**
+	 * The command that names how to write the installed version's entries asks for {@code --json} last exactly when
+	 * the install asked for it, so that whoever runs it reads the result as the install's reader does.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failureCommandKeepsJsonChoice() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture asked = new Fixture(cleanup.add(testDirectory("update-entries-json-command-")), OTHER_BUILD);
+			asked.installed.fail("installPermissions");
+			Fixture person = new Fixture(cleanup.add(testDirectory("update-entries-person-command-")), OTHER_BUILD);
+			person.installed.fail("installPermissions");
+
+			Run json = asked.runCopy(OTHER_BUILD, UPDATE);
+			List<String> forPerson = new ArrayList<>(UPDATE);
+			forPerson.add(REPORT_TO_PERSON);
+			Run report = person.runCopy(OTHER_BUILD, forPerson);
+
+			requireThat(json.result().path("next_command").stringValue(), "jsonCommand").
+				contains(asked.installedCommand() + " --json");
+			requireThat(report.output, "reportOutput").contains(person.installedCommand()).
+				doesNotContain(person.installedCommand() + " --json");
+		}
+	}
+
+	/**
+	 * When the run of the installed version's installer fails, the install reports the failure, keeps the version that
+	 * it installed and names the command that writes the new version's entries: that version's installer with the
+	 * same arguments.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedRunNamesCommand() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-failed-")), OTHER_BUILD);
 			fixture.installed.fail("installPermissions");
 
-			Run update = fixture.updateForPerson(UPDATE);
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
+			JsonNode result = update.result();
+			requireThat(result.path("result").stringValue(), "result").isEqualTo("failed");
+			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
+			requireThat(fixture.started, "started").size().isEqualTo(1);
+			requireThat(result.path("message").stringValue(), "message").contains("harness-a refused installPermissions");
+			requireThat(result.path("next_command").stringValue(), "command").contains(fixture.installedCommand());
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(PluginArchive.VERSION);
+		}
+	}
+
+	/**
+	 * When the run of the installed version's installer fails, a person reads one failure that names the command that
+	 * writes the new version's entries, as the last line, and the install exits with the failure's status.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedRunReportsOneFailure() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-person-failed-")), OTHER_BUILD);
+			fixture.installed.fail("installPermissions");
+			List<String> forPerson = new ArrayList<>(UPDATE);
+			forPerson.add(REPORT_TO_PERSON);
+
+			Run update = fixture.runCopy(OTHER_BUILD, forPerson);
 
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
@@ -175,175 +531,7 @@ public final class UpdateEntriesTest
 	}
 
 	/**
-	 * The command that names how to write the installed version's entries asks for {@code --json} last exactly when
-	 * the update asked for it, so that whoever runs it reads the result as the update's reader does.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void failureCommandKeepsJsonChoice() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture asked = new Fixture(cleanup.add(testDirectory("update-entries-json-command-")));
-			asked.installed.fail("installPermissions");
-			Fixture person = new Fixture(cleanup.add(testDirectory("update-entries-person-command-")));
-			person.installed.fail("installPermissions");
-
-			Run json = asked.update(UPDATE);
-			Run report = person.updateForPerson(UPDATE);
-
-			requireThat(json.result().path("next_command").stringValue(), "jsonCommand").
-				contains(asked.installedCommand() + " --json");
-			requireThat(report.output, "reportOutput").contains(person.installedCommand()).
-				doesNotContain(person.installedCommand() + " --json");
-		}
-	}
-
-	/**
-	 * When the harness deletes the folder of the version that the update replaces, which holds the running installer's
-	 * Java runtime, while it registers the new version, the update still starts the new version's installer and
-	 * nothing of the old folder is left afterwards. On Linux and macOS the runtime's program that starts processes
-	 * exists again when that installer is started, because the runtime starts every process through it; on Windows,
-	 * where the runtime starts processes without it, nothing of the old folder is put back.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void deletedFolderStillStartsNewInstaller() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-deleted-")));
-			fixture.old.deletingReplaced();
-
-			Run update = fixture.update(UPDATE);
-
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(fixture.started, "started").size().isEqualTo(1);
-			requireThat(fixture.spawnHelperExisted, "spawnHelperExisted").
-				containsExactly(List.of(!Platform.current().isWindows()));
-			requireThat(Files.exists(fixture.versionFolder(Fixture.ACTIVE)), "oldFolderExists").isFalse();
-		}
-	}
-
-	/**
-	 * The installer of the version that an update installed finds that version active and starts no installer.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void installedInstallerRunsNoInstaller() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-once-")));
-
-			Run update = fixture.update(UPDATE);
-
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(fixture.installedRuns, "installedRuns").size().isEqualTo(1);
-			Run installed = fixture.installedRuns.getFirst();
-			requireThat(installed.status, "installedStatus").withContext(installed.output, "output").
-				withContext(installed.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(installed.result().path("result").stringValue(), "installedResult").isEqualTo("up_to_date");
-			requireThat(fixture.startedByInstalled, "startedByInstalled").isEmpty();
-		}
-	}
-
-	/**
-	 * An install that finds the requested release active writes the entries itself and starts no installer.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void upToDateInstallRunsNoInstaller() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-current-")));
-			Run update = fixture.update(UPDATE);
-			requireThat(update.status, "updateStatus").withContext(update.output, "output").isEqualTo(0);
-			fixture.started.clear();
-
-			Run current = fixture.runOld(PluginArchive.VERSION, UPDATE);
-
-			requireThat(current.status, "status").withContext(current.output, "output").
-				withContext(current.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(current.result().path("result").stringValue(), "result").isEqualTo("up_to_date");
-			requireThat(fixture.started, "started").isEmpty();
-		}
-	}
-
-	/**
-	 * When the run of the installed version's installer fails, the update reports the failure, keeps the version that
-	 * it installed and names the command that writes the new version's entries: that version's installer with the
-	 * same arguments.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void failedRunNamesCommand() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-failed-")));
-			fixture.installed.fail("installPermissions");
-
-			Run update = fixture.update(UPDATE);
-
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
-			JsonNode result = update.result();
-			requireThat(result.path("result").stringValue(), "result").isEqualTo("failed");
-			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
-			requireThat(fixture.started, "started").size().isEqualTo(1);
-			requireThat(result.path("message").stringValue(), "message").contains("harness-a refused installPermissions").
-				doesNotContain("the startup cache");
-			requireThat(result.path("next_command").stringValue(), "command").contains(fixture.installedCommand());
-			requireThat(fixture.registeredVersion(), "registered").isEqualTo(PluginArchive.VERSION);
-		}
-	}
-
-	/**
-	 * When the harness deleted the running installer's folder and the run of the installed version's installer fails,
-	 * the update also tells the user that the data migrations, the startup cache and the approval of CAT's hooks, which
-	 * the running installer left to that run, are not made, and names the command that completes the installation. A
-	 * failed run after an update that kept the running installer's folder says none of this, because that installer
-	 * made them.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void deletedFolderFailedRunNamesCompletion() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-deleted-failed-")));
-			fixture.old.deletingReplaced();
-			fixture.installed.fail("installPermissions");
-
-			Run update = fixture.update(UPDATE);
-
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
-			String message = update.result().path("message").stringValue();
-			requireThat(message, "message").contains("the startup cache").contains("To complete the installation of CAT");
-			requireThat(update.result().path("next_command").stringValue(), "command").
-				contains(fixture.installedCommand());
-		}
-	}
-
-	/**
-	 * When the installed version's installer cannot be started, the update reports the failure and names the command
+	 * When the installed version's installer cannot be started, the install reports the failure and names the command
 	 * that writes the new version's entries.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
@@ -354,10 +542,10 @@ public final class UpdateEntriesTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-unstarted-")));
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-unstarted-")), OTHER_BUILD);
 			fixture.startFailure = "The launcher cannot be executed";
 
-			Run update = fixture.update(UPDATE);
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
 
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
@@ -365,86 +553,40 @@ public final class UpdateEntriesTest
 			requireThat(result.path("result").stringValue(), "result").isEqualTo("failed");
 			requireThat(result.path("message").stringValue(), "message").contains("The launcher cannot be executed");
 			requireThat(result.path("next_command").stringValue(), "command").contains(fixture.installedCommand());
-			requireThat(fixture.installedRuns, "installedRuns").isEmpty();
 		}
 	}
 
 	/**
-	 * An update to the latest release runs the installed version's installer with the tag of the release that it
-	 * installed, so that a release published in between cannot make that run update again.
+	 * An update to the latest release resolves the release in the installer that the user ran, so the copy of the
+	 * incoming version installs its own version and gets no release to look up again.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if a test policy is invalid
 	 */
 	@Test
-	public void latestUpdateNamesInstalledTag() throws IOException, TrustException
+	public void latestUpdateRunsCopyOfLatestRelease() throws IOException, TrustException
 	{
+		// Requirement: R-I69
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-latest-")));
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-latest-")), OLDER);
 
 			Run update = fixture.update(List.of("install", "--harness", "harness-a", "latest"));
 
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
 			requireThat(fixture.started, "started").size().isEqualTo(1);
-			List<String> command = fixture.started.getFirst();
-			requireThat(fixture.fromLauncher(command), "command").isEqualTo(fixture.installedLine());
+			Started copy = fixture.started.getFirst();
+			requireThat(copy.arguments(), "arguments").isEqualTo(List.of("--json", "--home", fixture.home.toString(),
+				"install", "--harness", "harness-a"));
+			requireThat(copy.run().result().path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
 		}
 	}
 
 	/**
-	 * An update that names no release runs the installed version's installer with the tag of the release that it
-	 * installed.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void untaggedUpdateNamesInstalledTag() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-untagged-")));
-
-			Run update = fixture.update(List.of("install", "--harness", "harness-a"));
-
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(fixture.started, "started").size().isEqualTo(1);
-			List<String> command = fixture.started.getFirst();
-			requireThat(fixture.fromLauncher(command), "command").isEqualTo(fixture.installedLine());
-		}
-	}
-
-	/**
-	 * When the run that ends an update that names no release fails, the command that the failure names carries the
-	 * tag of the release that the update installed.
-	 *
-	 * @throws IOException    if the fixture cannot be created or inspected
-	 * @throws TrustException if a test policy is invalid
-	 */
-	@Test
-	public void untaggedFailureNamesInstalledTag() throws IOException, TrustException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-untagged-failed-")));
-			fixture.installed.fail("installPermissions");
-
-			Run update = fixture.update(List.of("install", "--harness", "harness-a"));
-
-			requireThat(update.status, "status").withContext(update.output, "output").
-				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
-			requireThat(update.result().path("next_command").stringValue(), "command").
-				contains(fixture.installedCommand());
-		}
-	}
-
-	/**
-	 * When the user declines an optional change that the update asks about, the run of the installed version's
-	 * installer that ends the update does not ask about it again, although the terminal that the update asked on
-	 * would answer, and leaves the change unmade, as the user decided.
+	 * When the user declines an optional change that the install asks about, the run of the installed version's
+	 * installer that ends the install does not ask about it again, although the terminal would answer, and leaves the
+	 * change unmade, as the user decided.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if a test policy is invalid
@@ -454,20 +596,20 @@ public final class UpdateEntriesTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-declined-")));
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-declined-")), OTHER_BUILD);
 			Map<String, List<String>> profile = Map.of("config#profile", List.of("cat"));
 			fixture.old.askingOptionally(QUESTION, profile, "CAT added a profile.");
 			fixture.installed.askingOptionally(QUESTION, profile, "CAT added a profile.");
 			fixture.oldAnswer = "n";
 
-			Run update = fixture.update(UPDATE);
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
 
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
 			requireThat(fixture.askedByOld, "askedByOld").size().isEqualTo(1);
 			requireThat(fixture.askedByOld.getFirst(), "question").startsWith(QUESTION);
-			requireThat(fixture.installedRuns, "installedRuns").size().isEqualTo(1);
-			Run installed = fixture.installedRuns.getFirst();
+			requireThat(fixture.started, "started").size().isEqualTo(1);
+			Run installed = fixture.started.getFirst().run();
 			requireThat(installed.status, "installedStatus").withContext(installed.output, "output").
 				withContext(installed.diagnostics, "diagnostics").isEqualTo(0);
 			requireThat(fixture.askedByInstalled, "askedByInstalled").isEmpty();
@@ -508,55 +650,61 @@ public final class UpdateEntriesTest
 	}
 
 	/**
-	 * An installation of {@code harness-a} whose active CAT version is {@link #ACTIVE}, with a policy that trusts the
-	 * key that signs release 1.2, and the release source of release 1.2.
+	 * A process that an installer started, which ran the installer of release 1.2's build.
+	 *
+	 * @param image           the plugin folder of the started launcher
+	 * @param arguments       the arguments after the launcher
+	 * @param environment     the process's environment
+	 * @param run             the outcome of the started installer
+	 * @param runtimeAfterRun true if the started installer's plugin folder still held its Java runtime when it exited
+	 */
+	private record Started(Path image, List<String> arguments, Map<String, String> environment, Run run,
+		boolean runtimeAfterRun)
+	{
+	}
+
+	/**
+	 * An installation of {@code harness-a} with an active CAT version, a policy that trusts the key that signs release
+	 * 1.2, and the release source of release 1.2.
 	 */
 	private static final class Fixture
 	{
-		/**
-		 * The active plugin version before the update.
-		 */
-		private static final String ACTIVE = "1.0+b0123456789ab";
 		/**
 		 * The location of the policy's release source.
 		 */
 		private static final URI RELEASE_BASE_URL = URI.create("https://mirror.example/cat/releases/download");
 		/**
-		 * The entry that only the harness integration of release 1.2 writes.
+		 * The entry that only the harness integration of release 1.2's build writes.
 		 */
 		private static final String NEW_ENTRY = "settings.json#allow";
 		/**
 		 * The sentence that tells the user about {@link #NEW_ENTRY}.
 		 */
 		private static final String NEW_NOTICE = "CAT 1.2 allows its installer to run.";
+		private final Path root;
 		private final Path home;
+		/**
+		 * The plugin version that the harness runs before the update.
+		 */
+		private final String active;
 		private final Map<String, String> environment;
 		private final PluginRelease source;
 		/**
-		 * The harness integration of release 1.0.
+		 * The harness integration of the active version.
 		 */
 		private final RecordingIntegration old = new RecordingIntegration();
 		/**
-		 * The harness integration of release 1.2.
+		 * The harness integration of release 1.2's build.
 		 */
 		private final RecordingIntegration installed = new RecordingIntegration().
 			maintain(Map.of(NEW_ENTRY, List.of("installer install --harness harness-a"))).
 			describing(NEW_ENTRY, NEW_NOTICE);
 		/**
-		 * The command line of each process that the installer of release 1.0 started.
+		 * Each process that the installer of the active version started.
 		 */
-		private final List<List<String>> started = new ArrayList<>();
+		private final List<Started> started = new ArrayList<>();
 		/**
-		 * Whether the runtime's program that starts processes existed when release 1.0's installer started each
-		 * process.
-		 */
-		private final List<Boolean> spawnHelperExisted = new ArrayList<>();
-		/**
-		 * The outcome of each run of release 1.2's installer that a process started.
-		 */
-		private final List<Run> installedRuns = new ArrayList<>();
-		/**
-		 * The command line of each process that the installer of release 1.2 started.
+		 * The command line of each process that the installer of release 1.2's build started.
 		 */
 		private final List<List<String>> startedByInstalled = new ArrayList<>();
 		/**
@@ -564,17 +712,21 @@ public final class UpdateEntriesTest
 		 */
 		private String startFailure;
 		/**
-		 * The answer that the user types on the terminal of release 1.0's installer, or null when that installer has
-		 * no terminal.
+		 * The answer that the user types on the terminal of the active version's installer, or null when that
+		 * installer has no terminal.
 		 */
 		private String oldAnswer;
 		/**
-		 * The questions that release 1.0's installer asked on its terminal.
+		 * The answer that the user types on the terminal of release 1.2's installer, or null when it has no terminal.
+		 */
+		private String installedAnswer = "y";
+		/**
+		 * The questions that the active version's installer asked on its terminal.
 		 */
 		private final List<String> askedByOld = new ArrayList<>();
 		/**
 		 * The questions that release 1.2's installer asked on the terminal, which stands for the controlling terminal
-		 * that it shares with the installer that started it and on which the user would allow the change.
+		 * that it shares with the installer that started it.
 		 */
 		private final List<String> askedByInstalled = new ArrayList<>();
 
@@ -582,12 +734,14 @@ public final class UpdateEntriesTest
 		 * Creates the fixture.
 		 *
 		 * @param directory the test directory
+		 * @param active    the plugin version that the harness runs
 		 * @throws IOException    if the fixture cannot be created
 		 * @throws TrustException if a test key or policy is invalid
 		 */
-		private Fixture(Path directory) throws IOException, TrustException
+		private Fixture(Path directory, String active) throws IOException, TrustException
 		{
-			Path root = directory.toRealPath();
+			this.root = directory.toRealPath();
+			this.active = active;
 			this.home = Files.createDirectory(root.resolve("home"));
 			Path user = Files.createDirectory(root.resolve("user"));
 			Path program = RecordingIntegration.program(root.resolve("tools"));
@@ -598,13 +752,10 @@ public final class UpdateEntriesTest
 			this.environment = Map.copyOf(environment);
 			HarnessCommand command = new HarnessCommand(List.of(program.toString()), Map.of("HOME", user.toString()));
 
-			Path active = Files.createDirectories(versionFolder(ACTIVE).resolve("bin"));
-			Files.writeString(active.resolve("VERSION"), ACTIVE + "\n");
-			Path spawnHelper = Files.createDirectories(runtime(ACTIVE).resolve("lib")).resolve("jspawnhelper");
-			Files.writeString(spawnHelper, "spawn helper");
-			if (!spawnHelper.toFile().setExecutable(true))
-				throw new IOException("Could not make " + spawnHelper + " executable");
-			Files.writeString(RecordingIntegration.registeredVersion(home), ACTIVE + "\n");
+			Path bin = Files.createDirectories(versionFolder(active).resolve("bin"));
+			Files.writeString(bin.resolve("VERSION"), active + "\n");
+			Files.createDirectories(bin.resolve("runtime/bin"));
+			Files.writeString(RecordingIntegration.registeredVersion(home), active + "\n");
 
 			KeyPair key = keyPair();
 			TrustedKey releaseKey = trusted("cat-release", key);
@@ -628,17 +779,6 @@ public final class UpdateEntriesTest
 		}
 
 		/**
-		 * Returns the Java runtime of the installer in a version folder.
-		 *
-		 * @param version the plugin version
-		 * @return the runtime folder
-		 */
-		private Path runtime(String version)
-		{
-			return versionFolder(version).resolve("runtime");
-		}
-
-		/**
 		 * Returns a version folder of the installation.
 		 *
 		 * @param version the plugin version
@@ -647,6 +787,33 @@ public final class UpdateEntriesTest
 		private Path versionFolder(String version)
 		{
 			return RecordingIntegration.layout("harness-a", home).versionFolder(PluginVersion.parse(version));
+		}
+
+		/**
+		 * Returns the folder that holds the copies of the installer that run updates.
+		 *
+		 * @return the folder
+		 */
+		private Path installerCopies()
+		{
+			return home.resolve("plugins/data/cat-cat/state/harness-a/installers");
+		}
+
+		/**
+		 * Returns the entries of a folder.
+		 *
+		 * @param folder the folder
+		 * @return the entries, or none when the folder does not exist
+		 * @throws IOException if the folder cannot be listed
+		 */
+		private static List<Path> entries(Path folder) throws IOException
+		{
+			if (!Files.isDirectory(folder))
+				return List.of();
+			try (Stream<Path> children = Files.list(folder))
+			{
+				return children.toList();
+			}
 		}
 
 		/**
@@ -660,49 +827,34 @@ public final class UpdateEntriesTest
 		}
 
 		/**
-		 * Returns the end of the command line that runs release 1.2's installer with the update's arguments.
+		 * Returns the arguments with which a copy of the active version runs release 1.2's installer after it
+		 * installed release 1.2.
 		 *
-		 * @return the launcher followed by the arguments
+		 * @return the arguments after the launcher
 		 */
-		private List<String> installedLine()
+		private List<String> installedArguments()
 		{
 			List<String> line = new ArrayList<>();
-			line.add(installedLauncher().toString());
-			// The installer that ends an update parses the result, so it asks for JSON whatever the update asked for
+			// The installer that ends an install parses the result, so it asks for JSON whatever the install asked for
 			line.add("--json");
+			line.addAll(List.of("--home", home.toString()));
 			line.addAll(UPDATE);
 			return line;
 		}
 
 		/**
-		 * Returns the part of a command line that starts with release 1.2's installer launcher, without the program
-		 * that runs the launcher on Windows.
-		 *
-		 * @param command the command line
-		 * @return the launcher and the arguments that follow it, or the whole command line when it does not name the
-		 * 	launcher
-		 */
-		private List<String> fromLauncher(List<String> command)
-		{
-			int launcher = command.indexOf(installedLauncher().toString());
-			if (launcher < 0)
-				return command;
-			return command.subList(launcher, command.size());
-		}
-
-		/**
-		 * Returns the command that the user runs to run release 1.2's installer with the update's arguments.
+		 * Returns the command that the user runs to run release 1.2's installer with the install's arguments.
 		 *
 		 * @return the command
 		 */
 		private String installedCommand()
 		{
-			return ConsentCommand.launcher(versionFolder(PluginArchive.VERSION), Platform.current()) + " " +
-				String.join(" ", UPDATE);
+			return ConsentCommand.launcher(versionFolder(PluginArchive.VERSION), Platform.current()) + " --home " +
+				ConsentCommand.quote(home.toString(), Platform.current()) + " " + String.join(" ", UPDATE);
 		}
 
 		/**
-		 * Runs the installer of release 1.0 to update the installation to release 1.2, without {@code --json}.
+		 * Runs the installer of the active version's folder to update the installation, without {@code --json}.
 		 *
 		 * @param arguments the command line
 		 * @return the outcome
@@ -711,22 +863,23 @@ public final class UpdateEntriesTest
 		{
 			List<String> command = new ArrayList<>(arguments);
 			command.add(REPORT_TO_PERSON);
-			return runOld(ACTIVE, command);
+			return update(command);
 		}
 
 		/**
-		 * Runs the installer of release 1.0 to update the installation to release 1.2.
+		 * Runs the installer of the active version's folder to update the installation.
 		 *
 		 * @param arguments the command line
 		 * @return the outcome
 		 */
 		private Run update(List<String> arguments)
 		{
-			return runOld(ACTIVE, arguments);
+			return runOld(active, arguments);
 		}
 
 		/**
-		 * Runs the installer of a version folder with the code of release 1.0, whose integration writes no entry.
+		 * Runs the installer of a version folder with the code of the active version, whose integration writes no
+		 * entry.
 		 *
 		 * @param version   the plugin version of the folder
 		 * @param arguments the command line
@@ -734,22 +887,102 @@ public final class UpdateEntriesTest
 		 */
 		private Run runOld(String version, List<String> arguments)
 		{
-			Terminal terminal = question ->
+			return run(versionFolder(version), environment, old, oldTerminal(), installers(), arguments);
+		}
+
+		/**
+		 * Runs a copy of an installer of a build, outside every version folder, with the code of the active version
+		 * and the installation's home.
+		 *
+		 * @param version   the plugin version of the copy
+		 * @param arguments the command line after {@code --home}
+		 * @return the outcome
+		 * @throws IOException if the copy cannot be created
+		 */
+		private Run runCopy(String version, List<String> arguments) throws IOException
+		{
+			return runCopy(version, arguments, Map.of());
+		}
+
+		/**
+		 * Runs a copy of an installer of a build, outside every version folder, with the code of the active version,
+		 * the installation's home and more environment variables.
+		 *
+		 * @param version   the plugin version of the copy
+		 * @param arguments the command line after {@code --home}
+		 * @param variables the variables that the copy's environment adds
+		 * @return the outcome
+		 * @throws IOException if the copy cannot be created
+		 */
+		private Run runCopy(String version, List<String> arguments, Map<String, String> variables) throws IOException
+		{
+			Path copy = Files.createDirectories(root.resolve("copy/plugin/bin")).getParent();
+			Files.writeString(copy.resolve("bin/VERSION"), version + "\n");
+			List<String> line = new ArrayList<>(List.of("--home", home.toString()));
+			line.addAll(arguments);
+			Map<String, String> copyEnvironment = new HashMap<>(environment);
+			copyEnvironment.putAll(variables);
+			return run(copy, copyEnvironment, old, oldTerminal(), installers(copyEnvironment), line);
+		}
+
+		/**
+		 * Makes the harness program that install recorded gone, while the search path still finds a program of the
+		 * same name.
+		 *
+		 * @throws IOException    if the policy cannot be read or written
+		 * @throws TrustException if the policy is invalid
+		 */
+		private void forgetProgram() throws IOException, TrustException
+		{
+			Path policyFile = home.resolve("plugins/data/cat-cat/policy.json");
+			TrustPolicy policy = TrustPolicy.read(policyFile);
+			HarnessCommand recorded = policy.command("harness-a").orElseThrow();
+			Path gone = root.resolve("gone").resolve(Path.of(recorded.command().getLast()).getFileName());
+			policy.withCommand("harness-a", new HarnessCommand(List.of(gone.toString()), recorded.environment())).
+				write(policyFile, replacer());
+		}
+
+		/**
+		 * Returns the terminal of the active version's installer.
+		 *
+		 * @return the terminal
+		 */
+		private Terminal oldTerminal()
+		{
+			return question ->
 			{
 				askedByOld.add(question);
 				return Optional.ofNullable(oldAnswer);
 			};
-			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(),
-				environment, builder ->
+		}
+
+		/**
+		 * Returns the runner with which the active version's installer starts another installer, which runs release
+		 * 1.2's code.
+		 *
+		 * @return the runner
+		 */
+		private InstallerProcess installers()
+		{
+			return installers(environment);
+		}
+
+		/**
+		 * Returns the runner with which an installer of the active version's code and an environment starts another
+		 * installer, which runs release 1.2's code.
+		 *
+		 * @param environment the starting installer's environment
+		 * @return the runner
+		 */
+		private InstallerProcess installers(Map<String, String> environment)
+		{
+			return InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(), environment,
+				builder ->
 				{
-					started.add(List.copyOf(builder.command()));
-					spawnHelperExisted.add(Files.exists(runtime(version).resolve("lib").resolve("jspawnhelper")));
 					if (startFailure != null)
 						throw new IOException(startFailure);
 					return runInstalled(builder);
-				}, runtime(version));
-			return run(versionFolder(version), environment, old, terminal, installers,
-				arguments.toArray(String[]::new));
+				});
 		}
 
 		/**
@@ -761,9 +994,11 @@ public final class UpdateEntriesTest
 		private Process runInstalled(ProcessBuilder builder)
 		{
 			List<String> command = builder.command();
-			int launcher = command.indexOf("--json") - 1;
+			int launcher = 0;
+			while (!isLauncher(command.get(launcher)))
+				++launcher;
 			Path image = Path.of(command.get(launcher)).getParent().getParent();
-			String[] arguments = command.subList(launcher + 1, command.size()).toArray(String[]::new);
+			List<String> arguments = List.copyOf(command.subList(launcher + 1, command.size()));
 			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(),
 				builder.environment(), nested ->
 				{
@@ -773,11 +1008,30 @@ public final class UpdateEntriesTest
 			Terminal terminal = question ->
 			{
 				askedByInstalled.add(question);
-				return Optional.of("y");
+				return Optional.ofNullable(installedAnswer);
 			};
-			Run run = run(image, builder.environment(), installed, terminal, installers, arguments);
-			installedRuns.add(run);
+			List<String> line = new ArrayList<>(arguments);
+			if (!line.contains("--json"))
+				line.add(REPORT_TO_PERSON);
+			Run run = run(image, builder.environment(), installed, terminal, installers, line);
+			started.add(new Started(image, arguments, Map.copyOf(builder.environment()), run,
+				Files.isDirectory(image.resolve("bin/runtime"))));
 			return new ExitedProgram(new CommandResult(run.status, run.output));
+		}
+
+		/**
+		 * Returns whether a command line argument is an installer launcher.
+		 *
+		 * @param argument the argument
+		 * @return true if it names {@code bin/installer} or {@code bin/installer.ps1}
+		 */
+		private static boolean isLauncher(String argument)
+		{
+			Path path = Path.of(argument);
+			return path.isAbsolute() && path.getParent() != null && path.getParent().getFileName() != null &&
+				path.getParent().getFileName().toString().equals("bin") &&
+				(path.getFileName().toString().equals("installer") ||
+					path.getFileName().toString().equals("installer.ps1"));
 		}
 
 		/**
@@ -792,9 +1046,9 @@ public final class UpdateEntriesTest
 		 * @return the outcome
 		 */
 		private Run run(Path image, Map<String, String> environment, RecordingIntegration integration,
-			Terminal terminal, InstallerProcess installers, String... arguments)
+			Terminal terminal, InstallerProcess installers, List<String> arguments)
 		{
-			List<String> line = new ArrayList<>(Arrays.asList(arguments));
+			List<String> line = new ArrayList<>(arguments);
 			if (!line.remove(REPORT_TO_PERSON) && !line.contains("--json"))
 				line.add("--json");
 			ByteArrayOutputStream output = new ByteArrayOutputStream();

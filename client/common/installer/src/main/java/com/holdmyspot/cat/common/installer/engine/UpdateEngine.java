@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * Installs CAT's plugin into a harness whose policy the installer already wrote, from an authenticated release or
@@ -47,10 +48,10 @@ import java.util.function.BooleanSupplier;
  * harness to install it into the version's own version folder; it then trains the plugin's startup cache there and
  * verifies final permissions before retiring obsolete entries. The final permission entries name the
  * installer in that folder. Those entries are the ones that the running installer's code writes; where the install
- * activated another version, the installer then runs that version's installer, which rewrites them with its own code
- * and, where the harness deleted the running installer's folder while it registered the version, also runs the data
- * migrations, trains the startup cache and asks the harness for the approval of CAT's hooks, which start processes
- * that the running installer can no longer start.
+ * activated another version, the installer then runs that version's installer, which rewrites them with its own code.
+ * An installer in a version folder, which a harness may delete while it registers another version, only prepares an
+ * install that registers a version and hands it to a copy of the newer installer outside every folder that the
+ * harness manages, which runs every step.
  * Every install that succeeds, including one that finds the harness up to date, then deletes the version folders
  * other than the active version's, the one that it replaced and the running installer's. Nothing in the version folder
  * that the running installer belongs to is moved, replaced or deleted, and the policy is never written.
@@ -61,6 +62,11 @@ public final class UpdateEngine
 	 * The release selector with which install names the latest approved release.
 	 */
 	public static final String LATEST = "latest";
+	/**
+	 * The message of the staging that placed a copy of the installer, whose result only carries the warning of a
+	 * failed cleanup of the scratch directories.
+	 */
+	private static final String PLACED = "A copy of the installer was placed.";
 	private final InstallerState state;
 	private final Path data;
 	private final boolean windows;
@@ -178,6 +184,28 @@ public final class UpdateEngine
 	{
 		requireThat(request, "request").isNotNull();
 		return operate(home -> installRelease(requestedTag, request, home));
+	}
+
+	/**
+	 * Prepares an install of an approved release for an installer that runs from a version folder, which a harness may
+	 * delete while it registers another version, so that the newer of the two versions runs the install from a copy
+	 * outside every folder that the harness manages. Under the harness lock it verifies the release's signed manifest
+	 * and approval and refuses what the manifest alone refuses, as {@link #install(String, InstallRequest)} does, and
+	 * completes an install that finds the release's build active in place. Otherwise it changes nothing that the
+	 * harness uses and places a copy of the newer plugin: on an upgrade, and for another build of the active release,
+	 * the release's plugin, which it downloads, checks against the manifest, extracts, validates and keeps for reuse;
+	 * on a downgrade, the active version's folder, together with the older release's tag. The copy's installer runs
+	 * every step of the install.
+	 *
+	 * @param requestedTag the canonical v-prefixed tag, or null or {@link #LATEST} for the latest release
+	 * @param request      the harness and the running installer's plugin folder
+	 * @return the completed outcome, or the copy that the caller runs and then closes
+	 * @throws NullPointerException if {@code request} is null
+	 */
+	public Preparation prepare(String requestedTag, InstallRequest request)
+	{
+		requireThat(request, "request").isNotNull();
+		return operate(Preparation.Completed::new, home -> prepareRelease(requestedTag, request, home));
 	}
 
 	/**
@@ -329,36 +357,59 @@ public final class UpdateEngine
 	 */
 	private UpdateResult operate(HomeWork work)
 	{
+		return operate(outcome -> outcome, home -> log(work.run(home)));
+	}
+
+	/**
+	 * Runs one operation under the harness lock and converts every failure into an outcome.
+	 *
+	 * @param <T>     the type of the operation's result
+	 * @param failed  converts an outcome that ends the operation into its result
+	 * @param work    the operation, given the protected harness home
+	 * @return the result
+	 */
+	private <T> T operate(Function<UpdateResult, T> failed, LockedWork<T> work)
+	{
 		Path recorded = policy.harnesses().get(activation.harness());
 		if (recorded == null)
-			return result(Result.REFUSED, null, null, "Run the explicit CAT install command for this harness.", List.of());
+		{
+			return failed.apply(result(Result.REFUSED, null, null,
+				"Run the explicit CAT install command for this harness.", List.of()));
+		}
 		try
 		{
 			Path home = LinkSafeDeletion.resolveRoot(recorded);
 			Optional<ExclusiveFileLock> acquired = OperationLock.acquire(state, clock, lockWait, waiting);
 			if (acquired.isEmpty())
-				return result(Result.LOCKED, null, null, "Another CAT operation holds the harness lock.", List.of());
+			{
+				return failed.apply(result(Result.LOCKED, null, null, "Another CAT operation holds the harness lock.",
+					List.of()));
+			}
 			try (ExclusiveFileLock lock = acquired.get())
 			{
 				if (!lock.isValid())
-					return result(Result.LOCKED, null, null, "The harness lock is no longer valid.", List.of());
+				{
+					return failed.apply(result(Result.LOCKED, null, null, "The harness lock is no longer valid.",
+						List.of()));
+				}
 				cleanStaleDownloads();
-				return log(work.run(home));
+				return work.run(home);
 			}
 		}
 		catch (AccessDeniedException e)
 		{
-			return result(Result.NOT_WRITABLE, null, null, "The installation is not writable: " + e.getMessage(),
-				List.of());
+			return failed.apply(result(Result.NOT_WRITABLE, null, null, "The installation is not writable: " +
+				e.getMessage(), List.of()));
 		}
 		catch (TrustException | IOException | IllegalArgumentException e)
 		{
-			return result(Result.REFUSED, null, null, e.getMessage(), List.of());
+			return failed.apply(result(Result.REFUSED, null, null, e.getMessage(), List.of()));
 		}
 		catch (InterruptedException _)
 		{
 			Thread.currentThread().interrupt();
-			return result(Result.LOCKED, null, null, "Interrupted while waiting for the harness lock.", List.of());
+			return failed.apply(result(Result.LOCKED, null, null, "Interrupted while waiting for the harness lock.",
+				List.of()));
 		}
 	}
 
@@ -380,6 +431,113 @@ public final class UpdateEngine
 		throws IOException, TrustException
 	{
 		Active active = active(home);
+		return switch (select(requestedTag, request, home, active))
+		{
+			case Decided decided -> decided.outcome();
+			case Selected selected -> inScratch((download, extractRoot) ->
+			{
+				ReleaseVersion release = selected.release();
+				if (selected.downgrade())
+				{
+					Optional<UpdateResult> refusal = refuseDataChange(release, active, download, extractRoot);
+					if (refusal.isPresent())
+						return refusal.get();
+				}
+				Path archive = download.resolve(selected.asset().name());
+				try
+				{
+					obtain(selected.tag(), release.toString(), selected.asset(), archive);
+				}
+				catch (IOException e)
+				{
+					return result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of());
+				}
+				Path tree = extract(download, extractRoot, selected.asset());
+				StagedRelease.validate(tree, selected.plugin(), activation.pluginManifest(), platform);
+				UpdateResult outcome = deliver(tree, selected.plugin(), request, home, active);
+				if (outcome.result().exitStatus() != 0)
+					return outcome;
+				List<String> warnings = new ArrayList<>();
+				keep(selected.obtained().release(), archive, active).ifPresent(warnings::add);
+				keptCopyNote(selected.obtained().unreachable()).ifPresent(warnings::add);
+				return outcome.withWarnings(warnings);
+			});
+		};
+	}
+
+	/**
+	 * Prepares an install of an approved release while the harness lock is held, as described by
+	 * {@link #prepare(String, InstallRequest)}.
+	 *
+	 * @param requestedTag the requested tag, or null or {@link #LATEST} for the latest release
+	 * @param request      the harness and the running installer's plugin folder
+	 * @param home         the protected harness home
+	 * @return the preparation
+	 * @throws IOException    if the installation cannot be read or the copy cannot be placed
+	 * @throws TrustException if the release is not approved or a version is malformed
+	 */
+	private Preparation prepareRelease(String requestedTag, InstallRequest request, Path home)
+		throws IOException, TrustException
+	{
+		Active active = active(home);
+		Selection selection = select(requestedTag, request, home, active);
+		if (selection instanceof Decided decided)
+			return new Preparation.Completed(log(decided.outcome()));
+		Selected selected = (Selected) selection;
+		if (selected.downgrade())
+		{
+			// The active version knows the data format that the downgrade leaves, so a copy of it installs the older
+			// release, which it downloads and verifies itself
+			Path activeFolder = request.session().integration().installation(home).versionFolder(active.plugin());
+			return new Preparation.HandOff(InstallerCopies.place(state, Optional.of(selected.tag()),
+				plugin -> TreeCopy.copy(activeFolder, plugin, request.session().replacer()), waiting), List.of());
+		}
+		InstallerCopy[] placed = new InstallerCopy[1];
+		List<String> warnings = new ArrayList<>();
+		UpdateResult outcome = inScratch((download, extractRoot) ->
+		{
+			ReleaseVersion release = selected.release();
+			Path archive = download.resolve(selected.asset().name());
+			try
+			{
+				obtain(selected.tag(), release.toString(), selected.asset(), archive);
+			}
+			catch (IOException e)
+			{
+				return result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of());
+			}
+			Path tree = extract(download, extractRoot, selected.asset());
+			StagedRelease.validate(tree, selected.plugin(), activation.pluginManifest(), platform);
+			keep(selected.obtained().release(), archive, active).ifPresent(warnings::add);
+			keptCopyNote(selected.obtained().unreachable()).ifPresent(warnings::add);
+			placed[0] = InstallerCopies.place(state, Optional.empty(), plugin -> Files.move(tree, plugin), waiting);
+			return result(Result.UPDATED, active.version(), null, PLACED, List.of());
+		});
+		if (placed[0] == null)
+			return new Preparation.Completed(log(outcome));
+		// A failure to delete the scratch directories leaves the placed copy intact, so the copy still runs the install
+		warnings.addAll(outcome.warnings());
+		return new Preparation.HandOff(placed[0], warnings);
+	}
+
+	/**
+	 * Selects the release that an install installs while the harness lock is held: resolves the tag, verifies the
+	 * release's signed manifest and approval, completes an install that finds the release's build active, and refuses
+	 * what the manifest alone refuses. When the release source cannot be reached, the release's manifest is the copy
+	 * that the installation keeps. If the active build matches that copy, nothing changes and the outcome is
+	 * {@link Result#DOWNLOAD_FAILED}, because the tag may now serve another build.
+	 *
+	 * @param requestedTag the requested tag, or null or {@link #LATEST} for the latest release
+	 * @param request      the harness and the running installer's plugin folder
+	 * @param home         the protected harness home
+	 * @param active       the harness's CAT version
+	 * @return the outcome that ends the install, or the selected release
+	 * @throws IOException    if the installation cannot be read
+	 * @throws TrustException if the release is not approved or a version is malformed
+	 */
+	private Selection select(String requestedTag, InstallRequest request, Path home, Active active)
+		throws IOException, TrustException
+	{
 		String tag = requestedTag;
 		ObtainedRelease obtained;
 		try
@@ -388,8 +546,8 @@ public final class UpdateEngine
 				tag = source.latestTag();
 			if (tag == null || !tag.startsWith("v"))
 			{
-				return result(Result.REFUSED, active.version(), null, "A canonical v-prefixed release tag is required.",
-					List.of());
+				return new Decided(result(Result.REFUSED, active.version(), null,
+					"A canonical v-prefixed release tag is required.", List.of()));
 			}
 			ReleaseVersion requested = ReleaseVersion.parse(tag.substring(1));
 			obtained = signed(tag);
@@ -397,61 +555,36 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
-			return result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of());
+			return new Decided(result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of()));
 		}
-		SignedRelease signed = obtained.release();
-		VerifiedManifest verified = signed.verified();
+		VerifiedManifest verified = obtained.release().verified();
 		ReleaseVersion release = verified.manifest().version();
 		PluginVersion plugin = verified.manifest().pluginVersion();
 		if (active.isUpToDate(plugin))
 		{
 			if (obtained.unreachable().isPresent())
 			{
-				return result(Result.DOWNLOAD_FAILED, active.version(), null, "The release source could not be " +
-					"reached (" + obtained.unreachable().get() + "). The installed build matches the copy of " +
+				return new Decided(result(Result.DOWNLOAD_FAILED, active.version(), null, "The release source could " +
+					"not be reached (" + obtained.unreachable().get() + "). The installed build matches the copy of " +
 					"release " + release + " that was kept from an earlier install, and whether " + tag +
-					" now serves another build could not be checked.", List.of());
+					" now serves another build could not be checked.", List.of()));
 			}
-			return upToDate(request, home, active);
+			return new Decided(upToDate(request, home, active));
 		}
 		boolean downgrade = active.release().isPresent() && release.compareTo(active.release().get()) < 0;
 		if (downgrade && (requestedTag == null || requestedTag.equals(LATEST)))
 		{
-			return result(Result.REFUSED, active.version(), null, "The latest release " + release + " is older than " +
-				"the active release " + active.release().get() + "; name a release to install an older one.",
-				List.of());
+			return new Decided(result(Result.REFUSED, active.version(), null, "The latest release " + release +
+				" is older than the active release " + active.release().get() + "; name a release to install an " +
+				"older one.", List.of()));
 		}
 		ReleaseAsset asset = verified.manifest().findPlugin(activation.harness(), platform).orElse(null);
 		if (asset == null)
 		{
-			return result(Result.REFUSED, active.version(), null,
-				"The approved release has no plugin for this harness and platform.", List.of());
+			return new Decided(result(Result.REFUSED, active.version(), null,
+				"The approved release has no plugin for this harness and platform.", List.of()));
 		}
-		String releaseTag = tag;
-		return inScratch((download, extractRoot) ->
-		{
-			if (downgrade)
-			{
-				Optional<UpdateResult> refusal = refuseDataChange(release, active, download, extractRoot);
-				if (refusal.isPresent())
-					return refusal.get();
-			}
-			Path archive = download.resolve(asset.name());
-			try
-			{
-				obtain(releaseTag, release.toString(), asset, archive);
-			}
-			catch (IOException e)
-			{
-				return result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of());
-			}
-			Path tree = extract(download, extractRoot, asset);
-			StagedRelease.validate(tree, plugin, activation.pluginManifest(), platform);
-			UpdateResult outcome = deliver(tree, plugin, request, home, active);
-			if (outcome.result().exitStatus() != 0)
-				return outcome;
-			return noteKeptCopy(keep(outcome, signed, archive, active), obtained.unreachable());
-		});
+		return new Selected(tag, obtained, asset, downgrade);
 	}
 
 	/**
@@ -664,9 +797,9 @@ public final class UpdateEngine
 	 * to, and a change that needs the user's permission when the user withholds it, then writes the marketplace, asks
 	 * the harness to install the version, installs the provider's companion files from the version folder, runs the
 	 * data migrations that the release registers after the recorded data version and records each, trains its startup
-	 * cache and rewrites the permission entries. Where the harness deleted the running installer's folder while it
-	 * registered the version, the installer starts no process, so it leaves the migrations, the training and the
-	 * approval of CAT's hooks to the installer of the installed version.
+	 * cache and rewrites the permission entries. The running installer must not run from a folder that the harness may
+	 * delete while it registers the version, because its runtime then starts no process; an installer in a version
+	 * folder uses {@link #prepare(String, InstallRequest)} instead.
 	 *
 	 * @param tree    the validated plugin tree, which this method does not change
 	 * @param plugin  the plugin version that the tree states
@@ -718,25 +851,12 @@ public final class UpdateEngine
 				PluginInstall.installer(versionFolder, windows));
 			steps.deliver(home, tree, plugin);
 			activation.installCompanions(home, versionFolder);
-			// A harness may have deleted the running installer's folder while it registered the version, and the
-			// runtime that lost its folder can start no process, so the installer of the installed version, which
-			// the update then runs, runs the data migrations, trains the startup cache and asks the harness for the
-			// approval of CAT's hooks. What it needs only exists once the harness has registered the version: the
-			// version folder that the cache is trained in and the hooks that the harness lists, and the data
-			// migrations change data that the earlier version cannot read.
-			if (Files.isDirectory(request.image()))
-			{
-				migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
-				startupCache = Optional.of(trainer.train(versionFolder));
-				Files.deleteIfExists(state.pendingTraining());
-			}
-			else
-			{
-				migration.leaveScriptsToInstalledRelease();
-				StateFiles.write(state.pendingTraining(), new byte[0]);
-				startupCache = Optional.empty();
-				steps = steps.withoutHookTrust();
-			}
+			// What these steps need only exists once the harness has registered the version: the version folder that
+			// the cache is trained in and the hooks that the harness lists, and the data migrations change data that
+			// the earlier version cannot read
+			migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
+			startupCache = Optional.of(trainer.train(versionFolder));
+			Files.deleteIfExists(state.pendingTraining());
 			entries = steps.installEntries(policy.command(integration.harness()).orElseThrow().environment(), home,
 				PluginInstall.installer(versionFolder, windows), installation,
 				request.others(), request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
@@ -789,17 +909,16 @@ public final class UpdateEngine
 	}
 
 	/**
-	 * Keeps a release that an install delivered, so that a later install can reuse it without downloading it, and
-	 * discards every kept release other than it and the release that it replaced. A failure to keep it discards what
-	 * was kept of the release and is reported in the outcome's message, because the release is installed regardless.
+	 * Keeps a release that an install delivers, so that a later install can reuse it without downloading it, and
+	 * discards every kept release other than it and the active release. A failure to keep it discards what was kept of
+	 * the release and is reported, because the release is installed regardless.
 	 *
-	 * @param outcome the install's outcome
 	 * @param signed  the release's signed manifest
 	 * @param archive the release's validated plugin archive
 	 * @param active  the harness's CAT version before the install
-	 * @return the outcome, with a diagnostic when the release could not be kept
+	 * @return the sentence that reports that the release could not be kept, or empty when it was kept
 	 */
-	private UpdateResult keep(UpdateResult outcome, SignedRelease signed, Path archive, Active active)
+	private Optional<String> keep(SignedRelease signed, Path archive, Active active)
 	{
 		String version = signed.verified().manifest().version().toString();
 		try
@@ -808,7 +927,7 @@ public final class UpdateEngine
 			List<String> kept = new ArrayList<>(List.of(version));
 			active.release().ifPresent(release -> kept.add(release.toString()));
 			cache.retain(kept);
-			return outcome;
+			return Optional.empty();
 		}
 		catch (IOException e)
 		{
@@ -820,24 +939,21 @@ public final class UpdateEngine
 			{
 				e.addSuppressed(discardFailure);
 			}
-			return outcome.withWarning("The release could not be kept for reuse: " + e.getMessage());
+			return Optional.of("The release could not be kept for reuse: " + e.getMessage());
 		}
 	}
 
 	/**
-	 * Adds to an install's outcome that the release source could not be reached, when the install used the copy of
-	 * the release that the installation keeps.
+	 * Returns the sentence that reports that the release source could not be reached, when an install used the copy
+	 * of the release that the installation keeps.
 	 *
-	 * @param outcome     the install's outcome
 	 * @param unreachable the release source's error message when the kept copy was used because the source could not
 	 *                    be reached, otherwise empty
-	 * @return the outcome, with the explanation appended to its message when the kept copy was used
+	 * @return the sentence, or empty when the kept copy was not used
 	 */
-	private static UpdateResult noteKeptCopy(UpdateResult outcome, Optional<String> unreachable)
+	private static Optional<String> keptCopyNote(Optional<String> unreachable)
 	{
-		if (unreachable.isEmpty())
-			return outcome;
-		return outcome.withWarning("The release source could not be reached (" + unreachable.get() + "), so the copy " +
+		return unreachable.map(message -> "The release source could not be reached (" + message + "), so the copy " +
 			"of the release that was kept from an earlier install was used.");
 	}
 
@@ -1086,6 +1202,54 @@ public final class UpdateEngine
 	}
 
 	/**
+	 * What selecting the release of an install found.
+	 */
+	private sealed interface Selection permits Decided, Selected
+	{
+	}
+
+	/**
+	 * The install ends with an outcome before it stages the release.
+	 *
+	 * @param outcome the outcome
+	 */
+	private record Decided(UpdateResult outcome) implements Selection
+	{
+	}
+
+	/**
+	 * The release that the install stages.
+	 *
+	 * @param tag       the release's tag
+	 * @param obtained  the release's signed manifest, and whether it is the kept copy
+	 * @param asset     the release's plugin for this harness and platform
+	 * @param downgrade true if the release is older than the active release
+	 */
+	private record Selected(String tag, ObtainedRelease obtained, ReleaseAsset asset, boolean downgrade)
+		implements Selection
+	{
+		/**
+		 * Returns the release.
+		 *
+		 * @return the release
+		 */
+		ReleaseVersion release()
+		{
+			return obtained.release().verified().manifest().version();
+		}
+
+		/**
+		 * Returns the release's plugin version.
+		 *
+		 * @return the plugin version
+		 */
+		PluginVersion plugin()
+		{
+			return obtained.release().verified().manifest().pluginVersion();
+		}
+	}
+
+	/**
 	 * The harness's CAT version before an install.
 	 *
 	 * @param version    the version that the harness reports, or null when it has none
@@ -1142,6 +1306,25 @@ public final class UpdateEngine
 		 * @throws TrustException if the install is refused
 		 */
 		UpdateResult run(Path home) throws IOException, TrustException;
+	}
+
+	/**
+	 * An operation that runs while the harness lock is held.
+	 *
+	 * @param <T> the type of the operation's result
+	 */
+	@FunctionalInterface
+	private interface LockedWork<T>
+	{
+		/**
+		 * Runs the operation.
+		 *
+		 * @param home the protected harness home
+		 * @return the result
+		 * @throws IOException    if the operation fails
+		 * @throws TrustException if the operation is refused
+		 */
+		T run(Path home) throws IOException, TrustException;
 	}
 
 	/**

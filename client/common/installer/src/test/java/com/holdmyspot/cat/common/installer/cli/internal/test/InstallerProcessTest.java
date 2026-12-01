@@ -9,7 +9,6 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.cli.internal.InstallerProcess;
-import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
 import com.holdmyspot.cat.common.installer.fakes.test.ExitedProgram;
 import com.holdmyspot.cat.common.installer.secrets.InstallerProcessSecrets;
 import java.io.IOException;
@@ -142,38 +141,6 @@ public final class InstallerProcessTest
 	}
 
 	/**
-	 * When the folder that holds the running installer's Java runtime was deleted, as Codex deletes the folder of the
-	 * version that an update replaces, the folder that the runner puts back to start the launcher no longer exists
-	 * once the started installer runs, so that a harness that selects its plugin's version by folder name selects the
-	 * installed version's folder rather than the one that was put back; and nothing of it is left after the run.
-	 *
-	 * @throws IOException if the fixture cannot be created or the run fails
-	 */
-	@Test
-	public void startedInstallerFindsNoRestoredFolder() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path root = cleanup.add(testDirectory("installer-process-restored-")).toRealPath();
-			Path replaced = root.resolve("cache/cat/cat/1.0+b96abd7d44d4b");
-			Path spawnHelper = Files.createDirectories(replaced.resolve("runtime/lib")).resolve("jspawnhelper");
-			Files.writeString(spawnHelper, "spawn helper");
-			if (!spawnHelper.toFile().setExecutable(true))
-				throw new IOException("Could not make " + spawnHelper + " executable");
-			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(),
-				RecordingIntegration.windowsVariables(), ProcessBuilder::start, replaced.resolve("runtime"));
-			TemporaryDirectories.deleteRecursively(replaced);
-			Path launcher = launcherReporting(root.resolve("cache/cat/cat/1.0+b043121dfc2e7/bin"), replaced);
-
-			CommandResult result = installers.run(launcher, List.of());
-
-			requireThat(result.exitCode(), "exitCode").withContext(result.output(), "output").isEqualTo(0);
-			requireThat(result.output().strip(), "output").isEqualTo("absent");
-			requireThat(Files.exists(replaced), "replacedExists").isFalse();
-		}
-	}
-
-	/**
 	 * On Linux, a launcher that the installer has just extracted runs once no process holds it open for writing any
 	 * more, although the first start is refused while one does.
 	 * <p>
@@ -236,113 +203,74 @@ public final class InstallerProcessTest
 	}
 
 	/**
-	 * On Linux and macOS, where the Java runtime starts every process through its program that starts processes, a
-	 * run that finds that program deleted puts it back while the launcher is started, starts the launcher through a
-	 * shell that holds it back until what was put back is removed, and leaves nothing of it after the run.
+	 * A relayed run starts the launcher with the installer's own standard input, output and error, the installer's
+	 * environment and the added variables, without {@code CAT_INSTALLER_NO_QUESTIONS}, so that the started installer
+	 * asks the user on the terminal that the two share, and returns the started installer's exit status.
 	 *
-	 * @throws IOException if the fixture cannot be created or the run fails
+	 * @throws IOException if the test directory cannot be created or the run fails
 	 */
 	@Test
-	public void deletedSpawnHelperIsPutBackOnPosix() throws IOException
+	public void relayedRunSharesStreams() throws IOException
 	{
+		// Requirement: R-I69
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(testDirectory("installer-process-posix-restored-")).toRealPath();
-			Path launcher = root.resolve("cache/cat/cat/1.0+b043121dfc2e7/bin/installer");
-			DeletedRuntimeRun run = runWithDeletedRuntime(Platform.LINUX_X64, Map.of("PATH", root.toString()),
-				root.resolve("cache/cat/cat/1.0+b96abd7d44d4b"), launcher);
+			Path root = cleanup.add(testDirectory("installer-process-relay-"));
+			List<ProcessBuilder> started = new ArrayList<>();
+			Map<String, String> environment = Map.of("HOME", root.toString());
+			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.LINUX_X64,
+				environment, builder ->
+				{
+					started.add(builder);
+					return new ExitedProgram(new CommandResult(10, ""));
+				});
+			Path launcher = root.resolve("state/codex/installers/a/plugin/bin/installer");
 
-			requireThat(run.spawnHelperExisted(), "spawnHelperExisted").isTrue();
-			requireThat(run.command().subList(0, 2), "shell").isEqualTo(List.of("/bin/sh", "-c"));
-			requireThat(run.command().subList(3, run.command().size()), "launcherCommand").
+			int status = installers.relay(launcher, List.of("install", "--harness", "codex"),
+				Map.of("CAT_INSTALLER_STARTED_FROM", root.resolve("cache/1.0+b0123456789ab").toString()));
+
+			requireThat(status, "status").isEqualTo(10);
+			requireThat(started, "started").size().isEqualTo(1);
+			ProcessBuilder builder = started.getFirst();
+			requireThat(builder.command(), "command").
 				isEqualTo(List.of(launcher.toString(), "install", "--harness", "codex"));
-			requireThat(run.replacedExists(), "replacedExists").isFalse();
+			requireThat(Map.copyOf(builder.environment()), "environment").isEqualTo(Map.of("HOME", root.toString(),
+				"CAT_INSTALLER_STARTED_FROM", root.resolve("cache/1.0+b0123456789ab").toString()));
+			requireThat(builder.redirectInput(), "redirectInput").isEqualTo(ProcessBuilder.Redirect.INHERIT);
+			requireThat(builder.redirectOutput(), "redirectOutput").isEqualTo(ProcessBuilder.Redirect.INHERIT);
+			requireThat(builder.redirectError(), "redirectError").isEqualTo(ProcessBuilder.Redirect.INHERIT);
 		}
 	}
 
 	/**
-	 * On Windows, where the Java runtime starts processes without a program that starts them, a run that finds the
-	 * runtime's folder deleted puts nothing back and starts the launcher through Windows PowerShell without a shell.
+	 * A relayed run on Windows starts the PowerShell launcher through Windows PowerShell, as every other run does.
 	 *
-	 * @throws IOException if the fixture cannot be created or the run fails
+	 * @throws IOException if the test directory cannot be created or the run fails
 	 */
 	@Test
-	public void deletedRuntimeIsNotPutBackOnWindows() throws IOException
+	public void relayedRunUsesPowerShellOnWindows() throws IOException
 	{
+		// Requirement: R-I69
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(testDirectory("installer-process-windows-restored-")).toRealPath();
+			Path root = cleanup.add(testDirectory("installer-process-relay-windows-"));
+			List<List<String>> started = new ArrayList<>();
 			Path systemRoot = root.resolve("Windows");
-			Path launcher = root.resolve("cache/cat/cat/1.0+b043121dfc2e7/bin/installer.ps1");
-			DeletedRuntimeRun run = runWithDeletedRuntime(Platform.WINDOWS_X64,
-				Map.of("SystemRoot", systemRoot.toString()), root.resolve("cache/cat/cat/1.0+b96abd7d44d4b"), launcher);
+			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(
+				Platform.WINDOWS_X64, Map.of("SystemRoot", systemRoot.toString()), builder ->
+				{
+					started.add(builder.command());
+					return new ExitedProgram(new CommandResult(0, ""));
+				});
+			Path launcher = root.resolve("state/codex/installers/a/plugin/bin/installer.ps1");
 
-			requireThat(run.spawnHelperExisted(), "spawnHelperExisted").isFalse();
+			int status = installers.relay(launcher, List.of("install", "--harness", "codex"), Map.of());
+
+			requireThat(status, "status").isEqualTo(0);
 			Path powershell = systemRoot.resolve("System32/WindowsPowerShell/v1.0/powershell.exe");
-			requireThat(run.command(), "command").isEqualTo(List.of(powershell.toString(), "-NoProfile",
+			requireThat(started, "started").isEqualTo(List.of(List.of(powershell.toString(), "-NoProfile",
 				"-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", launcher.toString(), "install", "--harness",
-				"codex"));
-			requireThat(run.replacedExists(), "replacedExists").isFalse();
-		}
-	}
-
-	/**
-	 * Runs a launcher with a runner whose Java runtime, inside a version folder, has a program that starts processes
-	 * when the runner is created and is deleted with that folder before the run.
-	 *
-	 * @param platform    the platform that the runner runs on
-	 * @param environment the installer's environment
-	 * @param replaced    the version folder that holds the runtime
-	 * @param launcher    the launcher
-	 * @return what the process starter observed and whether the version folder exists after the run
-	 * @throws IOException if the fixture cannot be created or the run fails
-	 */
-	private static DeletedRuntimeRun runWithDeletedRuntime(Platform platform, Map<String, String> environment,
-		Path replaced, Path launcher) throws IOException
-	{
-		Path spawnHelper = Files.createDirectories(replaced.resolve("runtime/lib")).resolve("jspawnhelper");
-		Files.writeString(spawnHelper, "spawn helper");
-		if (!spawnHelper.toFile().setExecutable(true))
-			throw new IOException("Could not make " + spawnHelper + " executable");
-		List<Boolean> existed = new ArrayList<>();
-		List<List<String>> started = new ArrayList<>();
-		InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(platform,
-			environment, builder ->
-			{
-				existed.add(Files.exists(spawnHelper));
-				started.add(List.copyOf(builder.command()));
-				return new ExitedProgram(new CommandResult(0, ""));
-			}, replaced.resolve("runtime"));
-		TemporaryDirectories.deleteRecursively(replaced);
-
-		installers.run(launcher, List.of("install", "--harness", "codex"));
-
-		requireThat(started, "started").size().isEqualTo(1);
-		return new DeletedRuntimeRun(existed.getFirst(), started.getFirst(), Files.exists(replaced));
-	}
-
-	/**
-	 * What a run whose runtime folder was deleted showed.
-	 *
-	 * @param spawnHelperExisted whether the runtime's program that starts processes existed when the process was
-	 *                           started
-	 * @param command            the command line of the process
-	 * @param replacedExists     whether the version folder that held the runtime existed after the run
-	 */
-	private record DeletedRuntimeRun(boolean spawnHelperExisted, List<String> command, boolean replacedExists)
-	{
-		/**
-		 * Creates a run.
-		 *
-		 * @param spawnHelperExisted whether the runtime's program that starts processes existed when the process was
-		 *                           started
-		 * @param command            the command line of the process
-		 * @param replacedExists     whether the version folder that held the runtime existed after the run
-		 * @throws NullPointerException if {@code command} is null
-		 */
-		private DeletedRuntimeRun
-		{
-			requireThat(command, "command").isNotNull();
+				"codex")));
 		}
 	}
 
