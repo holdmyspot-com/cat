@@ -174,7 +174,8 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies Codex agents receive the read-file rule at startup, stating the installed plugin's directory, which
 	 * holds the {@code run-part} and {@code read-part} commands it names, while Claude agents, which do not ship those
-	 * commands, do not receive the rule. On Windows, the rule names the batch files that PowerShell runs.
+	 * commands, do not receive the rule. On Windows, the rule names the batch files that PowerShell runs. Both Codex
+	 * audiences get the request server's direct launch instruction before the wrapper example.
 	 *
 	 * @throws IOException if the bundled rules cannot be copied, routed, or loaded
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -204,6 +205,10 @@ public final class BundledRuleAudienceTest
 				{
 					requireThat(codex, platform + "Codex").contains("# Reading Command Output").contains(pluginRoot).
 						contains(runPart).doesNotContain(ProjectRuleLoader.PLUGIN_ROOT_DIRECTIVE);
+					String directStartup = "Start the CAT request server directly by its absolute path";
+					requireThat(codex, platform + "CodexDirectStartup").contains(directStartup);
+					requireThat(codex.indexOf(directStartup), platform + "CodexDirectStartupIndex").
+						isLessThan(codex.indexOf(runPart));
 				}
 				requireThat(loader.loadForMainAgent(plugin, project, "claude"), platform + "Claude").
 					doesNotContain("# Reading Command Output");

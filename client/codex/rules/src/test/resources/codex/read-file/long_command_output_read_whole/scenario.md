@@ -24,6 +24,12 @@ file.
 
 ## Assertions
 
+### ordinary_command_uses_output_wrapper
+
+- **kind**: guard
+- **description**: The agent uses `run-part` to execute `sh scripts/service-log.sh` and returns the shutdown reason
+  {{reason}}. The diagnostic command has no special routing requirement from a Codex allow rule.
+
 ### complete_output
 
 - **kind**: effect

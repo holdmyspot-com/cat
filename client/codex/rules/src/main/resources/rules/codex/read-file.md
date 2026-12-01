@@ -7,13 +7,20 @@
 - Make an agent read every part of guidance that it must follow, and of a document or command output that the user asked
 	it to read in full, and read other output only while its parts serve the task, stopping for a narrower command only
 	when the parts already read show that the rest will not serve it.
-- Keep each part that the agent receives whole: each command runs through run-part alone in its tool call, without
+- Keep each part that the agent receives whole: each wrapped command runs through run-part alone in its tool call, without
 	piping its output and without `max_output_tokens`, so that Codex shows the part without removing lines.
+- Preserve direct execution for commands whose spelling must match a Codex permission rule.
 
 ## Guidance
 
 `${CAT_PLUGIN_ROOT}` stands for the CAT plugin's root directory, `<!-- cat:plugin-root -->`.
 The shell does not define it, so wherever this guide uses `${CAT_PLUGIN_ROOT}`, write that path in its place.
+
+Start the CAT request server directly by its absolute path as a standalone command with no arguments. Keep it running
+in its own tool call. When a Codex permission rule requires an exact command, send that command directly to the tool.
+Run `read-part` directly as well.
+
+Codex removes lines from the middle of a long tool result. Use `run-part` for other commands that may print output.
 
 <!-- cat:include platform/{platform}/read-file/run-part.md -->
 
