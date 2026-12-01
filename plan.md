@@ -6570,6 +6570,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I73 | The `❌` line of a failed install, update or repair whose harness installation is known says `CAT <v> is still installed.`, `No CAT version is installed.` or `CAT <v> is installed, but its installation is incomplete.`, by the version that the harness has after the failure; the `--json` result carries `installed`, `version` and `previous_version`. An update whose installed version's installer writes its notes into its `message` reports them as a notice. A failure before or at registration leaves the earlier version registered, with its folder, data and entries unchanged. | D213, WI-208. |
 | R-I72 | A release publishes `claude-installer.sh`, `codex-installer.sh`, `claude-installer.ps1` and `codex-installer.ps1`, not `cat.sh` and `cat.ps1`. Each takes no argument and detects no harness: any argument gets the usage error before a download, which says that the script installs only its own release and that another release has its own script. A script downloads only its own harness's archive, checks its digest, runs the plugin's install and deletes its temporary folder. `codex-installer.sh` on Windows refuses and prints `irm <URL>/codex-installer.ps1 \| iex` with `$env:CODEX_HOME` only when it is not the default. A PowerShell script leaves the caller's strict mode, error preference and functions as it found them. Every command that a document, a release note, a skill, a rule or an installer message gives the user names these scripts. | D212, WI-207. |
 | R-I71 | CAT writes no trust for a hook that the user has not reviewed in Codex. A first install writes none, so Codex asks the user to review CAT's hooks. An update or repair replaces the `trusted_hash` of each CAT hook whose table holds one (the hook has the same Codex key in every version) with the new version's declaration hash, and records the content hash that Codex lists for those hooks; a hook with no table, such as one that a release adds or one that the user never trusted, gets nothing, and Codex asks. A carried trust is not mentioned; one sentence says that Codex will ask the user to review the hooks that have no table, naming them by event; the warnings stay. Uninstall removes what install wrote. The runner's `--install-cat` still writes the declaration hash of every hook. | D211, WI-206. |
 | R-I70 | An installer's result for a person opens with one status line, `✅` for a pass and `❌` for a failure, with the operation's own verb; every warning is a block of its own below it, opened by `⚠️`; notices are plain lines before `Next:`; the last line says what to do next; the exit status is 0 for a pass with or without warnings. An update that runs the installed version's installer prints one combined result. The `--json` result carries `notices`, `warnings` and `next_command`. On Windows the launcher gives the console UTF-8 for the run. | D210, WI-205. |
@@ -13897,6 +13898,22 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `optimize-medium`. Nothing.
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
+
+### WI-208 — A failed update says what is still installed and keeps an older installer's notes (user rulings, 2026-12-01)
+
+- **Problem:** the `❌` line of a failed install or update did not say whether the earlier version was still installed,
+	and an update that ran an installed version's installer from a release that writes its notes into its `message`
+	dropped those notes from the combined report.
+- **Scope:** `Invocation` (the failure encoding and the run of the installed version's installer), `HumanReport`,
+	`UpdateEntriesTest`, `HumanReportTest`, this design and plan.
+- **Change:** as D213 defines it.
+- **Verification:** `UpdateEntriesTest.failedUpdateNamesEarlierVersion`, `failureAfterRegistrationNamesNewVersion`,
+	`failedCopyKeepsEarlierVersion`, `installedRunNotesJoinResult` and `HumanReportTest.failureLeadsWithCross`, failing
+	first; `NewerVersionUpdateTest.failedRegistrationKeepsEarlierVersion`, `UpdateTest.failedHarnessInstallLeavesActiveVersion`
+	and `MigrationTest.stopsAtFailedMigration` record what a failure before and after registration leaves.
+- **Tier and dependencies:** `optimize-high`. Nothing.
+- **Exit:** the tests pass and failed before; the clean full offline build passes; no design or plan ID appears in code.
+	Closes R-I73. Status: done 2026-12-01 (branch `failreport`, gate passed).
 
 ### WI-207 — One entry script for each harness and shell (user ruling, 2026-11-30)
 
