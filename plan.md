@@ -6631,6 +6631,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I78 | A CAT client in either Claude Code copy of the plugin that finds no request server names `<marketplace version folder>/bin/request-server`, which is one of the `sandbox.excludedCommands` that install writes; status reports settings missing CAT's denials of the other harness's CAT folders as inconsistent, and install or repair adds them without removing the user's `allowWrite` grants, including one for the whole home. | D218, WI-213. |
 | R-I77 | A `MEASUREMENT_CHANGED` pause names each changed condition by its readable name with its recorded and observed values (per cell, with values accepted earlier, "unknown" when not observed), and each offered choice carries a plain label and a one-line `description` saying what it does to earlier results; `decide` still accepts `restore`, `new_identity`, `keep_identity`, `new_campaign` and `stop`; the prompt-optimizer skill shows each description and the changed values. | D217, WI-212. |
 | R-I74 | When an update, a downgrade or the install of another build fails at any step after it began changing the harness, CAT leaves the earlier version registered and active, and leaves byte for byte as before the update the earlier version's plugin folders, CAT's data (including the data before migrations), the companion files, the permission, sandbox and settings entries, and the hook trust hashes. It deletes the new version's folder and reports that CAT <old> is still installed. When restoring fails, it reports both failures and the command that recovers. | D214, WI-209. |
 | R-I75 | When `claude-installer.sh`, `codex-installer.sh`, `claude-installer.ps1` or `codex-installer.ps1` downloads a plugin archive whose SHA-256 differs from the digest that the script pins, it exits nonzero with the message that the download does not match the SHA-256 digest that the release published. Nothing from the archive reaches the disk outside the download: no entry, including one such as `../x` or an absolute path, writes a file. It runs no installer and leaves no temporary folder. | D215, WI-210. |
@@ -13963,6 +13964,21 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-213 — CAT's clients name the request server that Claude Code runs (user question, 2026-12-01)
+
+- **Problem:** a client that found no request server named the cache copy's `request-server`, which has no sandbox
+	exception, so the user started a server that ran sandboxed and was refused. Separately, the user's Claude Code
+	settings had lost CAT's `denyWrite` entries for Codex's CAT folders (not by CAT: CAT's permission record still
+	lists them), so CAT refused every Codex runner launch from Claude Code.
+- **Scope:** `ClaudeInstalledCopies`, `ClaudeInstalledCopiesTest`, `SandboxRepairTest`, this design and plan.
+- **Change:** as D218 defines it.
+- **Verification:** `ClaudeInstalledCopiesTest.installedIsTheCopyClaudeCodeRuns` (failing first) and
+	`recordedCopyStaysWithoutMarketplace`; `SandboxRepairTest.repairRestoresLostCodexDenials` with settings that grant
+	the whole home, beside `UpdateTest.statusDetectsMissingSandboxEntries`.
+- **Tier and dependencies:** `optimize-high`. Nothing.
+- **Exit:** the tests pass; the clean full offline build and the 8 Linux Bats files pass; no design or plan ID
+	appears in code. Closes R-I78. Status: done 2026-12-01 (commits `c9245e663`, `6d9dd8dbe`).
+
 ### WI-212 — A measurement-change pause says what changed and offers plainly worded choices (user ruling, 2026-12-01)
 
 - **Problem:** a `MEASUREMENT_CHANGED` pause listed only enum names ("the measurement conditions changed:
@@ -14329,6 +14345,7 @@ blocks only the part of a work item that it names.
 | WI-204 | WI-201, WI-202. |
 | WI-209 | Nothing |
 | WI-212 | Nothing |
+| WI-213 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
