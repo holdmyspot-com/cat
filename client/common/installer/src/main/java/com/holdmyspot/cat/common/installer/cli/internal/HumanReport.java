@@ -19,16 +19,23 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Describes an installer result to the person who runs the installer in a terminal: what happened, what changed in
- * their configuration and what to do next.
+ * Describes an installer result to the person who runs the installer in a terminal: whether the operation passed, had
+ * a warning or failed, what changed in their configuration and what to do next.
+ * <p>
+ * A report opens with one status line that starts with a symbol. Each warning is a block of its own below the status
+ * line, so that the status line is not taken for the warning, and the last line says what to do next.
  */
 public final class HumanReport
 {
+	private static final String PASSED = "\u2705";
+	private static final String FAILED = "\u274c";
+	private static final String WARNING = "\u26a0\ufe0f";
+	private static final String BULLET = "\u2022";
+	private static final String ARROW = "\u2192";
 	/**
-	 * The first sentences of a success message that the report's headline says already.
+	 * The message of a status that has nothing to add to what the status line says.
 	 */
-	private static final List<String> HEADLINE_SENTENCES = List.of("CAT was installed.", "CAT was updated.",
-		"CAT is up to date.", "CAT was removed from this harness.", "The installation state was read.");
+	private static final String STATUS_READ = "The installation state was read.";
 
 	/**
 	 * Prevents instantiation.
@@ -50,94 +57,226 @@ public final class HumanReport
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(product, "product").isNotNull();
-		Result kind = Result.valueOf(result.path("result").stringValue().toUpperCase(Locale.ROOT));
+		Report report = Report.of(result, product);
 		List<String> sections = new ArrayList<>();
-		if (kind.exitStatus() == 0)
-			addSuccess(kind, result, product.orElse(result.path("harness").stringValue()), entries, sections);
-		else
-			addFailure(kind, result, product, sections);
+		sections.add(report.statusLine());
+		if (!report.notices().isEmpty())
+			sections.add(String.join(System.lineSeparator(), report.notices()));
+		if (!report.errors().isEmpty())
+		{
+			StringJoiner errors = new StringJoiner(System.lineSeparator());
+			for (String error : report.errors())
+				errors.add("  " + BULLET + " " + indent(error, "    "));
+			sections.add(errors.toString());
+		}
+		if (!report.files().isEmpty())
+		{
+			StringJoiner files = new StringJoiner(System.lineSeparator()).add("Files involved:");
+			for (String file : report.files())
+				files.add("  " + file);
+			sections.add(files.toString());
+		}
+		if (entries != null && report.passed())
+			entries(entries, sections);
+		for (String warning : report.warnings())
+			sections.add(WARNING + " " + indent(warning, "   "));
+		report.next().ifPresent(next -> sections.add("Next: " + next));
 		return String.join(System.lineSeparator() + System.lineSeparator(), sections);
 	}
 
 	/**
-	 * Adds the sections of a success.
+	 * Indents the lines of a sentence after the first.
 	 *
-	 * @param kind     the result
-	 * @param result   the result object
-	 * @param product  the name of the result's harness
-	 * @param entries  the permission and sandbox entries that the success lists, or null when it lists none
-	 * @param sections receives the sections
+	 * @param text   the sentence, which may hold line breaks
+	 * @param indent the indentation of the lines after the first
+	 * @return the sentence
 	 */
-	private static void addSuccess(Result kind, ObjectNode result, String product, ReportedEntries entries,
-		List<String> sections)
+	private static String indent(String text, String indent)
 	{
-		String version = result.path("version").stringValue();
-		String installed = "CAT is installed for " + product + ".";
-		if (!version.isEmpty())
-			installed = "CAT " + version + " is installed for " + product + ".";
-		String restart = "Restart " + product + " for the changes to take effect.";
-		String headline;
-		switch (kind)
-		{
-			case INSTALLED -> headline = installed + " " + restart;
-			case UPDATED ->
-			{
-				String previous = result.path("previous_version").stringValue("");
-				String from = "";
-				if (!previous.isEmpty())
-					from = " from version " + previous;
-				String to = "";
-				if (!version.isEmpty())
-					to = " to version " + version;
-				headline = "CAT is updated for " + product + from + to + ". " + restart;
-			}
-			case UP_TO_DATE ->
-			{
-				headline = "CAT " + version + " is already installed for " + product + " and up to date.";
-				if (version.isEmpty())
-					headline = "CAT is already installed for " + product + " and up to date.";
-			}
-			case UNINSTALLED -> headline = "CAT is removed from " + product + ". " + restart;
-			default ->
-			{
-				// STATUS
-				headline = "CAT is not installed for " + product + ".";
-				if (result.path("installed").booleanValue(false))
-				{
-					headline = installed;
-					if (!result.path("consistent").booleanValue(true))
-					{
-						headline += System.lineSeparator() + "The installation is inconsistent; run the install " +
-							"command again to repair it.";
-					}
-				}
-			}
-		}
-		sections.add(headline);
-		String notes = withoutHeadline(result);
-		if (!notes.isEmpty())
-			sections.add(notes);
-		if (entries != null)
-			entries(entries, sections);
+		return text.strip().replaceAll("\\R", System.lineSeparator() + indent);
 	}
 
 	/**
-	 * Returns the message without the sentence that the headline says already.
+	 * What a person reads in a result.
 	 *
-	 * @param result the result object
-	 * @return the remaining sentences, which may be empty
+	 * @param passed   {@code true} if the operation passed, with or without warnings
+	 * @param symbol   the symbol that opens the status line, or empty when the result is neither a pass nor a failure
+	 * @param verb     what happened, such as {@code Updated} or {@code Failed}
+	 * @param subject  what the verb applies to, with its version
+	 * @param notices  the sentences that need no action
+	 * @param warnings the sentences about something that did not go as intended
+	 * @param errors   the sentences that tell why the operation failed
+	 * @param files    the files that a failure involves
+	 * @param next     what the person does next, or empty when nothing is left to do
 	 */
-	private static String withoutHeadline(ObjectNode result)
+	private record Report(boolean passed, String symbol, String verb, String subject, List<String> notices,
+		List<String> warnings, List<String> errors, List<String> files, Optional<String> next)
 	{
-		String message = result.path("message").stringValue("");
-		List<String> headlines = new ArrayList<>(HEADLINE_SENTENCES);
-		headlines.add("CAT is installed for " + result.path("harness").stringValue("") + ".");
-		for (String sentence : headlines)
+		/**
+		 * Returns the line that opens the report.
+		 *
+		 * @return the symbol, the verb and the subject
+		 */
+		String statusLine()
 		{
-			if (message.startsWith(sentence))
-				return message.substring(sentence.length()).strip();
+			String line = verb + ": " + subject;
+			if (symbol.isEmpty())
+				return line;
+			return symbol + " " + line;
 		}
-		return message;
+
+		/**
+		 * Reads a result.
+		 *
+		 * @param result  the result object
+		 * @param product the name of the result's harness, if known
+		 * @return what the person reads
+		 */
+		static Report of(ObjectNode result, Optional<String> product)
+		{
+			Result kind = Result.valueOf(result.path("result").stringValue().toUpperCase(Locale.ROOT));
+			List<String> notices = strings(result.path("notices"));
+			List<String> warnings = strings(result.path("warnings"));
+			String name = product.orElse(result.path("harness").stringValue(""));
+			String message = result.path("message").stringValue("");
+			Optional<String> command = Optional.of(result.path("next_command").stringValue("")).
+				filter(text -> !text.isEmpty());
+			if (kind.exitStatus() != 0)
+			{
+				String subject = "CAT";
+				if (product.isPresent())
+					subject += " for " + product.get();
+				List<String> errors = new ArrayList<>();
+				if (!message.isEmpty())
+					errors.add(message);
+				List<String> files = strings(result.path("paths"));
+				Optional<String> next = Optional.of(failureNext(kind, result, command));
+				return new Report(false, FAILED, failureVerb(kind), subject + ".", notices, warnings, errors, files,
+					next);
+			}
+			String version = result.path("version").stringValue("");
+			String subject = "CAT for " + name;
+			String versions = version;
+			String verb = "Installed";
+			Optional<String> next = Optional.of("restart " + name + ".");
+			switch (kind)
+			{
+				case UPDATED ->
+				{
+					String previous = result.path("previous_version").stringValue("");
+					if (previous.equals(version))
+						verb = "Repaired";
+					else
+					{
+						verb = "Updated";
+						if (!previous.isEmpty() && !version.isEmpty())
+							versions = previous + " " + ARROW + " " + version;
+					}
+				}
+				case UP_TO_DATE ->
+				{
+					verb = "Up to date";
+					next = Optional.empty();
+				}
+				case UNINSTALLED ->
+				{
+					verb = "Uninstalled";
+					versions = "";
+				}
+				case STATUS ->
+				{
+					next = Optional.empty();
+					if (!result.path("installed").booleanValue(false))
+					{
+						verb = "Not installed";
+						// The message says what to do about it
+						if (!message.isEmpty() && !message.equals(STATUS_READ))
+						{
+							notices = new ArrayList<>(notices);
+							notices.add(message);
+						}
+						return new Report(true, "", verb, subject + ".", notices, warnings, List.of(), List.of(), next);
+					}
+					if (!message.isEmpty() && !message.equals(STATUS_READ))
+					{
+						notices = new ArrayList<>(notices);
+						notices.addFirst(message);
+					}
+				}
+				default ->
+				{
+					// INSTALLED
+				}
+			}
+			if (!versions.isEmpty())
+				subject += ", " + versions;
+			return new Report(true, PASSED, verb, subject, notices, warnings, List.of(), List.of(), next);
+		}
+
+		/**
+		 * Returns what the person does after a failure.
+		 *
+		 * @param kind    the result, which is not a success
+		 * @param result  the result object
+		 * @param command the command that the result names, or empty
+		 * @return the instruction
+		 */
+		private static String failureNext(Result kind, ObjectNode result, Optional<String> command)
+		{
+			if (kind == Result.REFUSED)
+			{
+				String consent = result.path("consent_command").stringValue("");
+				if (consent.isEmpty())
+					return "do what the message above asks, then run the same command again.";
+				return "to allow the change, run `" + consent + "`.";
+			}
+			if (command.isPresent())
+				return "run `" + command.get() + "`.";
+			return switch (kind)
+			{
+				case USAGE -> "correct the command as the usage above shows, then run it again.";
+				case DOWNLOAD_FAILED -> "check your network connection and proxy settings, then run the same " +
+					"command again.";
+				case UNINSTALL_INCOMPLETE -> "run the same uninstall command again; it continues where it stopped.";
+				case LOCKED -> "wait for the other CAT operation to finish, then run the same command again.";
+				case NOT_WRITABLE -> "make the files above writable by your user, then run the same command again.";
+				default -> "run the same command again, which repairs what the failure left.";
+			};
+		}
+
+		/**
+		 * Returns the verb that says what went wrong.
+		 *
+		 * @param kind the result, which is not a success
+		 * @return the verb
+		 */
+		private static String failureVerb(Result kind)
+		{
+			return switch (kind)
+			{
+				case USAGE -> "Not run";
+				case REFUSED -> "Refused";
+				case DOWNLOAD_FAILED -> "Download failed";
+				case UNINSTALL_INCOMPLETE -> "Uninstall incomplete";
+				case LOCKED -> "Busy";
+				case NOT_WRITABLE -> "Not writable";
+				default -> "Failed";
+			};
+		}
+
+		/**
+		 * Returns the strings of a JSON array.
+		 *
+		 * @param array an array of strings, or a missing node
+		 * @return the strings, empty when the node is no array
+		 */
+		private static List<String> strings(JsonNode array)
+		{
+			List<String> strings = new ArrayList<>();
+			for (JsonNode element : array)
+				strings.add(element.stringValue(""));
+			return strings;
+		}
 	}
 
 	/**
@@ -294,69 +433,6 @@ public final class HumanReport
 			prefix = " ".repeat(prefix.length());
 		}
 		return legend.toString();
-	}
-
-	/**
-	 * Adds the sections of a result that is not a success.
-	 *
-	 * @param kind     the result
-	 * @param result   the result object
-	 * @param product  the name of the result's harness, if known
-	 * @param sections receives the sections
-	 */
-	private static void addFailure(Result kind, ObjectNode result, Optional<String> product, List<String> sections)
-	{
-		String forProduct = product.map(name -> " for " + name).orElse("");
-		String lineSeparator = System.lineSeparator();
-		String headline = switch (kind)
-		{
-			case USAGE -> "The installer did not run: the command is not valid.";
-			case REFUSED -> "The installer refused the request" + forProduct + ".";
-			case DOWNLOAD_FAILED -> "The installer could not download CAT" + forProduct + ".";
-			case UNINSTALL_INCOMPLETE -> "The uninstall of CAT" + forProduct + " did not finish.";
-			case LOCKED -> "Another CAT operation" + forProduct + " is running.";
-			case NOT_WRITABLE -> "The installer cannot write a file that it needs" + forProduct + ".";
-			default -> "The installer stopped with an error" + forProduct + ".";
-		};
-		StringBuilder cause = new StringBuilder(headline).append(lineSeparator).append(result.path("message").
-			stringValue(""));
-		JsonNode paths = result.path("paths");
-		if (paths.isArray() && !paths.isEmpty())
-		{
-			cause.append(lineSeparator).append(lineSeparator).append("Files involved:");
-			for (JsonNode path : paths)
-				cause.append(lineSeparator).append("  ").append(path.stringValue());
-		}
-		sections.add(cause.toString());
-		sections.add("Next step: " + nextStep(kind, result));
-	}
-
-	/**
-	 * Returns what the person does next.
-	 *
-	 * @param kind   the result, which is not a success
-	 * @param result the result object
-	 * @return the instruction
-	 */
-	private static String nextStep(Result kind, ObjectNode result)
-	{
-		return switch (kind)
-		{
-			case USAGE -> "correct the command as the usage above shows, then run it again.";
-			case REFUSED ->
-			{
-				String command = result.path("consent_command").stringValue("");
-				if (command.isEmpty())
-					yield "do what the message above asks, then run the same command again.";
-				yield "to allow the change, run this command:" + System.lineSeparator() + "  " + command;
-			}
-			case DOWNLOAD_FAILED -> "check your network connection and proxy settings, then run the same command " +
-				"again.";
-			case UNINSTALL_INCOMPLETE -> "run the same uninstall command again; it continues where it stopped.";
-			case LOCKED -> "wait for the other CAT operation to finish, then run the same command again.";
-			case NOT_WRITABLE -> "make the files above writable by your user, then run the same command again.";
-			default -> "run the same command again, which repairs what the failure left.";
-		};
 	}
 
 	/**

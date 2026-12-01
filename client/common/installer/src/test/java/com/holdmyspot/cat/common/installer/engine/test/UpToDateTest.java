@@ -119,7 +119,8 @@ public final class UpToDateTest
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UP_TO_DATE);
-			requireThat(result.message(), "message").isEqualTo("CAT is up to date. CAT changed the shared setting.");
+			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
+			requireThat(result.notices(), "notices").isEqualTo(List.of("CAT changed the shared setting."));
 			requireThat(fixture.integration.calls(), "calls").contains("installConsentedEntries");
 			requireThat(Files.readString(fixture.permissionRecord()), "record").contains("config#selection");
 		}

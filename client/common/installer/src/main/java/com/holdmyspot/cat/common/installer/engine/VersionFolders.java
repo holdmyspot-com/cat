@@ -101,7 +101,7 @@ final class VersionFolders
 			return new FolderRetention(List.of("The record of CAT's versions " + record() + " could not be updated (" +
 				describe(e) + "), so no old version folder was deleted; the next install tries again."), List.of());
 		}
-		List<String> notices = new ArrayList<>();
+		List<String> warnings = new ArrayList<>();
 		List<Path> exitDeletions = new ArrayList<>();
 		Path runningFolder = real(running);
 		for (Path folder : installation.versionCopyFolders())
@@ -117,16 +117,16 @@ final class VersionFolders
 					if (child.equals(runningFolder))
 						exitDeletions.add(child);
 					else
-						delete(child, notices);
+						delete(child, warnings);
 				}
 			}
 			catch (IOException e)
 			{
-				notices.add("The version folders in " + folder + " could not be listed (" + describe(e) + "); the " +
+				warnings.add("The version folders in " + folder + " could not be listed (" + describe(e) + "); the " +
 					"next install tries again.");
 			}
 		}
-		return new FolderRetention(notices, exitDeletions);
+		return new FolderRetention(warnings, exitDeletions);
 	}
 
 	/**
@@ -252,9 +252,9 @@ final class VersionFolders
 	 * Deletes a version folder without following links, or notes that it was left.
 	 *
 	 * @param folder  the version folder
-	 * @param notices the sentences to which a note of a folder that was left is added
+	 * @param warnings the sentences to which a note of a folder that was left is added
 	 */
-	private void delete(Path folder, List<String> notices)
+	private void delete(Path folder, List<String> warnings)
 	{
 		try
 		{
@@ -262,7 +262,7 @@ final class VersionFolders
 		}
 		catch (IOException e)
 		{
-			notices.add("The old version folder " + folder + " could not be deleted (" + describe(e) + "); the next " +
+			warnings.add("The old version folder " + folder + " could not be deleted (" + describe(e) + "); the next " +
 				"install tries again.");
 		}
 	}

@@ -55,7 +55,7 @@ public final class ReportAudienceTest
 			new ReportedEntries(groups, home, home, home.resolve("installer"), false));
 
 		requireThat(text, "text").contains("Product harness-a").contains("1.2").
-			contains("Restart Product harness-a for the changes to take effect.").
+			contains("Next: restart Product harness-a.").
 			contains("~" + home.getFileSystem().getSeparator() + "settings.json").contains("permissions.allow").
 			contains("installer install, installer status").doesNotContain("{").doesNotContain("\"result\"");
 	}

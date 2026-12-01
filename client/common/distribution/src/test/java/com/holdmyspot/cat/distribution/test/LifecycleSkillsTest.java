@@ -123,6 +123,9 @@ public final class LifecycleSkillsTest
 					"`consent_command` holds, character for character as printed. The harness asks the user to " +
 					"approve that command before it runs").
 				contains("`failed`: an unexpected error stopped the operation").
+				contains("Any result may carry `notices`").contains("then every one of `warnings`").
+				contains("When the result has a `next_command` field, give the user that command, character for " +
+					"character").
 				contains("releases/latest/download/cat.sh").
 				contains("releases/download/<tag>/cat.sh").contains("cat.ps1").contains("`-Harness <h>`").
 				contains("Reply at once with the command: do not download, read or run the release's files first").

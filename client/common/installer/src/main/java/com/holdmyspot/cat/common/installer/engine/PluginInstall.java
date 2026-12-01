@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.activation.HookTrustSentences;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import java.io.IOException;
@@ -18,7 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.StringJoiner;
+import java.util.stream.Stream;
 
 /**
  * The steps with which the installer installs a plugin tree into one harness: it writes the tree into CAT's
@@ -260,10 +261,15 @@ public final class PluginInstall
 		}
 		Map<String, List<String>> recorded = PermissionRecord.read(record);
 		Files.deleteIfExists(InstallerState.of(installation.dataDirectory(), integration.harness()).pendingPermissions());
-		List<String> notices = new ArrayList<>(integration.describeAdded(home, added));
+		List<String> notices = integration.describeAdded(home, added);
+		List<String> warnings = List.of();
 		if (asksForHookTrust)
-			notices.addAll(integration.refreshHookTrust(home, installer, cli, replacer));
-		return new InstalledEntries(recorded, notices);
+		{
+			HookTrustSentences trust = integration.refreshHookTrust(home, installer, cli, replacer);
+			notices = Stream.concat(notices.stream(), trust.notices().stream()).toList();
+			warnings = trust.warnings();
+		}
+		return new InstalledEntries(recorded, notices, warnings);
 	}
 
 	/**
@@ -290,10 +296,10 @@ public final class PluginInstall
 	 * The permission and sandbox entries after an install.
 	 *
 	 * @param recorded every entry that the installer has recorded, by entry key
-	 * @param notices  the sentences that tell the user what the entries that this install added change beyond CAT,
-	 *                 and what it recorded about CAT's hooks
+	 * @param notices  the sentences that tell the user what the entries that this install added change beyond CAT
+	 * @param warnings the sentences about what CAT could not do for its hooks
 	 */
-	public record InstalledEntries(Map<String, List<String>> recorded, List<String> notices)
+	public record InstalledEntries(Map<String, List<String>> recorded, List<String> notices, List<String> warnings)
 	{
 		/**
 		 * Creates the entries.
@@ -301,12 +307,14 @@ public final class PluginInstall
 		 * @param recorded every entry that the installer has recorded, by entry key
 		 * @param notices  the sentences that tell the user what the entries that this install added change beyond
 		 *                 CAT
+		 * @param warnings the sentences about what CAT could not do for its hooks
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public InstalledEntries
 		{
 			recorded = Map.copyOf(recorded);
 			notices = List.copyOf(notices);
+			warnings = List.copyOf(warnings);
 		}
 
 		/**
@@ -321,23 +329,34 @@ public final class PluginInstall
 			requireThat(notice, "notice").isNotNull();
 			List<String> added = new ArrayList<>(notices);
 			added.add(notice);
-			return new InstalledEntries(recorded, added);
+			return new InstalledEntries(recorded, added, warnings);
 		}
 
 		/**
-		 * Returns a message followed by the notices.
+		 * Returns these entries with one more warning after the others.
 		 *
-		 * @param message the message
-		 * @return the message and the notices, separated by spaces
-		 * @throws NullPointerException if {@code message} is null
+		 * @param warning the sentence to add
+		 * @return the entries
+		 * @throws NullPointerException if {@code warning} is null
 		 */
-		public String withNotices(String message)
+		public InstalledEntries withWarning(String warning)
 		{
-			requireThat(message, "message").isNotNull();
-			StringJoiner joined = new StringJoiner(" ");
-			joined.add(message);
-			notices.forEach(joined::add);
-			return joined.toString();
+			requireThat(warning, "warning").isNotNull();
+			List<String> added = new ArrayList<>(warnings);
+			added.add(warning);
+			return new InstalledEntries(recorded, notices, added);
+		}
+
+		/**
+		 * Returns an outcome with these entries' notices and warnings after its own.
+		 *
+		 * @param outcome the outcome
+		 * @return the outcome, with the sentences
+		 * @throws NullPointerException if {@code outcome} is null
+		 */
+		public UpdateResult addedTo(UpdateResult outcome)
+		{
+			return outcome.withNotices(notices).withWarnings(warnings);
 		}
 	}
 }

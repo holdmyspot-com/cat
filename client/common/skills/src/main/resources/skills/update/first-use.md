@@ -102,8 +102,7 @@
 	- After `installed` or `updated`, in Codex follow the post-install handoff in the session's CAT Environment
 		guidance. In Claude Code, tell the user that the release takes effect once they restart or resume the session.
 	- `up_to_date`: tell the user that the active CAT release, which `version` names, is already the release they asked
-		for, so no other release was installed. Also report the result's `message`, which names the permission entries
-		that the install repaired, if any.
+		for, so no other release was installed.
 	- `refused` with a `consent_command` field: the operation needs a change to the harness's settings that only the
 		user can allow, and it changed nothing. End your turn with a reply that explains its `message` to the user in
 		plain words and asks whether they allow the change. Only when the user answers yes, run the command that
@@ -121,9 +120,15 @@
 	- `download_failed`: report its `message`.
 	- `failed`: an unexpected error stopped the operation after it may have changed the installation. Report its
 		`message` and the selected `version`, when present. Retry only when the user asks, starting at step 1 so that a
-		removed launcher uses the entry-command recovery in step 2.
+		removed launcher uses the entry-command recovery in step 2. When the result has a `next_command` field, give
+		the user that command, character for character, as the command that completes the installation.
 	- `locked`: report that another operation on CAT is running, and that the user can ask again once it finishes.
 	- `usage`: report its `message` as a defect in CAT.
+
+	Any result may carry `notices`, which are sentences about what CAT changed or left as it was, and `warnings`, which
+	are sentences about something that did not go as intended. Report every sentence of `notices`, then every one of
+	`warnings`, in the user's language and without dropping any, and start each warning with a warning sign so that the
+	user does not take it for the result's own message. Do this for every result.
 
 	Any result may carry an `aot_cache` field, which says whether CAT prepared a start-up cache for the plugin. A false
 	value is never a failure. Do not mention `aot_cache` to the user unless they ask about it; if they do, say that

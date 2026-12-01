@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.activation.HookTrustSentences;
 import com.holdmyspot.cat.common.installer.activation.PermissionRecorder;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
@@ -166,6 +167,16 @@ public final class RecordingIntegration implements HarnessIntegration
 	 * The number of times that the installer asked the harness to record the approval of CAT's hooks.
 	 */
 	private int hookTrustRefreshes;
+	/**
+	 * The sentence that {@code refreshHookTrust} returns as a notice, standing for a harness that will ask the user to
+	 * review CAT's hooks, or empty when the harness runs them without a review.
+	 */
+	private Optional<String> hookTrustNotice = Optional.empty();
+	/**
+	 * The sentence that {@code refreshHookTrust} returns as a warning, standing for a harness that could not be asked
+	 * for the hashes of CAT's hooks, or empty when it could.
+	 */
+	private Optional<String> hookTrustWarning = Optional.empty();
 
 	/**
 	 * Creates an integration of {@code harness-a} whose calls all succeed.
@@ -926,13 +937,41 @@ public final class RecordingIntegration implements HarnessIntegration
 	}
 
 	/**
-	 * Counts the call and returns no sentences, standing for a harness that runs plugin hooks without a review.
+	 * Makes {@link #refreshHookTrust} return a notice, standing for a harness that will ask the user to review CAT's
+	 * hooks.
+	 *
+	 * @param notice the sentence
+	 * @return this integration
+	 */
+	public RecordingIntegration noticeOnHookTrust(String notice)
+	{
+		this.hookTrustNotice = Optional.of(notice);
+		return this;
+	}
+
+	/**
+	 * Makes {@link #refreshHookTrust} return a warning, standing for a harness that may ask the user to review CAT's
+	 * hooks because it could not be asked for their hashes.
+	 *
+	 * @param warning the sentence
+	 * @return this integration
+	 */
+	public RecordingIntegration warningOnHookTrust(String warning)
+	{
+		this.hookTrustWarning = Optional.of(warning);
+		return this;
+	}
+
+	/**
+	 * Counts the call and returns the notice that {@link #noticeOnHookTrust} set and the warning that
+	 * {@link #warningOnHookTrust} set, or no sentence, standing for a harness that runs plugin hooks without a
+	 * review.
 	 */
 	@Override
-	public List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
+	public HookTrustSentences refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
 	{
 		++hookTrustRefreshes;
-		return List.of();
+		return new HookTrustSentences(hookTrustNotice.stream().toList(), hookTrustWarning.stream().toList());
 	}
 
 	/**

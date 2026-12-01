@@ -219,7 +219,7 @@ public final class UpdateEngine
 		UpdateResult outcome = operate(_ -> installOtherRelease(other, release, install));
 		return new UpdateResult(outcome.result(), other.harness(), outcome.version(), outcome.previousVersion(),
 			outcome.message(), outcome.paths(), outcome.consistent(), outcome.keyIds(), outcome.aotCache(),
-			outcome.exitDeletions());
+			outcome.exitDeletions(), outcome.notices(), outcome.warnings(), outcome.command());
 	}
 
 	/**
@@ -299,12 +299,14 @@ public final class UpdateEngine
 				consistent = false;
 			}
 		}
-		String message = "The installation state was read.";
+		List<String> warnings = List.of();
 		if (!consistent)
-			message = "CAT's installation is incomplete or its permissions do not match the selected version; " +
-				"run install to repair it, then restart the harness to load changed permissions.";
+		{
+			warnings = List.of("CAT's installation is incomplete or its permissions do not match the selected " +
+				"version; run install to repair it, then restart the harness to load changed permissions.");
+		}
 		return new UpdateResult(Result.STATUS, activation.harness(), installed.version(), Optional.empty(),
-			message, List.of(), consistent, keyIds());
+			"The installation state was read.", List.of(), consistent, keyIds()).withWarnings(warnings);
 	}
 
 	/**
@@ -617,9 +619,8 @@ public final class UpdateEngine
 		}
 		FolderRetention retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
 			active.plugin(), request.image());
-		return withStartupCache(result(Result.UP_TO_DATE, active.version(), null, retention.append(
-			entries.withNotices("CAT is up to date.")), List.of()), startupCache).
-			withExitDeletions(retention.exitDeletions());
+		return withStartupCache(retention.addedTo(entries.addedTo(result(Result.UP_TO_DATE, active.version(), null,
+			"CAT is up to date.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
 	}
 
 	/**
@@ -748,13 +749,11 @@ public final class UpdateEngine
 			active.plugin(), request.image());
 		if (active.version() == null)
 		{
-			return withStartupCache(result(Result.INSTALLED, plugin.toString(), null, retention.append(
-				entries.withNotices("CAT was installed.")), List.of()), startupCache).
-				withExitDeletions(retention.exitDeletions());
+			return withStartupCache(retention.addedTo(entries.addedTo(result(Result.INSTALLED, plugin.toString(), null,
+				"CAT was installed.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
 		}
-		return withStartupCache(result(Result.UPDATED, plugin.toString(), active.version(), retention.append(
-			entries.withNotices("CAT was updated.")), List.of()), startupCache).
-			withExitDeletions(retention.exitDeletions());
+		return withStartupCache(retention.addedTo(entries.addedTo(result(Result.UPDATED, plugin.toString(),
+			active.version(), "CAT was updated.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
 	}
 
 	/**
@@ -821,9 +820,7 @@ public final class UpdateEngine
 			{
 				e.addSuppressed(discardFailure);
 			}
-			return new UpdateResult(outcome.result(), outcome.harness(), outcome.version(), outcome.previousVersion(),
-				outcome.message() + " The release could not be kept for reuse: " + e.getMessage(), outcome.paths(),
-				outcome.consistent(), outcome.keyIds(), outcome.aotCache(), outcome.exitDeletions());
+			return outcome.withWarning("The release could not be kept for reuse: " + e.getMessage());
 		}
 	}
 
@@ -840,10 +837,8 @@ public final class UpdateEngine
 	{
 		if (unreachable.isEmpty())
 			return outcome;
-		return new UpdateResult(outcome.result(), outcome.harness(), outcome.version(), outcome.previousVersion(),
-			outcome.message() + " The release source could not be reached (" + unreachable.get() + "), so the copy " +
-			"of the release that was kept from an earlier install was used.", outcome.paths(), outcome.consistent(),
-			outcome.keyIds(), outcome.aotCache(), outcome.exitDeletions());
+		return outcome.withWarning("The release source could not be reached (" + unreachable.get() + "), so the copy " +
+			"of the release that was kept from an earlier install was used.");
 	}
 
 	/**
@@ -1007,8 +1002,10 @@ public final class UpdateEngine
 		if (cleanupFailure != null)
 		{
 			return new UpdateResult(completed.result(), completed.harness(), completed.version(),
-				completed.previousVersion(), completed.message() + " Temporary cleanup failed: " +
-				cleanupFailure.getMessage(), List.of(download, extractRoot), completed.consistent(), completed.keyIds());
+				completed.previousVersion(), completed.message(), List.of(download, extractRoot), completed.consistent(),
+				completed.keyIds(), completed.aotCache(), completed.exitDeletions(), completed.notices(),
+				completed.warnings(), completed.command()).
+				withWarning("Temporary cleanup failed: " + cleanupFailure.getMessage());
 		}
 		return completed;
 	}
@@ -1047,9 +1044,7 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
-			return new UpdateResult(outcome.result(), outcome.harness(), outcome.version(), outcome.previousVersion(),
-				outcome.message() + " The operation log could not be written: " + e.getMessage(), outcome.paths(),
-				outcome.consistent(), outcome.keyIds());
+			return outcome.withWarning("The operation log could not be written: " + e.getMessage());
 		}
 	}
 

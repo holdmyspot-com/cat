@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.cli.internal.Install;
+import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingMigrations;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
@@ -534,7 +535,7 @@ public final class InstallCommandTest
 				isEqualTo(List.of(replacement.toString()));
 			requireThat(fixture.started.stream().map(HarnessCommand::command).distinct().toList(), "started").
 				isEqualTo(List.of(List.of(replacement.toString())));
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").
+			requireThat(sentences(outcome.entries()), "notices").
 				contains(fixture.command.command().getFirst()).contains(replacement.toString());
 			requireThat(fixture.integration.calls(), "calls").contains("register");
 		}
@@ -673,7 +674,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").
+			requireThat(sentences(outcome.entries()), "notices").
 				contains(replacement.getParent().toString()).contains(setting);
 		}
 	}
@@ -720,7 +721,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").contains(replacement.toString()).
+			requireThat(sentences(outcome.entries()), "notices").contains(replacement.toString()).
 				doesNotContain(setting);
 		}
 	}
@@ -761,7 +762,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").contains(setting);
+			requireThat(sentences(outcome.entries()), "notices").contains(setting);
 		}
 	}
 
@@ -790,7 +791,7 @@ public final class InstallCommandTest
 			Install.Outcome outcome = fixture.install();
 
 			requireThat(absent.askedWorkingDirectories(), "asked").isEmpty();
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").doesNotContain(setting);
+			requireThat(sentences(outcome.entries()), "notices").doesNotContain(setting);
 		}
 	}
 
@@ -816,7 +817,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").contains(WritablePathEntries.COVERAGE);
+			requireThat(sentences(outcome.entries()), "notices").contains(WritablePathEntries.COVERAGE);
 		}
 	}
 
@@ -843,7 +844,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			String notices = String.join(" ", outcome.entries().notices());
+			String notices = sentences(outcome.entries());
 			requireThat(notices, "notices").contains(replacement.getParent().toString()).contains("may be writable").
 				contains(setting).contains("managed-settings.json cannot be parsed");
 		}
@@ -870,7 +871,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			String notices = String.join(" ", outcome.entries().notices());
+			String notices = sentences(outcome.entries());
 			requireThat(notices, "notices").contains(replacement.toString()).doesNotContain("writable").
 				doesNotContain(WritablePathEntries.COVERAGE);
 		}
@@ -898,7 +899,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			String notices = String.join(" ", outcome.entries().notices());
+			String notices = sentences(outcome.entries());
 			requireThat(notices, "notices").contains("could not read everything").
 				contains("settings.json cannot be parsed").contains(WritablePathEntries.COVERAGE).
 				doesNotContain("Warning:");
@@ -954,7 +955,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").doesNotContain(setting);
+			requireThat(sentences(outcome.entries()), "notices").doesNotContain(setting);
 		}
 	}
 
@@ -977,7 +978,7 @@ public final class InstallCommandTest
 
 			Install.Outcome outcome = fixture.install();
 
-			requireThat(String.join(" ", outcome.entries().notices()), "notices").contains(recommendation);
+			requireThat(sentences(outcome.entries()), "notices").contains(recommendation);
 			requireThat(fixture.integration.recommendationPlatforms(), "platforms").
 				isEqualTo(List.of(Platform.current()));
 			requireThat(Files.isDirectory(fixture.versionFolder()), "installed").isTrue();
@@ -1211,5 +1212,16 @@ public final class InstallCommandTest
 			return install.install("harness-a", requestedHome, environment, user, workingDirectory, provider,
 				integration, others, _ -> false);
 		}
+	}
+
+	/**
+	 * Returns the notices and warnings of an install's entries.
+	 *
+	 * @param entries the entries
+	 * @return the notices, then the warnings, separated by spaces
+	 */
+	private static String sentences(PluginInstall.InstalledEntries entries)
+	{
+		return String.join(" ", entries.notices()) + " " + String.join(" ", entries.warnings());
 	}
 }

@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.activation.HookTrustSentences;
 import com.holdmyspot.cat.common.installer.activation.PermissionRecorder;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -1219,17 +1220,17 @@ public final class Integration implements HarnessIntegration
 	/**
 	 * Records nothing: Claude Code runs every hook of an installed plugin without asking the user to review it.
 	 *
-	 * @return an empty list
+	 * @return no sentence
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
 	@Override
-	public List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
+	public HookTrustSentences refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(installer, "installer").isAbsolute();
 		requireThat(cli, "cli").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
-		return List.of();
+		return HookTrustSentences.NONE;
 	}
 
 	/**

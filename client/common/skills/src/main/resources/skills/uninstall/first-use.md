@@ -47,11 +47,12 @@
 	The harness may ask the user to approve this command before it runs; that approval is separate from the user's
 	answer in step 2. When the user declines it, stop and report that nothing was removed.
 4. Because the command ends with `--json`, the launcher prints one line of JSON. Act on its `result` field:
-	- `uninstalled`: relay the result's `message`, including any credential file it says it deleted and what it says
-		may remain, why, and how to finish cleanup. Say whether existing plugin data was kept or deleted, using the
+	- `uninstalled`: relay the result's `message`, then every sentence of its `notices` and of its `warnings`, the
+		warnings last and each starting with a warning sign, including any credential file they say it deleted and
+		what they say may remain, why, and how to finish cleanup. Say whether existing plugin data was kept or deleted, using the
 		report and the data choice in step 2. Also tell the user that installing CAT again is a new installation, which
 		needs the one manual entry command again. Run nothing further with the launcher. When the result's
-		`unregistered` field is false and its message gives no commands, tell the user to remove the registration with
+		`unregistered` field is false and its warnings give no commands, tell the user to remove the registration with
 		the harness's own commands once its program works again: for `claude`, `claude plugin uninstall cat@cat`
 		and then `claude plugin marketplace remove cat`; for `codex`, `codex plugin remove cat@cat` and then
 		`codex plugin marketplace remove cat`. Run them yourself only when the user asks.

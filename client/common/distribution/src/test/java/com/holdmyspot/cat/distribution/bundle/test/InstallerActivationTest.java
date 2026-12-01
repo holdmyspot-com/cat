@@ -209,7 +209,10 @@ public final class InstallerActivationTest
 			requireThat(result.path("result").asString(), "result").isEqualTo("uninstalled");
 			requireThat(result.path("unregistered").isBoolean(), "unregisteredReported").isTrue();
 			requireThat(result.path("unregistered").asBoolean(), "unregistered").isFalse();
-			String message = result.path("message").asString();
+			StringBuilder sentences = new StringBuilder(result.path("message").asString());
+			for (JsonNode sentence : result.path("notices"))
+				sentences.append(' ').append(sentence.asString());
+			String message = sentences.toString();
 			requireThat(message, "message").contains("policy.json").contains(settings.toString()).
 				contains(harness + " plugin marketplace remove cat");
 			boolean keepData = hasData && !deleteData;
@@ -510,8 +513,7 @@ public final class InstallerActivationTest
 					server = ", prompt-optimizer, request-server";
 			}
 			requireThat(installed, "installed").
-				contains("CAT 1.0 is installed for " + integration.productName() + ". Restart " +
-					integration.productName() + " for the changes to take effect.").
+				startsWith("\u2705 Installed: CAT for " + integration.productName() + ", 1.0" + lineSeparator).
 				contains("Uninstalling CAT undoes these changes.").
 				contains("Runs without asking").
 				contains("    installer install, installer status" + server + lineSeparator).
@@ -522,7 +524,8 @@ public final class InstallerActivationTest
 					getSeparator(), "~", ".cat", "locks") + lineSeparator).
 				contains("  where ~         = " + fake.user + lineSeparator).
 				contains("        installer = " + launcher + lineSeparator).
-				endsWith("Run installer status --verbose to see the exact entries." + lineSeparator).
+				contains("Run installer status --verbose to see the exact entries." + lineSeparator).
+				endsWith("Next: restart " + integration.productName() + "." + lineSeparator).
 				doesNotContain("\"result\"");
 			// Codex's rules file holds each launcher path as a quoted string literal, which escapes backslashes
 			String entryLauncher = launcher.toString();

@@ -135,7 +135,7 @@ public final class CachedReleaseTest
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UPDATED);
-			requireThat(result.message(), "message").contains("release source could not be reached").
+			requireThat(String.join(" ", result.warnings()), "warnings").contains("release source could not be reached").
 				contains("was kept from an earlier install was used");
 			requireThat(fixture.provider.installed(fixture.home).version(), "installed").
 				isEqualTo(Optional.of(Releases.pluginVersion("1.1")));

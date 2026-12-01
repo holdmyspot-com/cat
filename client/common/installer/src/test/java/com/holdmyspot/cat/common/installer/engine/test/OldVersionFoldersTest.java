@@ -240,7 +240,8 @@ public final class OldVersionFoldersTest
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UP_TO_DATE);
-			requireThat(result.message(), "message").startsWith("CAT is up to date. The old version folder " +
+			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
+			requireThat(result.warnings().getFirst(), "warning").startsWith("The old version folder " +
 				leftBehind + " could not be deleted").endsWith("; the next install tries again.");
 			requireThat(file, "leftBehind").isRegularFile();
 

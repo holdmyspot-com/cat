@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -705,8 +706,9 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(configuration), "configuration").
 				isEqualTo(original.replace(EARLIER_CONTENT_HASH, CONTENT_HASH));
-			requireThat(entries.notices().stream().anyMatch(notice -> notice.contains("hash that Codex lists") ||
-				notice.contains("without asking you to review them again")), "reportedRecording").isFalse();
+			requireThat(Stream.concat(entries.notices().stream(), entries.warnings().stream()).
+				anyMatch(sentence -> sentence.contains("hash that Codex lists") ||
+					sentence.contains("without asking you to review them again")), "reportedRecording").isFalse();
 		}
 	}
 
@@ -751,7 +753,7 @@ public final class HookTrustTest
 				() -> AppServerProgram.listing(listed));
 
 			requireThat(Files.readString(configuration), "configuration").isEqualTo(original);
-			requireThat(entries.notices().toString(), "notices").contains("Codex may ask you to review");
+			requireThat(entries.warnings().toString(), "warnings").contains("Codex may ask you to review");
 		}
 	}
 
@@ -777,7 +779,7 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(configuration), name).contains(SESSION_START_HASH).
 				doesNotContain("trusted_content_hash");
-			requireThat(entries.notices().toString(), "notices").contains("Codex may ask you to review");
+			requireThat(entries.warnings().toString(), "warnings").contains("Codex may ask you to review");
 		}
 	}
 
@@ -813,7 +815,7 @@ public final class HookTrustTest
 			PluginInstall.InstalledEntries entries = installEntries(home, installer, cli);
 
 			requireThat(Files.readString(configuration), "configuration").isEqualTo(original);
-			requireThat(entries.notices().toString(), "notices").
+			requireThat(entries.warnings().toString(), "warnings").
 				contains(cli.program().toString()).
 				contains(CodexProgram.versionAnswer().output().strip()).
 				contains("declaration hash alone").
@@ -864,7 +866,7 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(configuration), "configuration").contains(SESSION_START_HASH).
 				doesNotContain("trusted_content_hash");
-			requireThat(entries.notices().toString(), "notices").contains("CAT could not ask Codex").
+			requireThat(entries.warnings().toString(), "warnings").contains("CAT could not ask Codex").
 				contains("Codex's app-server exited before it answered").contains("Codex may ask you to review").
 				doesNotContain("Node.js");
 		}
@@ -918,7 +920,7 @@ public final class HookTrustTest
 			PluginInstall.InstalledEntries entries = installEntries(home, installer, cli);
 
 			requireThat(Files.readString(configuration), "configuration").contains("trusted_content_hash");
-			requireThat(entries.notices().toString(), "notices").doesNotContain("Node.js");
+			requireThat(entries.notices().toString() + entries.warnings(), "sentences").doesNotContain("Node.js");
 		}
 	}
 
@@ -1004,7 +1006,8 @@ public final class HookTrustTest
 				"recordedTrust").isFalse();
 			requireThat(entries.notices().toString(), "notices").contains("Codex will ask you to review").
 				contains("session_start").contains("post_tool_use").contains("subagent_start").
-				doesNotContain("recorded").doesNotContain("Codex may ask");
+				doesNotContain("recorded");
+			requireThat(entries.warnings(), "warnings").isEmpty();
 		}
 	}
 
@@ -1055,8 +1058,8 @@ public final class HookTrustTest
 				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n\n" +
 				"[hooks.state.\"" + SUBAGENT_START + "\"]\ntrusted_hash = \"" + subagentStart + "\"\n" +
 				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n");
-			requireThat(entries.notices().toString(), "notices").doesNotContain("review").doesNotContain("Codex will ask").
-				doesNotContain("Codex may ask");
+			requireThat(entries.notices().toString(), "notices").doesNotContain("review").doesNotContain("Codex will ask");
+			requireThat(entries.warnings(), "warnings").isEmpty();
 		}
 	}
 
@@ -1094,8 +1097,8 @@ public final class HookTrustTest
 				"[hooks.state.\"" + SUBAGENT_START + "\"]\ntrusted_hash = \"" + subagentStart + "\"\n" +
 				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n");
 			requireThat(entries.notices().toString(), "notices").contains("Codex will ask you to review").
-				contains("session_start").contains("post_tool_use").doesNotContain("subagent_start").
-				doesNotContain("Codex may ask");
+				contains("session_start").contains("post_tool_use").doesNotContain("subagent_start");
+			requireThat(entries.warnings(), "warnings").isEmpty();
 		}
 	}
 

@@ -73,7 +73,7 @@ public final class KeylessPolicyTest
 				withContext(entry.diagnostics, "diagnostics").isEqualTo(0);
 			JsonNode result = entry.result();
 			requireThat(result.path("result").stringValue(), "result").isEqualTo("updated");
-			requireThat(result.path("message").stringValue(), "message").contains("no release key").
+			requireThat(ReportedSentences.of(result), "sentences").contains("no release key").
 				contains(Fixture.RELEASE_KEY_ID);
 			requireThat(result.path("key_ids").get(0).stringValue(), "keyId").isEqualTo(Fixture.RELEASE_KEY_ID);
 			requireThat(result.path("key_ids").size(), "keyIds").isEqualTo(1);

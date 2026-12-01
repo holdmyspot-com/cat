@@ -581,7 +581,7 @@ public final class InvocationTest
 				}, "--home", installation.home.toString(), "install", "--harness", "harness-a");
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
-			requireThat(run.result().path("message").stringValue(), "message").
+			requireThat(ReportedSentences.of(run.result()), "sentences").
 				contains(installation.program.toString()).contains(replacement.toString());
 			TrustPolicy recorded = TrustPolicy.read(installation.policyFile);
 			requireThat(recorded.command("harness-a").orElseThrow().command(), "command").
@@ -654,7 +654,7 @@ public final class InvocationTest
 				}, "--home", installation.home.toString(), "install", "--harness", "harness-a");
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
-			requireThat(run.result().path("message").stringValue(), "message").
+			requireThat(ReportedSentences.of(run.result()), "sentences").
 				contains(replacement.getParent().toString()).contains(setting);
 		}
 	}
@@ -689,7 +689,7 @@ public final class InvocationTest
 				}, "--home", installation.home.toString(), "install", "--harness", "harness-a");
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
-			requireThat(run.result().path("message").stringValue(), "message").contains("may be writable").
+			requireThat(ReportedSentences.of(run.result()), "sentences").contains("may be writable").
 				contains(WritablePathEntries.COVERAGE);
 			requireThat(integration.askedWorkingDirectories(), "askedWorkingDirectories").
 				isEqualTo(List.of(WORKING_DIRECTORY));
@@ -749,7 +749,7 @@ public final class InvocationTest
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
 			requireThat(run.result().path("result").stringValue(), "result").isEqualTo("uninstalled");
-			requireThat(run.result().path("message").stringValue(), "message").
+			requireThat(ReportedSentences.of(run.result()), "sentences").
 				contains("CAT could not look for .cat/harness-a/secret in the user's home folder.");
 			requireThat(integration.calls(), "calls").contains("describeUnsearchedUserSecrets").
 				doesNotContain("removeUserSecrets");
@@ -1352,8 +1352,9 @@ public final class InvocationTest
 			Run run = archive.run(integration, _ -> Optional.empty());
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
-			requireThat(run.result().path("message").stringValue(), "message").
-				isEqualTo("CAT is installed for harness-a. CAT added the lock folder to a shared profile.");
+			requireThat(run.result().path("message").stringValue(), "message").isEqualTo("CAT is installed for harness-a.");
+			requireThat(ReportedSentences.of(run.result(), "notices"), "notices").
+				isEqualTo(List.of("CAT added the lock folder to a shared profile."));
 		}
 	}
 
@@ -1558,7 +1559,9 @@ public final class InvocationTest
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
 			requireThat(run.result().path("message").stringValue(), "message").
-				isEqualTo("CAT was removed from this harness. CAT left the shared setting as you changed it.");
+				isEqualTo("CAT was removed from this harness.");
+			requireThat(ReportedSentences.of(run.result(), "notices"), "notices").
+				isEqualTo(List.of("CAT left the shared setting as you changed it."));
 		}
 	}
 

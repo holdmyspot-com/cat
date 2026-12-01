@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.StringJoiner;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -320,19 +319,19 @@ public final class Uninstaller
 	private static UninstallResult uninstalled(String harness, List<String> keyIds, boolean unregistered,
 		boolean withoutPolicy, List<String> retained, List<Path> secrets, List<Path> exitDeletions)
 	{
-		StringJoiner message = new StringJoiner(" ");
-		if (unregistered || withoutPolicy)
-			message.add("CAT was removed from this harness.");
-		else
-		{
-			message.add("CAT was removed from this harness, but the " + harness + " program that install recorded no " +
-				"longer exists, so the harness may still list the plugin.");
-		}
+		List<String> notices = new ArrayList<>();
 		for (Path secret : secrets)
-			message.add("Deleted " + secret + ", which held a secret that only CAT's sessions used.");
-		retained.forEach(message::add);
+			notices.add("Deleted " + secret + ", which held a secret that only CAT's sessions used.");
+		notices.addAll(retained);
+		List<String> warnings = List.of();
+		if (!unregistered && !withoutPolicy)
+		{
+			warnings = List.of("The " + harness + " program that install recorded no longer exists, so the harness " +
+				"may still list the plugin.");
+		}
 		return new UninstallResult(new UpdateResult(Result.UNINSTALLED, harness, Optional.empty(), Optional.empty(),
-			message.toString(), List.copyOf(secrets), true, keyIds).withExitDeletions(exitDeletions), unregistered);
+			"CAT was removed from this harness.", List.copyOf(secrets), true, keyIds, Optional.empty(), exitDeletions,
+			notices, warnings, Optional.empty()), unregistered);
 	}
 
 	/**

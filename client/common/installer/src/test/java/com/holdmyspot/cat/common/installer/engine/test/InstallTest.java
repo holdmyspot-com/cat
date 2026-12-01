@@ -202,7 +202,8 @@ public final class InstallTest
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UPDATED);
-			requireThat(result.message(), "message").isEqualTo("CAT was updated. CAT changed the shared setting.");
+			requireThat(result.message(), "message").isEqualTo("CAT was updated.");
+			requireThat(result.notices(), "notices").isEqualTo(List.of("CAT changed the shared setting."));
 			List<String> calls = fixture.integration.calls();
 			requireThat(calls.indexOf("installConsentedEntries"), "consented").isNotNegative().
 				isLessThan(calls.lastIndexOf("installPermissions"));

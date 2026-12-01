@@ -84,7 +84,7 @@ public final class HumanReportTest
 				isEqualTo("entry");
 			requireThat(machine.diagnostics, "diagnostics").isEmpty();
 			requireThat(person.status, "personStatus").withContext(person.output, "output").isEqualTo(0);
-			requireThat(person.output, "personOutput").contains("CAT 1.2 is installed").doesNotContain("{");
+			requireThat(person.output, "personOutput").contains("\u2705 Installed: CAT for ").doesNotContain("{");
 		}
 	}
 
@@ -110,6 +110,123 @@ public final class HumanReportTest
 			requireThat(machine.output, "output").startsWith("{\"result\":\"usage\"");
 			requireThat(machine.output.lines().count(), "lines").isEqualTo(1L);
 			requireThat(machine.status, "status").isEqualTo(Result.USAGE.exitStatus());
+		}
+	}
+
+	/**
+	 * A passing install opens with a green check mark, the operation's verb, what changed and the version, and ends
+	 * with the one step that the person takes.
+	 *
+	 * @throws IOException    if the fixture cannot be created
+	 * @throws TrustException if the release's policy is invalid
+	 */
+	@Test
+	public void successLeadsWithCheckMark() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-success-")));
+
+			Run run = fixture.run(new RecordingIntegration(), "install", "--harness", "harness-a");
+
+			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
+			requireThat(run.output, "output").isEqualTo(lines(
+				"\u2705 Installed: CAT for Product harness-a, 1.2",
+				"",
+				"Next: restart Product harness-a.") + System.lineSeparator());
+			requireThat(run.diagnostics, "diagnostics").isEmpty();
+		}
+	}
+
+	/**
+	 * A passing install that has a warning keeps its status line as it is, and puts the warning in a block of its own
+	 * below the status line, so that nobody reads the status line as the warning.
+	 *
+	 * @throws IOException    if the fixture cannot be created
+	 * @throws TrustException if the release's policy is invalid
+	 */
+	@Test
+	public void warningStandsBelowStatusLine() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-warning-")));
+			RecordingIntegration integration = new RecordingIntegration().
+				warningOnHookTrust("Product harness-a may ask you to review CAT's hooks.").
+				describing("settings.json", "CAT allowed its installer to run.").
+				maintain(Map.of("settings.json", List.of("entry")));
+
+			Run run = fixture.run(integration, "install", "--harness", "harness-a");
+
+			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
+			requireThat(run.output, "output").contains(lines(
+				"\u2705 Installed: CAT for Product harness-a, 1.2",
+				"",
+				"CAT allowed its installer to run.",
+				"")).contains(lines(
+				"",
+				"\u26a0\ufe0f Product harness-a may ask you to review CAT's hooks.",
+				"",
+				"Next: restart Product harness-a.") + System.lineSeparator()).doesNotContain("\u2705 Installed: CAT for " +
+				"Product harness-a, 1.2 Product harness-a may ask");
+		}
+	}
+
+	/**
+	 * The prompt that the harness will show for CAT's hooks is expected behaviour, so a passing install reports it as a
+	 * plain line and not as a warning, while a failure to ask the harness stays a warning.
+	 *
+	 * @throws IOException    if the fixture cannot be created
+	 * @throws TrustException if the release's policy is invalid
+	 */
+	@Test
+	public void expectedHookReviewIsNoticeNotWarning() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-review-")));
+			RecordingIntegration integration = new RecordingIntegration().
+				noticeOnHookTrust("Product harness-a will ask you to review CAT's session_start hook before it " +
+					"runs it.").
+				maintain(Map.of("settings.json", List.of("entry")));
+
+			Run run = fixture.run(integration, "install", "--harness", "harness-a");
+
+			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
+			requireThat(run.output, "output").contains(lines(
+				"\u2705 Installed: CAT for Product harness-a, 1.2",
+				"",
+				"Product harness-a will ask you to review CAT's session_start hook before it runs it.")).
+				doesNotContain("\u26a0\ufe0f");
+		}
+	}
+
+	/**
+	 * A failing install opens with a red cross and the verb that says what happened, lists each error as a bullet
+	 * below it, ends with the one step that the person takes, and exits with the failure's status.
+	 *
+	 * @throws IOException    if the fixture cannot be created
+	 * @throws TrustException if the release's policy is invalid
+	 */
+	@Test
+	public void failureLeadsWithCross() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-failure-")));
+			RecordingIntegration integration = new RecordingIntegration().
+				fail("register", new IOException("registration refused"));
+
+			Run run = fixture.run(integration, "install", "--harness", "harness-a");
+
+			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(Result.FAILED.exitStatus());
+			List<String> report = run.output.lines().toList();
+			requireThat(report.getFirst(), "statusLine").isEqualTo("\u274c Failed: CAT for Product harness-a.");
+			requireThat(report.get(1), "separator").isEmpty();
+			requireThat(report.get(2), "error").startsWith("  \u2022 The installer could not complete install: " +
+				"registration refused");
+			requireThat(report.getLast(), "nextStep").
+				isEqualTo("Next: run the same command again, which repairs what the failure left.");
 		}
 	}
 
@@ -149,7 +266,7 @@ public final class HumanReportTest
 		String report = HumanReport.render(result, Optional.of("Product A"), null);
 
 		requireThat(report, "report").contains("The cause is in this sentence.").contains("/data/involved-file").
-			contains("Next step:").doesNotContain("{").doesNotContain("\"result\"").doesNotContain("\tat ");
+			contains("Next:").doesNotContain("{").doesNotContain("\"result\"").doesNotContain("\tat ");
 		if (kind != Result.USAGE)
 			requireThat(report, "report").contains("Product A");
 	}
@@ -164,7 +281,7 @@ public final class HumanReportTest
 
 		String report = HumanReport.render(result, Optional.empty(), null);
 
-		requireThat(report, "report").contains("The cause is in this sentence.").contains("Next step:").
+		requireThat(report, "report").contains("The cause is in this sentence.").contains("Next:").
 			doesNotContain("{");
 	}
 
@@ -179,8 +296,8 @@ public final class HumanReportTest
 
 		String report = HumanReport.render(result, Optional.of("Product A"), null);
 
-		requireThat(report, "report").contains("Next step:").
-			contains("/launcher/bin/installer --create-profile install --harness harness-a").doesNotContain("{");
+		requireThat(report, "report").contains("Next: to allow the change, run `/launcher/bin/installer " +
+			"--create-profile install --harness harness-a`.").doesNotContain("{");
 	}
 
 	/**
@@ -193,10 +310,10 @@ public final class HumanReportTest
 	{
 		return new Object[][]
 			{
-				{Result.INSTALLED, "is installed", true},
-				{Result.UPDATED, "is updated", true},
-				{Result.UP_TO_DATE, "up to date", false},
-				{Result.UNINSTALLED, "removed", true}
+				{Result.INSTALLED, "Installed", true},
+				{Result.UPDATED, "Updated", true},
+				{Result.UP_TO_DATE, "Up to date", false},
+				{Result.UNINSTALLED, "Uninstalled", true}
 			};
 	}
 
@@ -211,7 +328,8 @@ public final class HumanReportTest
 	@Test(dataProvider = "successes")
 	public void successNamesProductVersionAndRestart(Result kind, String words, boolean restart)
 	{
-		ObjectNode result = result(kind, "CAT was changed. A notice.");
+		ObjectNode result = result(kind, "CAT was changed.");
+		result.putArray("notices").add("A notice.");
 		result.put("version", "2.3");
 		result.put("previous_version", "2.2");
 
@@ -222,9 +340,9 @@ public final class HumanReportTest
 		if (kind != Result.UNINSTALLED)
 			requireThat(report, "report").contains("2.3");
 		if (restart)
-			requireThat(report, "report").contains("Restart Product A for the changes to take effect.");
+			requireThat(report, "report").endsWith("Next: restart Product A.");
 		else
-			requireThat(report, "report").doesNotContain("Restart");
+			requireThat(report, "report").doesNotContain("Next:");
 	}
 
 	/**
@@ -260,7 +378,7 @@ public final class HumanReportTest
 
 		String separator = userHome.getFileSystem().getSeparator();
 		requireThat(report, "report").isEqualTo(lines(
-			"CAT 2.3 is installed for Product A. Restart Product A for the changes to take effect.",
+			"\u2705 Installed: CAT for Product A, 2.3",
 			"",
 			"CAT changed ~" + separator + ".claude" + separator + "settings.json. Uninstalling CAT undoes these " +
 				"changes.",
@@ -281,7 +399,9 @@ public final class HumanReportTest
 			"  where ~         = " + userHome,
 			"        installer = " + String.join(separator, "~", ".claude", "plugins", "cat", "bin", "installer"),
 			"",
-			"Run installer status --verbose to see the exact entries."));
+			"Run installer status --verbose to see the exact entries.",
+			"",
+			"Next: restart Product A."));
 	}
 
 	/**
@@ -309,7 +429,7 @@ public final class HumanReportTest
 			new ReportedEntries(groups, harnessHome, userHome, installer, true));
 
 		requireThat(report, "report").isEqualTo(lines(
-			"CAT 2.3 is installed for Product A.",
+			"\u2705 Installed: CAT for Product A, 2.3",
 			"",
 			"CAT changed " + harnessHome.resolve(rules) + " and " + harnessHome.resolve(configuration) +
 				". Uninstalling CAT undoes these changes.",
@@ -333,6 +453,7 @@ public final class HumanReportTest
 		ObjectNode missing = result(Result.STATUS, "Run the explicit CAT install command for this harness.");
 		missing.put("installed", false);
 		ObjectNode inconsistent = result(Result.STATUS, "The installation state was read.");
+		inconsistent.putArray("warnings").add("The installation is inconsistent; run the install command again.");
 		inconsistent.put("version", "2.3");
 		inconsistent.put("installed", true);
 		inconsistent.put("consistent", false);
@@ -341,9 +462,11 @@ public final class HumanReportTest
 		String absent = HumanReport.render(missing, Optional.of("Product A"), null);
 		String broken = HumanReport.render(inconsistent, Optional.of("Product A"), null);
 
-		requireThat(present, "installed").contains("2.3").contains("installed").doesNotContain("not installed");
-		requireThat(absent, "missing").contains("not installed").contains("Run the explicit CAT install command");
-		requireThat(broken, "inconsistent").contains("2.3").contains("inconsistent");
+		requireThat(present, "installed").isEqualTo("\u2705 Installed: CAT for Product A, 2.3");
+		requireThat(absent, "missing").isEqualTo(lines("Not installed: CAT for Product A.", "",
+			"Run the explicit CAT install command for this harness."));
+		requireThat(broken, "inconsistent").isEqualTo(lines("\u2705 Installed: CAT for Product A, 2.3", "",
+			"\u26a0\ufe0f The installation is inconsistent; run the install command again."));
 	}
 
 	/**

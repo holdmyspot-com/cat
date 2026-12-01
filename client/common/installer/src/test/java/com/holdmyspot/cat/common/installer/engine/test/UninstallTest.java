@@ -188,7 +188,7 @@ public final class UninstallTest
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UNINSTALLED);
 			requireThat(Files.exists(secret, NOFOLLOW_LINKS), "secret").isFalse();
-			requireThat(result.message(), "message").contains(secret.toString());
+			requireThat(String.join(" ", result.notices()), "notices").contains(secret.toString());
 			requireThat(result.paths(), "paths").isEqualTo(List.of(secret));
 			requireThat(fixture.user.resolve(".cat/rules/rule.md"), "rules").isRegularFile();
 		}
@@ -221,8 +221,9 @@ public final class UninstallTest
 				isEqualTo(Result.UNINSTALLED);
 			requireThat(integration.calls(), "calls").isEqualTo(List.of("removePermissions", "unregister",
 				"describeUnsearchedUserSecrets"));
-			requireThat(result.message(), "message").isEqualTo("CAT was removed from this harness. CAT could not " +
-				"look for .cat/harness-a/secret in the user's home folder.");
+			requireThat(result.message(), "message").isEqualTo("CAT was removed from this harness.");
+			requireThat(result.notices(), "notices").isEqualTo(List.of("CAT could not look for " +
+				".cat/harness-a/secret in the user's home folder."));
 			requireThat(result.paths(), "paths").isEmpty();
 			requireThat(secret, "secret").isRegularFile();
 			requireThat(Files.exists(fixture.marketplace, NOFOLLOW_LINKS), "marketplace").isFalse();

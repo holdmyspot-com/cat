@@ -186,8 +186,32 @@ final class InstallerLaunchers
 		{
 			$start.EnvironmentVariables.Remove($name)
 		}
+		# The report holds symbols, which Java writes as UTF-8 bytes. A console shows them intact only when its output code
+		# page is UTF-8, so the console gets it for the run and gets its own code page back afterwards. Redirected output
+		# is bytes whatever the code page, and a process without a console has no code page to set.
+		$consoleEncoding = $null
+		try
+		{
+			$consoleEncoding = [Console]::OutputEncoding
+			[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+		}
+		catch
+		{
+			$consoleEncoding = $null
+		}
 		$process = [Diagnostics.Process]::Start($start)
 		$process.WaitForExit()
+		if ($null -ne $consoleEncoding)
+		{
+			try
+			{
+				[Console]::OutputEncoding = $consoleEncoding
+			}
+			catch
+			{
+				# The console is gone, so its code page needs no restoring
+			}
+		}
 		exit $process.ExitCode
 		""";
 	/**

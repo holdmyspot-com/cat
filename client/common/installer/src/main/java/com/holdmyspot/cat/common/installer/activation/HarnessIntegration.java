@@ -447,7 +447,7 @@ public interface HarnessIntegration
 	 * @param added the entries that this install added, as {@link #installPermissions},
 	 *              {@link #installConsentedEntries}, {@link #installSandboxEntries} and
 	 *              {@link #installReadOnlyEntries} returned them
-	 * @return the sentences, empty when the entries need no explanation
+	 * @return the sentences, which the installer reports as notices; empty when the entries need no explanation
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home} is relative
 	 * @throws IOException              if the configuration cannot be read
@@ -466,12 +466,13 @@ public interface HarnessIntegration
 	 * @param cli       runs the harness program
 	 * @param replacer  replaces each configuration file that this call writes, retrying while Windows refuses the
 	 *                  replacement
-	 * @return the sentences that tell the user that the harness will or may ask for a review; empty for a harness that
-	 * 	runs plugin hooks without a review, and when every hook keeps the approval that the user gave
+	 * @return the sentences that tell the user that the harness will or may ask for a review: the expected prompts are
+	 * 	notices and a failure to ask or to record is a warning, which the installer reports apart; no sentence for a
+	 * 	harness that runs plugin hooks without a review, and when every hook keeps the approval that the user gave
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
-	List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer);
+	HookTrustSentences refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer);
 
 	/**
 	 * Groups the entries that install recorded by what they let the harness do, for the installer's report to a

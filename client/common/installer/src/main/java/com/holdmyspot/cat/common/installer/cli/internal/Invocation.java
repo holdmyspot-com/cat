@@ -443,11 +443,11 @@ public final class Invocation
 				List.of()), arguments, locations);
 		}
 		InstalledState installed = activation.get().installed(locations.installation().home());
-		String message = RUNNER_INSTALLED;
+		List<String> warnings = List.of();
 		if (!installed.consistent())
-			message += " Its installation state is incomplete.";
-		UpdateResult status = new UpdateResult(Result.STATUS, own, installed.version(), Optional.empty(), message,
-			List.of(), installed.consistent(), List.of());
+			warnings = List.of("Its installation state is incomplete.");
+		UpdateResult status = new UpdateResult(Result.STATUS, own, installed.version(), Optional.empty(),
+			RUNNER_INSTALLED, List.of(), installed.consistent(), List.of()).withWarnings(warnings);
 		return print(status, encode(status), arguments, locations);
 	}
 
@@ -708,11 +708,14 @@ public final class Invocation
 			String reported = reportedMessage(run.output());
 			if (run.exitCode() == 0)
 			{
+				// One result reports the whole operation: the installed version's installer adds what it says about
+				// the entries that it rewrote
 				return new UpdateResult(update.result(), update.harness(), update.version(), update.previousVersion(),
-					update.message() + " The installer of CAT " + installed + " then rewrote the settings entries " +
-						"and reported: " + sentence(reported), update.paths(),
-					update.consistent(), update.keyIds(), reportedStartupCache(run.output()).or(update::aotCache),
-					update.exitDeletions());
+					update.message(), update.paths(), update.consistent(), update.keyIds(),
+					reportedStartupCache(run.output()).or(update::aotCache), update.exitDeletions(), update.notices(),
+					update.warnings(), update.command()).
+					withNotices(reportedSentences(run.output(), "notices")).
+					withWarnings(reportedSentences(run.output(), "warnings"));
 			}
 			reason = "It exited with status " + run.exitCode() + " and reported: " + reported;
 		}
@@ -739,9 +742,10 @@ public final class Invocation
 			purpose = "complete the installation of CAT " + installed;
 		}
 		return new UpdateResult(Result.FAILED, update.harness(), update.version(), update.previousVersion(),
-			update.message() + " The installer of CAT " + installed + " could not rewrite the settings entries, so " +
-				consequence + ". " + sentence(reason) + " To " + purpose + ", run: " + command, update.paths(),
-			update.consistent(), update.keyIds(), update.aotCache(), update.exitDeletions());
+			"The installer of CAT " + installed + " could not rewrite the settings entries, so " + consequence + ". " +
+				sentence(reason) + " To " + purpose + ", run the command below.", update.paths(), update.consistent(),
+			update.keyIds(), update.aotCache(), update.exitDeletions(), update.notices(), update.warnings(),
+			Optional.of(command.toString()));
 	}
 
 	/**
@@ -785,6 +789,31 @@ public final class Invocation
 		if (text.isEmpty())
 			return "nothing";
 		return text;
+	}
+
+	/**
+	 * Returns the sentences of one kind that the result of an installer lists.
+	 *
+	 * @param output the installer's standard output
+	 * @param field  the name of the result's list of sentences, {@code notices} or {@code warnings}
+	 * @return the sentences, empty when the output holds no result or the result lists none
+	 */
+	private List<String> reportedSentences(String output, String field)
+	{
+		List<String> sentences = new ArrayList<>();
+		try
+		{
+			for (JsonNode sentence : mapper.readTree(output.strip()).path(field))
+			{
+				if (sentence.isString())
+					sentences.add(sentence.stringValue());
+			}
+		}
+		catch (JacksonException _)
+		{
+			// The output is no result, so it lists none
+		}
+		return sentences;
 	}
 
 	/**
@@ -1024,9 +1053,10 @@ public final class Invocation
 		List<Path> paths = new ArrayList<>(result.paths());
 		paths.add(policyFile);
 		return new UpdateResult(result.result(), result.harness(), result.version(), result.previousVersion(),
-			result.message() + " The policy " + policyFile + " listed no release key, so install added this " +
-				"release's signing " + added + " to it, which lets the installed installer verify later releases.",
-			paths, result.consistent(), ids, result.aotCache(), result.exitDeletions());
+			result.message(), paths, result.consistent(), ids, result.aotCache(), result.exitDeletions(),
+			result.notices(), result.warnings(), result.command()).
+			withNotices(List.of("The policy " + policyFile + " listed no release key, so install added this " +
+				"release's signing " + added + " to it, which lets the installed installer verify later releases."));
 	}
 
 	/**
@@ -1254,10 +1284,10 @@ public final class Invocation
 		resolvedHarness = harness;
 		FolderRetention retention = new InstallCompletion(integration, installation, waiting).
 			completeLocked(outcome.version(), outcome.before(), image, clock, waiting);
-		UpdateResult result = new UpdateResult(Result.INSTALLED, harness, Optional.of(outcome.version().release()),
-			Optional.empty(), retention.append(outcome.entries().withNotices("CAT is installed for " + harness + ".")),
+		UpdateResult result = retention.addedTo(outcome.entries().addedTo(new UpdateResult(Result.INSTALLED, harness,
+			Optional.of(outcome.version().release()), Optional.empty(), "CAT is installed for " + harness + ".",
 			List.of(outcome.versionFolder(), installation.policy()), true,
-			outcome.policy().keys().stream().map(TrustedKey::id).toList()).
+			outcome.policy().keys().stream().map(TrustedKey::id).toList()))).
 			withExitDeletions(retention.exitDeletions());
 		ObjectNode object = encode(result);
 		object.put("plugin_version", outcome.version().toString());
@@ -1394,7 +1424,25 @@ public final class Invocation
 		if (result.result() == Result.STATUS)
 			object.put("installed", result.version().isPresent());
 		result.aotCache().ifPresent(written -> object.put("aot_cache", written));
+		putSentences(object, result);
 		return object;
+	}
+
+	/**
+	 * Puts the sentences that a result adds to its message, and the command that the user runs next, into its
+	 * encoding.
+	 *
+	 * @param object the result's encoding, which receives the fields
+	 * @param result the outcome
+	 */
+	private void putSentences(ObjectNode object, UpdateResult result)
+	{
+		object.remove(List.of("notices", "warnings", "next_command"));
+		if (!result.notices().isEmpty())
+			object.set("notices", mapper.valueToTree(result.notices()));
+		if (!result.warnings().isEmpty())
+			object.set("warnings", mapper.valueToTree(result.warnings()));
+		result.command().ifPresent(command -> object.put("next_command", command));
 	}
 
 	/**
@@ -1608,6 +1656,7 @@ public final class Invocation
 			if (printed == null)
 				return Invocation.this.print(result, arguments, null);
 			printed.object().put("message", result.message());
+			putSentences(printed.object(), result);
 			return Invocation.this.print(printed.result(), printed.object(), arguments, null);
 		}
 	}
@@ -1637,8 +1686,8 @@ public final class Invocation
 			if (!paths.contains(policyFile))
 				paths.add(policyFile);
 			return new UpdateResult(result.result(), result.harness(), result.version(), result.previousVersion(),
-				result.message() + " " + notice, paths, result.consistent(), result.keyIds(), result.aotCache(),
-				result.exitDeletions());
+				result.message(), paths, result.consistent(), result.keyIds(), result.aotCache(),
+				result.exitDeletions(), result.notices(), result.warnings(), result.command()).withWarning(notice);
 		}
 	}
 

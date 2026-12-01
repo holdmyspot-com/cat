@@ -230,7 +230,7 @@ public final class Install
 			PluginInstall.formerLauncherState(userHome), ShellStartupFiles.in(userHome), consented);
 		if (replaced)
 		{
-			entries = entries.withNotice(HarnessProgram.replacementNotice(recorded, command, policyFile, integration,
+			entries = entries.withWarning(HarnessProgram.replacementNotice(recorded, command, policyFile, integration,
 				home, others, environment, userHome, workingDirectory));
 		}
 		Optional<String> recommendation = integration.sandboxRecommendation(platform, home);

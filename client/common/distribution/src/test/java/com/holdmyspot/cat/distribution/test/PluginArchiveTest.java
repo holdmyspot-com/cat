@@ -124,6 +124,31 @@ public final class PluginArchiveTest
 	}
 
 	/**
+	 * Verifies that the installer's PowerShell launcher has Java write UTF-8 and gives a console the UTF-8 output code
+	 * page for the run, restoring the console's own afterwards, so that the symbols of the installer's report reach a
+	 * console intact.
+	 */
+	@Test
+	public void windowsInstallerWritesUtf8ToConsole() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope scope = new TestJvmScope())
+		{
+			Path directory = Files.createDirectories(cleanup.add(Files.createTempDirectory("plugin-archive-")));
+			new PluginInstaller(scope, PluginInfo.CAT_VERSION, "").write(directory, Platform.WINDOWS_X64, false);
+
+			String script = Files.readString(directory.resolve("installer.ps1"));
+
+			int set = script.indexOf("[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false");
+			int start = script.indexOf("[Diagnostics.Process]::Start($start)");
+			int restore = script.indexOf("[Console]::OutputEncoding = $consoleEncoding");
+			requireThat(script, "script").contains("'-Dstdout.encoding=UTF-8'");
+			requireThat(set, "set").isPositive().isLessThan(start);
+			requireThat(restore, "restore").isGreaterThan(start);
+		}
+	}
+
+	/**
 	 * Returns the names of the entries of a gzip-compressed TAR archive.
 	 *
 	 * @param archive the archive

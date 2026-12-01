@@ -294,7 +294,7 @@ public final class HarnessProgram
 					covered = true;
 					if (writable.grant().possible())
 					{
-						notice.add("Warning: " + writable.folder() + ", the folder of " + program + ", may be writable " +
+						notice.add(writable.folder() + ", the folder of " + program + ", may be writable " +
 							"by the sandbox of " + sandboxed.productName() + ", because " + writable.grant().setting() +
 							" may grant it and CAT cannot tell whether the sandbox applies it, so a command of that " +
 							"sandbox may have planted the program. Check it before you rely on it, and take the grant " +
@@ -302,7 +302,7 @@ public final class HarnessProgram
 					}
 					else
 					{
-						notice.add("Warning: " + writable.folder() + ", the folder of " + program + ", is one that " +
+						notice.add(writable.folder() + ", the folder of " + program + ", is one that " +
 							"the sandbox of " + sandboxed.productName() + " lets its commands write, granted by " +
 							writable.grant().setting() + ", so a command of that sandbox may have planted the " +
 							"program. Check it before you rely on it, and take the grant out of the setting or the " +

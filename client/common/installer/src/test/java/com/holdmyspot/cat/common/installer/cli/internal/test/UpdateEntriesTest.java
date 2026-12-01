@@ -107,7 +107,7 @@ public final class UpdateEntriesTest
 			requireThat(Path.of(command.get(command.size() - UPDATE.size() - 2)), "launcher").isAbsolute();
 			requireThat(fixture.installed.callsWithSubjects(), "installedCalls").
 				contains("installPermissions " + fixture.installedLauncher());
-			requireThat(result.path("message").stringValue(), "message").contains(Fixture.NEW_NOTICE);
+			requireThat(ReportedSentences.of(result, "notices"), "notices").isEqualTo(List.of(Fixture.NEW_NOTICE));
 		}
 	}
 
@@ -133,7 +133,44 @@ public final class UpdateEntriesTest
 			requireThat(update.output, "output").contains(PluginArchive.VERSION).doesNotContain("\"result\"");
 			requireThat(fixture.started, "started").size().isEqualTo(1);
 			requireThat(fixture.fromLauncher(fixture.started.getFirst()), "command").isEqualTo(fixture.installedLine());
-			requireThat(update.output, "output").contains(Fixture.NEW_NOTICE);
+			// One result reports the whole operation: the first run's status line, then what the installed version's
+			// installer says about the entries that it rewrote
+			requireThat(update.output, "output").isEqualTo(String.join(System.lineSeparator(),
+				"\u2705 Updated: CAT for Product harness-a, " + Fixture.ACTIVE + " \u2192 " + PluginArchive.VERSION,
+				"",
+				Fixture.NEW_NOTICE,
+				"",
+				"Next: restart Product harness-a.") + System.lineSeparator());
+		}
+	}
+
+	/**
+	 * An update whose installed version's installer fails reports one failure that names the command that completes
+	 * the installation, as the last line, and exits with the failure's status.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedHandOffReportsOneFailure() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-person-failed-")));
+			fixture.installed.fail("installPermissions");
+
+			Run update = fixture.updateForPerson(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
+			List<String> report = update.output.lines().toList();
+			requireThat(report.getFirst(), "statusLine").isEqualTo("\u274c Failed: CAT for Product harness-a.");
+			requireThat(report.get(1), "separator").isEmpty();
+			requireThat(report.get(2), "error").startsWith("  \u2022 The installer of CAT ").
+				contains("harness-a refused installPermissions");
+			requireThat(report.getLast(), "nextStep").isEqualTo("Next: run `" + fixture.installedCommand() + "`.");
+			requireThat(update.output.lines().filter(line -> line.contains("Updated:") || line.contains("Failed:")).
+				count(), "statusLines").isEqualTo(1L);
 		}
 	}
 
@@ -157,7 +194,7 @@ public final class UpdateEntriesTest
 			Run json = asked.update(UPDATE);
 			Run report = person.updateForPerson(UPDATE);
 
-			requireThat(json.result().path("message").stringValue(), "jsonMessage").
+			requireThat(json.result().path("next_command").stringValue(), "jsonCommand").
 				contains(asked.installedCommand() + " --json");
 			requireThat(report.output, "reportOutput").contains(person.installedCommand()).
 				doesNotContain(person.installedCommand() + " --json");
@@ -269,7 +306,8 @@ public final class UpdateEntriesTest
 			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
 			requireThat(fixture.started, "started").size().isEqualTo(1);
 			requireThat(result.path("message").stringValue(), "message").contains("harness-a refused installPermissions").
-				contains(fixture.installedCommand()).doesNotContain("the startup cache");
+				doesNotContain("the startup cache");
+			requireThat(result.path("next_command").stringValue(), "command").contains(fixture.installedCommand());
 			requireThat(fixture.registeredVersion(), "registered").isEqualTo(PluginArchive.VERSION);
 		}
 	}
@@ -298,7 +336,8 @@ public final class UpdateEntriesTest
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
 			String message = update.result().path("message").stringValue();
-			requireThat(message, "message").contains("the startup cache").contains("To complete the installation of CAT").
+			requireThat(message, "message").contains("the startup cache").contains("To complete the installation of CAT");
+			requireThat(update.result().path("next_command").stringValue(), "command").
 				contains(fixture.installedCommand());
 		}
 	}
@@ -324,8 +363,8 @@ public final class UpdateEntriesTest
 				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
 			JsonNode result = update.result();
 			requireThat(result.path("result").stringValue(), "result").isEqualTo("failed");
-			requireThat(result.path("message").stringValue(), "message").contains("The launcher cannot be executed").
-				contains(fixture.installedCommand());
+			requireThat(result.path("message").stringValue(), "message").contains("The launcher cannot be executed");
+			requireThat(result.path("next_command").stringValue(), "command").contains(fixture.installedCommand());
 			requireThat(fixture.installedRuns, "installedRuns").isEmpty();
 		}
 	}
@@ -397,7 +436,7 @@ public final class UpdateEntriesTest
 
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
-			requireThat(update.result().path("message").stringValue(), "message").
+			requireThat(update.result().path("next_command").stringValue(), "command").
 				contains(fixture.installedCommand());
 		}
 	}

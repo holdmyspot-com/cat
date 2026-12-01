@@ -74,7 +74,7 @@ public final class OldLayoutTest
 
 			FolderRetention retention = complete(installation, active);
 
-			requireThat(retention.notices(), "notices").isEmpty();
+			requireThat(retention.warnings(), "warnings").isEmpty();
 			for (Path leftover : List.of(launchers, plugin.resolve("client"), manifest.getParent(), license))
 				requireThat(Files.exists(leftover, NOFOLLOW_LINKS), leftover.toString()).isFalse();
 			requireThat(active.resolve("bin/VERSION"), "active").isRegularFile();
@@ -102,7 +102,7 @@ public final class OldLayoutTest
 
 			FolderRetention retention = complete(installation, active);
 
-			requireThat(retention.notices(), "notices").isEmpty();
+			requireThat(retention.warnings(), "warnings").isEmpty();
 			requireThat(Files.isSymbolicLink(link), "link").isTrue();
 			requireThat(Files.readString(outside.resolve("keep")), "outside").isEqualTo("user file");
 		}
