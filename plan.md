@@ -4663,9 +4663,12 @@ installer output test captures a fake Java process's JSON; R-I70 still needs a r
 
 R-I72's tagged POSIX tests cover download and digest selection, argument and harness routing, and cleanup. The 18
 Windows Bats cases parsed on Linux and remain unrun on Windows for this candidate. The PowerShell caller-isolation
-test checks the progress preference and leaked functions. It seeds the same error preference as the installer and
-does not exercise strict mode. The bootstrap fixture reads script text from disk, so the hosted `irm <URL> | iex`
-response boundary still needs its own proof.
+test now checks the progress preference, error preference, strict mode, and helper scope on success and installer
+failure. The [PowerShell 7 Linux probe](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/powershell-scope-huNDbd/scope-verification.log)
+ran the Bats caller code against a generated entry with local stand-ins for Windows tar and PowerShell. The probe
+preserved caller settings on exit 0 and exit 5 and detected independently injected strict-mode and error-preference
+leaks. The bootstrap fixture reads script text from disk, so the hosted `irm <URL> | iex` response boundary still
+needs its own proof.
 
 The [focused legacy handoff test](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/legacy-installer-test.xml)
 passed for R-I67. It observed the earlier permission entries when startup-cache training began, verified their
