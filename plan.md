@@ -55,18 +55,21 @@ background process was left running.
 		all of `/home/gili/cat/home`. Because of this, CAT refuses every Codex launch from Claude.
 3. **Hosted Build.** Runs 46715813738 (`4f7627d7c`) and 46718673551 (`dc6c11670`) were still queued at transfer.
 	Once the clones above are integrated, the next green Build on all 5 platforms is the one to release.
-4. **Gate 4 (final-build prompt-optimization runs, E1–E8) has not passed in either harness.** Run folders are
+4. **Gate 4 (final-build prompt-optimization runs, E1–E8) has not passed.** By the user's ruling of 2026-12-01
+	(D222), prompt-optimization runs use Claude Code only for now: Codex runs are deferred and hold back no milestone or
+	gate. Run folders are
 	`worktrees/E<n>-<harness>-g4*`.
 	- Claude: E1 (`g4u`), E3a (`g4ta`), E5 (`g4ta`) and E6 (`g4tc`) ended on the rate limit or lost their operator.
 		Rerun them fresh. E2 (`g4t`) passed everything except the certification index, then paused when the Claude
 		Code version changed (`MEASUREMENT_CHANGED`). Leave it paused until `choicelabels` ships, then ask the user
 		which choice to take. E7 waits for `e7link`. Its runbook choice is B: run a fresh full run with a
 		project-only continuation, then check the external file's SHA-256 after delivery.
-	- Codex: every run is blocked by the sandbox settings in item 2 until the repair and a new Claude session.
+	- Codex: deferred (D222). Its runs were blocked by the sandbox settings in item 2.
 	- E4's persistent-write case has an open fixture problem.
 	- Every scenario that uses a check program must be revised under the new ruling before it runs again.
-	- After E1 to E7: E8 alone in each harness, then the shared campaign, then the failure-reporting runs (ask before
-		delivering any rule change), then gates 6 to 8.
+	- After E1 to E7: E8 alone in Claude Code, then the failure-reporting runs in Claude Code (ask before delivering any
+		rule change), then gates 6 to 8. The shared campaign needs a Codex owner or evaluator, so it is deferred with the
+		Codex runs (D222).
 5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
 	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
 
@@ -14476,6 +14479,12 @@ These rules restate `design.md` §10 as checks for reviewers:
 	review defect. Every integration lists the tests at or over 1 second from the surefire reports.
 
 ## 9. Final gates
+
+**Harness scope of the optimization runs (user ruling, 2026-12-01; D222).** Every gate clause below that names an
+installed prompt-optimization run in both harnesses, or in each harness (gate 4's E1 to E8 and WI-149, the E-proof
+receipts of 2c, the native clauses of gate 5 and 7, and the failure-reporting runs), passes on its Claude Code run. The
+Codex run of each is deferred, recorded as deferred rather than passed, and holds back no milestone or gate. Gates that
+are not optimization runs (builds, unit and contract tests, installation in both harnesses, Bats) keep both harnesses.
 
 See [Final candidate `1345051c3`](#final-candidate-1345051c3) for the last installed scenario receipts and
 [Local verification of `5614865b1`](#local-verification-of-5614865b1) for the newer local build and install.
