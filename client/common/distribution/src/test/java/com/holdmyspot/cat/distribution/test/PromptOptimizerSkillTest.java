@@ -124,4 +124,39 @@ public final class PromptOptimizerSkillTest
 		for (String command : List.of("start", "continue", "status", "approve", "request-changes", "decide", "stop"))
 			requireThat(instructions.toString(), "instructions").contains("`" + command);
 	}
+
+	/**
+	 * Verifies that the skill tells an agent to present choice labels with their descriptions, including recorded and
+	 * observed values for a measurement-condition change pause, and never uses the retired identity labels.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void decideRelaysChoiceDescriptions() throws IOException
+	{
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		String body;
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			body = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+		int start = body.indexOf("4. **Decide.**");
+		requireThat(start, "decideStart").isGreaterThanOrEqualTo(0);
+		int end = body.indexOf("5. **Busy.**", start);
+		requireThat(end, "decideEnd").isGreaterThan(start);
+		String decide = body.substring(start, end);
+		requireThat(decide, "decide").
+			contains("`label`").
+			contains("`description`").
+			contains("measurement-condition change").
+			contains("recorded and observed values");
+		String lower = body.toLowerCase(java.util.Locale.ROOT);
+		requireThat(lower, "bodyLower").
+			doesNotContain("new identity").
+			doesNotContain("keep identity").
+			doesNotContain("new_identity").
+			doesNotContain("keep_identity");
+	}
 }

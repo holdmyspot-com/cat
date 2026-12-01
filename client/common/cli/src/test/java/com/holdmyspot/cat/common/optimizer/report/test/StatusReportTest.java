@@ -2444,4 +2444,159 @@ public final class StatusReportTest
 		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("comparison with the minimum pass rate 95%:").
 			doesNotContain("comparison with 95%");
 	}
+
+	/**
+	 * Verifies that a measurement-condition pause states which condition changed with its recorded and observed values,
+	 * keeps the wire choice identifiers, and presents plain labels and one-line descriptions that explain what each
+	 * choice does to earlier results without measurement-identity jargon.
+	 */
+	@Test
+	public void measurementChangeShowsPlainChoices()
+	{
+		Map<MeasurementCondition, String> recordedValues = new EnumMap<>(MeasurementCondition.class);
+		recordedValues.putAll(Builder.confirmedIdentity("model-a").values());
+		recordedValues.put(MeasurementCondition.HARNESS_VERSION, "2.1.280 (Claude Code)");
+		Map<MeasurementCondition, String> observedValues = new EnumMap<>(MeasurementCondition.class);
+		observedValues.putAll(recordedValues);
+		observedValues.put(MeasurementCondition.HARNESS_VERSION, "2.1.286 (Claude Code)");
+		MeasurementIdentity recorded = new MeasurementIdentity(recordedValues);
+		MeasurementIdentity observed = new MeasurementIdentity(observedValues);
+		Campaign campaign = confirmed().identity(recorded).
+			pending(new PendingDecision.MeasurementChanged(observed, List.of(MeasurementCondition.HARNESS_VERSION))).
+			build();
+
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
+		ObjectNode json = report.toJson(JsonMapper.builder().build());
+		String summary = report.summary(ZoneOffset.UTC);
+
+		requireThat(report.status().label(), "status").isEqualTo("awaiting_user");
+		requireThat(report.pending(), "pending").isNotNull().
+			contains("harness version").
+			contains("2.1.280 (Claude Code)").
+			contains("2.1.286 (Claude Code)").
+			doesNotContain("harness_version");
+		requireThat(json.path("pending").asString(), "jsonPending").isEqualTo(report.pending());
+
+		JsonNode choices = json.path("choices");
+		requireThat(values(choices, "id"), "choiceIds").
+			isEqualTo(List.of("restore", "new_identity", "keep_identity", "stop"));
+		List<String> expectedLabels = List.of(
+			"continue after undoing the change",
+			"restart measurements under the new conditions",
+			"accept the change and keep earlier results",
+			"stop the campaign for now");
+		requireThat(values(choices, "label"), "choiceLabels").isEqualTo(expectedLabels);
+		List<String> descriptions = values(choices, "description");
+		requireThat(descriptions.size(), "descriptionCount").isEqualTo(4);
+		for (int i = 0; i < descriptions.size(); ++i)
+		{
+			String description = descriptions.get(i);
+			requireThat(description, "description[" + i + "]").isNotBlank().
+				doesNotContain("\n").
+				contains("earlier results");
+			requireThat(description.toLowerCase(java.util.Locale.ROOT), "descriptionLower[" + i + "]").
+				doesNotContain("identity");
+		}
+		requireThat(descriptions.get(0), "restoreDescription").contains("Undo the change yourself");
+		requireThat(descriptions.get(1), "newDescription").contains("from scratch").contains("not combined");
+		requireThat(descriptions.get(2), "keepDescription").contains("equivalent").contains("combines");
+		requireThat(descriptions.get(3), "stopDescription").contains("resume");
+
+		requireThat(summary, "summary").
+			contains("Waiting for: a measurement condition changed: harness version changed from " +
+				"2.1.280 (Claude Code) to 2.1.286 (Claude Code)");
+		requireThat(summary.toLowerCase(java.util.Locale.ROOT), "summaryLower").
+			doesNotContain("new identity").
+			doesNotContain("keep identity").
+			doesNotContain("measurement identity");
+		for (int i = 0; i < expectedLabels.size(); ++i)
+		{
+			requireThat(summary, "summaryChoice[" + i + "]").
+				contains(expectedLabels.get(i) + ": " + descriptions.get(i));
+		}
+	}
+
+	/**
+	 * Verifies that a measurement-condition pause formats multiple changes, per-cell changes, previously accepted
+	 * values, and unavailable recorded or observed values.
+	 */
+	@Test
+	public void measurementChangeFormatsSpecialCases()
+	{
+		Map<MeasurementCondition, String> recordedValues = new EnumMap<>(MeasurementCondition.class);
+		recordedValues.putAll(Builder.confirmedIdentity("model-a").values());
+		recordedValues.put(MeasurementCondition.HARNESS_VERSION, "2.1.280 (Claude Code)");
+		MeasurementIdentity base = new MeasurementIdentity(recordedValues,
+			Map.of("formatting", Map.of(MeasurementCondition.MODEL, "claude-sonnet-4-5")));
+		MeasurementIdentity previouslyAccepted = new MeasurementIdentity(
+			Map.of(MeasurementCondition.HARNESS_VERSION, "2.1.283 (Claude Code)"));
+		MeasurementIdentity recorded = base.acceptChanges(previouslyAccepted);
+
+		Map<MeasurementCondition, String> observedValues = new EnumMap<>(MeasurementCondition.class);
+		observedValues.putAll(recordedValues);
+		observedValues.put(MeasurementCondition.HARNESS_VERSION, "2.1.286 (Claude Code)");
+		MeasurementIdentity observed = new MeasurementIdentity(observedValues,
+			Map.of("formatting", Map.of(MeasurementCondition.MODEL, "claude-sonnet-4-6")));
+		Campaign multiple = confirmed().identity(recorded).
+			pending(new PendingDecision.MeasurementChanged(observed,
+				List.of(MeasurementCondition.MODEL, MeasurementCondition.HARNESS_VERSION))).
+			build();
+
+		String multiplePending = StatusReport.of(multiple, ReportEvidence.NONE).pending();
+		requireThat(multiplePending, "multiplePending").isNotNull().
+			contains("trial model in cell formatting").
+			contains("claude-sonnet-4-5").
+			contains("claude-sonnet-4-6").
+			contains("harness version").
+			contains("2.1.280 (Claude Code)").
+			contains("2.1.283 (Claude Code)").
+			contains("2.1.286 (Claude Code)");
+
+		Campaign unknownValues = confirmed().identity(MeasurementIdentity.EMPTY).
+			pending(new PendingDecision.MeasurementChanged(MeasurementIdentity.EMPTY,
+				List.of(MeasurementCondition.HARNESS_VERSION))).
+			build();
+		String unknownPending = StatusReport.of(unknownValues, ReportEvidence.NONE).pending();
+		requireThat(unknownPending, "unknownPending").isNotNull().
+			contains("harness version").
+			contains("unknown").
+			doesNotContain("harness_version");
+	}
+
+	/**
+	 * Verifies that a loader-configuration pause explains that the campaign cannot continue with the change and
+	 * offers plain labels and descriptions for restoring, closing to start a new campaign, or stopping.
+	 */
+	@Test
+	public void loaderChangeShowsPlainChoices()
+	{
+		Map<MeasurementCondition, String> recordedValues = new EnumMap<>(MeasurementCondition.class);
+		recordedValues.putAll(Builder.confirmedIdentity("model-a").values());
+		recordedValues.put(MeasurementCondition.LOADER_CONFIGURATION, "loader-v1");
+		Map<MeasurementCondition, String> observedValues = new EnumMap<>(MeasurementCondition.class);
+		observedValues.putAll(recordedValues);
+		observedValues.put(MeasurementCondition.LOADER_CONFIGURATION, "loader-v2");
+		Campaign campaign = confirmed().identity(new MeasurementIdentity(recordedValues)).
+			pending(new PendingDecision.MeasurementChanged(new MeasurementIdentity(observedValues),
+				List.of(MeasurementCondition.LOADER_CONFIGURATION))).
+			build();
+
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
+		ObjectNode json = report.toJson(JsonMapper.builder().build());
+		JsonNode choices = json.path("choices");
+
+		requireThat(report.pending(), "pending").isNotNull().
+			contains("loader configuration").
+			contains("loader-v1").
+			contains("loader-v2").
+			contains("cannot continue within this campaign");
+		requireThat(values(choices, "id"), "choiceIds").isEqualTo(List.of("restore", "new_campaign", "stop"));
+		requireThat(values(choices, "label"), "choiceLabels").isEqualTo(List.of(
+			"continue after undoing the change",
+			"close this campaign to start a new one",
+			"stop the campaign for now"));
+		List<String> descriptions = values(choices, "description");
+		requireThat(descriptions.get(1), "newCampaignDescription").
+			contains("loader configuration").contains("close this campaign").contains("earlier results");
+	}
 }

@@ -227,6 +227,8 @@ final class ReportJson
 			ObjectNode node = array.addObject();
 			node.put("id", choice.id());
 			node.put("label", choice.label());
+			if (!choice.description().isEmpty())
+				node.put("description", choice.description());
 			if (choice.choice() == Choice.RESOLUTION)
 			{
 				node.put("recommended", choice.recommended());

@@ -48,10 +48,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -501,13 +504,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		}
 		return switch (pending)
 		{
-			case PendingDecision.MeasurementChanged changed ->
-			{
-				List<String> names = new ArrayList<>();
-				for (MeasurementCondition condition : changed.changed())
-					names.add(EnumNames.lowerCase(condition));
-				yield "the measurement conditions changed: " + String.join(", ", names);
-			}
+			case PendingDecision.MeasurementChanged changed -> describeMeasurementChanged(campaign.identity(), changed);
 			case PendingDecision.ConflictFound conflicts -> describeConflict(conflicts.current());
 			case PendingDecision.UnownedChange change -> "a change that CAT did not make: " + change.description();
 			case PendingDecision.TrialFailures _ -> "a trial ran without an outcome and needs a retry";
@@ -537,6 +534,142 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			case PendingDecision.TestRevisionBlocked blocked -> describeBlocked(blocked);
 			case PendingDecision.DevelopmentStalled stalled -> describeStalled(campaign, stalled);
 		};
+	}
+
+	/**
+	 * Describes the measurement conditions that changed, naming each condition's recorded and observed values when
+	 * known.
+	 *
+	 * @param recorded the campaign's recorded measurement conditions
+	 * @param changed the pending measurement change
+	 * @return the description
+	 */
+	private static String describeMeasurementChanged(MeasurementIdentity recorded,
+		PendingDecision.MeasurementChanged changed)
+	{
+		MeasurementIdentity observed = changed.observed();
+		Set<String> cells = new TreeSet<>(recorded.cells().keySet());
+		cells.addAll(observed.cells().keySet());
+		for (MeasurementIdentity accepted : recorded.acceptedChanges())
+			cells.addAll(accepted.cells().keySet());
+
+		List<String> details = new ArrayList<>();
+		for (MeasurementCondition condition : changed.changed())
+		{
+			String from = recorded.values().get(condition);
+			String to = observed.values().get(condition);
+			boolean campaignWide = from != null && to != null && !from.equals(to) &&
+				!recorded.equivalentValue(observed, null, condition);
+			if (campaignWide)
+			{
+				details.add(describeConditionChange(condition.displayName(), from, to,
+					acceptedValues(recorded, null, condition, from)));
+			}
+			boolean cellReported = false;
+			for (String cell : cells)
+			{
+				String fromCell = recorded.valueOf(cell, condition);
+				String toCell = observed.valueOf(cell, condition);
+				if (fromCell == null || toCell == null || fromCell.equals(toCell) ||
+					recorded.equivalentValue(observed, cell, condition))
+				{
+					continue;
+				}
+				if (campaignWide && fromCell.equals(from) && toCell.equals(to))
+					continue;
+				details.add(describeConditionChange(condition.displayName() + " in cell " + cell, fromCell, toCell,
+					acceptedValues(recorded, cell, condition, fromCell)));
+				cellReported = true;
+			}
+			if (!campaignWide && !cellReported)
+				details.add(describeUnavailableChange(condition.displayName(), from, to));
+		}
+
+		StringBuilder text = new StringBuilder(256);
+		if (details.size() == 1)
+		{
+			text.append("a measurement condition changed: ").append(details.getFirst());
+			if (changed.isLoaderChanged())
+				text.append(" (cannot continue within this campaign)");
+			return text.toString();
+		}
+		text.append("measurement conditions changed:");
+		for (String detail : details)
+			text.append("\n  - ").append(detail);
+		if (changed.isLoaderChanged())
+			text.append("\nA loader configuration change cannot continue within this campaign.");
+		return text.toString();
+	}
+
+	/**
+	 * Formats one changed condition whose recorded and observed values are both known.
+	 *
+	 * @param name the condition's human-readable name, with any cell qualifier
+	 * @param recorded the recorded value
+	 * @param observed the observed value
+	 * @param accepted previously accepted values other than {@code recorded}
+	 * @return the formatted change
+	 */
+	private static String describeConditionChange(String name, String recorded, String observed, List<String> accepted)
+	{
+		StringBuilder text = new StringBuilder(128).append(name).append(" changed from ").append(singleLine(recorded));
+		if (!accepted.isEmpty())
+			text.append(" (also accepted: ").append(String.join(", ", accepted)).append(')');
+		return text.append(" to ").append(singleLine(observed)).toString();
+	}
+
+	/**
+	 * Formats one changed condition when its recorded or observed value is unavailable.
+	 *
+	 * @param name the condition's human-readable name
+	 * @param recorded the recorded value, or {@code null} if unknown
+	 * @param observed the observed value, or {@code null} if unknown
+	 * @return the formatted change
+	 */
+	private static String describeUnavailableChange(String name, String recorded, String observed)
+	{
+		if (recorded != null)
+			return name + " changed (recorded: " + singleLine(recorded) + "; observed value unknown)";
+		if (observed != null)
+			return name + " changed (recorded value unknown; observed: " + singleLine(observed) + ")";
+		return name + " changed (recorded and observed values unknown)";
+	}
+
+	/**
+	 * Returns previously accepted values of a condition that differ from its originally recorded value.
+	 *
+	 * @param recorded the campaign's recorded conditions
+	 * @param cell the cell identifier, or {@code null} for campaign-wide conditions
+	 * @param condition the condition
+	 * @param original the originally recorded value
+	 * @return the distinct previously accepted values, in acceptance order
+	 */
+	private static List<String> acceptedValues(MeasurementIdentity recorded, String cell,
+		MeasurementCondition condition, String original)
+	{
+		Set<String> accepted = new LinkedHashSet<>();
+		for (MeasurementIdentity change : recorded.acceptedChanges())
+		{
+			String value;
+			if (cell == null)
+				value = change.values().get(condition);
+			else
+				value = change.valueOf(cell, condition);
+			if (value != null && !value.equals(original))
+				accepted.add(singleLine(value));
+		}
+		return List.copyOf(accepted);
+	}
+
+	/**
+	 * Replaces line breaks in a recorded or observed value so each changed condition renders on one line.
+	 *
+	 * @param value the value
+	 * @return the value with line breaks written as {@code \\n}
+	 */
+	private static String singleLine(String value)
+	{
+		return value.replace("\r\n", "\\n").replace("\n", "\\n");
 	}
 
 	/**

@@ -218,12 +218,15 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	is unfinished, the `message` says how many of its trials are decided. (A `running` result of `start`,
 	`request-changes` or `decide <campaign> retry` is step 2's guard pilot, which `start` continues.)
 4. **Decide.** When `status` is `awaiting_user` and `proposal_file` is null, show the `summary` and each choice's
-	`label`, then ask the user to choose. Never choose on the user's behalf.
+	`label` with its `description` when present, then ask the user to choose. Never choose on the user's behalf.
 	- When the pause offers no `choices`, such as an infrastructure failure, show the user its pending text verbatim, including the way forward that the text names, and act on that way forward only after the user answers.
 	- Pass the chosen entry of `choices` as `decide <campaign> <id>`. Add `--attempt <attempt>` when the entry has an
 		`attempt`. For `more_evidence`, ask the user for a review point above the entry's `review_point_above` and add
 		`--review-point <N>`. A review point is the trial count at which the campaign next pauses the entry's category
 		for review.
+	- For a measurement-condition change pause, whose `summary` says that a measurement condition changed, show each
+		changed condition with its recorded and observed values as the `summary` states them, not only the condition's
+		name.
 	- For a blocked edit, an entry of `blocked_edits`, show its `requirement`, `path`, `target` and `limit`. Pass
 		`use_editable_files` (continue with the editable files) and `stop` as `decide <campaign> <choice>`, and
 		`request-changes` as `request-changes <campaign> <feedback>` with the user's words.

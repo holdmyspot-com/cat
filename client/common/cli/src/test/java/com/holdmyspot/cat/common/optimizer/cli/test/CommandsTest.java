@@ -1500,4 +1500,28 @@ public final class CommandsTest
 			}
 		}
 	}
+
+	/**
+	 * Verifies that {@code decide} continues to accept the wire identifiers for every measurement-change choice.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void parsesMeasurementChangeChoices() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Project project = Project.create(cleanup);
+			requireThat(project.parse(List.of("decide", "c1", "restore")), "restore").
+				isEqualTo(new Command.Decide("c1", Choice.RESTORE, 0, 0));
+			requireThat(project.parse(List.of("decide", "c1", "new_identity")), "newIdentity").
+				isEqualTo(new Command.Decide("c1", Choice.NEW_IDENTITY, 0, 0));
+			requireThat(project.parse(List.of("decide", "c1", "keep_identity")), "keepIdentity").
+				isEqualTo(new Command.Decide("c1", Choice.KEEP_IDENTITY, 0, 0));
+			requireThat(project.parse(List.of("decide", "c1", "new_campaign")), "newCampaign").
+				isEqualTo(new Command.Decide("c1", Choice.NEW_CAMPAIGN, 0, 0));
+			requireThat(project.parse(List.of("decide", "c1", "stop")), "stop").
+				isEqualTo(new Command.Decide("c1", Choice.STOP, 0, 0));
+		}
+	}
 }

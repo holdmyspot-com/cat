@@ -105,12 +105,47 @@ public record ChoiceItem(Choice choice, int attempt, boolean historical, int rev
 	/**
 	 * Returns the text that the user sees.
 	 *
-	 * @return the resolution text, otherwise the choice name in lower case with spaces
+	 * @return the resolution text, a plain-language label for measurement-change and stop choices, or the choice name
+	 *   in lower case with spaces
 	 */
 	public String label()
 	{
-		if (choice == Choice.RESOLUTION)
-			return conflict.resolutions().get(resolution - 1);
-		return EnumNames.lowerCase(choice).replace('_', ' ');
+		return switch (choice)
+		{
+			case RESOLUTION -> conflict.resolutions().get(resolution - 1);
+			case RESTORE -> "continue after undoing the change";
+			case NEW_IDENTITY -> "restart measurements under the new conditions";
+			case KEEP_IDENTITY -> "accept the change and keep earlier results";
+			case NEW_CAMPAIGN -> "close this campaign to start a new one";
+			case STOP -> "stop the campaign for now";
+			default -> EnumNames.lowerCase(choice).replace('_', ' ');
+		};
+	}
+
+	/**
+	 * Returns a one-line explanation of what the choice does, including its effect on earlier results.
+	 *
+	 * @return the description, or empty for choices whose label is self-explanatory
+	 */
+	public String description()
+	{
+		return switch (choice)
+		{
+			case RESTORE ->
+				"Undo the change yourself first, for example by reinstalling the earlier version; CAT keeps all earlier " +
+					"results and reruns the paused trial, and pauses again if the conditions still differ.";
+			case NEW_IDENTITY ->
+				"Keep your current prompt edits and measure from scratch under the new conditions; ends any running " +
+					"certification attempt, and earlier results are not combined with new ones.";
+			case KEEP_IDENTITY ->
+				"Treat the new conditions as equivalent without CAT verifying equivalence; combines new trials with " +
+					"all earlier results, continues any running certification attempt, and notes this in reports.";
+			case NEW_CAMPAIGN ->
+				"Keep the changed loader configuration and close this campaign so you can start a new one; earlier " +
+					"results stay saved for reference only.";
+			case STOP ->
+				"Stop the campaign, keeping all earlier results and this pending decision saved until you resume it.";
+			default -> "";
+		};
 	}
 }

@@ -183,20 +183,33 @@ final class ReportSummary
 		developmentJudges(lines, report.developmentJudges());
 		if (!report.choices().isEmpty())
 		{
-			List<String> labels = new ArrayList<>();
+			boolean described = false;
 			for (ChoiceItem choice : report.choices())
 			{
-				StringBuilder label = new StringBuilder(choice.label());
-				if (choice.attempt() > 0)
+				if (!choice.description().isEmpty())
 				{
-					label.append(" (attempt ").append(choice.attempt());
-					if (choice.historical())
-						label.append(", historical");
-					label.append(')');
+					described = true;
+					break;
 				}
-				labels.add(label.toString());
 			}
-			lines.add("Choices: " + String.join("; ", labels));
+			if (described)
+			{
+				lines.add("Choices:");
+				for (ChoiceItem choice : report.choices())
+				{
+					StringBuilder line = new StringBuilder("  - ").append(choiceLabel(choice));
+					if (!choice.description().isEmpty())
+						line.append(": ").append(choice.description());
+					lines.add(line.toString());
+				}
+			}
+			else
+			{
+				List<String> labels = new ArrayList<>();
+				for (ChoiceItem choice : report.choices())
+					labels.add(choiceLabel(choice));
+				lines.add("Choices: " + String.join("; ", labels));
+			}
 		}
 		for (BlockedEdit warning : report.blockedEdits())
 			lines.add(blockedEdit(warning));
@@ -279,6 +292,25 @@ final class ReportSummary
 				lines.add("  - " + limitation);
 		}
 		return String.join("\n", lines);
+	}
+
+	/**
+	 * Formats a choice's label with any attempt number and historical marker.
+	 *
+	 * @param choice the choice
+	 * @return the formatted label
+	 */
+	private static String choiceLabel(ChoiceItem choice)
+	{
+		StringBuilder label = new StringBuilder(choice.label());
+		if (choice.attempt() > 0)
+		{
+			label.append(" (attempt ").append(choice.attempt());
+			if (choice.historical())
+				label.append(", historical");
+			label.append(')');
+		}
+		return label.toString();
 	}
 
 	/**
