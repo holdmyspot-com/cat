@@ -4740,6 +4740,22 @@ passing tagged case are R-I1, R-I34, R-I41 and R-I48. R-I34 and R-I41 use their 
 review receipt. R-I1 still needs installed execution in both harnesses. The join establishes recorded test
 execution; specific assertions and native proofs still determine whether a requirement's exit is met.
 
+### Current G5 and G8 evidence
+
+For G8 and R-E4, `e5024a45b` tests two racers with windows of two under a campaign ceiling of three. It observes
+three running sessions across the two racers and at most two for either racer. An
+[injected extra slot](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/race-ceiling-EWKsh5/mutation.xml)
+started four sessions and failed the new assertion. With the original driver restored, the
+[uncached clean client build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/race-ceiling-EWKsh5/build-summary.json)
+recorded 8,020 tests, zero failures or errors, and 21 skips across 547 reports. The requested home stayed absent
+and all reports recorded the requested home and temp paths. All three race driver tests passed.
+
+For G5, both store implementations passed the inherited `retainsAcceptedMeasurementChanges` test in that build.
+The fixture reopens a campaign with accepted judge conditions, development and baseline counts, and a running
+certification attempt with 30 outcomes. Snapshot equality covers the attempt list, whose length fixes the next
+certification index and thus the next error allowance. Observing the accepted judge value again leaves
+the campaign running. A different, unaccepted value pauses it.
+
 ### Work-item status reconciliation
 
 The older `d05e202d6` ledger remains the record of that candidate. These entries record later source integration
@@ -4756,6 +4772,7 @@ establish the executed effort.
 |---|---|
 | WI-143 | Reusable optimizer session slots integrated in `09e2cca3d`. The installed first-call cache comparison remains open in both harnesses. |
 | WI-144 | Guard-pilot slice and resume integrated in `50b7a5e45`. The uncached client build above ran the public pilot tests. |
+| WI-184 | The macOS broker changes reached `v1.0` in `0808e02e6`, `f0640cc55` and `00d48170b`. The older row records the native macOS pass and Windows refusal, plus the npm launch failure. WI-197 subsequently implemented npm resolution in `286038679`. The brokered npm path has a passing Java case and still needs the macOS hosted proof under the revised requirement. |
 | WI-185 | The PATH report consumes the write test's result in `35c84424c` and `bfc2b6914`. |
 | WI-186 | The write-probe command and standard-input path list integrated in `217774892` and `98a8302bc`. |
 | WI-187 | The Codex write test integrated in `8a2774010`. Reconcile the required recorded run on Codex 0.172.0. |
