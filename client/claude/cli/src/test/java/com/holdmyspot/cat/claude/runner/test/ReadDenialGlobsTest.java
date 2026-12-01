@@ -34,6 +34,7 @@ public final class ReadDenialGlobsTest
 			{List.of("a")},
 			{List.of("ab", "abc", "Abd")},
 			{List.of(".cat")},
+			{List.of("..cat")},
 			{List.of("-x")},
 			{List.of("_")},
 			{List.of("[x]")},

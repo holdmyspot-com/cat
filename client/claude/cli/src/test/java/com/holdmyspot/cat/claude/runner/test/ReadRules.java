@@ -15,6 +15,9 @@ import java.util.regex.Pattern;
  * that names a folder or a file covers everything below it. The patterns that CAT writes use only a backslash before a
  * character that has a meaning in a pattern, {@code ?} for one character, {@code *} for any number of characters, and
  * {@code [} and {@code ]} around a list of characters and ranges.
+ * <p>
+ * Claude Code also denies a sandboxed command the place that each rule's path names, and a name {@code .} or {@code ..}
+ * in that path names the folder before it or that folder's parent, as it does in any path.
  */
 final class ReadRules
 {
@@ -62,7 +65,7 @@ final class ReadRules
 			String names = pattern.substring(1);
 			if (names.endsWith("/**"))
 				names = names.substring(0, names.length() - "/**".length());
-			compiledPatterns.add(split(names).stream().
+			compiledPatterns.add(resolveDots(split(names)).stream().
 				map(segment -> segments.computeIfAbsent(segment, ReadRules::compile)).toList());
 		}
 
@@ -142,6 +145,30 @@ final class ReadRules
 		if (!name.isEmpty())
 			names.add(name.toString());
 		return names;
+	}
+
+	/**
+	 * Returns the names of a path with each {@code .} left out and each {@code ..} taking the name before it away.
+	 *
+	 * @param names the names of a path, in order
+	 * @return the names of the place that the path names
+	 */
+	private static List<String> resolveDots(List<String> names)
+	{
+		List<String> resolved = new ArrayList<>();
+		for (String name : names)
+		{
+			if (name.equals("."))
+				continue;
+			if (name.equals(".."))
+			{
+				if (!resolved.isEmpty())
+					resolved.removeLast();
+				continue;
+			}
+			resolved.add(name);
+		}
+		return resolved;
 	}
 
 	/**
