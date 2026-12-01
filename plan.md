@@ -4724,6 +4724,22 @@ absent, and all 547 reports recorded the requested home and temp paths. The resu
 the summary retains the 27 cases that crossed one second elsewhere. All 102
 [Linux Bats cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/bats.log) passed.
 
+### Current test traceability
+
+The [Gate 2 join](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate2-current-uFAORk/traceability.json)
+reconciles 219 requirements against the [547 frozen Surefire reports](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate2-current-uFAORk/surefire-reports.zip)
+from the result-publication build and all 102 named Linux Bats cases in their recorded order. It found 3,894
+passing requirement-to-Java-method mappings, 206 IDs with Java passes, three Bats IDs with passes, 209 distinct
+IDs with a locally observed pass, and zero unknown tags. The join checked the concrete implementations of the five
+inherited test contracts and the two public tests that call the tagged trade-off fixture. For R-I8, both harnesses
+executed all four inherited command-limit tests. The native provider-denial proof remains separate.
+
+Eighteen tagged Java methods had only skipped cases in this Linux run. Their requirements, R-I31, R-I35 and R-L21,
+also have passing Java methods. The eight tagged Windows Bats cases remain unrun. The current IDs without any
+passing tagged case are R-I1, R-I34, R-I41 and R-I48. R-I34 and R-I41 use their probe receipts. R-I48 uses its
+review receipt. R-I1 still needs installed execution in both harnesses. The join establishes recorded test
+execution; specific assertions and native proofs still determine whether a requirement's exit is met.
+
 ### Work-item status reconciliation
 
 The older `d05e202d6` ledger remains the record of that candidate. These entries record later source integration
