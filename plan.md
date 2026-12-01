@@ -4740,7 +4740,12 @@ passing tagged case are R-I1, R-I34, R-I41 and R-I48. R-I34 and R-I41 use their 
 review receipt. R-I1 still needs installed execution in both harnesses. The join establishes recorded test
 execution; specific assertions and native proofs still determine whether a requirement's exit is met.
 
-### Current G5 and G8 evidence
+### Current G4, G5 and G8 evidence
+
+The [G4 local check](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/formal-status-z8kAWB/g4-local.txt)
+matched 42 passing cases to formal freeze, ordered adoption and retry, trial and judge isolation, test-case
+partitioning and reproduction, and the read-denial arguments and directories of both harnesses. The installed
+optimizer role's actual native file-tool denial remains open, including when a peer harness runs the role.
 
 For G8 and R-E4, `e5024a45b` tests two racers with windows of two under a campaign ceiling of three. It observes
 three running sessions across the two racers and at most two for either racer. An
@@ -4755,6 +4760,13 @@ The fixture reopens a campaign with accepted judge conditions, development and b
 certification attempt with 30 outcomes. Snapshot equality covers the attempt list, whose length fixes the next
 certification index and thus the next error allowance. Observing the accepted judge value again leaves
 the campaign running. A different, unaccepted value pauses it.
+
+For G5 and R-E12, `7cd95f682` checks both formal outputs for forecast text and fields as well as the development
+outputs already covered. The [mutation run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/formal-status-z8kAWB/mutation.xml)
+inserted a JSON time estimate during certification and failed the formal check while the development case passed.
+The restored [uncached clean build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/formal-status-z8kAWB/build-summary.json)
+again recorded 8,020 cases, 21 skips and no failures or errors across 547 reports. All 77 status-report cases
+passed. The requested home stayed absent and all reports recorded the requested home and temp paths.
 
 ### Work-item status reconciliation
 
