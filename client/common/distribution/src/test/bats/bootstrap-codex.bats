@@ -3,8 +3,8 @@
 # Tests how the release's entry script codex-installer.sh runs the installer's install for Codex, from installing for
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
 # Codex, and the PowerShell command that it prints for that, what the generated Codex hooks report when Codex runs them
-# on this platform, that each command of the hooks' manifest starts its hook, and that the run-part command of the
-# read-file rule reaches the plugin's run-part.
+# on this platform, that each command of the hooks' manifest starts its hook, that each POSIX hook launcher gives its
+# program the caller's environment, and that the run-part command of the read-file rule reaches the plugin's run-part.
 
 bats_require_minimum_version 1.5.0
 
@@ -341,47 +341,39 @@ replace_codex_program()
 	[ "${output#"${PIPED_MARK}"}" = "Get-Content notes.md" ]
 }
 
+# The caller's variables include the names that the launchers once used for their own working values, and a
+# variable that the caller has not set must not reach the program either
 # Requirement: R-I65
-@test "each generated Codex POSIX hook launcher passes every variable that the caller had to its program as the caller had it" {
+@test "each generated Codex POSIX hook launcher gives its program the caller's environment unchanged" {
 	case "$(current_platform)" in
 		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
 	esac
 	plugin="${TEST_ROOT}/cat plugin hooks"
 	mkdir -p "${plugin}/bin"
 	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex/hooks" "${plugin}/hooks"
-	# The names that the hook launchers used for their own working values before they kept them out of the environment
 	local names=(plugin_dir event)
-	local program caller_state caller_value arguments expected variable
+	local program caller_state arguments expected variable
 	for program in session-start subagent-start post-tool-use; do
-		cat > "${plugin}/bin/${program}" <<'SCRIPT'
-#!/bin/sh
-cat > /dev/null
-for probe in plugin_dir event; do
-	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
-done
-SCRIPT
+		# The program reads its event and writes the environment that it received
+		printf '#!/bin/sh\ncat > /dev/null\nexec env\n' > "${plugin}/bin/${program}"
 		chmod +x "${plugin}/bin/${program}"
 		for caller_state in set empty unset; do
 			arguments=()
-			expected=
 			for variable in "${names[@]}"; do
 				case "${caller_state}" in
-					set) caller_value="the caller's ${variable}" ;;
-					empty) caller_value= ;;
+					set) arguments+=("${variable}=the caller's ${variable}") ;;
+					empty) arguments+=("${variable}=") ;;
+					unset) arguments+=(-u "${variable}") ;;
 				esac
-				if [ "${caller_state}" = unset ]; then
-					expected+="${variable}=unset"$'\n'
-				else
-					arguments+=("${variable}=${caller_value}")
-					expected+="${variable}=${caller_value}"$'\n'
-				fi
 			done
+			# The environment that the program receives when the caller starts it without the launcher
+			expected=$(env "${arguments[@]}" "${plugin}/bin/${program}" <<<"${PART_EVENT}" | comparable_environment)
 
 			# The PostToolUse launcher passes only an event that names run-part or read-part to its program
 			run env "${arguments[@]}" "${plugin}/hooks/${program}.sh" <<<"${PART_EVENT}"
 
 			[ "${status}" -eq 0 ]
-			[ "${output}" = "${expected%$'\n'}" ]
+			[ "$(printf '%s\n' "${output}" | comparable_environment)" = "${expected}" ]
 		done
 	done
 }

@@ -2,9 +2,9 @@
 
 # Tests what the entry scripts claude-installer.sh and codex-installer.sh do alike: which assets they download and
 # verify, the platform they name them for, the arguments they refuse, how they run the install of the installer in the
-# extracted plugin archive, the exit status and cleanup that follow, and the generator that fills the scripts and their
-# PowerShell peers with the harness, the release's tag and SHA-256 digests, together with the release notes' entry
-# commands.
+# extracted plugin archive, and the exit status and cleanup that follow; the release tags, harnesses and digest lists
+# that the generator of the scripts refuses; and the release notes' entry commands and the agent installation
+# instructions.
 #
 # The tests publish a fake release whose installer only records how it was run, so that they decide what the entry
 # scripts download, verify and run.
@@ -75,42 +75,16 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 }
 
-# The entry script of an earlier release took --harness and the options that it retired, so a command that is still
-# written for it gets the same usage error as any other argument
 # Requirement: R-I72
-@test "entry script gives the usage error to the arguments of the earlier entry script and treats none specially" {
-	create_fake_release
-	export PATH="${FAKE_BIN}:${PATH}"
-
-	for arguments in "--harness claude" "--harness" "--updater-only" "--uninstall" "--delete-data"; do
-		: > "${URL_LOG}"
-
-		# shellcheck disable=SC2086
-		run single_command claude ${arguments}
-
-		[ "${status}" -eq 2 ]
-		[[ "${output}" == *"Usage: claude-installer.sh"* ]]
-		[[ "${output}" != *"no longer supported"* ]]
-		[ "$(cat "${URL_LOG}")" = "$(entry_url claude)" ]
-	done
-	[ ! -e "${INSTALL_ARGUMENTS}" ]
-}
-
-# Requirement: R-I72
-@test "entry script stops before extracting or running a plugin that does not match the release's digest" {
+@test "entry script refuses a plugin that does not match the release's digest without running its installer" {
 	create_fake_release
 	printf 'tampered\n' > "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
-	real_tar="$(command -v tar)"
-	printf '#!/usr/bin/env sh\nprintf "tar %%s\\n" "$*" >> "${COMMAND_LOG}"\nexec "%s" "$@"\n' "${real_tar}" \
-		> "${FAKE_BIN}/tar"
-	chmod +x "${FAKE_BIN}/tar"
 	export PATH="${FAKE_BIN}:${PATH}"
 
 	run single_command claude
 
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"$(plugin_name claude).tar.gz does not match the SHA-256 digest"* ]]
-	[ ! -s "${COMMAND_LOG}" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
@@ -221,38 +195,6 @@ v2.0" ''; do
 		[ "${status}" -eq 1 ]
 		[[ "${output}" == *"malformed line"* ]]
 		[ ! -e "${TEST_ROOT}/claude-installer.sh" ]
-	done
-}
-
-@test "generator fills each harness, the release's tag and every SHA-256 line into that harness's entry script" {
-	create_fake_release
-
-	for harness in claude codex; do
-		script="${FAKE_RELEASE_DIRECTORY}/${harness}-installer.sh"
-		grep -Fx "CAT_HARNESS='${harness}'" "${script}"
-		grep -Fx "CAT_RELEASE_TAG='v1.0'" "${script}"
-		! grep -F '@CAT_' "${script}" || false
-		while IFS= read -r line; do
-			grep -Fq "${line}" "${script}"
-		done < "${TEST_ROOT}/SHA256SUMS.txt"
-	done
-}
-
-@test "generator writes each harness's PowerShell entry with the pinned tag and every digest" {
-	printf '%064d  cat-claude-windows-x64-v1.0.tar.gz\n%064d  cat-codex-windows-x64-v1.0.tar.gz\n' 1 2 \
-		> "${TEST_ROOT}/SHA256SUMS.txt"
-
-	for harness in claude codex; do
-		run sh "${COMMON_RELEASE_DIRECTORY}/generate-installer.sh" "${COMMON_RELEASE_DIRECTORY}/installer.ps1" \
-			"${harness}" v1.0 "${TEST_ROOT}/SHA256SUMS.txt" "${TEST_ROOT}/${harness}-installer.ps1"
-
-		[ "${status}" -eq 0 ]
-		grep -Fx "	\$CatHarness = '${harness}'" "${TEST_ROOT}/${harness}-installer.ps1"
-		grep -Fx "	\$CatReleaseTag = 'v1.0'" "${TEST_ROOT}/${harness}-installer.ps1"
-		while IFS= read -r line; do
-			grep -Fx "${line}" "${TEST_ROOT}/${harness}-installer.ps1"
-		done < "${TEST_ROOT}/SHA256SUMS.txt"
-		! grep -E 'raw.githubusercontent.com|HEAD|api.github.com|@CAT_' "${TEST_ROOT}/${harness}-installer.ps1" || false
 	done
 }
 

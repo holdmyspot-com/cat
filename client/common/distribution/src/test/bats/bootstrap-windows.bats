@@ -70,7 +70,8 @@ SCRIPT
 # appends each URL to URL_LOG and copies the asset of that name from FAKE_RELEASE_DIRECTORY. An error that the script
 # throws is printed after "error: ", and ends PowerShell with $LASTEXITCODE when a program set a nonzero one, and with
 # status 1 otherwise. PowerShell prints "session: " and the caller's progress preference, error preference,
-# strict mode, and count of remaining bootstrap helpers after either a successful or failed invocation.
+# strict mode, and the number of the caller's functions that the script added, removed or redefined, after either a
+# successful or failed invocation.
 #
 # Arguments:
 #   $1 - The harness, claude or codex.
@@ -106,6 +107,11 @@ function Invoke-WebRequest
 	Copy-Item -LiteralPath (Join-Path $env:FAKE_RELEASE_DIRECTORY $name) -Destination $OutFile -ErrorAction Stop
 }
 $global:LASTEXITCODE = 0
+$functionsBefore = @{}
+# Functions that PowerShell imports when the script first uses a command of a module belong to that module, not to the
+# caller or the script
+Get-ChildItem -Path Function:\ | Where-Object { -not $_.ModuleName } |
+	ForEach-Object { $functionsBefore[$_.Name] = $_.Definition }
 try
 {
 	$entryScript = [IO.File]::ReadAllText((Join-Path $env:FAKE_RELEASE_DIRECTORY "'"${harness}"'-installer.ps1"))
@@ -132,8 +138,12 @@ finally
 	$strictMode = "off"
 	try { $null = $unsetBootstrapCallerProbe }
 	catch { $strictMode = "on" }
-	$helperCount = @(Get-Command -CommandType Function -Name "*-CatVerifiedAsset" -ErrorAction SilentlyContinue).Count
-	[Console]::Out.WriteLine("session: $ProgressPreference $ErrorActionPreference $strictMode $helperCount")
+	$functionsAfter = @{}
+	Get-ChildItem -Path Function:\ | Where-Object { -not $_.ModuleName } |
+		ForEach-Object { $functionsAfter[$_.Name] = $_.Definition }
+	$changedFunctions = @(@($functionsBefore.Keys) + @($functionsAfter.Keys) | Sort-Object -Unique |
+		Where-Object { $functionsBefore[$_] -cne $functionsAfter[$_] }).Count
+	[Console]::Out.WriteLine("session: $ProgressPreference $ErrorActionPreference $strictMode $changedFunctions")
 }'
 	(
 		# PowerShell 7's module paths, which Git Bash may inherit, make Windows PowerShell load incompatible utility

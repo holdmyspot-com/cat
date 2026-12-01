@@ -2,8 +2,9 @@
 
 # Tests how the release's entry script claude-installer.sh runs the installer's install for Claude Code, from installing
 # for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, what the generated
-# Claude plugin launchers and hooks report, that the generated claude-credential launcher saves a token from standard input without
-# printing it, and that each command of the hooks' manifest starts its hook.
+# Claude plugin launchers and hooks report, that the generated claude-credential launcher saves a token from standard
+# input without printing it, that each command of the hooks' manifest starts its hook, and that each hook launcher gives
+# its program the caller's environment.
 
 load bootstrap-helpers
 
@@ -137,42 +138,35 @@ platform=${expected_platform}" ]
 	[ "${commands}" -eq 3 ]
 }
 
+# The caller's variables include the names that the launchers once used for their own working values, and a
+# variable that the caller has not set must not reach the program either
 # Requirement: R-I65
-@test "each generated Claude hook launcher passes every variable that the caller had to its program as the caller had it" {
+@test "each generated Claude hook launcher gives its program the caller's environment unchanged" {
 	plugin="${TEST_ROOT}/cat plugin hooks"
 	mkdir -p "${plugin}/bin"
 	cp -R "${GENERATED_RUNTIME_DIRECTORY}/claude/hooks" "${plugin}/hooks"
-	# The names that the hook launchers used for their own working values before they kept them out of the environment
-	local names=(plugin_dir)
-	local program caller_state caller_value arguments expected variable
+	local names=(plugin_dir event)
+	local program caller_state arguments expected variable
 	for program in session-start subagent-start session-end; do
-		cat > "${plugin}/bin/${program}" <<'SCRIPT'
-#!/bin/sh
-for probe in plugin_dir; do
-	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
-done
-SCRIPT
+		# The program writes the environment that it received
+		printf '#!/bin/sh\nexec env\n' > "${plugin}/bin/${program}"
 		chmod +x "${plugin}/bin/${program}"
 		for caller_state in set empty unset; do
 			arguments=()
-			expected=
 			for variable in "${names[@]}"; do
 				case "${caller_state}" in
-					set) caller_value="the caller's ${variable}" ;;
-					empty) caller_value= ;;
+					set) arguments+=("${variable}=the caller's ${variable}") ;;
+					empty) arguments+=("${variable}=") ;;
+					unset) arguments+=(-u "${variable}") ;;
 				esac
-				if [ "${caller_state}" = unset ]; then
-					expected+="${variable}=unset"$'\n'
-				else
-					arguments+=("${variable}=${caller_value}")
-					expected+="${variable}=${caller_value}"$'\n'
-				fi
 			done
+			# The environment that the program receives when the caller starts it without the launcher
+			expected=$(env "${arguments[@]}" "${plugin}/bin/${program}" < /dev/null | comparable_environment)
 
 			run env "${arguments[@]}" "${plugin}/hooks/${program}.sh" < /dev/null
 
 			[ "${status}" -eq 0 ]
-			[ "${output}" = "${expected%$'\n'}" ]
+			[ "$(printf '%s\n' "${output}" | comparable_environment)" = "${expected}" ]
 		done
 	done
 }

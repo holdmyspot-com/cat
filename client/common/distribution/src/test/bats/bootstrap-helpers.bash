@@ -333,6 +333,18 @@ simulate_posix_platform()
 	esac
 }
 
+# Reads an environment listing from standard input, one NAME=VALUE line per variable as env writes it, and writes it in
+# the form that tells whether a hook launcher passed its caller's environment to its program unchanged: sorted, and
+# without SHLVL and _, which each shell that runs a script sets for itself whoever starts it, or CAT_INSTALL_DIR, which
+# a launcher sets for its program.
+#
+# Output:
+#   Writes the remaining lines, sorted byte by byte, to standard output.
+comparable_environment()
+{
+	grep -Ev '^(SHLVL|_|CAT_INSTALL_DIR)=' | LC_ALL=C sort
+}
+
 # Checks that the last single command ran the install of the installer in the release's extracted plugin archive for a
 # harness, with exactly the arguments that install accepts, and that the temporary directory it used is gone.
 #
