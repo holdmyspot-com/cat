@@ -265,7 +265,7 @@ public final class NewerVersionUpdateTest
 	@Test
 	public void installedVersionCompletesOlderUpdate() throws IOException, TrustException
 	{
-		// Requirement: R-I69
+		// Requirement: R-I69, R-I67
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("newer-older-hand-off-")),

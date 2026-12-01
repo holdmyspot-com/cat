@@ -141,7 +141,7 @@ public final class UpdateEntriesTest
 	@Test
 	public void personUpdateRunsCopyForPerson() throws IOException, TrustException
 	{
-		// Requirement: R-I69
+		// Requirement: R-I69, R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-person-")), OLDER);
@@ -173,7 +173,7 @@ public final class UpdateEntriesTest
 	@Test
 	public void handOffWarningsJoinCopyResult() throws IOException, TrustException
 	{
-		// Requirement: R-I69
+		// Requirement: R-I69, R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-warnings-")), OLDER);
@@ -415,6 +415,7 @@ public final class UpdateEntriesTest
 	@Test
 	public void copyRunsInstalledInstaller() throws IOException, TrustException
 	{
+		// Requirement: R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-run-")), OTHER_BUILD);
@@ -479,6 +480,7 @@ public final class UpdateEntriesTest
 	@Test
 	public void failedRunNamesCommand() throws IOException, TrustException
 	{
+		// Requirement: R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-failed-")), OTHER_BUILD);
@@ -508,6 +510,7 @@ public final class UpdateEntriesTest
 	@Test
 	public void failedRunReportsOneFailure() throws IOException, TrustException
 	{
+		// Requirement: R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-person-failed-")), OTHER_BUILD);

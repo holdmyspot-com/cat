@@ -4586,6 +4586,11 @@ The Gate 3 source audit reviewed the 11 changed Java test files from `1345051c3`
 Javadoc only. The other four exercise workspace files in test directories, report data, bundled rule text, or deterministic
 shell fixtures in the existing check-program boundary. No POM changed. The delta starts no model or native harness.
 
+Gate 2 links R-I67, R-I68 and R-I70 to [14 installer test methods with 15 passing cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installer-proof-methods.txt).
+The tests cover completing a pending older handoff, recording Codex hook hashes silently while retaining failure
+diagnostics, and the installer's human and JSON results. R-I67 still needs direct evidence for training before the
+entry rewrite. R-I70 still needs native Windows console evidence.
+
 All Surefire reports recorded the requested `user.home` and isolated JVM temporary directory. The Maven wrapper created
 a `.m2/wrapper` directory under that home before the tests began. The
 [build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/build-summary.json)

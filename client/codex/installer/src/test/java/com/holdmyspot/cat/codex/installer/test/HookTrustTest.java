@@ -675,7 +675,7 @@ public final class HookTrustTest
 	@Test
 	public void recordsCodexsContentHashOfCatsHooks() throws IOException
 	{
-		// Requirement: R-I21
+		// Requirement: R-I21, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -723,7 +723,7 @@ public final class HookTrustTest
 	@Test
 	public void recordsOnlyCatsInstalledHooks() throws IOException
 	{
-		// Requirement: R-I21
+		// Requirement: R-I21, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -767,7 +767,7 @@ public final class HookTrustTest
 	@Test(dataProvider = "unanswered")
 	public void installSucceedsWhenCodexDoesNotList(String name, Supplier<Process> appServer) throws IOException
 	{
-		// Requirement: R-I21
+		// Requirement: R-I21, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -794,7 +794,7 @@ public final class HookTrustTest
 	@Test
 	public void namesCodexThatListsNoContentHash() throws IOException
 	{
-		// Requirement: R-I23
+		// Requirement: R-I23, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
@@ -834,7 +834,7 @@ public final class HookTrustTest
 	@Test
 	public void reportsAppServerFailureOfNpmCodexAsIs() throws IOException
 	{
-		// Requirement: R-I62
+		// Requirement: R-I62, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));

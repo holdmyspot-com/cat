@@ -123,6 +123,7 @@ public final class HumanReportTest
 	@Test
 	public void successLeadsWithCheckMark() throws IOException, TrustException
 	{
+		// Requirement: R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-success-")));
@@ -148,6 +149,7 @@ public final class HumanReportTest
 	@Test
 	public void warningStandsBelowStatusLine() throws IOException, TrustException
 	{
+		// Requirement: R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-warning-")));
@@ -211,6 +213,7 @@ public final class HumanReportTest
 	@Test
 	public void failureLeadsWithCross() throws IOException, TrustException
 	{
+		// Requirement: R-I70
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-failure-")));
