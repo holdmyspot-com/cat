@@ -2,8 +2,8 @@
 
 # Tests the batch launchers of the Windows Codex plugin that the build generated, which has no POSIX launchers:
 # PowerShell, in which Codex runs commands on Windows, runs each launcher by the absolute path without an extension that
-# CAT's skills name, such as <plugin>\bin\plugin-info, and the plugin's java.cmd wrapper passes a startup cache trained
-# through it, which Java accepts.
+# CAT's skills name, such as <plugin>\bin\plugin-info. The launchers preserve the caller's environment while dropping
+# JVM options in the Java child, and the plugin's java.cmd wrapper passes a startup cache trained through it.
 
 bats_require_minimum_version 1.5.0
 
@@ -43,6 +43,55 @@ load windows-helpers
 	expected+=$'_JAVA_OPTIONS=-Dcaller.legacy=1\nCLASSPATH=caller-classpath\nJLINK_VM_OPTIONS=-Dcaller.jlink=1\n'
 	expected+=$'BIN=caller-bin\nJAVA=caller-java\nCACHE=caller-cache'
 	[ "${output//$'\r'/}" == "${expected}" ]
+}
+
+# Requirement: R-I65
+@test "a Windows batch launcher passes the caller's variables to Java without its own variables or JVM options" {
+	bin="${TEST_ROOT}/bound plugin/bin"
+	runtime="${TEST_ROOT}/external runtime"
+	mkdir -p "${bin}/aot" "${runtime}/bin"
+	cp "${GENERATED_RUNTIME_DIRECTORY}/codex/bin/plugin-info.cmd" "${bin}/plugin-info.cmd"
+	printf '%s\r\n' "$(cygpath -w "${runtime}")" > "${bin}/runtime-binding"
+	touch "${bin}/aot/session-start.aot"
+	build_fake_java "${runtime}/bin/java.exe"
+
+	launcher_variables=(BIN BINDING RUNTIME LINES JAVA CACHE REASON)
+	jvm_options=(JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS)
+	for caller_state in set unset; do
+		caller="${TEST_ROOT}/${caller_state}-caller.cmd"
+		{
+			printf '%s\r\n' '@echo off'
+			for name in "${launcher_variables[@]}"; do
+				value=
+				if [ "${caller_state}" = set ]; then
+					value="caller-${name}"
+				fi
+				printf 'set "%s=%s"\r\n' "${name}" "${value}"
+			done
+			for name in "${jvm_options[@]}"; do
+				printf 'set "%s=injected-option"\r\n' "${name}"
+			done
+			printf '%s\r\n' 'call "%LAUNCHER%"' 'exit /b %ERRORLEVEL%'
+		} > "${caller}"
+		report="${TEST_ROOT}/java-invocation.txt"
+		rm -f -- "${report}"
+
+		run --separate-stderr powershell_command '& cmd.exe /c $env:CALLER; exit $LASTEXITCODE' \
+			"CALLER=$(cygpath -w "${caller}")" "LAUNCHER=$(cygpath -w "${bin}/plugin-info.cmd")" < /dev/null
+
+		[ "${status}" -eq 0 ]
+		grep -Fx -- "[-XX:AOTCache=$(cygpath -w "${bin}/aot/session-start.aot")]" "${report}"
+		for name in "${launcher_variables[@]}"; do
+			if [ "${caller_state}" = set ]; then
+				grep -Fx -- "env:${name}=caller-${name}" "${report}"
+			else
+				[ -z "$(grep "^env:${name}=" "${report}")" ]
+			fi
+		done
+		for name in "${jvm_options[@]}"; do
+			[ -z "$(grep "^env:${name}=" "${report}")" ]
+		done
+	done
 }
 
 @test "PowerShell runs each launcher of the Windows Codex plugin by its path without an extension" {
