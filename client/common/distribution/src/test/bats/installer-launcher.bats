@@ -123,6 +123,7 @@ printf "<%s>" "$@"'
 	[ "${output}" = "<${TEST_ROOT}/caller bin:/usr/bin:/bin><${HOME}>" ]
 }
 
+# Requirement: R-I65
 @test "the plugin's installer launcher passes every variable that the caller had to the installer as the caller had it" {
 	# The names that the launcher template used for its own working values before it kept them out of the environment
 	local names=(caller_path launcher target bin runtime java tmpdir)

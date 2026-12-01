@@ -8019,7 +8019,7 @@ public final class DriverTest
 	@Test
 	public void blockedEditTrace() throws IOException
 	{
-		// Requirement: R-W4
+		// Requirement: R-W4, R-I63
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("driver")).toRealPath();

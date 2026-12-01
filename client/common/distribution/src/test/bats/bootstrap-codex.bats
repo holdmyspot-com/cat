@@ -45,6 +45,7 @@ codex_hook()
 }
 
 # The script's harness is fixed, so a shell that names Claude Code, or both harnesses, does not change it
+# Requirement: R-I72
 @test "entry script installs CAT for Codex whichever harness the shell belongs to" {
 	simulate_posix_platform
 	export PATH="${FAKE_BIN}:${PATH}"
@@ -73,6 +74,7 @@ codex_hook()
 }
 
 # The Windows Codex plugin has only PowerShell launchers, so under Git Bash codex-installer.sh could not run its installer
+# Requirement: R-I72
 @test "entry script refuses Codex on Windows before downloading and gives the PowerShell command that installs it" {
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}"
@@ -100,6 +102,7 @@ refuse_codex_on_windows()
 	[ "${status}" -eq 1 ]
 }
 
+# Requirement: R-I72
 @test "entry script's PowerShell command for Codex on Windows omits the default Codex home" {
 	export CODEX_HOME="${HOME}/.codex"
 
@@ -131,6 +134,7 @@ refuse_codex_on_windows()
 	[[ "${output}" != *'$env:'* ]]
 }
 
+# Requirement: R-I72
 @test "entry script's PowerShell command for Codex on Windows sets only a Codex home that is not the default one" {
 	export HOME
 	HOME="$(eval "printf '%s' ~$(id -un)")"
@@ -337,6 +341,7 @@ replace_codex_program()
 	[ "${output#"${PIPED_MARK}"}" = "Get-Content notes.md" ]
 }
 
+# Requirement: R-I65
 @test "each generated Codex POSIX hook launcher passes every variable that the caller had to its program as the caller had it" {
 	case "$(current_platform)" in
 		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;

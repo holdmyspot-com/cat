@@ -8,6 +8,7 @@
 load bootstrap-helpers
 
 # The script's harness is fixed, so a shell that names Codex, or both harnesses, does not change it
+# Requirement: R-I72
 @test "entry script installs CAT for Claude Code whichever harness the shell belongs to" {
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}"
@@ -136,6 +137,7 @@ platform=${expected_platform}" ]
 	[ "${commands}" -eq 3 ]
 }
 
+# Requirement: R-I65
 @test "each generated Claude hook launcher passes every variable that the caller had to its program as the caller had it" {
 	plugin="${TEST_ROOT}/cat plugin hooks"
 	mkdir -p "${plugin}/bin"

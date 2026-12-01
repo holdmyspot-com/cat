@@ -196,6 +196,7 @@ CLASSPATH=unset
 	[[ "${output}" != *"java.io.tmpdir"* ]]
 }
 
+# Requirement: R-I65
 @test "a launcher passes every variable that the caller had to the bound java as the caller had it" {
 	create_echo_runtime_plugin
 	# The names that the launcher template used for its own working values before it kept them out of the environment

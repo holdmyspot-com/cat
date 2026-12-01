@@ -219,6 +219,7 @@ $1" ]
 	[ "$(sed -n '2p' "${INSTALL_LOCATION}" | tr -d '\r')" = "release runtime" ]
 }
 
+# Requirement: R-I72
 @test "each PowerShell entry script downloads only its harness's plugin and runs its installer's install from the extracted plugin" {
 	create_windows_release
 
@@ -237,6 +238,7 @@ $1" ]
 	done
 }
 
+# Requirement: R-I72
 @test "a PowerShell entry script leaves the caller's session as it found it" {
 	create_windows_release
 
@@ -246,6 +248,7 @@ $1" ]
 	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"session: Continue 0"* ]]
 }
 
+# Requirement: R-I72
 @test "direct invocation of the Claude PowerShell entry rejects arguments before downloading or installing" {
 	create_windows_release
 
@@ -259,6 +262,7 @@ $1" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
 
+# Requirement: R-I72
 @test "direct invocation of the Codex PowerShell entry rejects arguments before downloading or installing" {
 	create_windows_release
 
@@ -283,6 +287,7 @@ $1" ]
 	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
 }
 
+# Requirement: R-I72
 @test "a PowerShell entry script passes the installer's nonzero exit status to its caller and still deletes its temporary folder" {
 	create_windows_release
 
@@ -295,6 +300,7 @@ $1" ]
 }
 
 # A script chooses its harness itself, so the harness variables of the shell make no difference
+# Requirement: R-I72
 @test "a PowerShell entry script installs for its own harness whichever harness the shell belongs to" {
 	create_windows_release
 
@@ -309,6 +315,7 @@ $1" ]
 	expect_windows_install_ran_for codex "${CODEX_HOME}"
 }
 
+# Requirement: R-I72
 @test "a PowerShell entry script refuses a plugin archive whose digest differs from the pinned one without running its installer" {
 	create_windows_release tampered
 

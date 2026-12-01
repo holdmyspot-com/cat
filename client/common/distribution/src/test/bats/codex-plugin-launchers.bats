@@ -155,6 +155,7 @@ run_saved()
 	[ "$(cat "${COMMAND_LOG}")" = "rg --help" ]
 }
 
+# Requirement: R-I65
 @test "the rg override passes every variable that the caller had to rg as the caller had it" {
 	local overrides="${GENERATED_RUNTIME_DIRECTORY}/codex/bin/run-part-overrides"
 	local saved="${TEST_ROOT}/run-part-1/output.txt"

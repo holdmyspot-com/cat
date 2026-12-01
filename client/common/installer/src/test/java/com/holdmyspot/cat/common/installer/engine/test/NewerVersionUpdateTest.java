@@ -6,14 +6,18 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installer.engine.InstallerCopy;
+import com.holdmyspot.cat.common.installer.engine.PermissionRecord;
 import com.holdmyspot.cat.common.installer.engine.Preparation;
+import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.testng.annotations.Test;
@@ -255,9 +259,9 @@ public final class NewerVersionUpdateTest
 	}
 
 	/**
-	 * The installer of the installed version, which an update by a release from before the copy runs from its version
-	 * folder, still runs the data migrations that such a release left pending and trains the startup cache that its
-	 * marker asks for, once.
+	 * The installed version's installer completes a handoff from an earlier release. It runs the pending data
+	 * migrations, trains the startup cache once while the earlier permission entries are still in effect, and then
+	 * replaces those entries.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
@@ -270,14 +274,29 @@ public final class NewerVersionUpdateTest
 		{
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("newer-older-hand-off-")),
 				new ReleaseCatalog("1.3", REGISTRY));
-			Path installed = fixture.installActive("1.3");
+			fixture.integration.denyingWrites();
+			Path formerStartup = fixture.root.resolve("former-startup");
+			Path currentStartup = fixture.root.resolve("current-startup");
+			Path image = fixture.root.resolve("download/plugin");
+			UpdateResult initial = fixture.engine().install("v1.3",
+				fixture.request(image, List.of(), List.of(formerStartup)));
+			requireThat(initial.result(), "initial").withContext(initial.message(), "message").
+				isEqualTo(Result.INSTALLED);
+			Path installed = fixture.versionFolder("1.3");
 			// What an earlier release leaves when the harness deleted its folder while it registered release 1.3
 			Files.writeString(fixture.migrationVersion(), "1.0\n");
 			Path marker = fixture.data().resolve("state/harness-a/pending-training");
 			Files.write(marker, new byte[0]);
 			int runsBefore = fixture.migrations.runs().size();
+			List<Map<String, List<String>>> entriesAtTraining = new ArrayList<>();
+			UpdateEngine engine = fixture.engine(() ->
+			{
+				entriesAtTraining.add(fixture.integration.installedEntries(fixture.home));
+				return false;
+			});
 
-			UpdateResult completed = fixture.install("v1.3", installed);
+			UpdateResult completed = engine.install("v1.3",
+				fixture.request(installed, List.of(), List.of(currentStartup)));
 
 			requireThat(completed.result(), "completed").withContext(completed.message(), "message").
 				isEqualTo(Result.UP_TO_DATE);
@@ -285,10 +304,18 @@ public final class NewerVersionUpdateTest
 				toList(), "runs").isEqualTo(List.of("split.sh 1.0 1.1", "merge.sh 1.1 1.2"));
 			requireThat(completed.aotCache().isPresent(), "trained").isTrue();
 			requireThat(Files.exists(marker, NOFOLLOW_LINKS), "markerExists").isFalse();
+			String readOnlyEntries = "read-only.json#denied";
+			Map<String, List<String>> currentEntries = Map.of(readOnlyEntries, List.of(currentStartup.toString()));
+			requireThat(fixture.integration.installedEntries(fixture.home), "installedEntries").
+				isEqualTo(currentEntries);
+			requireThat(PermissionRecord.read(fixture.permissionRecord()), "recordedEntries").isEqualTo(currentEntries);
 
-			UpdateResult again = fixture.install("v1.3", installed);
+			UpdateResult again = engine.install("v1.3",
+				fixture.request(installed, List.of(), List.of(currentStartup)));
 
 			requireThat(again.aotCache(), "trainedAgain").isEqualTo(Optional.empty());
+			Map<String, List<String>> formerEntries = Map.of(readOnlyEntries, List.of(formerStartup.toString()));
+			requireThat(entriesAtTraining, "entriesAtTraining").isEqualTo(List.of(formerEntries));
 		}
 	}
 

@@ -11,6 +11,7 @@
 
 load bootstrap-helpers
 
+# Requirement: R-I72
 @test "entry script downloads only its harness's plugin archive from the release's download URL" {
 	simulate_posix_platform
 	export PATH="${FAKE_BIN}:${PATH}"
@@ -38,6 +39,7 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	expect_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
 }
 
+# Requirement: R-I72
 @test "entry script exits with the installer's exit status and still deletes its temporary directory" {
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}" FAKE_INSTALL_STATUS=5
@@ -51,6 +53,7 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
 
+# Requirement: R-I72
 @test "entry script refuses an argument, such as a version, before downloading or running anything" {
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}"
@@ -74,6 +77,7 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 
 # The entry script of an earlier release took --harness and the options that it retired, so a command that is still
 # written for it gets the same usage error as any other argument
+# Requirement: R-I72
 @test "entry script gives the usage error to the arguments of the earlier entry script and treats none specially" {
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}"
@@ -92,6 +96,7 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 }
 
+# Requirement: R-I72
 @test "entry script stops before extracting or running a plugin that does not match the release's digest" {
 	create_fake_release
 	printf 'tampered\n' > "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
@@ -251,6 +256,7 @@ v2.0" ''; do
 	done
 }
 
+# Requirement: R-I72
 @test "release notes give each harness's entry command, which runs install from that release" {
 	repository="${BATS_TEST_DIRNAME}/../../../../../.."
 	render="$(grep -F 'release-notes.md >' "${repository}/.github/workflows/release.yml" | sed 's/^ *//')"

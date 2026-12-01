@@ -1407,6 +1407,7 @@ public final class NestedSessionManagerTest
 	@Test
 	public void projectCopyKeepsOutsideLinks() throws IOException
 	{
+		// Requirement: R-I63
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1748,6 +1749,7 @@ public final class NestedSessionManagerTest
 	@Test(dataProvider = "refusedProjectLinks")
 	public void projectCopyRefusesUnusableLink(String name, String target) throws IOException
 	{
+		// Requirement: R-I63
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

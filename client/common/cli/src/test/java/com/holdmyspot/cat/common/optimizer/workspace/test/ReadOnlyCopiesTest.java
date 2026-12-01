@@ -74,6 +74,7 @@ public final class ReadOnlyCopiesTest
 	@Test(dataProvider = "harnesses")
 	public void externalFilesAreReadOnlyInTrials(String harness) throws IOException
 	{
+		// Requirement: R-I63
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -117,6 +118,7 @@ public final class ReadOnlyCopiesTest
 	@Test(dataProvider = "harnesses")
 	public void declaredFilesAreReadOnlyInTrials(String harness) throws IOException
 	{
+		// Requirement: R-I63
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -224,6 +226,7 @@ public final class ReadOnlyCopiesTest
 	@Test(dataProvider = "harnesses")
 	public void authoringCopyHoldsReadOnlyCopies(String harness) throws IOException
 	{
+		// Requirement: R-I63
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

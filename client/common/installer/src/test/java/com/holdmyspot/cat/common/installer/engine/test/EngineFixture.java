@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /**
  * A harness home whose harness installs each CAT version into its own version folder, with an engine over a catalog
@@ -212,9 +213,21 @@ final class EngineFixture
 	 */
 	UpdateEngine engine() throws TrustException
 	{
+		return engine(() -> false);
+	}
+
+	/**
+	 * Returns the engine with a supplied check of administrative rights for startup cache training.
+	 *
+	 * @param elevation the check
+	 * @return the engine
+	 * @throws TrustException if the test policy is invalid
+	 */
+	UpdateEngine engine(BooleanSupplier elevation) throws TrustException
+	{
 		return engine(catalog.source(), Clock.systemUTC(), interval -> () ->
 		{
-		}, Duration.ZERO, false);
+		}, Duration.ZERO, elevation);
 	}
 
 	/**
@@ -231,8 +244,25 @@ final class EngineFixture
 	UpdateEngine engine(ReleaseSource source, Clock clock, Waiting waiting, Duration lockWait, boolean elevated)
 		throws TrustException
 	{
+		return engine(source, clock, waiting, lockWait, () -> elevated);
+	}
+
+	/**
+	 * Returns an engine of the harness over its catalog with the supplied collaborators.
+	 *
+	 * @param source    the releases
+	 * @param clock     the clock of the lock wait
+	 * @param waiting   the pause between lock attempts
+	 * @param lockWait  how long to wait for the harness lock
+	 * @param elevation the check of administrative rights for startup cache training
+	 * @return the engine
+	 * @throws TrustException if the test policy is invalid
+	 */
+	private UpdateEngine engine(ReleaseSource source, Clock clock, Waiting waiting, Duration lockWait,
+		BooleanSupplier elevation) throws TrustException
+	{
 		return new UpdateEngine(data(), catalog.policy(home, MINIMUM), source, provider, "linux-x64", clock, waiting,
-			lockWait, () -> elevated, migrations);
+			lockWait, elevation, migrations);
 	}
 
 	/**
