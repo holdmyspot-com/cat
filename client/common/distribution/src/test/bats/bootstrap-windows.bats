@@ -69,9 +69,8 @@ SCRIPT
 # Invoke-Expression in Windows PowerShell, with a function in place of the cmdlet that downloads release assets: it
 # appends each URL to URL_LOG and copies the asset of that name from FAKE_RELEASE_DIRECTORY. An error that the script
 # throws is printed after "error: ", and ends PowerShell with $LASTEXITCODE when a program set a nonzero one, and with
-# status 1 otherwise. After the script ends without an error, PowerShell prints "session: " and the progress preference of
-# its session, which the script sets while it runs, and the number of the script's functions that remain defined, so
-# that a test can check that the script left nothing behind in the session.
+# status 1 otherwise. PowerShell prints "session: " and the caller's progress preference, error preference,
+# strict mode, and count of remaining bootstrap helpers after either a successful or failed invocation.
 #
 # Arguments:
 #   $1 - The harness, claude or codex.
@@ -96,14 +95,15 @@ run_entry()
 	local harness="$1"
 	shift
 	: > "${URL_LOG}"
-	local script='$ErrorActionPreference = "Stop"
+	local script='$ErrorActionPreference = "Continue"
 $ProgressPreference = "Continue"
+Set-StrictMode -Off
 function Invoke-WebRequest
 {
 	param([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing)
 	[IO.File]::AppendAllText($env:URL_LOG, "$Uri`n")
 	$name = $Uri.Substring($Uri.LastIndexOf("/") + 1)
-	Copy-Item -LiteralPath (Join-Path $env:FAKE_RELEASE_DIRECTORY $name) -Destination $OutFile
+	Copy-Item -LiteralPath (Join-Path $env:FAKE_RELEASE_DIRECTORY $name) -Destination $OutFile -ErrorAction Stop
 }
 $global:LASTEXITCODE = 0
 try
@@ -120,14 +120,20 @@ try
 	{
 		Invoke-Expression $entryScript
 	}
-	[Console]::Out.WriteLine("session: " + $ProgressPreference + " " +
-		@(Get-Command -CommandType Function -Name "*-CatVerifiedAsset" -ErrorAction SilentlyContinue).Count)
 }
 catch
 {
 	[Console]::Out.WriteLine("error: " + $_.Exception.Message)
 	if ($LASTEXITCODE) { exit $LASTEXITCODE }
 	exit 1
+}
+finally
+{
+	$strictMode = "off"
+	try { $null = $unsetBootstrapCallerProbe }
+	catch { $strictMode = "on" }
+	$helperCount = @(Get-Command -CommandType Function -Name "*-CatVerifiedAsset" -ErrorAction SilentlyContinue).Count
+	[Console]::Out.WriteLine("session: $ProgressPreference $ErrorActionPreference $strictMode $helperCount")
 }'
 	(
 		# PowerShell 7's module paths, which Git Bash may inherit, make Windows PowerShell load incompatible utility
@@ -245,7 +251,7 @@ $1" ]
 	run --separate-stderr run_entry claude
 
 	[ "${status}" -eq 0 ]
-	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"session: Continue 0"* ]]
+	[[ "${output}" == *"session: Continue Continue off 0"* ]]
 }
 
 # Requirement: R-I72
@@ -283,7 +289,7 @@ $1" ]
 
 	[ "${status}" -eq 0 ]
 	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"caller: caller-sentinel"* ]]
-	[[ "${output}" == *'session: Continue 0'* ]]
+	[[ "${output}" == *'session: Continue Continue off 0'* ]]
 	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
 }
 
@@ -295,6 +301,7 @@ $1" ]
 
 	[ "${status}" -eq 5 ]
 	[[ "${output}" == *"error: CAT's installer install exited with status 5."* ]]
+	[[ "${output}" == *"session: Continue Continue off 0"* ]]
 	expect_windows_install_ran_for codex "${CODEX_HOME}"
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
