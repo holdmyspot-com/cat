@@ -336,7 +336,7 @@ make_native()
 	local top="cat-claude-linux-x64-${TAG}"
 	mkdir -p "${staging}"
 	tar -xzf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}"
-	jq --arg key "${KEY}" '{format: 1, keys: [{id: "cat-release", ed25519_x509_base64: $key},
+	jq -n --arg key "${KEY}" '{format: 1, keys: [{id: "cat-release", ed25519_x509_base64: $key},
 		{id: "other", ed25519_x509_base64: "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="}]}' \
 		> "${staging}/${top}/bin/conf/installer/default-policy.json"
 	tar -czf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}" "${top}"
