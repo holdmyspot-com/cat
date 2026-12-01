@@ -9,6 +9,68 @@ disagree, fix `design.md` first, then this plan, before dependent work continues
 Continue on branch `v1.0` in this worktree. Preserve the existing local changes and session evidence.
 The status and evidence ledger is [§2](#2-status). The dated handoffs below record the state at their transfers.
 
+### Handoff (2026-12-01 16:05 Toronto, sessions `d8e59880-c610-4245-8b3d-9f7d5c7fec85` and its successor)
+
+Resume on branch `v1.0` from the commit adding this handoff; its parent `dc6c11670` is pushed. `goal.md` stays
+untracked. `S2/` means `.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/`. Integrate clones as the 2026-11-28
+handoff below describes. Every agent below stopped on a model rate limit (HTTP 429), not on a test failure: the
+Claude session at 18:48 UTC and its five successor agents at 20:49 UTC. None of the five committed, and none ran its
+gate. Each clone's uncommitted work is also saved as `S2/handoff-1201/<clone>.patch`, against the base named below.
+Each brief is `S2/ans/<clone>.md`, and every brief follows `S2/carried/briefs/agent-practices.md`. No build or
+background process was left running.
+
+1. **Rulings on 2026-12-01 that `design.md` does not yet record** (put them in `design.md` first, then here):
+	- **No dynamic check programs.** User: "I thought that the list of check programs must be fixed at build-time and
+		only built-in programs are supported." and "Delete it. I don't want to support dynamic check programs." Only
+		the fixed built-in tools remain. This removes `check-program`, supersedes Q25, Q26, D168 and D181, and retires
+		WI-163, WI-172, R-L22 and R-L23. The bundled runtime drops `jdk.compiler` if nothing else needs it. The Bats
+		test "both generated CAT runtimes run a Java source file" is deleted. Reserved IDs: D219, R-I79, WI-214.
+	- **Full rollback when an update fails.** User: "Use full rollback in case of an update failure." This supersedes
+		D131's removal of rollback and D213's incomplete-new-version outcome. Reserved IDs: D214, R-I74, WI-209.
+	- **Clearer choices on a measurement change.** User: "Use write-clearly.md to replace \"restore, new identity,
+		keep identity or stop\" with more intuitive options and then update the plugin to use them from now on."
+		Reserved IDs: D217, R-I77, WI-212.
+	- **Repair of the user's Claude installation: approved.** It runs only after the current Claude gate-4 runs end,
+		and only once `sandboxgrants` (item 2) has said what the repair changes. The user then starts a new session.
+2. **Clones in flight at transfer.** Each one: read its brief, review the diff, finish it, show that the new tests fail
+	first, run the brief's gate, commit, then integrate it.
+	- `worktrees/no-check-programs` (base `dc6c11670`; 35 files, about 6,400 lines removed). Done so far: the
+		check-program, startup-diagnosis and Seatbelt classes and their tests are deleted. `DistributionMain`,
+		`jlink-launchers.bats`, `BuiltInToolTest` and `ScenarioTest` are edited. New `RuntimeModulesTest` and
+		`ReadDenialsTest` are added. Still to check: `BuiltInTool`, `ToolLine`, `PromptTest(Files)`, `Driver`,
+		`GuardPilot`, `ExampleChecks`, `ProposalCheck`, `MeasurementCondition`, `SessionRequestBroker`,
+		`RequestArchive`, both `*OptimizerCommandScope`, and the shipped prompts (`contract-author.md`,
+		`prompt-tests.md`, `test-revision.md`, `assertion-review.md`). Saved campaigns and receipts that name
+		check-program fields must still load. This clone had no brief file; this item is its brief, and its gate is
+		the same as the others'.
+	- `worktrees/rollback` (base `e52d9e876`, which is behind `v1.0`, so rebase it first; 16 files plus a new
+		`UpdateSnapshot.java`). The implementation is mostly written. The last step reached was fixing Javadoc
+		alignment.
+	- `worktrees/choicelabels` (base `dc6c11670`; 8 files). Report and skill text are started (`ChoiceItem`,
+		`ReportJson`, `ReportSummary`, `StatusReport`, `first-use.md`, and their tests). `Choice`, `Campaign`,
+		`UserChoices` and the pause text with the from/to values are not touched yet.
+	- `worktrees/e7link` (base `4f7627d7c`). Only a draft reproduction test is written,
+		`ClaudeLinkedCopyAccessTest`. The root cause has not been looked for. Delete the untracked `.cat-tmp/`.
+	- `worktrees/sandboxgrants` (base `dc6c11670`). Nothing is done yet. Read `~/.claude/settings.json` but never
+		edit it, and never print its token. Its `denyWrite` has none of Codex's CAT folders, and `allowWrite` covers
+		all of `/home/gili/cat/home`. Because of this, CAT refuses every Codex launch from Claude.
+3. **Hosted Build.** Runs 46715813738 (`4f7627d7c`) and 46718673551 (`dc6c11670`) were still queued at transfer.
+	Once the clones above are integrated, the next green Build on all 5 platforms is the one to release.
+4. **Gate 4 (final-build prompt-optimization runs, E1–E8) has not passed in either harness.** Run folders are
+	`worktrees/E<n>-<harness>-g4*`.
+	- Claude: E1 (`g4u`), E3a (`g4ta`), E5 (`g4ta`) and E6 (`g4tc`) ended on the rate limit or lost their operator.
+		Rerun them fresh. E2 (`g4t`) passed everything except the certification index, then paused when the Claude
+		Code version changed (`MEASUREMENT_CHANGED`). Leave it paused until `choicelabels` ships, then ask the user
+		which choice to take. E7 waits for `e7link`. Its runbook choice is B: run a fresh full run with a
+		project-only continuation, then check the external file's SHA-256 after delivery.
+	- Codex: every run is blocked by the sandbox settings in item 2 until the repair and a new Claude session.
+	- E4's persistent-write case has an open fixture problem.
+	- Every scenario that uses a check program must be revised under the new ruling before it runs again.
+	- After E1 to E7: E8 alone in each harness, then the shared campaign, then the failure-reporting runs (ask before
+		delivering any rule change), then gates 6 to 8.
+5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
+	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
+
 ### Handoff (2026-11-28, session `d8e59880-c610-4245-8b3d-9f7d5c7fec85`)
 
 Resume on branch `v1.0` from the commit adding this handoff; its parent `05ae7f8ab` is pushed. `goal.md` is
