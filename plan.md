@@ -4443,6 +4443,95 @@ requirement names.
 
 ## 2. Status
 
+### Final candidate `1345051c3`
+
+The final installed runs use `1.0+b1345051c3811`. The latest Claude Code session
+(`d8e59880-c610-4245-8b3d-9f7d5c7fec85`) was interrupted by provider HTTP 429s during the final round.
+The [run ledger](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/g4/ledger.md) identifies the original
+scenario directories and the evidence already accepted. Keep the existing campaign identities when continuing
+in the session that launched them. The first Codex request-server attempt used `run-part`, which kept the server
+inside the sandbox and exposed only the `codex-linux-sandbox` helper as an ancestor. Running the installed
+request-server launcher by its exact absolute path as the entire tool command matched CAT's installed Codex rule.
+The server started. It refused the retained E2 Codex owner `01a22fa6-ada2-7602-a0f8-5795449e45a8` because only
+the original Claude session owns it. That refusal came from the running server and establishes where the retained
+campaigns must continue.
+
+The Codex startup guidance now directs the exact standalone request-server launch before describing `run-part`.
+The distribution regression reproduced the missing instruction in the previous guidance. It passed for the main agent
+and subagents on POSIX and Windows in a clean uncached `verify` of the source committed as `9d598e160`.
+The recorded model scenarios cover direct request-server startup, another command that must match an allow rule, and
+ordinary wrapped output. They await a campaign. The gate receipts in this section apply to the installed candidate
+before this routing correction.
+
+WI-207 follow-up at `bfe7586d8`: both PowerShell entry scripts refuse explicit arguments before platform detection,
+downloads or installation, and direct the caller to the entry script for the intended release. The
+[PowerShell comparison](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/pwsh-arguments.log)
+reproduced the missing check on generated baseline scripts, verified the new diagnostic in both fixed scripts, and
+confirmed that `Invoke-Expression` with caller arguments still enters ordinary installer processing. PowerShell 7.4.21
+ran on Linux. A clean uncached `verify` and all 102 POSIX Bats cases passed on the updated source. The native
+Windows PowerShell Bats cases remain open for R-I72.
+
+The [updated build report](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/build-summary.json)
+records 8,013 cases across 547 Surefire reports, with zero failures or errors and 21 skips. Its 35 cases at or above
+one second cover 32 methods. The absent-home candidate build had 27 such cases across 25 methods. Six of those
+methods have a workload rationale in Javadoc. The T7 review still needs to account for the remaining methods and
+the newly slow cases from this build.
+
+| Gate | Candidate status and evidence |
+|---|---|
+| 1. Whole-client build | Passed. The [local build log](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/g1/final-0258/mvn.log) and [Bats log](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/g1/final-0258/bats.log) are recorded at this revision with Maven exit 0 and 102 passing Bats cases. [Hosted Build](https://github.com/holdmyspot-com/cat/actions/runs/46565028594) passed on all five platforms at the same SHA. |
+| 2. Traceability | Open. The candidate has 219 requirement IDs and 202 distinct Java or Bats tags, with no unknown tags. The [report join](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/gate2/traceability.md) matches 201 IDs to passing Java methods across 547 Surefire reports. R-I20 has Bats tags only. The untagged IDs whose rows do not start with “Superseded by” are R-I1, R-I34, R-I41, R-I48, R-I63, R-I64, R-I65, R-I67, R-I68, R-I70, and R-I72. Reconcile them with the required proof tier and probe records. The remaining installed receipts are open. |
+| 3. No model in Java tests | Passed. The source audit reviewed the 179 Java test paths and two POMs changed from the accepted `d05e202d6` baseline. The changed process paths use test doubles, fixture JVMs or local shell fixtures. Neither POM adds a native test group or profile. |
+| 4. Installed scenarios | E4's four expected certification refusals are recorded in both harnesses. Claude Code has four completed receipts. In each `E4-*-codex-g4t/conversation` folder, turn 2 completed and displayed the expected refusal on the final artifact. The Codex launcher exit receipts were not retained. E1, E2, E3, E5, E6, and E7 are still open on the final artifact. E8 and WI-149 follow them. |
+| 5. Design acceptance | Open. The G1–G10 mapping still needs reconciliation against the candidate's final evidence. |
+| 6. Testability | The uncached absent-home build passed on `1345051c3`. All 547 Surefire reports record the nonexistent home and the isolated JVM temp directory. The home stayed absent. The reports record 8,013 test cases, zero failures or errors, 21 skips, and 22 passing `TestabilityAuditTest` cases. The [build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/build-summary.json) lists the 27 cases taking at least one second. The remaining §8 audit is open. |
+| 7. Documentation | Open. Reconcile §2, WI-0 results, and the decision record against this candidate. |
+| 8. Standalone codebase | Unrun. Starts after gates 1–7 pass. |
+| Failure-reporting runs | Unrun. Use the retained fixture for both harnesses after WI-15 and report the outcomes before delivering any rule change. |
+
+For E7, both source fixtures still match their external-file baseline hashes. The Claude Code owner reported the
+external reply-rules target missing in its proposal. The
+[relative-link retry](/home/gili/cat/worktrees/E7-claude-g4ta/receipts/turn1-reply.txt) reported a denied read of
+the sibling target before starting a campaign. E7 still needs a launch where the caller can read that fixture and
+where every tested copy receives it as read-only, followed by the required blocked-edit warning and user choice.
+The [retained Codex reply](/home/gili/cat/worktrees/E7-codex-g4t/receipts/turn1-reply.txt) asked for the evaluator
+selection before startup and contains no link report or blocked-edit warning.
+
+The D147 check compared each E4 Codex turn 2 reply with the proposal saved in its original owner slot. All four
+replies begin with the complete proposal and end with the feedback question. The same check passed for the Claude
+Code image-output and persistent-write cases. Its response-contingent reply first differs at byte 31,590 of 32,637,
+and the retained remote-instruction replies contain no full proposal. E4's certification refusals hold. R-I1 remains
+open because the required proposal display was not observed on those two Claude Code cases.
+
+Gate 2 evidence outside the Java and Bats tags:
+
+- R-I34. The [P38 evidence report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/cb14029f/temp/wi177f/results.md)
+  records step 6 on hosted runs 46074022633 and 46079253009 at `7553f08a7c6d`. The run ledger records the user's
+  acceptance of hosted-runner disposal for the users and firewall rules that Codex's own setup leaves behind.
+- R-I41. The [P39 evidence report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/cb14029f/temp/mxc-hardlink/results.md)
+  identifies run 46097622102 at probe revision `0f79086d5` as the full matrix answering the hard-link question.
+  [The Windows security documentation](docs/security-model.md) names the optional checks that did not run.
+- R-I48. The [documentation review receipt](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/docrev5/receipt.md)
+  records the citation checks and the two corrections reviewed at `1389c1ff3`. The Windows documentation passages
+  match the candidate. Commit `085b2e459` adds the user-approved runner guidance that the receipt still had open.
+- R-I65. The [launcher regression report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/ans/launchenv-report.md)
+  records the five failing-first environment-preservation tests and their passing reruns. The updated
+  [Bats output](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/integration-bats.log)
+  reconfirms cases 27, 41, 47, 61 and 76. `PluginLaunchersTest.windowsPluginHoldsBothForms` passed for the generated
+  batch launch line. The runnable Windows behavior still needs an execution receipt.
+
+Gate 5 partial reconciliation for `1345051c3` against the
+[retained Surefire reports](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/surefire-reports.zip):
+
+| Design row | Evidence on this candidate |
+|---|---|
+| G2 | `OptimizerCoreTest.startAndReviseSkipIneligibleTrialEffect` passed. The persistent-write proposal in each harness refused certification. Its pilot heading claimed every scoped test ran controls while the individual tests recorded no pilot. Treat the Claude operator's pilot-completion statement as unsupported. Commit `6e3aadd62` corrects the heading. Both new checks reproduced the false claim and all 171 `ProposalTest` cases then passed in [focused verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/pilot-report/ProposalTest.txt). Installed conditional and later-turn loading remains open. |
+| G3 | `CapCalibrationTest`, `CertificationParametersTest`, `CertificationAttemptTest`, `CertificationHistoryTest`, `CertificationRecordTest`, and `SharedCertificationTest` passed 82 cases with no skips. The complete statistical and reporting claim map still needs rechecking. |
+| G5 | `StatusReportTest` and `ApplicabilityTest` passed 105 cases with no skips. |
+| G8 | `ConcurrencyPolicyTest`, `SchedulerTest`, and `HarnessCapacityTest` passed 81 cases with no skips. |
+| G9 | The absent-home build and all 22 `TestabilityAuditTest` cases passed. The remaining §8 audit is open. |
+| G10 | Both packaged runtimes identify this version and contain the launcher and skill. Both `PromptOptimizerLauncherTest` cases and all 13 `RegressionScenariosTest` cases passed. `ProposalTest.refusesMissingRecordedPromptTests` and `requiresEveryScenarioOfTheTarget` passed. |
+
 ### Continuation after the transfer
 
 - Commit `aa7b81c56468180bd4cd8c6ab4ac4d3b1594b468` passed the five-platform
@@ -6189,7 +6278,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I38 | Superseded by R-I47 (D192 (f)): the reading of the implementation in effect serves only the recommendation of `mxc`, and "cannot tell" refuses nothing; and by R-I57 and R-I60 (D201) for the `PATH` check, which runs in the `sandbox-status` skill and, where its write test runs `codex sandbox`, uses whichever implementation Codex applies, so "cannot tell" no longer leaves a folder unchecked there. The reading still does not probe the machine. As set by WI-178 and implemented by `CodexWindowsSandbox` (`CodexSessionSandbox` uses it for the read denials of a child session and refuses only a configuration that selects none): CAT reads the Windows sandbox implementation that Codex applies to a process, without probing the machine, from the requirements and the layers that Codex reads: the requirements' `[windows] require_mxc` gives `mxc`; otherwise the last layer that sets `[windows] sandbox`, in the order of the machine-wide configuration, the user's configuration (unless the launch ignores it), the profile file that the launch names, the launch's `-c` overrides and the machine-wide managed configuration, gives `mxc`, `elevated` or `unelevated`, and no value gives none. It cannot tell when the requirements set `[windows] allow_mxc` or list `allowed_sandbox_implementations` (in the `[windows]` table or at the top, whichever implementation is selected, unless `require_mxc` applies), when a layer sets `[windows] allow_mxc` or `[features] prefer_mxc`, or when it cannot read the requirements, a layer, an override or the session's command line; the recommendation then names the cause and the child session's read denials are whole folders. | §8, D191 (b) | WI-178 | U: `CodexSessionSandboxTest`, `CodexWindowsSandboxTest`; P: P39 (1), (6) |
 | R-I39 | Superseded by R-I42, R-I43 and R-I45 (D192): every Codex Windows implementation counts as a sandbox, and a child takes the parent's Windows selection. As set by WI-178: On native Windows, a Codex session whose implementation is `mxc` has the policy that the Linux readers read for its profile, and one whose implementation is not `mxc` has no sandbox in every reader: its children are bounded by their own policy alone, a requested write or host is not refused as missing from its policy, files that it could write are trusted, the session-start and installer `PATH` checks report no folder, the Credential Manager counts as reachable, and the request server runs Git for a worktree request without the `config` and `hooks` write check. A session that CAT starts takes the parent's `[windows] sandbox`, sets no `features.prefer_mxc`, and is refused only when no implementation is selected or listed. | §8, D191 (c) to (e), D189 | WI-178 | U: `CodexPolicyReaderTest`, `CodexWriteGrantsTest`, `CodexConnectionConfigurationTest`, `KeyringReachTest`, `CodexRequestServerCliTest`, `ChildPolicyTest` |
 | R-I40 | Superseded by R-I48 (D192 (f)). As set by WI-178: `docs/security-model.md` says what an enabled and a disabled Codex sandbox mean on Windows, that `elevated` and `unelevated` count as disabled and that Windows Server has no `mxc`, and records the accepted limitations of `mxc` with their evidence: a hard link in a granted folder lets commands write and read a file outside it (and whether a command can create one, as P39 (2) found), name lookups reach real DNS, and `dir` lists denied names; CAT adds no protection. `docs/installation.md` keeps WSL2 for Claude Code and says what a Codex user on Windows gets. | D191 (f) | WI-178 | R: review against P39's receipts |
-| R-I41 | Revised by D192 (P39): (2) is answered by run 46097622102 (a command inside `mxc` cannot create a hard link); the other clauses are optional evidence, and `docs/security-model.md` names those not run as untested. As set by WI-178: On a hosted `windows-11-arm` runner, under `mxc`, the clauses of P39 (0) to (7) each have an outcome or are recorded as not run, from the file system, the network and the rollout, with the receipts that R-I34 lists; the answer to whether a command inside `mxc` can create a hard link is recorded as observed. | §12, D191, P39 | WI-178 | P: P39; E: the live checks of WI-178 |
+| R-I41 | Revised by D192 (P39): (2) is answered by run 46097622102 (a command inside `mxc` cannot create a hard link); the other clauses are optional evidence, and `docs/security-model.md` names those not run as untested. As set by WI-178: On a hosted `windows-11-arm` runner, under `mxc`, the clauses of P39 (0) to (7) each have an outcome or are recorded as not run, from the file system, the network and the rollout, with the receipts that R-I34 lists; the answer to whether a command inside `mxc` can create a hard link is recorded as observed. | §12, D191, P39 | WI-178 (superseded) | P: P39 (2), run 46097622102 |
 | R-I42 | Every session that CAT starts gets the same type of sandbox as its parent, on every platform: for Claude Code, on when the parent's policy reader finds `sandbox.enabled` in effect and off otherwise, and off for every Claude Code parent on native Windows; for Codex, on when the parent's sandbox mode or permission profile confines its commands, off for `danger-full-access`, the bypass flag, or no mode and no profile; a child in the other harness gets that harness's sandbox when the parent's is on. On native Windows a Codex child's configuration holds the `[windows] sandbox`, `[windows] allow_mxc` and `features.prefer_mxc` that win for the parent's launch, its `-c` overrides and profile included, and no other. Within the type the child's policy is the intersection of the parent's and the child's needs. The policy bound that a starter passes to a runner says whether the parent has a sandbox. | §8 "Same sandbox as the parent", D192 (a) | WI-179 | U: `ChildPolicyTest`, `ChildBoundTest`, `ClaudeConnectionSettingsTest`, `CodexConnectionConfigurationTest`, `ClaudePolicyReaderTest`, `CodexPolicyReaderTest` |
 | R-I43 | A child whose parent has no sandbox runs without one on every platform and is not refused for that: Claude Code with `sandbox.enabled` false, Bash allowed by a permission rule and its tools not limited to Read, Grep and Glob; Codex with `danger-full-access`. A sandboxed parent's child in a harness that has no sandbox on the platform is refused with its reason (Q34). | §8 "Same sandbox as the parent", D192 (b), (g) | WI-179 | U: `ClaudeSessionSandboxTest`, `ClaudeRunnerTest`, `CodexRunnerTest`, the end-to-end test of WI-179 Order (1) (h) |
 | R-I44 | The request server and the runner launchers of both harnesses start sessions on Linux, macOS and native Windows: `HarnessSandbox.refusal` gives none for a runner launch on any platform, and no runner message directs the user to WSL2. D169's checks for a child whose sandbox is on, the limit on denied and asked paths, and the refusal of a Codex child on Windows whose configuration selects and lists no implementation stay; a configuration selecting `mxc`, `require_mxc`, `elevated` or `unelevated` is not refused. | §8, D192 (c), D169, D189 | WI-179 | U: `ClaudeSessionSandboxTest`, `CodexSessionSandboxTest`, `ClaudeRunnerCliTest`, `ClaudeRequestServerCliTest`, `CodexRunnerCliTest`, `CodexRequestServerCliTest`; E: the `windows-x64` Build job |
@@ -13968,6 +14057,9 @@ These rules restate `design.md` §10 as checks for reviewers:
 	review defect. Every integration lists the tests at or over 1 second from the surefire reports.
 
 ## 9. Final gates
+
+See [Final candidate `1345051c3`](#final-candidate-1345051c3) for the current status. The ledger below preserves the
+earlier candidate's evidence.
 
 ### Gate ledger for candidate `d05e202d6` (2026-11-28)
 
