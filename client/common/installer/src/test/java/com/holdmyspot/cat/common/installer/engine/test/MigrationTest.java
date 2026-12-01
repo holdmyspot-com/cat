@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.Test;
 
@@ -129,31 +130,37 @@ public final class MigrationTest
 	}
 
 	/**
-	 * The first migration that fails stops the install: later migrations do not run, the data version stays at the
-	 * last migration that succeeded, and the message names the failed script and its output. Running the same install
-	 * again resumes with the failed migration and completes it.
+	 * The first migration that fails stops the update, which then restores the earlier version: later migrations do
+	 * not run, the harness has the earlier version registered and active, every file of the harness home, including
+	 * CAT's data and the data version that an earlier migration of the update had recorded, is as it was before the
+	 * update, and the message names the failed script and its output. Running the same install again runs the
+	 * migrations from the earlier data version and completes them.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
 	 */
 	@Test
-	public void stopsAtFailedMigration() throws IOException, TrustException
+	public void failedMigrationRestoresEarlierVersion() throws IOException, TrustException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("migration-failed-")),
 				new ReleaseCatalog("1.0", NO_MIGRATION).add("1.3", REGISTRY));
 			fixture.installActive("1.0");
+			Map<String, String> before = Releases.snapshot(fixture.home);
 			fixture.migrations.fail("merge.sh", new CommandResult(3, "disk full\n"));
 
 			UpdateResult failed = fixture.install("v1.3");
 
 			requireThat(failed.result(), "failed").withContext(failed.message(), "message").isEqualTo(Result.FAILED);
 			requireThat(failed.message(), "failedMessage").contains("merge.sh").contains("exit status 3").
-				contains("disk full").contains("run install again").contains("Restart the harness");
-			requireThat(failed.version(), "selectedVersion").isEqualTo(Optional.of(Releases.pluginVersion("1.3")));
-			requireThat(failed.consistent(), "consistent").isFalse();
-			requireThat(Files.readString(fixture.migrationVersion()), "failedDataVersion").isEqualTo("1.1\n");
+				contains("disk full");
+			requireThat(failed.version(), "selectedVersion").isEqualTo(Optional.of(Releases.pluginVersion("1.0")));
+			requireThat(failed.consistent(), "consistent").isTrue();
+			requireThat(Files.readString(RecordingIntegration.registeredVersion(fixture.home)), "registered").
+				isEqualTo(Releases.pluginVersion("1.0") + "\n");
+			requireThat(Files.exists(fixture.versionFolder("1.3")), "newVersionFolder").isFalse();
+			requireThat(Releases.snapshot(fixture.home), "after").isEqualTo(before);
 
 			fixture.migrations.heal("merge.sh");
 			UpdateResult rerun = fixture.install("v1.3");
@@ -161,7 +168,7 @@ public final class MigrationTest
 			requireThat(rerun.result().exitStatus(), "rerunExitStatus").withContext(rerun.message(), "message").
 				isEqualTo(0);
 			requireThat(fixture.migrations.runs().stream().map(RecordingMigrations.Run::summary).toList(), "runs").
-				isEqualTo(List.of("split.sh 1.0 1.1", "merge.sh 1.1 1.2", "merge.sh 1.1 1.2"));
+				isEqualTo(List.of("split.sh 1.0 1.1", "merge.sh 1.1 1.2", "split.sh 1.0 1.1", "merge.sh 1.1 1.2"));
 			requireThat(Files.readString(fixture.migrationVersion()), "dataVersion").isEqualTo("1.2\n");
 		}
 	}

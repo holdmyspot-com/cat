@@ -190,18 +190,19 @@ public final class UpdateTest
 	}
 
 	/**
-	 * A final permission-write failure after activation preserves the incoming entries and their ownership record.
+	 * A final permission-write failure after registration during an update restores the earlier version, its
+	 * permission entries and its ownership record, removing the incoming entries and the new version folder.
 	 *
 	 * @param denied indicates whether configuration replacement reports access denial
 	 * @throws IOException    if the fixture cannot be inspected
 	 * @throws TrustException if the policy is invalid
 	 */
 	@Test(dataProvider = "permissionFailures")
-	public void partialUpdateKeepsIncomingPermissions(boolean denied) throws IOException, TrustException
+	public void failedUpdateRestoresEarlierPermissions(boolean denied) throws IOException, TrustException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("partial-permissions-")), catalog());
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("rollback-permissions-")), catalog());
 			fixture.integration.maintain(Map.of("settings.json", List.of("active-entry")));
 			Path active = fixture.installActive("1.0");
 			fixture.integration.maintain(Map.of("settings.json", List.of("incoming-entry")));
@@ -217,8 +218,44 @@ public final class UpdateTest
 			UpdateResult result = fixture.install("v1.1", active);
 
 			requireThat(result.result(), "result").isEqualTo(expected);
+			requireThat(Files.readString(fixture.permissionRecord()), "ownership").contains("active-entry").
+				doesNotContain("incoming-entry");
+			requireThat(result.version(), "selectedVersion").isEqualTo(Optional.of(Releases.pluginVersion("1.0")));
+			requireThat(result.consistent(), "consistent").isTrue();
+			requireThat(Files.exists(fixture.versionFolder("1.1")), "newVersionFolder").isFalse();
+		}
+	}
+
+	/**
+	 * A final permission-write failure after activation during a first install (with no earlier version to restore)
+	 * keeps its behaviour: it preserves the incoming entries and their ownership record.
+	 *
+	 * @param denied indicates whether configuration replacement reports access denial
+	 * @throws IOException    if the fixture cannot be inspected
+	 * @throws TrustException if the policy is invalid
+	 */
+	@Test(dataProvider = "permissionFailures")
+	public void firstInstallKeepsIncomingPermissions(boolean denied) throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("partial-first-permissions-")),
+				catalog());
+			fixture.integration.maintain(Map.of("settings.json", List.of("incoming-entry")));
+			fixture.integration.fail("installPermissions");
+			Result expected = Result.FAILED;
+			if (denied)
+			{
+				fixture.integration.fail("installPermissions",
+					new AccessDeniedException(fixture.permissionRecord().toString()));
+				expected = Result.NOT_WRITABLE;
+			}
+
+			UpdateResult result = fixture.install("v1.1", fixture.root);
+
+			requireThat(result.result(), "result").isEqualTo(expected);
 			requireThat(fixture.integration.installedEntries(fixture.home).get("settings.json"), "permissions").
-				containsAll(List.of("active-entry", "incoming-entry"));
+				contains("incoming-entry");
 			requireThat(Files.readString(fixture.permissionRecord()), "ownership").contains("incoming-entry");
 			requireThat(result.version(), "selectedVersion").isEqualTo(Optional.of(Releases.pluginVersion("1.1")));
 			requireThat(result.consistent(), "consistent").isFalse();

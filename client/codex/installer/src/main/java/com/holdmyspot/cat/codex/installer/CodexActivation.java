@@ -55,11 +55,11 @@ public final class CodexActivation implements PluginActivation
 	/**
 	 * The text that starts the name of every custom agent that CAT writes.
 	 */
-	private static final String AGENT_PREFIX = "cat-";
+	static final String AGENT_PREFIX = "cat-";
 	/**
 	 * The release directory that holds CAT's custom agents, written with {@code /} between names.
 	 */
-	private static final String AGENT_SOURCES = "agents/codex";
+	static final String AGENT_SOURCES = "agents/codex";
 	/**
 	 * The file in CAT's data directory that holds the last data migration applied to this installation.
 	 */

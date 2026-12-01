@@ -200,6 +200,22 @@ public final class Integration implements HarnessIntegration
 		return new ClaudeInstallation(home).versionFolder(version);
 	}
 
+	/**
+	 * Returns {@code settings.json}, which holds CAT's permission and sandbox entries and the plugins that Claude Code
+	 * enables, and Claude Code's records of its installed plugins and known marketplaces. CAT installs no companion
+	 * files into Claude Code.
+	 */
+	@Override
+	public List<Path> updatedFiles(Path home, Path plugin, PluginVersion version)
+	{
+		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(version, "version").isNotNull();
+		ClaudeInstallation installation = new ClaudeInstallation(home);
+		return List.of(home.resolve(SETTINGS), installation.installedPlugins(),
+			home.resolve("plugins/known_marketplaces.json"));
+	}
+
 	@Override
 	public String programName()
 	{

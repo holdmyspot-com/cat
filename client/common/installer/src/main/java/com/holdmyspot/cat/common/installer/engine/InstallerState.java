@@ -97,6 +97,47 @@ public record InstallerState(Path directory)
 	}
 
 	/**
+	 * Returns the folder that holds, while an update runs, what the update saved to restore the earlier version if it
+	 * fails. Like the installer copies, it lies outside every folder that a harness manages.
+	 *
+	 * @return the folder
+	 */
+	public Path rollback()
+	{
+		return directory.resolve("rollback");
+	}
+
+	/**
+	 * Returns the scratch folder into which the installer downloads a release.
+	 *
+	 * @return the folder
+	 */
+	public Path download()
+	{
+		return directory.resolve("download");
+	}
+
+	/**
+	 * Returns the scratch folder into which the installer extracts a downloaded release.
+	 *
+	 * @return the folder
+	 */
+	public Path extract()
+	{
+		return directory.resolve("extract");
+	}
+
+	/**
+	 * Returns the scratch folder in which the installer trains a plugin version's startup cache.
+	 *
+	 * @return the folder
+	 */
+	public Path trainingScratch()
+	{
+		return directory.resolve("startup-cache");
+	}
+
+	/**
 	 * Returns the marker that an installer of an earlier release leaves when it activated a version but could not train
 	 * its startup cache, because the harness deleted the folder of the installer's runtime. Its presence alone asks the
 	 * installer of the activated version to train the cache the next time it completes an install; that installer

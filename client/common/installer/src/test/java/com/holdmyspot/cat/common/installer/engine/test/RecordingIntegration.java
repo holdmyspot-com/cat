@@ -608,6 +608,15 @@ public final class RecordingIntegration implements HarnessIntegration
 		return layout(harness, home).marketplacePlugin();
 	}
 
+	/**
+	 * Returns the file in which the harness records the version that it was last asked to install.
+	 */
+	@Override
+	public List<Path> updatedFiles(Path home, Path plugin, PluginVersion version)
+	{
+		return List.of(registeredVersion(home));
+	}
+
 	@Override
 	public SandboxWrites sandboxWrites(Path home, Path userHome, Path workingDirectory)
 	{

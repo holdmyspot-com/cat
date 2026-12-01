@@ -749,19 +749,21 @@ public final class Invocation
 	 * settings entries, and an older build's code may write entries that the installed version no longer writes; the
 	 * installed version's installer finds its version active and rewrites every entry with its own code. That run asks
 	 * no question, so what the user decided during the install stands. The harness lock is free by then, so that run
-	 * takes it.
+	 * takes it. When that run fails, the install restores the version that the harness had before it, or, when it kept
+	 * nothing that restores that version, names the command that writes the installed version's entries.
 	 *
 	 * @param update    the outcome of the install, which activated {@code installed}
+	 * @param install   the install, which keeps or restores the earlier version
 	 * @param managed   the checked installation
 	 * @param arguments the validated install operation
 	 * @param running   the plugin version of the running installer
 	 * @param installed the plugin version that the install activated
 	 * @return the install's outcome together with the outcome of that run, or, when that run fails, a failure that
-	 * 	names the command that writes the installed version's entries
+	 * 	reports the restored earlier version or names the command that writes the installed version's entries
 	 * @throws TrustException if the installed version's release is not a release version
 	 */
-	private UpdateResult writeInstalledEntries(UpdateResult update, Managed managed, Arguments arguments,
-		PluginVersion running, PluginVersion installed) throws TrustException
+	private UpdateResult writeInstalledEntries(UpdateResult update, UpdateEngine.Restorable install, Managed managed,
+		Arguments arguments, PluginVersion running, PluginVersion installed) throws TrustException
 	{
 		Path folder = managed.session().integration().installation(managed.home()).versionFolder(installed);
 		List<String> line = installArguments(arguments, ReleaseVersion.parse(installed.release()).tag());
@@ -782,16 +784,21 @@ public final class Invocation
 				List<String> warnings = reportedSentences(run.output(), "warnings");
 				if (notices.isEmpty() && warnings.isEmpty())
 					notices = notesInMessage(run.output());
-				return new UpdateResult(update.result(), update.harness(), update.version(), update.previousVersion(),
-					update.message(), update.paths(), update.consistent(), update.keyIds(), update.aotCache(),
-					update.exitDeletions(), update.notices(), update.warnings(), update.command()).
-					withNotices(notices).withWarnings(warnings);
+				return install.keep(new UpdateResult(update.result(), update.harness(), update.version(),
+					update.previousVersion(), update.message(), update.paths(), update.consistent(), update.keyIds(),
+					update.aotCache(), update.exitDeletions(), update.notices(), update.warnings(), update.command()).
+					withNotices(notices).withWarnings(warnings));
 			}
 			reason = "It exited with status " + run.exitCode() + " and reported: " + reported;
 		}
 		catch (IOException e)
 		{
 			reason = "It could not run: " + e.getMessage();
+		}
+		if (install.restorable())
+		{
+			return withHandedWarnings(install.restore("The installer of CAT " + installed + " could not write its " +
+				"settings entries. " + sentence(reason)));
 		}
 		StringJoiner command = new StringJoiner(" ").add(ConsentCommand.launcher(folder, platform));
 		for (int i = 0; i < line.size(); ++i)
@@ -1089,10 +1096,14 @@ public final class Invocation
 						Optional<Path> startedFrom = startedFrom();
 						InstallRequest request = request(managed, startedFrom.orElse(image), consent);
 						UpdateResult result;
+						Optional<UpdateEngine.Restorable> install = Optional.empty();
 						if (arguments.tag() == null)
 							result = engine.installFrom(image, request);
 						else
-							result = engine.install(arguments.tag(), request);
+						{
+							install = Optional.of(engine.installRestorably(arguments.tag(), request));
+							result = install.get().outcome();
+						}
 						result = withHandedWarnings(result);
 						if (result.result() == Result.REFUSED && consent.withheld(result.message()))
 						{
@@ -1111,8 +1122,16 @@ public final class Invocation
 						{
 							PluginVersion own = ownVersion();
 							PluginVersion installed = PluginVersion.parse(result.version().orElseThrow());
-							if (!installed.equals(own))
-								result = writeInstalledEntries(result, managed, arguments, own, installed);
+							UpdateEngine.Restorable restorable = install.orElseThrow();
+							if (installed.equals(own))
+								result = restorable.keep(result);
+							else
+							{
+								result = writeInstalledEntries(result, restorable, managed, arguments, own,
+									installed);
+								// A failure that restored the earlier version left no install for the keys to join
+								succeeded = result.result().exitStatus() == 0 || !restorable.restorable();
+							}
 						}
 						if (succeeded && !releaseKeys.isEmpty())
 							result = addReleaseKeys(result, managed.policy(), installation.policy(), releaseKeys);

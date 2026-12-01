@@ -375,6 +375,8 @@ public final class Uninstaller
 				Files.deleteIfExists(state.pendingPermissions());
 				Files.deleteIfExists(state.pendingTraining());
 				InstallerCopies.sweep(state, waiting);
+				Path rollback = LinkSafeDeletion.resolveRoot(state.rollback());
+				LinkSafeDeletion.delete(rollback, rollback.getParent(), waiting);
 			}
 			case UNREGISTER -> integration.unregister(home, session.cli(), !deleteData);
 			case PLUGIN -> deletePlugin(home);

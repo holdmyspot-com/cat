@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -163,7 +164,7 @@ public final class UpdateEngine
 		this.waiting = waiting;
 		this.lockWait = lockWait;
 		this.migrations = migrations;
-		Path trainingScratch = state.directory().resolve("startup-cache");
+		Path trainingScratch = state.trainingScratch();
 		this.trainer = new StartupCacheTrainer(trainingScratch, Duration.ofMinutes(1), elevation, waiting);
 	}
 
@@ -183,7 +184,26 @@ public final class UpdateEngine
 	public UpdateResult install(String requestedTag, InstallRequest request)
 	{
 		requireThat(request, "request").isNotNull();
-		return operate(home -> installRelease(requestedTag, request, home));
+		return operate(home -> installRelease(requestedTag, request, home, Optional.empty()));
+	}
+
+	/**
+	 * Installs an approved release as {@link #install(String, InstallRequest)} does, but keeps what restores the
+	 * earlier version after an update succeeds, so that the caller can still restore that version when a step that it
+	 * runs after the install, such as the installed version's own installer, fails. The caller must then end the
+	 * install with {@link Restorable#keep(UpdateResult)} or {@link Restorable#restore(String)}.
+	 *
+	 * @param requestedTag the canonical v-prefixed tag, or null or {@link #LATEST} for the latest release
+	 * @param request      the harness and the running installer's plugin folder
+	 * @return the outcome, with what restores the earlier version
+	 * @throws NullPointerException if {@code request} is null
+	 */
+	public Restorable installRestorably(String requestedTag, InstallRequest request)
+	{
+		requireThat(request, "request").isNotNull();
+		Restoration restoration = new Restoration();
+		UpdateResult outcome = operate(home -> installRelease(requestedTag, request, home, Optional.of(restoration)));
+		return new Restorable(outcome, Optional.ofNullable(restoration.retained));
 	}
 
 	/**
@@ -423,12 +443,13 @@ public final class UpdateEngine
 	 * @param requestedTag the requested tag, or null or {@link #LATEST} for the latest release
 	 * @param request      the harness and the running installer's plugin folder
 	 * @param home         the protected harness home
+	 * @param restoration  receives what restores the earlier version after an update succeeds, or empty to delete it
 	 * @return the outcome
 	 * @throws IOException    if the installation cannot be read or the release cannot be staged
 	 * @throws TrustException if the release is not approved or a version is malformed
 	 */
-	private UpdateResult installRelease(String requestedTag, InstallRequest request, Path home)
-		throws IOException, TrustException
+	private UpdateResult installRelease(String requestedTag, InstallRequest request, Path home,
+		Optional<Restoration> restoration) throws IOException, TrustException
 	{
 		Active active = active(home);
 		return switch (select(requestedTag, request, home, active))
@@ -454,7 +475,7 @@ public final class UpdateEngine
 				}
 				Path tree = extract(download, extractRoot, selected.asset());
 				StagedRelease.validate(tree, selected.plugin(), activation.pluginManifest(), platform);
-				UpdateResult outcome = deliver(tree, selected.plugin(), request, home, active);
+				UpdateResult outcome = deliver(tree, selected.plugin(), request, home, active, restoration);
 				if (outcome.result().exitStatus() != 0)
 					return outcome;
 				List<String> warnings = new ArrayList<>();
@@ -662,7 +683,7 @@ public final class UpdateEngine
 				if (refusal.isPresent())
 					return refusal.get();
 			}
-			return deliver(tree, plugin, request, home, active);
+			return deliver(tree, plugin, request, home, active, Optional.empty());
 		});
 	}
 
@@ -799,20 +820,24 @@ public final class UpdateEngine
 	 * data migrations that the release registers after the recorded data version and records each, trains its startup
 	 * cache and rewrites the permission entries. The running installer must not run from a folder that the harness may
 	 * delete while it registers the version, because its runtime then starts no process; an installer in a version
-	 * folder uses {@link #prepare(String, InstallRequest)} instead.
+	 * folder uses {@link #prepare(String, InstallRequest)} instead. Where the harness has another version, the install
+	 * first saves what restores that version, and a failure at any later step restores it, registers it again and
+	 * deletes what the install added; a first install, and an install of the version that the harness has, restore
+	 * nothing.
 	 *
-	 * @param tree    the validated plugin tree, which this method does not change
-	 * @param plugin  the plugin version that the tree states
-	 * @param request the harness and the running installer's plugin folder
-	 * @param home    the protected harness home
-	 * @param active  the harness's CAT version
+	 * @param tree        the validated plugin tree, which this method does not change
+	 * @param plugin      the plugin version that the tree states
+	 * @param request     the harness and the running installer's plugin folder
+	 * @param home        the protected harness home
+	 * @param active      the harness's CAT version
+	 * @param restoration receives what restores the earlier version after an update succeeds, or empty to delete it
 	 * @return the outcome
 	 * @throws IOException    if a check cannot read its input
 	 * @throws TrustException if the recorded data version is malformed, or the release's migration registry is absent
 	 *                        or malformed while the data is older than the release
 	 */
-	private UpdateResult deliver(Path tree, PluginVersion plugin, InstallRequest request, Path home, Active active)
-		throws IOException, TrustException
+	private UpdateResult deliver(Path tree, PluginVersion plugin, InstallRequest request, Path home, Active active,
+		Optional<Restoration> restoration) throws IOException, TrustException
 	{
 		HarnessSession session = request.session();
 		HarnessIntegration integration = session.integration();
@@ -843,12 +868,29 @@ public final class UpdateEngine
 				return result(Result.REFUSED, active.version(), null, consentRequest.get().question(), List.of());
 		}
 		PluginInstall steps = new PluginInstall(integration, session.cli(), session.replacer(), waiting);
+		Optional<UpdateSnapshot> snapshot = Optional.empty();
+		if (active.plugin() != null && !active.plugin().equals(plugin))
+		{
+			try
+			{
+				snapshot = Optional.of(snapshot(installation, tree, plugin, home, session));
+			}
+			catch (IOException e)
+			{
+				return new UpdateResult(Result.FAILED, activation.harness(), Optional.of(active.version()),
+					Optional.of(active.version()), "Installing CAT " + plugin + " stopped before it changed anything, " +
+					"because what restores CAT " + active.version() + " if the update fails could not be saved: " +
+					e.getMessage(), List.of(state.rollback()), active.consistent(), keyIds());
+			}
+		}
 		Optional<Boolean> startupCache;
 		PluginInstall.InstalledEntries entries;
+		boolean registering = false;
 		try
 		{
 			steps.preparePermissions(policy.command(integration.harness()).orElseThrow().environment(), home,
 				PluginInstall.installer(versionFolder, windows));
+			registering = true;
 			steps.deliver(home, tree, plugin);
 			activation.installCompanions(home, versionFolder);
 			// What these steps need only exists once the harness has registered the version: the version folder that
@@ -863,10 +905,35 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
+			if (snapshot.isPresent())
+				return rolledBack(snapshot.get(), e, registering, plugin, active, home, session);
 			return stopped(plugin, active, e, versionFolder);
 		}
-		FolderRetention retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
-			active.plugin(), request.image());
+		catch (RuntimeException e)
+		{
+			if (snapshot.isEmpty())
+				throw e;
+			return rolledBack(snapshot.get(), e, registering, plugin, active, home, session);
+		}
+		FolderRetention retention;
+		try
+		{
+			retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
+				active.plugin(), request.image());
+		}
+		catch (IOException | RuntimeException e)
+		{
+			if (snapshot.isEmpty())
+				throw e;
+			return rolledBack(snapshot.get(), e, true, plugin, active, home, session);
+		}
+		if (snapshot.isPresent())
+		{
+			if (restoration.isPresent())
+				restoration.get().retained = new Retained(snapshot.get(), plugin, active, session);
+			else
+				entries = discard(snapshot.get(), entries);
+		}
 		if (active.version() == null)
 		{
 			return withStartupCache(retention.addedTo(entries.addedTo(result(Result.INSTALLED, plugin.toString(), null,
@@ -874,6 +941,172 @@ public final class UpdateEngine
 		}
 		return withStartupCache(retention.addedTo(entries.addedTo(result(Result.UPDATED, plugin.toString(),
 			active.version(), "CAT was updated.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
+	}
+
+	/**
+	 * Saves what an update may change of the earlier version's installation: the marketplace and the version copy
+	 * folders, whose files the snapshot shares through hard links, and CAT's data directory and the harness's files,
+	 * which it copies. The data directory's release cache, the installer's lock, log, copies and its download,
+	 * extraction and training scratch folders belong to no version and are left out.
+	 *
+	 * @param installation the harness's installation
+	 * @param tree         the plugin tree that the update delivers
+	 * @param plugin       the plugin version that the tree holds
+	 * @param home         the protected harness home
+	 * @param session      the harness session, whose replacer restores the harness's files
+	 * @return the snapshot
+	 * @throws IOException if the snapshot cannot be taken
+	 */
+	private UpdateSnapshot snapshot(HarnessInstallation installation, Path tree, PluginVersion plugin, Path home,
+		HarnessSession session) throws IOException
+	{
+		Path marketplace = installation.marketplaceRoot();
+		List<UpdateSnapshot.Tree> trees = new ArrayList<>();
+		trees.add(new UpdateSnapshot.Tree(marketplace, true, Set.of()));
+		for (Path folder : installation.versionCopyFolders())
+		{
+			if (!folder.startsWith(marketplace))
+				trees.add(new UpdateSnapshot.Tree(folder, true, Set.of()));
+		}
+		trees.add(new UpdateSnapshot.Tree(data, false, Set.of(data.resolve(ReleaseCache.DIRECTORY), state.lock(),
+			state.log(), state.installerCopies(), state.download(), state.extract(), state.trainingScratch(),
+			state.rollback())));
+		return UpdateSnapshot.take(state.rollback(), trees, session.integration().updatedFiles(home, tree, plugin),
+			session.replacer(), waiting);
+	}
+
+	/**
+	 * Restores the earlier version after an update failed: restores what the snapshot saved, which deletes what the
+	 * update added, asks the harness to register the earlier version again when the update had begun registering the
+	 * new one, restores the files that this registration rewrote, and requires the harness to report the earlier
+	 * version as it did before the update. The snapshot is deleted once the earlier version is restored, and kept
+	 * when restoring it fails.
+	 *
+	 * @param snapshot    the snapshot taken before the update changed anything
+	 * @param failure     why the update stopped
+	 * @param registering whether the update had begun registering the new version
+	 * @param plugin      the plugin version that the update installed
+	 * @param active      the harness's CAT version before the update
+	 * @param home        the protected harness home
+	 * @param session     the harness session
+	 * @return the outcome
+	 */
+	private UpdateResult rolledBack(UpdateSnapshot snapshot, Exception failure, boolean registering,
+		PluginVersion plugin, Active active, Path home, HarnessSession session)
+	{
+		try
+		{
+			snapshot.restore();
+			if (registering)
+			{
+				session.integration().register(home, active.plugin(), session.cli(), session.replacer());
+				snapshot.restore();
+			}
+			InstalledState restored = activation.installed(home);
+			if (!restored.version().equals(Optional.of(active.version())))
+			{
+				throw new IOException("the harness reports " + restored.version().orElse("no CAT version") +
+					" instead of CAT " + active.version());
+			}
+			if (restored.consistent() != active.consistent())
+				throw new IOException("the harness reports CAT " + active.version() + " in another state than before");
+		}
+		catch (IOException | RuntimeException e)
+		{
+			return restoreFailed(snapshot, failure, e.getMessage(), plugin, active);
+		}
+		String restoredSentence = "CAT " + active.version() + " was restored as it was before the update";
+		UpdateResult outcome;
+		if (failure instanceof AccessDeniedException denied)
+		{
+			outcome = new UpdateResult(Result.NOT_WRITABLE, activation.harness(), Optional.of(active.version()),
+				Optional.of(active.version()), "Installing CAT " + plugin + " stopped because " + denied.getFile() +
+				" is not writable or is in use, perhaps by a running CAT session; " + restoredSentence + ". Run the " +
+				"same install command again after closing the session or fixing its permissions.",
+				List.of(Path.of(denied.getFile())), active.consistent(), keyIds());
+		}
+		else
+		{
+			outcome = new UpdateResult(Result.FAILED, activation.harness(), Optional.of(active.version()),
+				Optional.of(active.version()), "Installing CAT " + plugin + " stopped: " + clause(failure.getMessage()) +
+				"; " + restoredSentence + ".", List.of(), active.consistent(), keyIds());
+		}
+		try
+		{
+			snapshot.discard();
+		}
+		catch (IOException e)
+		{
+			return outcome.withWarning("What restored CAT " + active.version() + " could not be deleted from " +
+				snapshot.directory() + ": " + e.getMessage());
+		}
+		return outcome;
+	}
+
+	/**
+	 * Reports an update that failed and whose earlier version could not be restored. The snapshot is kept, so that
+	 * running the install again, which deletes it before it takes its own, can complete the update.
+	 *
+	 * @param snapshot       the snapshot taken before the update changed anything
+	 * @param failure        why the update stopped
+	 * @param restoreFailure why restoring the earlier version failed
+	 * @param plugin         the plugin version that the update installed
+	 * @param active         the harness's CAT version before the update
+	 * @return the outcome
+	 */
+	private UpdateResult restoreFailed(UpdateSnapshot snapshot, Exception failure, String restoreFailure,
+		PluginVersion plugin, Active active)
+	{
+		Optional<String> selected;
+		try
+		{
+			selected = activation.installed(policy.harnesses().get(activation.harness())).version();
+		}
+		catch (IOException | RuntimeException _)
+		{
+			selected = Optional.empty();
+		}
+		return new UpdateResult(Result.FAILED, activation.harness(), selected, Optional.of(active.version()),
+			"Installing CAT " + plugin + " stopped: " + clause(failure.getMessage()) + "; restoring CAT " +
+				active.version() + " also failed: " + clause(restoreFailure) + ". What restores it is kept in " +
+				snapshot.directory() + ".", List.of(snapshot.directory()), false, keyIds());
+	}
+
+	/**
+	 * Returns a message without its final period, to continue it in a sentence.
+	 *
+	 * @param message the message, or null
+	 * @return the clause
+	 */
+	private static String clause(String message)
+	{
+		String text = String.valueOf(message).strip();
+		if (text.endsWith("."))
+			return text.substring(0, text.length() - 1);
+		return text;
+	}
+
+	/**
+	 * Deletes the snapshot of an update that succeeded. A failure to delete it does not undo the update, and is
+	 * reported as a warning, because the next update deletes the snapshot before it takes its own.
+	 *
+	 * @param snapshot the snapshot
+	 * @param entries  the permission entries that the update installed
+	 * @return the entries, with the warning when the snapshot could not be deleted
+	 */
+	private static PluginInstall.InstalledEntries discard(UpdateSnapshot snapshot,
+		PluginInstall.InstalledEntries entries)
+	{
+		try
+		{
+			snapshot.discard();
+			return entries;
+		}
+		catch (IOException e)
+		{
+			return entries.withWarning("What would have restored the earlier version could not be deleted from " +
+				snapshot.directory() + ": " + e.getMessage());
+		}
 	}
 
 	/**
@@ -1085,8 +1318,8 @@ public final class UpdateEngine
 	 */
 	private UpdateResult inScratch(ScratchWork work) throws IOException, TrustException
 	{
-		Path download = state.directory().resolve("download");
-		Path extractRoot = state.directory().resolve("extract");
+		Path download = state.download();
+		Path extractRoot = state.extract();
 		StateFiles.createDirectories(download);
 		UpdateResult completed = null;
 		IOException cleanupFailure = null;
@@ -1133,8 +1366,8 @@ public final class UpdateEngine
 	 */
 	private void cleanStaleDownloads() throws IOException
 	{
-		for (String name : List.of("download", "extract"))
-			StateFiles.delete(state.directory().resolve(name));
+		for (Path scratch : List.of(state.download(), state.extract()))
+			StateFiles.delete(scratch);
 	}
 
 	/**
@@ -1343,5 +1576,134 @@ public final class UpdateEngine
 		 * @throws TrustException if the release is refused
 		 */
 		UpdateResult run(Path download, Path extractRoot) throws IOException, TrustException;
+	}
+
+	/**
+	 * The outcome of an install that keeps what restores the earlier version after an update succeeds, until the
+	 * caller keeps the update or restores the earlier version.
+	 */
+	public final class Restorable
+	{
+		private final UpdateResult outcome;
+		private final Optional<Retained> retained;
+
+		/**
+		 * Creates the outcome.
+		 *
+		 * @param outcome  the outcome of the install
+		 * @param retained what restores the earlier version, or empty when the install kept nothing: it installed into a
+		 *                 harness without another version, or it failed and did what its failure needs
+		 */
+		private Restorable(UpdateResult outcome, Optional<Retained> retained)
+		{
+			this.outcome = outcome;
+			this.retained = retained;
+		}
+
+		/**
+		 * Returns the outcome of the install.
+		 *
+		 * @return the outcome
+		 */
+		public UpdateResult outcome()
+		{
+			return outcome;
+		}
+
+		/**
+		 * Returns whether the install kept what restores the earlier version.
+		 *
+		 * @return true if {@link #restore(String)} can restore the earlier version
+		 */
+		public boolean restorable()
+		{
+			return retained.isPresent();
+		}
+
+		/**
+		 * Keeps the update: deletes what would have restored the earlier version, under the harness lock.
+		 *
+		 * @param result the outcome to report, which this method adds a warning to when the deletion fails
+		 * @return the outcome to report
+		 * @throws NullPointerException if {@code result} is null
+		 */
+		public UpdateResult keep(UpdateResult result)
+		{
+			requireThat(result, "result").isNotNull();
+			if (retained.isEmpty())
+				return result;
+			UpdateSnapshot snapshot = retained.get().snapshot();
+			return operate(locked -> result.withWarning("What would have restored the earlier version could not be " +
+					"deleted from " + snapshot.directory() + ": " + locked.message()),
+				_ -> withSnapshotDiscarded(snapshot, result));
+		}
+
+		/**
+		 * Restores the earlier version, under the harness lock, after a step that the caller ran following the install
+		 * failed: restores what the install saved, registers the earlier version again and requires the harness to
+		 * report it as before.
+		 *
+		 * @param failure why the step failed, one or more sentences
+		 * @return the outcome, which reports the failure and either the restored earlier version or that restoring it
+		 *         failed too
+		 * @throws NullPointerException  if {@code failure} is null
+		 * @throws IllegalStateException if the install kept nothing that restores the earlier version
+		 */
+		public UpdateResult restore(String failure)
+		{
+			requireThat(failure, "failure").isNotNull();
+			if (retained.isEmpty())
+				throw new IllegalStateException("The install kept nothing that restores the earlier version");
+			Retained kept = retained.get();
+			IOException stopped = new IOException(failure);
+			return operate(locked -> restoreFailed(kept.snapshot(), stopped, locked.message(), kept.plugin(),
+					kept.active()),
+				home -> log(rolledBack(kept.snapshot(), stopped, true, kept.plugin(), kept.active(), home,
+					kept.session())));
+		}
+	}
+
+	/**
+	 * Deletes the snapshot of an update that the caller kept.
+	 *
+	 * @param snapshot the snapshot
+	 * @param result   the outcome to report
+	 * @return the outcome, with a warning when the snapshot could not be deleted
+	 */
+	private static UpdateResult withSnapshotDiscarded(UpdateSnapshot snapshot, UpdateResult result)
+	{
+		try
+		{
+			snapshot.discard();
+			return result;
+		}
+		catch (IOException e)
+		{
+			return result.withWarning("What would have restored the earlier version could not be deleted from " +
+				snapshot.directory() + ": " + e.getMessage());
+		}
+	}
+
+	/**
+	 * Receives what restores the earlier version after an update succeeds, for a caller that keeps it.
+	 */
+	private static final class Restoration
+	{
+		/**
+		 * What restores the earlier version, or null until an update succeeds.
+		 */
+		private Retained retained;
+	}
+
+	/**
+	 * What restores the earlier version after an update succeeded.
+	 *
+	 * @param snapshot the snapshot taken before the update changed anything
+	 * @param plugin   the plugin version that the update installed
+	 * @param active   the harness's CAT version before the update
+	 * @param session  the harness session
+	 */
+	private record Retained(UpdateSnapshot snapshot, PluginVersion plugin, Active active, HarnessSession session)
+	{
 	}
 }

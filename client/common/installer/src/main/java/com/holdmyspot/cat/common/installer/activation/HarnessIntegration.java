@@ -70,6 +70,24 @@ public interface HarnessIntegration
 	Path marketplaceFolder(Path home, PluginVersion version);
 
 	/**
+	 * Returns the files that installing a plugin version may create, replace or delete outside the installation's
+	 * {@link HarnessInstallation#marketplaceRoot() marketplace folder}, its
+	 * {@link HarnessInstallation#versionCopyFolders() version copy folders} and its
+	 * {@link HarnessInstallation#dataDirectory() data directory}: the harness's records of its plugins and
+	 * marketplaces, the files that hold CAT's permission, sandbox and hook entries, and the companion files that the
+	 * activation provider installs. An update that fails restores each of them as it was before the update began.
+	 *
+	 * @param home    the absolute, normalized harness home
+	 * @param plugin  the plugin tree that the install delivers
+	 * @param version the plugin version that the tree holds
+	 * @return the files, each absolute and normalized, whether or not it exists
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code home} is relative or not normalized
+	 * @throws IOException              if a folder that lists such files cannot be read
+	 */
+	List<Path> updatedFiles(Path home, Path plugin, PluginVersion version) throws IOException;
+
+	/**
 	 * Returns whether the harness would run the plugin from the version folder of one version instead of the folder
 	 * of the version that it registered, if both folders existed. A harness that runs the version that its
 	 * registration names never does; a harness that selects a version folder by its name may.

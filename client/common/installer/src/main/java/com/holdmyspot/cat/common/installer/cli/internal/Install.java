@@ -214,7 +214,7 @@ public final class Install
 		Path versionFolder = steps.deliver(home, plugin, version);
 		activation.installCompanions(home, versionFolder);
 		migration.apply(versionFolder, migrationFile.getParent(), migrations, platform.isWindows());
-		Path scratch = InstallerState.of(installation.dataDirectory(), harness).directory().resolve("startup-cache");
+		Path scratch = InstallerState.of(installation.dataDirectory(), harness).trainingScratch();
 		boolean startupCache = new StartupCacheTrainer(scratch, TRAINING_LIMIT, elevation, waiting).
 			train(versionFolder);
 

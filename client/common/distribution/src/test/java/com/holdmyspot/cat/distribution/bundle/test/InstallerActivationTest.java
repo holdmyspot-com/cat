@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
 import com.holdmyspot.cat.common.installer.fakes.test.ExitedProgram;
 import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
 import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.distribution.bundle.ApplicationModules;
 import com.holdmyspot.cat.distribution.bundle.ArtifactLayer;
 import com.holdmyspot.cat.distribution.bundle.PluginArtifactBuilder;
@@ -36,19 +37,24 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -108,6 +114,10 @@ public final class InstallerActivationTest
 	 * The build that replaces it.
 	 */
 	private static final PluginVersion SECOND = PluginVersion.parse("1.0+b00000000000b");
+	/**
+	 * The newer release that rollback tests update to.
+	 */
+	private static final PluginVersion UPGRADE = PluginVersion.parse("1.2+b00000000000c");
 
 	/**
 	 * Creates the test.
@@ -278,6 +288,8 @@ public final class InstallerActivationTest
 				isEqualTo("updated");
 			requireThat(activation.installed(home).version(), "secondVersion").
 				isEqualTo(Optional.of(SECOND.toString()));
+			requireThat(Files.exists(data.resolve("state").resolve(harness).resolve("rollback")), "rollbackDeleted").
+				isFalse();
 
 			Path versionFolder = integration.installation(home).versionFolder(SECOND);
 			JsonNode status = fake.run(versionFolder, "status");
@@ -300,6 +312,246 @@ public final class InstallerActivationTest
 			fake.requireExitDeletion(versionFolder);
 			requireThat(Files.exists(data), "dataDeleted").isFalse();
 		}
+	}
+
+	/**
+	 * Supplies each packaged harness with each step after registration at which a test makes an update fail.
+	 *
+	 * @return cases of a harness and the failing step: {@code companions} for a custom agent that is not CAT's but has
+	 * 	the name of one that the new version ships, {@code migration} for a data migration script that fails after an
+	 * 	earlier migration already mutated CAT's data, {@code training} for an invalid startup cache training description,
+	 * 	{@code entries} for a link where the session launcher of earlier releases kept its state, and
+	 * 	{@code completion} for uninstall progress that cannot be deleted, which the update deletes after the harness
+	 * 	approved CAT's hooks
+	 */
+	@DataProvider
+	public Object[][] failedSteps()
+	{
+		return new Object[][]{
+			{"claude", "migration"}, {"claude", "training"}, {"claude", "entries"}, {"claude", "completion"},
+			{"codex", "companions"}, {"codex", "migration"}, {"codex", "training"}, {"codex", "entries"},
+			{"codex", "completion"}};
+	}
+
+	/**
+	 * An update that fails after the harness registered the new version restores the earlier version: the harness
+	 * has the earlier version registered and active, every file of the harness home, including CAT's data, companion
+	 * files, settings entries and hook approvals, is as it was before the update, the new version's folder and the
+	 * rollback snapshot are gone, and the report says that the earlier version is still installed.
+	 * <p>
+	 * This test can take over one second: it assembles two plugins and runs the installer's install and update through
+	 * the packaged providers.
+	 *
+	 * @param harness the packaged harness to exercise
+	 * @param step    the step that fails, as {@link #failedSteps()} describes
+	 * @throws IOException if a fixture file cannot be written or read
+	 */
+	@Test(dataProvider = "failedSteps")
+	public void failedUpdateRestoresEarlierVersion(String harness, String step) throws IOException
+	{
+		// Requirement: R-I74
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope scope = new TestJvmScope())
+		{
+			Path root = cleanup.add(fixtureDirectory("update-rollback-"));
+			Platform platform = Platform.current();
+			PluginActivation activation = provider(PluginActivation.class, harness);
+			HarnessIntegration integration = provider(HarnessIntegration.class, harness);
+			FakeHarness fake = new FakeHarness(harness, platform, root);
+			Path first = assemble(scope, harness, platform, FIRST, root.resolve("first"));
+			Path second = assemble(scope, harness, platform, UPGRADE, root.resolve("second"));
+			if (harness.equals("codex"))
+				addCodexCompanionsAndHooks(first, second);
+			Path home = fake.home;
+			Path data = activation.dataDirectory(home);
+			JsonNode installed = fake.run(first, "--home", home.toString(), "install", "--harness", harness);
+			requireThat(installed.path("result").asString(), "installed").withContext(installed, "output").
+				isEqualTo("installed");
+			if (harness.equals("codex"))
+			{
+				Files.writeString(home.resolve("config.toml"), """
+
+					[hooks.state."cat@cat:hooks/hooks.json:session_start:0:0"]
+					trusted_hash = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+					trusted_content_hash = "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+					""", UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+				fake.appServerContentHash = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+			}
+			failAt(step, fake, second, data, root);
+			Map<String, String> before = contents(home);
+
+			String report = fake.report(second, "--home", home.toString(), "install", "--harness", harness);
+
+			requireThat(report.lines().findFirst().orElse(""), "statusLine").withContext(report, "report").
+				startsWith("\u274c Failed: CAT for ").endsWith(". CAT " + FIRST + " is still installed.");
+			requireThat(report, "report").doesNotContain("also failed");
+			requireThat(activation.installed(home).version(), "activeVersion").withContext(report, "report").
+				isEqualTo(Optional.of(FIRST.toString()));
+			requireThat(activation.installed(home).consistent(), "consistent").withContext(report, "report").isTrue();
+			requireThat(Files.exists(integration.installation(home).versionFolder(UPGRADE)), "newVersionFolder").
+				withContext(report, "report").isFalse();
+			requireThat(Files.exists(data.resolve("state").resolve(harness).resolve("rollback")), "rollbackDeleted").
+				withContext(report, "report").isFalse();
+			if (harness.equals("codex") && step.equals("completion"))
+			{
+				requireThat(fake.hookContentHashRequested, "hookContentHashRequested").withContext(report, "report").
+					isTrue();
+			}
+			requireThat(contents(home), "after").withContext(report, "report").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * When an update fails and the harness then refuses to register the earlier version again, the report names both
+	 * failures and the next step reruns the command, while keeping the rollback snapshot on disk for recovery.
+	 * <p>
+	 * This test can take over one second: it assembles two plugins and runs the installer's install and update through
+	 * the packaged providers.
+	 *
+	 * @param harness the packaged harness to exercise
+	 * @throws IOException if a fixture file cannot be written or read
+	 */
+	@Test(dataProvider = "harnesses")
+	public void failedRestoreIsReported(String harness) throws IOException
+	{
+		// Requirement: R-I74
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope scope = new TestJvmScope())
+		{
+			Path root = cleanup.add(fixtureDirectory("update-rollback-failed-"));
+			Platform platform = Platform.current();
+			FakeHarness fake = new FakeHarness(harness, platform, root);
+			Path first = assemble(scope, harness, platform, FIRST, root.resolve("first"));
+			Path second = assemble(scope, harness, platform, SECOND, root.resolve("second"));
+			Path home = fake.home;
+			Path data = provider(PluginActivation.class, harness).dataDirectory(home);
+			JsonNode installed = fake.run(first, "--home", home.toString(), "install", "--harness", harness);
+			requireThat(installed.path("result").asString(), "installed").withContext(installed, "output").
+				isEqualTo("installed");
+			failAt("entries", fake, second, data, root);
+			// The install and the update register a version; the harness refuses the next registration
+			fake.registrationsLeft = 1;
+
+			String report = fake.report(second, "--home", home.toString(), "install", "--harness", harness);
+
+			requireThat(report, "report").contains("Installing CAT " + SECOND + " stopped: ").
+				contains("restoring CAT " + FIRST + " also failed: ").
+				contains("Next: run the same command again, which repairs what the failure left.");
+			requireThat(Files.isDirectory(data.resolve("state").resolve(harness).resolve("rollback")), "snapshotKept").
+				withContext(report, "report").isTrue();
+		}
+	}
+
+	/**
+	 * Adds a custom agent and a SessionStart hook to both Codex plugin versions, with changed content in the second
+	 * version and an additional custom agent, so that every Codex rollback exercises companion and hook-trust
+	 * restoration.
+	 *
+	 * @param first  the earlier plugin folder
+	 * @param second the incoming plugin folder
+	 * @throws IOException if a file cannot be written
+	 */
+	private static void addCodexCompanionsAndHooks(Path first, Path second) throws IOException
+	{
+		Files.writeString(Files.createDirectories(first.resolve("agents/codex")).resolve("scout.toml"),
+			"name = \"scout-v1\"\n");
+		Files.writeString(Files.createDirectories(second.resolve("agents/codex")).resolve("scout.toml"),
+			"name = \"scout-v2\"\n");
+		Files.writeString(second.resolve("agents/codex/extra.toml"), "name = \"extra\"\n");
+		Files.writeString(Files.createDirectories(first.resolve("hooks")).resolve("hooks.json"), """
+			{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo v1"}]}]}}
+			""");
+		Files.writeString(Files.createDirectories(second.resolve("hooks")).resolve("hooks.json"), """
+			{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo v2"}]}]}}
+			""");
+	}
+
+	/**
+	 * Prepares a step of the next update to fail.
+	 *
+	 * @param step   the step, as {@link #failedSteps()} describes
+	 * @param fake   the harness
+	 * @param second the new version's plugin folder
+	 * @param data   CAT's data directory in the harness home
+	 * @param root   the test's directory
+	 * @throws IOException if a fixture file cannot be written
+	 */
+	private static void failAt(String step, FakeHarness fake, Path second, Path data, Path root) throws IOException
+	{
+		switch (step)
+		{
+			case "migration" ->
+			{
+				Files.writeString(data.resolve("notes.txt"), "before\n");
+				Path migrations = Files.createDirectories(second.resolve("install/migrations"));
+				Files.writeString(migrations.resolve("registry.tsv"), "1.1\tfirst.sh\n1.2\tsecond.sh\n");
+				Path firstSh = Files.writeString(migrations.resolve("first.sh"), """
+					#!/bin/sh
+					printf 'migrated\\n' > "$CAT_MIGRATION_DATA_DIR/notes.txt"
+					printf 'added\\n' > "$CAT_MIGRATION_DATA_DIR/migrated.txt"
+					""");
+				Path secondSh = Files.writeString(migrations.resolve("second.sh"), """
+					#!/bin/sh
+					echo "migration exploded" >&2
+					exit 1
+					""");
+				if (!firstSh.toFile().setExecutable(true) || !secondSh.toFile().setExecutable(true))
+					throw new IOException("Cannot make migration scripts executable");
+				Files.writeString(migrations.resolve("first.ps1"), """
+					Set-Content -Path (Join-Path $env:CAT_MIGRATION_DATA_DIR 'notes.txt') -Value 'migrated'
+					Set-Content -Path (Join-Path $env:CAT_MIGRATION_DATA_DIR 'migrated.txt') -Value 'added'
+					""");
+				Files.writeString(migrations.resolve("second.ps1"), """
+					Write-Error 'migration exploded'
+					exit 1
+					""");
+			}
+			case "training" -> Files.writeString(second.resolve("bin/startup-cache-training.json"), "{");
+			case "companions" ->
+			{
+				Files.writeString(Files.createDirectories(second.resolve("agents/codex")).resolve("reviewer.toml"),
+					"name = \"reviewer\"\n");
+				Files.writeString(Files.createDirectories(fake.home.resolve("agents")).resolve("cat-reviewer.toml"),
+					"name = \"the user's reviewer\"\n");
+			}
+			case "entries" -> Files.createSymbolicLink(Files.createDirectories(fake.user.resolve(".cat")).
+				resolve("sessions"), Files.createDirectories(root.resolve("elsewhere")));
+			case "completion" -> Files.writeString(Files.createDirectories(data.resolve("state/uninstall.json")).
+				resolve("progress"), "kept");
+			default -> throw new AssertionError("Unknown step: " + step);
+		}
+	}
+
+	/**
+	 * Returns every entry under a directory with what it holds, so that a test can show that an operation left the
+	 * directory as it was. The operation log and lock file, which every locked operation writes, are left out.
+	 *
+	 * @param root the directory
+	 * @return each entry's relative path mapped to a file's content in hexadecimal, a link's target or
+	 * 	{@code "folder"}
+	 * @throws IOException if the tree cannot be read
+	 */
+	private static Map<String, String> contents(Path root) throws IOException
+	{
+		Map<String, String> entries = new TreeMap<>();
+		try (Stream<Path> paths = Files.walk(root))
+		{
+			for (Path path : paths.toList())
+			{
+				String name = path.getFileName().toString();
+				if (name.equals("update.log") || name.equals("lock"))
+					continue;
+				String content;
+				if (Files.isSymbolicLink(path))
+					content = "link to " + Files.readSymbolicLink(path);
+				else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+					content = "folder";
+				else
+					content = HexFormat.of().formatHex(Files.readAllBytes(path));
+				entries.put(root.relativize(path).toString(), content);
+			}
+		}
+		return entries;
 	}
 
 	/**
@@ -806,6 +1058,11 @@ public final class InstallerActivationTest
 	 */
 	private static final class FakeHarness
 	{
+		/**
+		 * The commands with which the harness program registers a CAT version.
+		 */
+		private static final Set<String> REGISTRATIONS = Set.of("plugin install cat@cat", "plugin update cat@cat",
+			"plugin add cat@cat");
 		private final String harness;
 		private final Platform platform;
 		private final Path home;
@@ -820,6 +1077,19 @@ public final class InstallerActivationTest
 		 * The commands that the installer started to delete folders once it exits.
 		 */
 		private final List<List<String>> started = new ArrayList<>();
+		/**
+		 * How many more registrations of CAT the harness program carries out before it refuses them.
+		 */
+		private int registrationsLeft = Integer.MAX_VALUE;
+		/**
+		 * The content hash that a fake Codex {@code app-server} returns for CAT's SessionStart hook, or null to let
+		 * {@link #answers} handle {@code app-server}.
+		 */
+		private String appServerContentHash;
+		/**
+		 * Whether the fake Codex {@code app-server} answered a {@code hooks/list} request.
+		 */
+		private boolean hookContentHashRequested;
 
 		/**
 		 * Creates the harness's home, the user's home and the fake program.
@@ -1022,8 +1292,75 @@ public final class InstallerActivationTest
 			return ProcessHarnessCliSecrets.getProcessHarnessCliAccess().create(command, directory, builder ->
 			{
 				List<String> line = builder.command();
-				return answers.process(List.copyOf(line.subList(prefix, line.size())));
+				List<String> arguments = List.copyOf(line.subList(prefix, line.size()));
+				if (REGISTRATIONS.contains(String.join(" ", arguments)))
+				{
+					if (registrationsLeft == 0)
+						return new ExitedProgram(new CommandResult(1, "Error: the registration failed\n"));
+					registrationsLeft -= 1;
+				}
+				if (arguments.equals(List.of("app-server")) && appServerContentHash != null)
+					return appServer();
+				return answers.process(arguments);
 			});
+		}
+
+		/**
+		 * Starts a fake Codex {@code app-server} process that lists the SessionStart hook with the declaration hash
+		 * currently recorded in {@code config.toml} and {@link #appServerContentHash} as its content hash.
+		 *
+		 * @return the fake process
+		 * @throws IOException if {@code config.toml} or the installed hooks file cannot be located
+		 */
+		private Process appServer() throws IOException
+		{
+			String declarationHash = Files.readAllLines(home.resolve("config.toml"), UTF_8).stream().
+				map(String::strip).filter(line -> line.startsWith("trusted_hash = \"")).
+				map(line -> line.substring("trusted_hash = \"".length(), line.length() - 1)).findFirst().orElse("");
+			Path sourcePath;
+			try (Stream<Path> versions = Files.list(home.resolve("plugins/cache/cat/cat")))
+			{
+				sourcePath = versions.sorted().toList().getLast().toRealPath().resolve("hooks/hooks.json");
+			}
+			FakeHarnessCli[] holder = new FakeHarnessCli[1];
+			holder[0] = new FakeHarnessCli(line ->
+			{
+				JsonNode message = MAPPER.readTree(line);
+				JsonNode id = message.path("id");
+				switch (message.path("method").asString(""))
+				{
+					case "initialize" ->
+					{
+						ObjectNode response = MAPPER.createObjectNode();
+						response.set("id", id);
+						response.putObject("result").put("userAgent", "cat-installer/0.172.0");
+						holder[0].emit(MAPPER.writeValueAsString(response));
+					}
+					case "initialized" ->
+					{
+					}
+					case "hooks/list" ->
+					{
+						hookContentHashRequested = true;
+						ObjectNode response = MAPPER.createObjectNode();
+						response.set("id", id);
+						ObjectNode entry = response.putObject("result").putArray("data").addObject();
+						entry.put("cwd", message.path("params").path("cwds").path(0).asString(""));
+						ObjectNode hook = entry.putArray("hooks").addObject();
+						hook.put("key", "cat@cat:hooks/hooks.json:session_start:0:0");
+						hook.put("source", "plugin");
+						hook.put("pluginId", "cat@cat");
+						hook.put("sourcePath", sourcePath.toString());
+						hook.put("currentHash", declarationHash + "/" + appServerContentHash);
+						hook.put("trustStatus", "trusted");
+						entry.putArray("warnings");
+						entry.putArray("errors");
+						holder[0].emit(MAPPER.writeValueAsString(response));
+					}
+					default -> throw new AssertionError("Unexpected app-server message: " + line);
+				}
+			});
+			return holder[0];
 		}
 	}
 

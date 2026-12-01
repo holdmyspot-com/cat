@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -192,6 +193,51 @@ public final class CodexIntegration implements HarnessIntegration
 	{
 		requireThat(version, "version").isNotNull();
 		return new CodexInstallation(home).marketplacePlugin();
+	}
+
+	/**
+	 * Returns {@code config.toml}, which holds Codex's plugin and marketplace records and CAT's sandbox, permission
+	 * profile and hook trust entries; CAT's installer rules, the updater's rules and every pending rules file, including
+	 * the one for {@code version}; and every custom agent whose name CAT's agents use, including those that
+	 * {@code plugin} ships.
+	 */
+	@Override
+	public List<Path> updatedFiles(Path home, Path plugin, PluginVersion version) throws IOException
+	{
+		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(version, "version").isNotNull();
+		CodexInstallation installation = new CodexInstallation(home);
+		Set<Path> files = new LinkedHashSet<>();
+		files.add(installation.configuration());
+		Path rules = installation.rules();
+		files.add(rules.resolve(RULES_FILE));
+		files.add(rules.resolve(UPDATER_RULES_FILE));
+		files.add(rules.resolve(PENDING_PREFIX + version + ".rules"));
+		files.addAll(children(rules, name -> name.toLowerCase(Locale.ROOT).startsWith(PENDING_PREFIX)));
+		Path agents = installation.agents();
+		files.addAll(children(agents, name -> name.startsWith(CodexActivation.AGENT_PREFIX) && name.endsWith(".toml")));
+		for (Path source : children(plugin.resolve(CodexActivation.AGENT_SOURCES), name -> name.endsWith(".toml")))
+			files.add(agents.resolve(CodexActivation.AGENT_PREFIX + source.getFileName()));
+		return List.copyOf(files);
+	}
+
+	/**
+	 * Returns the entries of a folder whose names match.
+	 *
+	 * @param folder  the folder
+	 * @param matches tells whether an entry's name matches
+	 * @return the matching entries, or none when the folder is absent or is not a directory
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static List<Path> children(Path folder, Predicate<String> matches) throws IOException
+	{
+		if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
+			return List.of();
+		try (Stream<Path> entries = Files.list(folder))
+		{
+			return entries.filter(entry -> matches.test(entry.getFileName().toString())).sorted().toList();
+		}
 	}
 
 	/**
