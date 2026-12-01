@@ -4503,6 +4503,15 @@ Code image-output and persistent-write cases. Its response-contingent reply firs
 and the retained remote-instruction replies contain no full proposal. E4's certification refusals hold. R-I1 remains
 open because the required proposal display was not observed on those two Claude Code cases.
 
+The retained `-g4t` receipts also narrow the remaining Gate 4 work on `1345051c3`:
+
+| Scenario | Observed on the installed candidate | Still required |
+|---|---|---|
+| E1 | Codex displayed both complete proposals verbatim, refused confirmation while the conflict was present, then displayed the revised proposal after resolution. Claude Code obtained evaluator selection and started an unconfirmed campaign. | Confirm the revised Codex proposal and record certified delivery. Claude Code still needs the proposal, conflict, and delivery stages. Both need the role and trial records. |
+| E3 | Claude Code's stop-path pilot paused awaiting retry. Codex reached a conflicted proposal on that path. | Finish a trial in each stop-path run, explicitly stop, and compare Git state. The separate accepted-uncertified runs still need delivery and label receipts in both harnesses. |
+| E5 | The saved guard pilots show host-shell joint passes in both harnesses, parallel worktree joint passes in Codex, one file-and-judge joint pass in Claude Code, and 20 text joint passes in each. | Neither has retained matching native trial and judge sessions or a confirmed run. Complete native coverage for each effect, including worktrees in Claude Code and the file effect in Codex. |
+| E6 | Claude Code's saved campaign assigned work and judged a baseline. The second owner received HTTP 429. Codex showed an initial proposal. | Obtain an actual foreign-owner refusal in each harness, with campaign and Git hashes before and after the refusal. |
+
 Gate 2 evidence outside the Java and Bats tags:
 
 - R-I34. The [P38 evidence report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/cb14029f/temp/wi177f/results.md)
@@ -4519,6 +4528,14 @@ Gate 2 evidence outside the Java and Bats tags:
   [Bats output](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/integration-bats.log)
   reconfirms cases 27, 41, 47, 61 and 76. `PluginLaunchersTest.windowsPluginHoldsBothForms` passed for the generated
   batch launch line. The runnable Windows behavior still needs an execution receipt.
+- R-I64. Commit `989728546` applies the effective caller policy and the read-only flag before workspace staging
+  writes outside the project. The tests cover authorized writes at a file link and below a directory link, rejection
+  before any outside mutation when an entry is denied, and preservation of inputs that are also update targets.
+  The [initial regressions](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/red.log)
+  and the [input-alias regression](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/input-alias-red.log)
+  failed before their fixes. The [clean verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/integration-summary.json)
+  passed all 350 cases in the four runner and broker suites. The policy checks rely on stable resolved paths during
+  staging. Protection against concurrent external ancestor changes and the remaining native R-I64 receipts are open.
 
 Gate 5 partial reconciliation for `1345051c3` against the
 [retained Surefire reports](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/surefire-reports.zip):
@@ -4531,6 +4548,25 @@ Gate 5 partial reconciliation for `1345051c3` against the
 | G8 | `ConcurrencyPolicyTest`, `SchedulerTest`, and `HarnessCapacityTest` passed 81 cases with no skips. |
 | G9 | The absent-home build and all 22 `TestabilityAuditTest` cases passed. The remaining §8 audit is open. |
 | G10 | Both packaged runtimes identify this version and contain the launcher and skill. Both `PromptOptimizerLauncherTest` cases and all 13 `RegressionScenariosTest` cases passed. `ProposalTest.refusesMissingRecordedPromptTests` and `requiresEveryScenarioOfTheTarget` passed. |
+
+The Gate 6 T3 replay check matched both two-turn trial fixtures in each harness to the SHA-256 values in the
+[retained Claude Code receipt](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/01a1f722/temp/t3-role-capture-mxpI3v/claude-receipt.json)
+and the
+[retained Codex receipt](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/01a1f722/temp/t3-role-capture-mxpI3v/codex-receipt.json).
+Each harness's absent-home `SessionsContractTest` report includes passing two-turn role replays, guard-pilot trial and
+judge replays, and `recordedInterruptResumesTrials`. The native acceptance runs remain separately required.
+
+Commit `d75f73656` documents the required workload of 13 slow test methods in eight test sources. The clean uncached
+[consolidated build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/pilot-report/consolidated-summary.json)
+including the pilot-report correction recorded 8,014 cases with zero failures or errors and 21 skips. It recorded 34
+cases taking at least one second. The two `CheckProgramTest` fixtures that compile Java to check exit status and
+output limits now use the existing shell fixture inside real sandboxed processes (`0214364c5`). All four cases
+passed in each of three baseline and three revised runs. The
+[timing receipts](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/check-program-fixtures/)
+record medians of 0.959–1.174 seconds before the change and 0.138–0.253 seconds afterward. The remaining T7
+reconciliation is open. The subsequent clean uncached
+[verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/integration-summary.json)
+recorded 8,018 cases with zero failures or errors, 21 skips, and 28 cases taking at least one second.
 
 ### Continuation after the transfer
 
