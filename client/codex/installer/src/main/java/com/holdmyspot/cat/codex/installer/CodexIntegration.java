@@ -1292,12 +1292,14 @@ public final class CodexIntegration implements HarnessIntegration
 	 * A hook that the file does not trust keeps no trust, so Codex asks the user to review it; Codex is not asked for
 	 * the hashes when the file trusts none of CAT's hooks. The file is replaced atomically, with no other part of it
 	 * changed.
+	 * <p>
+	 * A Codex that keeps no content hash lists a hook with its declaration hash alone and runs it by the declaration hash
+	 * that the file trusts, so nothing is recorded or reported for that hook.
 	 *
 	 * @return no sentence for a content hash that this call recorded, because the recording is silent; as a notice, a
-	 * 	sentence that Codex will ask the user to review the hooks that the file does not trust, by event; as warnings,
-	 * 	a sentence naming the Codex program and its version, if it lists one of CAT's hooks with its declaration hash
-	 * 	alone, that a newer Codex may ask the user to review them; and a sentence that Codex may ask the user to review
-	 * 	CAT's hooks if Codex did not list one of the trusted hooks as CAT's or could not be asked
+	 * 	sentence that Codex will ask the user to review the hooks that the file does not trust, by event; and as a
+	 * 	warning, a sentence that Codex may ask the user to review CAT's hooks if Codex did not list one of the trusted
+	 * 	hooks as CAT's or could not be asked
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
 	@Override
@@ -1309,7 +1311,7 @@ public final class CodexIntegration implements HarnessIntegration
 		requireThat(replacer, "replacer").isNotNull();
 		Path file = new CodexInstallation(home).configuration();
 		List<String> notices = new ArrayList<>(1);
-		List<String> warnings = new ArrayList<>(2);
+		List<String> warnings = new ArrayList<>(1);
 		try
 		{
 			Map<String, String> hashes = hookHashes(installer);
@@ -1335,7 +1337,6 @@ public final class CodexIntegration implements HarnessIntegration
 			Path versionFolder = installer.getParent().getParent().toRealPath();
 			List<AppServerHooks.Hook> listed = AppServerHooks.list(cli, versionFolder);
 			String edited = content;
-			int declarationOnly = 0;
 			int unconfirmed = 0;
 			for (Map.Entry<String, String> hook : trusted.entrySet())
 			{
@@ -1346,22 +1347,12 @@ public final class CodexIntegration implements HarnessIntegration
 					continue;
 				}
 				String contentHash = found.contentHash();
-				if (contentHash == null)
-				{
-					// This Codex keeps no content hash, so it runs the hook by the declaration hash that config.toml trusts
-					++declarationOnly;
-					continue;
-				}
-				edited = HookTrust.trustContent(edited, hook.getKey(), contentHash, file);
+				// A Codex that keeps no content hash runs the hook by the declaration hash that config.toml trusts
+				if (contentHash != null)
+					edited = HookTrust.trustContent(edited, hook.getKey(), contentHash, file);
 			}
 			if (!edited.equals(content))
 				write(file, edited, replacer);
-			if (declarationOnly > 0)
-			{
-				warnings.add(describeProgram(cli) + ", the program that CAT runs, lists no content hash for " +
-					hooks(declarationOnly) + ", so it runs them by their declaration hash alone, which config.toml " +
-					"trusts; a newer Codex, which keeps a content hash, may ask you to review them before it runs them.");
-			}
 			if (unconfirmed > 0)
 			{
 				warnings.add("Codex did not list " + hooks(unconfirmed) + " with the hash that config.toml trusts, so " +
@@ -1407,34 +1398,6 @@ public final class CodexIntegration implements HarnessIntegration
 			return "Codex will ask you to review CAT's " + names.getFirst() + " hook before it runs it.";
 		String list = String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
 		return "Codex will ask you to review CAT's " + list + " hooks before it runs them.";
-	}
-
-	/**
-	 * Names the Codex program that a runner runs, with the version that its {@code --version} prints.
-	 *
-	 * @param cli runs the program
-	 * @return {@code Codex at <path>}, followed by the first line that {@code --version} prints, in parentheses, unless
-	 * 	it fails or prints nothing
-	 */
-	private static String describeProgram(HarnessCli cli)
-	{
-		String program = "Codex at " + cli.program();
-		try
-		{
-			CommandResult version = cli.run(List.of("--version"));
-			String output = version.output().strip();
-			if (version.exitCode() == 0 && !output.isEmpty())
-				return program + " (" + output.lines().findFirst().orElseThrow().strip() + ")";
-		}
-		catch (InterruptedIOException _)
-		{
-			Thread.currentThread().interrupt();
-		}
-		catch (IOException _)
-		{
-			// The sentence names the program without its version
-		}
-		return program;
 	}
 
 	/**

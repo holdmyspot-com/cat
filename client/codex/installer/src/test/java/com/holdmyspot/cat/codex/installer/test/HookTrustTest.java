@@ -784,15 +784,14 @@ public final class HookTrustTest
 	}
 
 	/**
-	 * A Codex that keeps no content hash lists each of CAT's hooks with its declaration hash alone. Install writes
-	 * nothing and succeeds, and its message names the program that it ran, by its path and the version that its
-	 * {@code --version} prints, says that this Codex runs CAT's hooks by their declaration hash alone, and warns that a
-	 * newer Codex may ask the user to review them.
+	 * A Codex that keeps no content hash lists each of CAT's hooks with its declaration hash alone and runs them by the
+	 * declaration hash that {@code config.toml} trusts, which is normal. Install writes nothing, succeeds, and warns
+	 * about nothing.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
 	@Test
-	public void namesCodexThatListsNoContentHash() throws IOException
+	public void silentForCodexThatListsNoContentHash() throws IOException
 	{
 		// Requirement: R-I23, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -815,12 +814,7 @@ public final class HookTrustTest
 			PluginInstall.InstalledEntries entries = installEntries(home, installer, cli);
 
 			requireThat(Files.readString(configuration), "configuration").isEqualTo(original);
-			requireThat(entries.warnings().toString(), "warnings").
-				contains(cli.program().toString()).
-				contains(CodexProgram.versionAnswer().output().strip()).
-				contains("declaration hash alone").
-				contains("may ask you to review").
-				doesNotContain("did not list");
+			requireThat(entries.warnings(), "warnings").isEmpty();
 		}
 	}
 

@@ -76,12 +76,6 @@ public final class ProcessHarnessCli implements HarnessCli
 		this.starter = starter;
 	}
 
-	@Override
-	public Path program()
-	{
-		return Path.of(command.command().getLast());
-	}
-
 	/**
 	 * Runs the recorded command followed by {@code arguments}, with exactly the recorded environment and the harness
 	 * home as working directory, without a shell and with standard input closed, and waits for it to exit.
@@ -181,7 +175,8 @@ public final class ProcessHarnessCli implements HarnessCli
 	 */
 	private ProcessBuilder builder(List<String> arguments) throws IOException
 	{
-		HarnessExecutable program = HarnessExecutable.resolve(program(), Platform.current(), command.environment());
+		HarnessExecutable program = HarnessExecutable.resolve(Path.of(command.command().getLast()), Platform.current(),
+			command.environment());
 		List<String> line = new ArrayList<>();
 		if (program.isNative())
 			line.addAll(command.command());
