@@ -44,7 +44,7 @@ so that one failure names its cause and no second run is needed only to learn it
 	repository variables `ACTIONS_STEP_DEBUG` and `ACTIONS_RUNNER_DEBUG` to `true` for a workflow started by a push.
 - Make every assertion of the test name the input that broke it (the failing name, path or case), not only the value
 	that was expected.
-- Keep complete stack traces in its reports (`-Dsurefire.trimStackTrace=false`), and keep its reports as an artifact.
+- Keep its reports as an artifact.
 
 ### Building in a clone while other builds run
 
