@@ -25,9 +25,6 @@ background process was left running.
 		the fixed built-in tools remain. This removes `check-program`, supersedes Q25, Q26, D168 and D181, and retires
 		WI-163, WI-172, R-L22 and R-L23. The bundled runtime drops `jdk.compiler` if nothing else needs it. The Bats
 		test "both generated CAT runtimes run a Java source file" is deleted. Reserved IDs: D219, R-I79, WI-214.
-	- **Clearer choices on a measurement change.** User: "Use write-clearly.md to replace \"restore, new identity,
-		keep identity or stop\" with more intuitive options and then update the plugin to use them from now on."
-		Reserved IDs: D217, R-I77, WI-212.
 	- **Repair of the user's Claude installation: approved.** It runs only after the current Claude gate-4 runs end,
 		and only once `sandboxgrants` (item 2) has said what the repair changes. The user then starts a new session.
 2. **Clones in flight at transfer.** Each one: read its brief, review the diff, finish it, show that the new tests fail
@@ -6496,7 +6493,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 |---|---|---|---|---|
 | R-M1 | Measurement identity is recorded for every trial and result. | §5 | WI-3, WI-8, WI-104 | U: `MeasurementIdentityTest`, `StreamJsonPromptSourcesTest` |
 | R-M2 | Each listed material change that its identity has not explicitly accepted makes a certification historical without deleting it; a runner or CAT version change with an unchanged session environment version does not; a parameter change makes it historical only when its claim does not imply the new one; an unaccepted judge version makes it historical. | §5 | WI-3, WI-41, WI-42, WI-125 | U: `ApplicabilityTest` (one case per change kind), the session environment tests of WI-41 |
-| R-M3 | A `MEASUREMENT_CHANGED` pause before the next call, offering restore, new identity, keep identity and stop. Keep identity records accepted observed values and retains evidence and attempts; it is unavailable for loader changes (user ruling, 2026-10-24). A loader-configuration change offers only restoring it or starting a new campaign. | §5 | WI-9 | U: `DriverTest` |
+| R-M3 | A `MEASUREMENT_CHANGED` pause before the next call, offering *continue after undoing the change*, *restart measurements under the new conditions*, *accept the change and keep earlier results* and *stop the campaign for now* (D217). Accepting the change records accepted observed values and retains evidence and attempts; it is unavailable for loader changes (user ruling, 2026-10-24). A loader-configuration change offers only *continue after undoing the change* or *close this campaign to start a new one*. | §5 | WI-9 | U: `DriverTest` |
 | R-M4 | Comparability by exact equality or values explicitly accepted within the identity, campaign-wide and per cell; a condition only one side records gives `INDETERMINATE` and an unavailable comparison; a condition neither records is unobserved, does not prevent comparison and is a limitation; each differing or missing condition is named in words. | §5 | WI-3 | U: `ComparabilityTest`, `DecisionTableTest`, `KeepImprovementTest`, `OptimizationEvidenceTest`, `StatusReportTest` |
 | R-M5 | A trial attempt observed under conditions that differ from its trial's measurement identity and have not been explicitly accepted yields no outcome, is kept as an observation, and does not count toward the infrastructure-failure limit. After a restore, CAT retries the trial with the same test case. A new measurement identity during a certification attempt ends it `not certified: testing environment changed`; it never resumes, its allowance stays spent and the next attempt takes the next index. A restore or explicit keep identity lets the attempt continue; excluded verdicts still require a rerun. | §5, §7 | WI-3, WI-9 | U: `TransitionsTest`, `DriverTest` (trace 14) |
 | R-M6 | A certified delivery appends its certification record to `certifications.json` beside `prompt.json` in the target's test directory, keeping every earlier record, and staging leaves the file out; each record holds the index, scope, per-cell counts and control pair counts, the minimum pass rate `p_min`, the control margin, `α_i` and every measurement condition, with prompt sources and contract by hash, and no trial results; `status` for a target without a resumable campaign and a new campaign's proposal report the latest record of each harness current or historical, naming each changed condition and, as unchecked, each condition only a session observes and, from the other harness, each harness-specific condition, and list earlier records as history. | §4.7, §5, D51 | WI-43, WI-85 | U: `CertificationRecordTest`, `CertificationHistoryTest`, `DeliveryTest`, `ApplicabilityTest`, `StagedSourceTest` |
@@ -6630,6 +6627,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I77 | A `MEASUREMENT_CHANGED` pause names each changed condition by its readable name with its recorded and observed values (per cell, with values accepted earlier, "unknown" when not observed), and each offered choice carries a plain label and a one-line `description` saying what it does to earlier results; `decide` still accepts `restore`, `new_identity`, `keep_identity`, `new_campaign` and `stop`; the prompt-optimizer skill shows each description and the changed values. | D217, WI-212. |
 | R-I74 | When an update, a downgrade or the install of another build fails at any step after it began changing the harness, CAT leaves the earlier version registered and active, and leaves byte for byte as before the update the earlier version's plugin folders, CAT's data (including the data before migrations), the companion files, the permission, sandbox and settings entries, and the hook trust hashes. It deletes the new version's folder and reports that CAT <old> is still installed. When restoring fails, it reports both failures and the command that recovers. | D214, WI-209. |
 | R-I75 | When `claude-installer.sh`, `codex-installer.sh`, `claude-installer.ps1` or `codex-installer.ps1` downloads a plugin archive whose SHA-256 differs from the digest that the script pins, it exits nonzero with the message that the download does not match the SHA-256 digest that the release published. Nothing from the archive reaches the disk outside the download: no entry, including one such as `../x` or an absolute path, writes a file. It runs no installer and leaves no temporary folder. | D215, WI-210. |
 | R-I73 | The `❌` line of a failed install, update or repair whose harness installation is known says `CAT <v> is still installed.`, `No CAT version is installed.` or `CAT <v> is installed, but its installation is incomplete.`, by the version that the harness has after the failure; the `--json` result carries `installed`, `version` and `previous_version`. An update whose installed version's installer writes its notes into its `message` reports them as a notice. A failure before or at registration leaves the earlier version registered, with its folder, data and entries unchanged. | D213, WI-208. |
@@ -13961,6 +13959,21 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-212 — A measurement-change pause says what changed and offers plainly worded choices (user ruling, 2026-12-01)
+
+- **Problem:** a `MEASUREMENT_CHANGED` pause listed only enum names ("the measurement conditions changed:
+	harness_version") and offered the bare labels restore, new identity, keep identity and stop, which assume that the
+	reader knows what a measurement identity is and do not say what happens to earlier results.
+- **Scope:** `ChoiceItem`, `ReportJson`, `ReportSummary`, `StatusReport`, the prompt-optimizer skill's `first-use.md`,
+	`StatusReportTest`, `CommandsTest`, `PromptOptimizerSkillTest`, this design and plan.
+- **Change:** as D217 defines it.
+- **Verification:** `StatusReportTest.measurementChangeShowsPlainChoices`, `measurementChangeFormatsSpecialCases`,
+	`loaderChangeShowsPlainChoices` and `PromptOptimizerSkillTest.decideRelaysChoiceDescriptions`, failing first;
+	`CommandsTest.parsesMeasurementChangeChoices` records that the `decide` identifiers are unchanged.
+- **Tier and dependencies:** `optimize-high`. Nothing.
+- **Exit:** the tests pass and failed before; the clean full offline build and the 8 Linux Bats files pass; no design
+	or plan ID appears in code. Closes R-I77. Status: done 2026-12-01 (commit `d9bed41ff`).
+
 ### WI-209 — A failed update restores the earlier version (user ruling, 2026-12-01)
 
 - **Problem:** a failure after registration left the new version registered and incomplete, the data migrated up to
@@ -14311,6 +14324,7 @@ blocks only the part of a work item that it names.
 | WI-205 | Nothing |
 | WI-204 | WI-201, WI-202. |
 | WI-209 | Nothing |
+| WI-212 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
