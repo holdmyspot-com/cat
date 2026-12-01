@@ -2030,6 +2030,9 @@ public final class OptimizerCoreTest
 	 * Verifies that the feedback that a failed derivation kept leaves the campaign when the revised contract is
 	 * confirmed: after {@code approve} the campaign holds no revision request, no pending decision and no copy of the
 	 * feedback.
+	 * <p>
+	 * The test starts and confirms a campaign, then drives a failed derivation, its successful retry and the next
+	 * approval through the public commands so it can compare the persisted feedback before and after approval.
 	 *
 	 * @throws Exception if the repository cannot be written or a command fails
 	 */
@@ -9201,6 +9204,10 @@ public final class OptimizerCoreTest
 	/**
 	 * Verifies that the CLI delivers an accepted candidate and reports its certification as historical when the
 	 * user adds a project loader file after the fork.
+	 * <p>
+	 * The fixture starts and confirms the campaign, writes a loader configuration after the fork and delivers a
+	 * changed candidate through the public choice command. This exercises the historical-certification report
+	 * alongside filesystem delivery and cleanup with precomputed certification evidence.
 	 *
 	 * @throws Exception if the owned repository or store fails
 	 */

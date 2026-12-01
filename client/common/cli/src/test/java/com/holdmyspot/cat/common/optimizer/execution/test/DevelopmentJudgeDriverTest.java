@@ -770,6 +770,9 @@ public final class DevelopmentJudgeDriverTest
 	 * A trial that takes stored verdicts adds no shadowed trial and no agreement count: only the trials whose
 	 * sessions ran are compared. The frozen judge's verdict and the candidate's verdict for one evidence are two
 	 * records, and the frozen one counts for the trial.
+	 * <p>
+	 * The driver runs scripted trials through both verdict reuse and fresh shadowing, then reads the stored verdicts
+	 * to verify that a disagreeing candidate and the frozen judge both keep their records.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -832,6 +835,9 @@ public final class DevelopmentJudgeDriverTest
 	/**
 	 * A development trial that takes the qualified candidate's stored verdicts adds no spot check: the frozen judge
 	 * runs exactly for the spot checks, which all ran sessions.
+	 * <p>
+	 * The driver runs a sequence of scripted trials through verdict reuse and fresh spot checks in the same campaign,
+	 * so the persisted spot-check count can be compared with the frozen judging sessions.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -917,6 +923,9 @@ public final class DevelopmentJudgeDriverTest
 	/**
 	 * A trial whose candidate disagrees with the frozen judge in one of its two sessions disagrees once, whichever
 	 * session it is.
+	 * <p>
+	 * Each case drives scripted trials with both evidence scopes through the shadowing window to check that separate
+	 * session results contribute to a single trial-level disagreement.
 	 *
 	 * @param scope the scope of the one session in which the candidate disagrees
 	 * @throws IOException if the test directory cannot be used
