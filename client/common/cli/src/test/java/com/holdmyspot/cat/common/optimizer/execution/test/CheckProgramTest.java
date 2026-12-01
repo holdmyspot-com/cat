@@ -133,25 +133,22 @@ public final class CheckProgramTest
 	public void classifiesExitStatus(int status, Outcome expected) throws IOException, InterruptedException
 	{
 		// Requirement: R-L21
-		Launch launch = nativeLaunch();
+		Launch real = nativeLaunch();
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-exit-"));
-			Fixture fixture = fixture(root, """
-				final class Check
-				{
-					public static void main(String[] args)
-					{
-						System.err.println("stderr line");
-						System.out.println("stdout line");
-						System.exit(Integer.parseInt(args[0]));
-					}
-				}
-				""");
+			Fixture fixture = fixture(root, "unused: the stand-in reports a process exit status");
+			Path java = runtime(root, """
+				#!/bin/sh
+				echo "%s" >&2
+				echo "stderr line" >&2
+				echo "stdout line"
+				exit %d
+				""".formatted(READY_LINE, status));
+			Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
 
 			Result result = CheckProgram.run(launch, fixture.input(), fixture.scratchParent(),
-				new BuiltInTool.CheckProgram(PROGRAM, List.of(String.valueOf(status))), Map.of(),
-				NORMAL_TIMEOUT, NORMAL_OUTPUT_LIMIT);
+				new BuiltInTool.CheckProgram(PROGRAM, List.of()), Map.of(), NORMAL_TIMEOUT, NORMAL_OUTPUT_LIMIT);
 
 			requireThat(result.outcome(), "outcome").isEqualTo(expected);
 			String observed = result.observed();
@@ -259,21 +256,18 @@ public final class CheckProgramTest
 	public void boundsCombinedOutputBytes() throws IOException, InterruptedException
 	{
 		// Requirement: R-L21
-		Launch launch = nativeLaunch();
+		Launch real = nativeLaunch();
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-output-"));
-			Fixture fixture = fixture(root, """
-				import java.nio.charset.StandardCharsets;
-				final class Check
-				{
-					public static void main(String[] args)
-					{
-						System.out.writeBytes("é".repeat(24).getBytes(StandardCharsets.UTF_8));
-						System.err.writeBytes("ø".repeat(24).getBytes(StandardCharsets.UTF_8));
-					}
-				}
-				""");
+			Fixture fixture = fixture(root, "unused: the stand-in writes the two output streams");
+			Path java = runtime(root, """
+				#!/bin/sh
+				echo "%s" >&2
+				printf '%%s' '%s'
+				printf '%%s' '%s' >&2
+				""".formatted(READY_LINE, "é".repeat(24), "ø".repeat(24)));
+			Launch launch = new Launch(real.sandbox(), java, ParentPolicy.UNSANDBOXED, List.of(), new StartupHistory());
 			int outputLimit = 64;
 
 			Result result = CheckProgram.run(launch, fixture.input(), fixture.scratchParent(),
