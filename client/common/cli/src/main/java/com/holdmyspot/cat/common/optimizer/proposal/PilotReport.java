@@ -64,13 +64,13 @@ final class PilotReport
 		StringBuilder text = new StringBuilder(INITIAL_CAPACITY);
 		Map<Harness, TrialProfiles> scopes = contract.profiles().byEvaluator();
 		boolean shared = scopes.size() > 1;
-		text.append("Before presenting this proposal, CAT ran at least ").append(GuardPilot.TRIALS).
-			append(" control trials of each prompt test in its weakest cell");
+		text.append("The guard pilot targets at least ").append(GuardPilot.TRIALS).
+			append(" control trials for each applicable prompt test in its weakest cell");
 		if (shared)
 			text.append(" on each applicable evaluator");
-		text.append(", and at least ").append(GuardPilot.TRIALS_PER_CLASS).
-			append(" of each of its boundary classes, drawing only development test cases, and decided them with the " +
-				"proposed checks and judge. Control trials run the incumbent with the target prompt files emptied. " +
+		text.append(", with at least ").append(GuardPilot.TRIALS_PER_CLASS).
+			append(" trials of each boundary class. The pilot uses the proposed checks and judge, drawing only " +
+				"development test cases. Control trials run the incumbent with the target prompt files emptied. " +
 				"Pilot trials enter no count and spend no allowance.\n");
 		for (PromptTest test : contract.tests())
 		{

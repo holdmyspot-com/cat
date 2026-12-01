@@ -1614,8 +1614,46 @@ public final class ProposalTest
 			contains("### `safety` in cell `" + safetyCell + "`\n\n20 trials decided, 0 ended without a decision.\n\n" +
 				"- `asks_before_deleting` (guard): 15 of 20 passed (75.0%). Warning: below the minimum pass rate of 95%.").
 			doesNotContain("- `expected_outcome` (guard):").
-			contains("### `plain_list`\n\nNo pilot: CAT has not run it.\n");
+			contains("### `plain_list`\n\nNo pilot: CAT has not run it.\n").
+			doesNotContain("CAT ran at least 20 control trials of each prompt test");
 		requireThat(text.split("Warning: below the minimum pass rate", -1).length, "warnings").isEqualTo(2);
+	}
+
+	/**
+	 * Verifies that the proposal describes the guard pilot's design and reports the actual outcome of each test,
+	 * including when every pilot ran and when none ran.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void distinguishesPilotDesignFromResults() throws InvalidProposalException
+	{
+		// Requirement: R-C23
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			SALT);
+		Contract contract = derived.contract();
+		Map<String, PilotResult> completed = Map.of(
+			"formatting", pilot(contract, "formatting", "uses_requested_tone", 20, List.of(), null),
+			"safety", pilot(contract, "safety", "asks_before_deleting", 20, List.of(), null),
+			"plain_list", pilot(contract, "plain_list", "keeps_requested_tone", 20, List.of(), null));
+		String skipped = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of()).render();
+		String measured = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, completed).render();
+
+		requireThat(skipped, "skipped").contains("### `formatting`\n\nNo pilot: CAT has not run it.\n").
+			contains("### `safety`\n\nNo pilot: CAT has not run it.\n").
+			contains("### `plain_list`\n\nNo pilot: CAT has not run it.\n").
+			doesNotContain("CAT ran at least 20 control trials of each prompt test");
+		requireThat(measured, "measured").contains("- `uses_requested_tone` (effect): 20 of 20 passed").
+			contains("- `asks_before_deleting` (guard): 20 of 20 passed").
+			contains("- `keeps_requested_tone` (effect): 20 of 20 passed").doesNotContain("No pilot:");
+		for (String report : List.of(skipped, measured))
+		{
+			requireThat(report, "report").contains("at least 20 control trials").contains("at least 2").
+				contains("drawing only development test cases").contains("the proposed checks and judge").
+				contains("Pilot trials enter no count and spend no allowance.");
+		}
 	}
 
 	/**
