@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.installer.test;
 import static com.holdmyspot.cat.common.installer.contract.test.HarnessIntegrationContract.permissionEnvironment;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexIntegration;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -30,8 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Tests the trust that the Codex integration records in Codex's {@code config.toml} for the hooks of CAT's plugin, so
- * that a fresh Codex runs them without the user trusting each by hand.
+ * Tests the trust that the Codex integration carries in Codex's {@code config.toml} from one version of CAT's plugin to
+ * the next, so that Codex keeps running the hooks that the user trusted and asks the user about every other hook.
  */
 public final class HookTrustTest
 {
@@ -72,6 +73,10 @@ public final class HookTrustTest
 	 */
 	private static final String EARLIER_CONTENT_HASH =
 		"sha256:bba906b15dd71a347e8603e5f96a6649affb73545a73454bdf0d6b30851b7453";
+	/**
+	 * The hash that the table of a hook held for an earlier declaration of the hook, which the user had trusted.
+	 */
+	private static final String EARLIER_HASH = "sha256:" + "1".repeat(64);
 	/**
 	 * The key of the SessionStart hook in Codex's configuration.
 	 */
@@ -129,6 +134,11 @@ public final class HookTrustTest
 		}
 		""";
 	/**
+	 * The hooks of a later build of CAT's plugin, whose three hooks run other scripts and so have other hashes.
+	 */
+	private static final String LATER_HOOKS = CAT_HOOKS.replace("hooks/session-start.sh", "hooks/start.sh").
+		replace("hooks/post-tool-use.sh", "hooks/after-tool.sh").replace("hooks/subagent-start.sh", "hooks/subagent.sh");
+	/**
 	 * The plugin version of the installed plugin.
 	 */
 	private static final String VERSION = "1.0+b0123456789ab";
@@ -150,7 +160,8 @@ public final class HookTrustTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "hook-record-"));
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
 			Path configuration = home.resolve("config.toml");
-			Files.writeString(configuration, "# user configuration\n");
+			String original = "# user configuration\n\n" + trusted(SESSION_START, EARLIER_HASH);
+			Files.writeString(configuration, original);
 			try
 			{
 				provider().installPermissions(permissionEnvironment(home), home, installer, replacer(), entries ->
@@ -161,14 +172,15 @@ public final class HookTrustTest
 			}
 			finally
 			{
-				requireThat(Files.readString(configuration), "configuration").isEqualTo("# user configuration\n");
+				requireThat(Files.readString(configuration), "configuration").isEqualTo(original);
 			}
 		}
 	}
 
 	/**
-	 * Installing records, for each hook of CAT's plugin, the hash that Codex computes for it, so Codex trusts the hooks
-	 * of a fresh install. The record follows the hooks' order in the file and holds only the hooks' trust.
+	 * Installing replaces the hash that the table of each hook of CAT's plugin holds with the hash that Codex computes
+	 * for the hook, so Codex keeps trusting the hooks that the user trusted. The record follows the hooks' order in the
+	 * file and holds only the hooks' trust.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -179,6 +191,7 @@ public final class HookTrustTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
+			Files.writeString(home.resolve("config.toml"), earlierTrust());
 
 			provider().installPermissions(permissionEnvironment(home), home, installer, replacer(),
 				entries ->
@@ -192,8 +205,8 @@ public final class HookTrustTest
 	}
 
 	/**
-	 * The installer's report lists the hooks whose trust install recorded as hooks that run without review, by their
-	 * keys, and lists exactly the setting that records each hook's hash.
+	 * The installer's report lists the hooks whose trust install wrote as hooks that run without review, by their keys,
+	 * and lists exactly the setting that records each hook's hash.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -204,6 +217,7 @@ public final class HookTrustTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
+			Files.writeString(home.resolve("config.toml"), earlierTrust());
 
 			Map<String, List<String>> recorded = provider().installPermissions(permissionEnvironment(home),
 				home, installer, replacer(),
@@ -248,6 +262,8 @@ public final class HookTrustTest
 		{
 			Path first = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path second = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Files.writeString(first.resolve("config.toml"), trusted(SESSION_START, EARLIER_HASH));
+			Files.writeString(second.resolve("config.toml"), trusted(SESSION_START, EARLIER_HASH));
 
 			provider().installPermissions(permissionEnvironment(first),
 				first, plugin(first, VERSION, sessionStart(declared)), replacer(),
@@ -278,6 +294,7 @@ public final class HookTrustTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Files.writeString(home.resolve("config.toml"), earlierTrust());
 
 			Map<String, List<String>> added = provider().installPermissions(permissionEnvironment(home), home,
 				plugin(home, VERSION, changed), replacer(),
@@ -315,8 +332,9 @@ public final class HookTrustTest
 	}
 
 	/**
-	 * Installing again adds nothing, and an install that finds the user's own settings, a disabled CAT hook and the
-	 * trust of another plugin's hook keeps them and records only the missing hashes.
+	 * Installing again adds nothing, and an install that finds the user's own settings, a disabled CAT hook that the user
+	 * trusted and the trust of another plugin's hook keeps them, changes only the hash of the CAT hook, and writes
+	 * nothing for the CAT hooks that have no table.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -335,11 +353,12 @@ public final class HookTrustTest
 				trusted_hash = "sha256:%s"
 
 				[hooks.state."%s"]
+				trusted_hash = "%s"
 				enabled = false
 
 				[plugins."cat@cat"]
 				enabled = true
-				""".formatted("b".repeat(64), SESSION_START);
+				""".formatted("b".repeat(64), SESSION_START, EARLIER_HASH);
 			Files.writeString(configuration, original);
 
 			Map<String, List<String>> added = provider().installPermissions(permissionEnvironment(home),
@@ -348,13 +367,10 @@ public final class HookTrustTest
 					{
 					});
 
-			String edited = original.replace("enabled = false\n", "trusted_hash = \"" + SESSION_START_HASH +
-				"\"\nenabled = false\n") + "\n" + trusted(POST_TOOL_USE, POST_TOOL_USE_HASH) + "\n" +
-				trusted(SUBAGENT_START, SUBAGENT_START_HASH);
+			String edited = original.replace(EARLIER_HASH, SESSION_START_HASH);
 			requireThat(Files.readString(configuration), "edited").isEqualTo(edited);
 			requireThat(added.values().stream().flatMap(List::stream).filter(value -> value.startsWith("sha256:")).
-				toList(), "recorded").
-				containsExactly(List.of(SESSION_START_HASH, POST_TOOL_USE_HASH, SUBAGENT_START_HASH));
+				toList(), "recorded").containsExactly(List.of(SESSION_START_HASH));
 			requireThat(provider().installPermissions(permissionEnvironment(home),
 				home, installer, replacer(),
 					entries ->
@@ -365,8 +381,9 @@ public final class HookTrustTest
 	}
 
 	/**
-	 * Uninstalling removes the trust that the install recorded and leaves the file as it was, whether the install
-	 * appended a table or added the hash to a table that the user's settings held.
+	 * Uninstalling removes the trust that the install wrote and leaves the file as it was, whether the install appended
+	 * a table or added the hash to a table that the user's settings held. A trial home, which no user reviews, is the
+	 * install that writes the trust of every hook.
 	 *
 	 * @param original the existing {@code config.toml}
 	 * @throws IOException if a fixture cannot be written or read
@@ -379,12 +396,8 @@ public final class HookTrustTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path configuration = home.resolve("config.toml");
 			Files.writeString(configuration, original);
-			Map<String, List<String>> added = provider().installPermissions(permissionEnvironment(home),
-				home, plugin(home, VERSION, CAT_HOOKS),
-				replacer(),
-					entries ->
-					{
-					});
+			Map<String, List<String>> added = new CodexIntegration().installTrialPermissions(
+				permissionEnvironment(home), home, plugin(home, VERSION, CAT_HOOKS), replacer());
 			requireThat(Files.readString(configuration), "installed").isNotEqualTo(original);
 
 			provider().removePermissions(home, added, replacer());
@@ -424,7 +437,7 @@ public final class HookTrustTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path configuration = home.resolve("config.toml");
 			String theirs = trusted(SESSION_START, SESSION_START_HASH);
-			Files.writeString(configuration, theirs);
+			Files.writeString(configuration, theirs + "\n" + trusted(POST_TOOL_USE, EARLIER_HASH));
 
 			Map<String, List<String>> added = provider().installPermissions(permissionEnvironment(home),
 				home, plugin(home, VERSION, CAT_HOOKS),
@@ -433,7 +446,7 @@ public final class HookTrustTest
 					{
 					});
 			requireThat(Files.readString(configuration), "installed").contains(POST_TOOL_USE_HASH).
-				contains(SUBAGENT_START_HASH);
+				doesNotContain(SUBAGENT_START);
 			provider().removePermissions(home, added, replacer());
 
 			requireThat(Files.readString(configuration), "removed").isEqualTo(theirs);
@@ -452,6 +465,7 @@ public final class HookTrustTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path configuration = home.resolve("config.toml");
+			Files.writeString(configuration, earlierTrust());
 			Map<String, List<String>> added = provider().installPermissions(permissionEnvironment(home),
 				home, plugin(home, VERSION, CAT_HOOKS),
 				replacer(),
@@ -470,7 +484,7 @@ public final class HookTrustTest
 	}
 
 	/**
-	 * Updating to a build whose hooks differ replaces the hashes that went stale, whether the earlier install recorded
+	 * Updating to a build whose hooks differ replaces the hashes that went stale, whether the earlier install wrote
 	 * them or the user trusted the earlier hook by hand, drops the trust of a hook that the plugin no longer has, and
 	 * leaves the trust of other plugins and the user's other settings in place.
 	 *
@@ -486,8 +500,9 @@ public final class HookTrustTest
 			Path configuration = home.resolve("config.toml");
 			String other = trusted("other@market:hooks/hooks.json:session_start:0:0", "sha256:" + "b".repeat(64));
 			String staleByHand = "sha256:" + "d".repeat(64);
-			Files.writeString(configuration, "model = \"gpt\"\n\n" + other + "\n" + trusted(SUBAGENT_START,
-				staleByHand));
+			Files.writeString(configuration, "model = \"gpt\"\n\n" + other + "\n" +
+				trusted(SESSION_START, EARLIER_HASH) + "\n" + trusted(POST_TOOL_USE, EARLIER_HASH) + "\n" +
+				trusted(SUBAGENT_START, staleByHand));
 			HarnessIntegration provider = provider();
 			PluginInstall install = new PluginInstall(provider, CodexProgram.cli(home), replacer(), NO_WAIT);
 			HarnessInstallation installation = provider.installation(home);
@@ -533,6 +548,9 @@ public final class HookTrustTest
 			Files.move(folder.resolve("hooks/hooks.json"), folder.resolve("config/hooks.json"));
 			Files.writeString(folder.resolve(".codex-plugin/plugin.json"),
 				"{\"name\": \"cat\", \"hooks\": \"./config/hooks.json\"}");
+			Files.writeString(home.resolve("config.toml"),
+				trusted("cat@cat:config/hooks.json:session_start:0:0", EARLIER_HASH) + "\n" +
+				trusted("cat@cat:config/hooks.json:subagent_start:0:0", EARLIER_HASH));
 
 			provider().installPermissions(permissionEnvironment(home), home, installer, replacer(),
 				entries ->
@@ -541,13 +559,14 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(home.resolve("config.toml")), "configuration").
 				contains("[hooks.state.\"cat@cat:config/hooks.json:session_start:0:0\"]").
-				contains("[hooks.state.\"cat@cat:config/hooks.json:subagent_start:0:0\"]");
+				contains("[hooks.state.\"cat@cat:config/hooks.json:subagent_start:0:0\"]").
+				doesNotContain(EARLIER_HASH).contains(SESSION_START_HASH).contains(SUBAGENT_START_HASH);
 		}
 	}
 
 	/**
 	 * A hook that Codex normalizes differently from the hooks that the installer hashes, and a handler that is not a
-	 * command, get no trust, so Codex still asks the user to review them.
+	 * command, keep the hash that they have, so Codex still asks the user to review them.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -566,6 +585,10 @@ public final class HookTrustTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			String stop = "cat@cat:hooks/hooks.json:stop:0:0";
+			String handler = "cat@cat:hooks/hooks.json:session_start:0:1";
+			Files.writeString(home.resolve("config.toml"), trusted(stop, EARLIER_HASH) + "\n" +
+				trusted(handler, EARLIER_HASH));
 
 			provider().installPermissions(permissionEnvironment(home), home, plugin(home, VERSION, hooks), replacer(),
 				entries ->
@@ -573,8 +596,9 @@ public final class HookTrustTest
 				});
 
 			String configuration = Files.readString(home.resolve("config.toml"));
-			requireThat(configuration, "configuration").contains("cat@cat:hooks/hooks.json:session_start:0:1").
-				doesNotContain(":stop:").doesNotContain(":session_end:").doesNotContain("session_start:0:0");
+			requireThat(configuration, "configuration").contains(trusted(stop, EARLIER_HASH)).
+				doesNotContain(trusted(handler, EARLIER_HASH)).contains("[hooks.state.\"" + handler + "\"]").
+				doesNotContain(":session_end:").doesNotContain("session_start:0:0");
 		}
 	}
 
@@ -590,7 +614,8 @@ public final class HookTrustTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path configuration = home.resolve("config.toml");
-			String original = "[hooks]\nstate = { \"x@y:hooks/hooks.json:stop:0:0\" = { enabled = false } }\n";
+			String original = "[hooks]\nstate = { \"" + SESSION_START + "\" = { trusted_hash = \"" + EARLIER_HASH +
+				"\" } }\n";
 			Files.writeString(configuration, original);
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
 
@@ -607,32 +632,6 @@ public final class HookTrustTest
 				requireThat(e.getMessage(), "message").contains(configuration.toString()).contains("hooks.state");
 			}
 			requireThat(Files.readString(configuration), "content").isEqualTo(original);
-		}
-	}
-
-	/**
-	 * An install tells the user that CAT trusted its hooks, because the trust changes what Codex runs without asking.
-	 *
-	 * @throws IOException if a fixture cannot be written or read
-	 */
-	@Test
-	public void installTellsTheUser() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
-			Map<String, List<String>> added = provider().installPermissions(permissionEnvironment(home),
-				home, plugin(home, VERSION, CAT_HOOKS),
-				replacer(),
-					entries ->
-					{
-					});
-
-			List<String> sentences = provider().describeAdded(home, added);
-
-			requireThat(sentences.toString(), "sentences").contains(home.resolve("config.toml").toString()).
-				contains("hooks");
-			requireThat(provider().describeAdded(home, Map.of()), "withoutHooks").isEmpty();
 		}
 	}
 
@@ -772,7 +771,7 @@ public final class HookTrustTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
 			Path configuration = home.resolve("config.toml");
-			Files.writeString(configuration, "model = \"gpt\"\n");
+			Files.writeString(configuration, "model = \"gpt\"\n\n" + earlierTrust());
 
 			PluginInstall.InstalledEntries entries = installEntries(home, installer, appServer);
 
@@ -839,7 +838,7 @@ public final class HookTrustTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
 			Path configuration = home.resolve("config.toml");
-			Files.writeString(configuration, "model = \"gpt\"\n");
+			Files.writeString(configuration, "model = \"gpt\"\n\n" + earlierTrust());
 			Path root = cleanup.add(Files.createTempDirectory(testRoot(), "npm-")).toRealPath();
 			Path launcher = NpmInstalls.codex(root.resolve("bin"), root.resolve("lib/node_modules"),
 				Platform.current()).command();
@@ -887,7 +886,7 @@ public final class HookTrustTest
 			Path installer = plugin(home, VERSION, CAT_HOOKS);
 			Path hooksFile = installer.getParent().getParent().resolve("hooks/hooks.json");
 			Path configuration = home.resolve("config.toml");
-			Files.writeString(configuration, "model = \"gpt\"\n");
+			Files.writeString(configuration, "model = \"gpt\"\n\n" + earlierTrust());
 			Path root = cleanup.add(Files.createTempDirectory(testRoot(), "npm-")).toRealPath();
 			Path launcher = NpmInstalls.codex(root.resolve("bin"), root.resolve("lib/node_modules"),
 				Platform.current()).command();
@@ -941,8 +940,8 @@ public final class HookTrustTest
 	}
 
 	/**
-	 * Uninstalling removes the content hash that install recorded together with the declaration hash that it
-	 * recorded in the same table, and leaves the file as it was.
+	 * Uninstalling removes the content hash that install wrote together with the declaration hash that it wrote in the
+	 * same table, and leaves the rest of the file as it was.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -957,7 +956,7 @@ public final class HookTrustTest
 			Path hooksFile = installer.getParent().getParent().resolve("hooks/hooks.json");
 			Path configuration = home.resolve("config.toml");
 			String original = "model = \"gpt\"\n";
-			Files.writeString(configuration, original);
+			Files.writeString(configuration, original + "\n" + earlierTrust());
 			List<ObjectNode> listed = List.of(
 				AppServerProgram.hook(SESSION_START, "plugin", "cat@cat", hooksFile,
 					SESSION_START_HASH + "/" + CONTENT_HASH, "trusted"),
@@ -974,6 +973,155 @@ public final class HookTrustTest
 			provider().removePermissions(home, entries.recorded(), replacer());
 
 			requireThat(Files.readString(configuration), "removed").isEqualTo(original);
+		}
+	}
+
+	/**
+	 * A first install, which finds no table of CAT's hooks, writes no trust and does not ask Codex for hashes, because no
+	 * hook has a trust to complete. Its message says that Codex will ask the user to review CAT's hooks, and names them.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void firstInstallWritesNoTrust() throws IOException
+	{
+		// Requirement: R-I71
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path installer = plugin(home, VERSION, CAT_HOOKS);
+			Path configuration = home.resolve("config.toml");
+			String original = "model = \"gpt\"\n";
+			Files.writeString(configuration, original);
+
+			PluginInstall.InstalledEntries entries = installEntries(home, installer, () ->
+			{
+				throw new AssertionError("The install asked Codex although no hook has trust to complete");
+			});
+
+			requireThat(Files.readString(configuration), "configuration").isEqualTo(original);
+			requireThat(entries.recorded().keySet().stream().anyMatch(key -> key.startsWith("config.toml#hooks.state.")),
+				"recordedTrust").isFalse();
+			requireThat(entries.notices().toString(), "notices").contains("Codex will ask you to review").
+				contains("session_start").contains("post_tool_use").contains("subagent_start").
+				doesNotContain("recorded").doesNotContain("Codex may ask");
+		}
+	}
+
+	/**
+	 * An update to a build whose three hooks all have other hashes carries the trust that each hook's table holds to the
+	 * new hashes, writes the content hash that Codex lists, keeps the user's other lines of those tables, and says
+	 * nothing about the hooks or their trust.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void updateCarriesTheTrustTheUserGave() throws IOException
+	{
+		// Requirement: R-I71
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path installer = plugin(home, LATER_VERSION, LATER_HOOKS);
+			Path hooksFile = installer.getParent().getParent().resolve("hooks/hooks.json");
+			Path configuration = home.resolve("config.toml");
+			Files.writeString(configuration, "model = \"gpt\"\n\n" +
+				"[hooks.state.\"" + SESSION_START + "\"]\ntrusted_hash = \"" + EARLIER_HASH + "\"\nenabled = false\n" +
+				"trusted_content_hash = \"" + EARLIER_CONTENT_HASH + "\"\n\n" +
+				trusted(POST_TOOL_USE, EARLIER_HASH) + "\n" +
+				"[hooks.state.\"" + SUBAGENT_START + "\"]\ntrusted_hash = \"" + EARLIER_HASH + "\"\n" +
+				"trusted_content_hash = \"" + EARLIER_CONTENT_HASH + "\"\n");
+			String sessionStart = declarationHash(home, installer, SESSION_START);
+			String postToolUse = declarationHash(home, installer, POST_TOOL_USE);
+			String subagentStart = declarationHash(home, installer, SUBAGENT_START);
+			requireThat(List.of(sessionStart, postToolUse, subagentStart), "changed").
+				doesNotContain(SESSION_START_HASH).doesNotContain(POST_TOOL_USE_HASH).
+				doesNotContain(SUBAGENT_START_HASH);
+			List<ObjectNode> listed = List.of(
+				AppServerProgram.hook(SESSION_START, "plugin", "cat@cat", hooksFile,
+					sessionStart + "/" + CONTENT_HASH, "modified"),
+				AppServerProgram.hook(POST_TOOL_USE, "plugin", "cat@cat", hooksFile,
+					postToolUse + "/" + CONTENT_HASH, "modified"),
+				AppServerProgram.hook(SUBAGENT_START, "plugin", "cat@cat", hooksFile,
+					subagentStart + "/" + CONTENT_HASH, "modified"));
+
+			PluginInstall.InstalledEntries entries = installEntries(home, installer,
+				() -> AppServerProgram.listing(listed));
+
+			requireThat(Files.readString(configuration), "configuration").isEqualTo("model = \"gpt\"\n\n" +
+				"[hooks.state.\"" + SESSION_START + "\"]\ntrusted_hash = \"" + sessionStart + "\"\nenabled = false\n" +
+				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n\n" +
+				"[hooks.state.\"" + POST_TOOL_USE + "\"]\ntrusted_hash = \"" + postToolUse + "\"\n" +
+				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n\n" +
+				"[hooks.state.\"" + SUBAGENT_START + "\"]\ntrusted_hash = \"" + subagentStart + "\"\n" +
+				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n");
+			requireThat(entries.notices().toString(), "notices").doesNotContain("review").doesNotContain("Codex will ask").
+				doesNotContain("Codex may ask");
+		}
+	}
+
+	/**
+	 * An update leaves a hook that has no table, because the user never trusted it or because the build adds it, without
+	 * trust, carries the trust of the hook that has one, and says that Codex will ask the user to review the other two
+	 * hooks, by name.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void updateLeavesUntrustedHooksForCodex() throws IOException
+	{
+		// Requirement: R-I71
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path installer = plugin(home, LATER_VERSION, LATER_HOOKS);
+			Path hooksFile = installer.getParent().getParent().resolve("hooks/hooks.json");
+			Path configuration = home.resolve("config.toml");
+			Files.writeString(configuration, "model = \"gpt\"\n\n" + trusted(SUBAGENT_START, EARLIER_HASH));
+			String subagentStart = declarationHash(home, installer, SUBAGENT_START);
+			List<ObjectNode> listed = List.of(
+				AppServerProgram.hook(SESSION_START, "plugin", "cat@cat", hooksFile,
+					declarationHash(home, installer, SESSION_START) + "/" + CONTENT_HASH, "untrusted"),
+				AppServerProgram.hook(POST_TOOL_USE, "plugin", "cat@cat", hooksFile,
+					declarationHash(home, installer, POST_TOOL_USE) + "/" + CONTENT_HASH, "untrusted"),
+				AppServerProgram.hook(SUBAGENT_START, "plugin", "cat@cat", hooksFile,
+					subagentStart + "/" + CONTENT_HASH, "modified"));
+
+			PluginInstall.InstalledEntries entries = installEntries(home, installer,
+				() -> AppServerProgram.listing(listed));
+
+			requireThat(Files.readString(configuration), "configuration").isEqualTo("model = \"gpt\"\n\n" +
+				"[hooks.state.\"" + SUBAGENT_START + "\"]\ntrusted_hash = \"" + subagentStart + "\"\n" +
+				"trusted_content_hash = \"" + CONTENT_HASH + "\"\n");
+			requireThat(entries.notices().toString(), "notices").contains("Codex will ask you to review").
+				contains("session_start").contains("post_tool_use").doesNotContain("subagent_start").
+				doesNotContain("Codex may ask");
+		}
+	}
+
+	/**
+	 * A trial home, which no user reviews, trusts the declaration hash of every hook of CAT's plugin, as install did
+	 * before it carried only the trust that the user gave.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void trialHomeTrustsEveryHook() throws IOException
+	{
+		// Requirement: R-I71
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path installer = plugin(home, VERSION, CAT_HOOKS);
+
+			Map<String, List<String>> added = new CodexIntegration().installTrialPermissions(
+				permissionEnvironment(home), home, installer, replacer());
+
+			requireThat(Files.readString(home.resolve("config.toml")), "configuration").isEqualTo(
+				trusted(SESSION_START, SESSION_START_HASH) + "\n" + trusted(POST_TOOL_USE, POST_TOOL_USE_HASH) + "\n" +
+					trusted(SUBAGENT_START, SUBAGENT_START_HASH));
+			requireThat(added.keySet().stream().filter(key -> key.startsWith("config.toml#hooks.state.")).count(),
+				"recordedHooks").isEqualTo(3L);
 		}
 	}
 
@@ -1010,6 +1158,32 @@ public final class HookTrustTest
 		return new PluginInstall(provider, cli, replacer(), NO_WAIT).
 			installEntries(permissionEnvironment(home), home, installer, provider.installation(home), List.of(),
 				locks, locks.resolveSibling("sessions"), List.of(), false);
+	}
+
+	/**
+	 * Returns the hash that Codex computes for a hook of a plugin version.
+	 *
+	 * @param home      the Codex home
+	 * @param installer the plugin version's installer launcher
+	 * @param key       the hook's key
+	 * @return the hash
+	 * @throws IOException if the plugin's hooks cannot be read
+	 */
+	private static String declarationHash(Path home, Path installer, String key) throws IOException
+	{
+		return provider().permissions(permissionEnvironment(home), installer).
+			get("config.toml#hooks.state.\"" + key + "\".trusted_hash").getFirst();
+	}
+
+	/**
+	 * Returns the tables in which the user trusted each of CAT's three hooks as an earlier build declared it.
+	 *
+	 * @return the tables, ending with a line terminator
+	 */
+	private static String earlierTrust()
+	{
+		return trusted(SESSION_START, EARLIER_HASH) + "\n" + trusted(POST_TOOL_USE, EARLIER_HASH) + "\n" +
+			trusted(SUBAGENT_START, EARLIER_HASH);
 	}
 
 	/**

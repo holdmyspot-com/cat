@@ -33,6 +33,7 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -501,22 +502,65 @@ public final class CodexIntegration implements HarnessIntegration
 	/**
 	 * Writes {@code rules/cat-installer.rules} unless it already holds exactly the rules for {@code installer}, deletes
 	 * a {@code rules/cat-updater.rules} file whose content is exactly what CAT wrote there before its installer was
-	 * called the installer, and records in {@code config.toml} the hash that Codex computes for each hook of the plugin
-	 * that holds {@code installer}, so that Codex runs the hooks without the user reviewing them. A hash that differs
-	 * from the one that {@code config.toml} records for a hook replaces it.
+	 * called the installer, and carries the user's trust of CAT's hooks to the plugin that holds {@code installer}: for
+	 * each hook whose table in {@code config.toml} holds a {@code trusted_hash}, it replaces a hash that differs from the
+	 * one that Codex computes for the hook with that hash, so that Codex runs the hooks that the user trusted without
+	 * asking again. A hook with no such table, because the user never trusted it or because the plugin adds it, gets no
+	 * trust, so Codex asks the user to review it.
 	 *
 	 * @return {@code {"rules/cat-installer.rules#": [<file content>]}} when this call wrote the file, and for each hash
-	 * 	that this call recorded or replaced, {@code {"config.toml#hooks.state.\"<hook>\".trusted_hash": [<hash>]}};
-	 * 	otherwise an empty map
+	 * 	that this call replaced, {@code {"config.toml#hooks.state.\"<hook>\".trusted_hash": [<hash>]}}; otherwise an
+	 * 	empty map
 	 * @throws IllegalArgumentException if any of the paths are relative or not normalized
 	 * @throws IOException              if {@link #validateConfiguration} refuses the configuration, a file cannot be
-	 *                                  written, or {@code config.toml} holds a hook's state in a form that CAT does not
-	 *                                  edit
+	 *                                  written, or {@code config.toml} holds the state of a hook that has trust in a form
+	 *                                  that CAT does not edit
 	 */
 	@Override
 	public Map<String, List<String>> installPermissions(Map<String, String> environment, Path home, Path installer,
 		FileReplacer replacer, PermissionRecorder recorder)
 		throws IOException
+	{
+		return installPermissions(environment, home, installer, replacer, recorder, false);
+	}
+
+	/**
+	 * Writes the entries that {@link #installPermissions} writes into the Codex home of a trial, and writes the hash
+	 * that Codex computes for every hook of the plugin that holds {@code installer}, as no user reviews the hooks of a
+	 * trial's home and nobody could answer Codex's question, so that Codex runs CAT's hooks there. Replaces the hash of
+	 * a hook that differs. Records nothing, because the trial's home is removed with the trial.
+	 *
+	 * @param environment the harness environment of the trial
+	 * @param home        the absolute, normalized Codex home of the trial
+	 * @param installer   the absolute path of the installer launcher in the trial's version folder
+	 * @param replacer    replaces each configuration file that this call writes
+	 * @return the entries that this call added, as {@link #installPermissions} returns them, with the hash of every hook
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if any of the paths are relative or not normalized
+	 * @throws IOException              if the configuration cannot be changed
+	 */
+	public Map<String, List<String>> installTrialPermissions(Map<String, String> environment, Path home,
+		Path installer, FileReplacer replacer) throws IOException
+	{
+		return installPermissions(environment, home, installer, replacer, entries ->
+		{
+		}, true);
+	}
+
+	/**
+	 * Writes the rules file and the trust of CAT's hooks.
+	 *
+	 * @param environment the harness environment
+	 * @param home        the absolute, normalized Codex home
+	 * @param installer   the absolute path of the installer launcher
+	 * @param replacer    replaces each configuration file that this call writes
+	 * @param recorder    records ownership before configuration replacement
+	 * @param everyHook   true to write the hash of every hook, false to carry only the trust that the user gave
+	 * @return the entries that this call added
+	 * @throws IOException if a file cannot be written or the state of a hook cannot be edited
+	 */
+	private Map<String, List<String>> installPermissions(Map<String, String> environment, Path home, Path installer,
+		FileReplacer replacer, PermissionRecorder recorder, boolean everyHook) throws IOException
 	{
 		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
 		requireThat(installer, "installer").isAbsolute().isEqualTo(installer.normalize());
@@ -534,7 +578,7 @@ public final class CodexIntegration implements HarnessIntegration
 			added.put(RULES_KEY, List.of(content));
 			write(file, content, replacer);
 		}
-		added.putAll(trustHooks(home, installer, replacer, recorder));
+		added.putAll(trustHooks(home, installer, replacer, recorder, everyHook));
 		return Map.copyOf(added);
 	}
 
@@ -571,20 +615,8 @@ public final class CodexIntegration implements HarnessIntegration
 	{
 		validateConfiguration(home);
 		Path file = new CodexInstallation(home).rules().resolve(RULES_FILE);
-		boolean finalRules = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) &&
+		return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) &&
 			read(file).equals(InstallerRules.render(environment, installer, isWindows()));
-		if (!finalRules)
-			return false;
-		Path configuration = new CodexInstallation(home).configuration();
-		ObjectNode document = MAPPER.createObjectNode();
-		if (Files.exists(configuration, LinkOption.NOFOLLOW_LINKS))
-			document = TomlText.parse(read(configuration), configuration);
-		for (Map.Entry<String, String> hook : hookHashes(installer).entrySet())
-		{
-			if (!HookTrust.trusted(document, hook.getKey()).equals(Optional.of(hook.getValue())))
-				return false;
-		}
-		return true;
 	}
 
 	@Override
@@ -655,18 +687,21 @@ public final class CodexIntegration implements HarnessIntegration
 	}
 
 	/**
-	 * Records in {@code config.toml} the hash of each hook of the plugin that holds an installer.
+	 * Records in {@code config.toml} the hash of the hooks of the plugin that holds an installer: of every hook for a
+	 * trial, otherwise of each hook whose table already holds a {@code trusted_hash}, which is the trust that the user
+	 * gave the hook.
 	 *
 	 * @param home      the Codex home
 	 * @param installer the installer launcher in the plugin's version folder
 	 * @param replacer  replaces Codex's configuration
 	 * @param recorder  records ownership before configuration replacement
+	 * @param everyHook true to write the hash of every hook, false to replace only the hash of a hook that has one
 	 * @return each recorded or replaced hash, by record key
 	 * @throws IOException if {@code config.toml} or a hooks file cannot be read, or {@code config.toml} cannot be
 	 *                     written or holds a hook's state in a form that CAT does not edit
 	 */
 	private static Map<String, List<String>> trustHooks(Path home, Path installer, FileReplacer replacer,
-		PermissionRecorder recorder)
+		PermissionRecorder recorder, boolean everyHook)
 		throws IOException
 	{
 		Map<String, String> hashes = hookHashes(installer);
@@ -676,10 +711,14 @@ public final class CodexIntegration implements HarnessIntegration
 		String content = "";
 		if (Files.exists(file, LinkOption.NOFOLLOW_LINKS))
 			content = read(file);
+		ObjectNode document = TomlText.parse(content, file);
 		String edited = content;
 		Map<String, List<String>> added = new LinkedHashMap<>();
 		for (Map.Entry<String, String> hook : hashes.entrySet())
 		{
+			// Codex's key holds no version folder, so a table that the user trusted names the same hook in the new version
+			if (!everyHook && HookTrust.trusted(document, hook.getKey()).isEmpty())
+				continue;
 			String trusted = HookTrust.add(edited, hook.getKey(), hook.getValue(), file);
 			if (!trusted.equals(edited))
 				added.put(HookTrust.recordKey(hook.getKey()), List.of(hook.getValue()));
@@ -1241,27 +1280,23 @@ public final class CodexIntegration implements HarnessIntegration
 		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
 		requireThat(added, "added").isNotNull();
 		List<String> sentences = new ArrayList<>(describeAddedSandbox(home, added));
-		long hooks = added.keySet().stream().filter(key -> HookTrust.hookOf(key).isPresent()).count();
-		if (hooks > 0)
-		{
-			sentences.add("CAT recorded in " + new CodexInstallation(home).configuration() + " the hash of each of " +
-				"its " + hooks + " hooks that this install added or changed, so Codex runs them without asking you to " +
-				"review them; uninstalling CAT removes the hashes that CAT recorded.");
-		}
 		return List.copyOf(sentences);
 	}
 
 	/**
-	 * Records in {@code config.toml} the content hash that Codex lists for each of CAT's hooks in the installed version
-	 * folder. A listed hook is CAT's only when Codex lists it from CAT's plugin, in a file inside the version folder,
-	 * under the key of a hook that install trusted, and with the declaration hash that CAT computes for the hook and
-	 * that {@code config.toml} trusts. Codex's other hooks, and the hooks of projects, of the user and of other
-	 * plugins, keep their state. The file is replaced atomically, with no other part of it changed.
+	 * Records in {@code config.toml} the content hash that Codex lists for each of CAT's hooks that the file trusts in
+	 * the installed version folder. A listed hook is CAT's only when Codex lists it from CAT's plugin, in a file inside
+	 * the version folder, under the key of a hook that the file trusts, and with the declaration hash that CAT computes
+	 * for the hook. Codex's other hooks, and the hooks of projects, of the user and of other plugins, keep their state.
+	 * A hook that the file does not trust keeps no trust, so Codex asks the user to review it; Codex is not asked for
+	 * the hashes when the file trusts none of CAT's hooks. The file is replaced atomically, with no other part of it
+	 * changed.
 	 *
 	 * @return no sentence for a content hash that this call recorded, because the recording is silent; a sentence
-	 * 	naming the Codex program and its version, if it lists one of CAT's hooks with its declaration hash alone, that
-	 * 	a newer Codex may ask the user to review them; and a sentence that Codex may ask the user to review CAT's
-	 * 	hooks if Codex did not list one of them as CAT's or could not be asked
+	 * 	that Codex will ask the user to review the hooks that the file does not trust, by event; a sentence naming the
+	 * 	Codex program and its version, if it lists one of CAT's hooks with its declaration hash alone, that a newer
+	 * 	Codex may ask the user to review them; and a sentence that Codex may ask the user to review CAT's hooks if
+	 * 	Codex did not list one of the trusted hooks as CAT's or could not be asked
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
 	@Override
@@ -1272,25 +1307,37 @@ public final class CodexIntegration implements HarnessIntegration
 		requireThat(cli, "cli").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
 		Path file = new CodexInstallation(home).configuration();
+		List<String> sentences = new ArrayList<>(3);
 		try
 		{
 			Map<String, String> hashes = hookHashes(installer);
 			if (hashes.isEmpty())
 				return List.of();
-			Path versionFolder = installer.getParent().getParent().toRealPath();
-			List<AppServerHooks.Hook> listed = AppServerHooks.list(cli, versionFolder);
 			String content = "";
 			if (Files.exists(file, LinkOption.NOFOLLOW_LINKS))
 				content = read(file);
 			ObjectNode document = TomlText.parse(content, file);
+			Map<String, String> trusted = new LinkedHashMap<>();
+			Set<String> untrusted = new LinkedHashSet<>();
+			for (Map.Entry<String, String> hook : hashes.entrySet())
+			{
+				if (HookTrust.trusted(document, hook.getKey()).equals(Optional.of(hook.getValue())))
+					trusted.put(hook.getKey(), hook.getValue());
+				else
+					untrusted.add(eventOf(hook.getKey()));
+			}
+			if (!untrusted.isEmpty())
+				sentences.add(reviewSentence(untrusted));
+			if (trusted.isEmpty())
+				return List.copyOf(sentences);
+			Path versionFolder = installer.getParent().getParent().toRealPath();
+			List<AppServerHooks.Hook> listed = AppServerHooks.list(cli, versionFolder);
 			String edited = content;
 			int declarationOnly = 0;
 			int unconfirmed = 0;
-			for (Map.Entry<String, String> hook : hashes.entrySet())
+			for (Map.Entry<String, String> hook : trusted.entrySet())
 			{
-				AppServerHooks.Hook found = null;
-				if (HookTrust.trusted(document, hook.getKey()).equals(Optional.of(hook.getValue())))
-					found = listedHook(listed, hook.getKey(), hook.getValue(), versionFolder).orElse(null);
+				AppServerHooks.Hook found = listedHook(listed, hook.getKey(), hook.getValue(), versionFolder).orElse(null);
 				if (found == null)
 				{
 					++unconfirmed;
@@ -1299,7 +1346,7 @@ public final class CodexIntegration implements HarnessIntegration
 				String contentHash = found.contentHash();
 				if (contentHash == null)
 				{
-					// This Codex keeps no content hash, so it runs the hook by the declaration hash that CAT recorded
+					// This Codex keeps no content hash, so it runs the hook by the declaration hash that config.toml trusts
 					++declarationOnly;
 					continue;
 				}
@@ -1307,29 +1354,57 @@ public final class CodexIntegration implements HarnessIntegration
 			}
 			if (!edited.equals(content))
 				write(file, edited, replacer);
-			List<String> sentences = new ArrayList<>(2);
 			if (declarationOnly > 0)
 			{
 				sentences.add(describeProgram(cli) + ", the program that CAT runs, lists no content hash for " +
-					hooks(declarationOnly) + ", so it runs them by their declaration hash alone, which CAT recorded; a " +
-					"newer Codex, which keeps a content hash, may ask you to review them before it runs them.");
+					hooks(declarationOnly) + ", so it runs them by their declaration hash alone, which config.toml " +
+					"trusts; a newer Codex, which keeps a content hash, may ask you to review them before it runs them.");
 			}
 			if (unconfirmed > 0)
 			{
-				sentences.add("Codex did not list " + hooks(unconfirmed) + " with the hash that CAT trusted, so Codex " +
-					"may ask you to review them before it runs them.");
+				sentences.add("Codex did not list " + hooks(unconfirmed) + " with the hash that config.toml trusts, so " +
+					"Codex may ask you to review them before it runs them.");
 			}
 			return List.copyOf(sentences);
 		}
 		catch (InterruptedIOException e)
 		{
 			Thread.currentThread().interrupt();
-			return List.of(couldNotAsk(e));
+			sentences.add(couldNotAsk(e));
+			return List.copyOf(sentences);
 		}
 		catch (IOException e)
 		{
-			return List.of(couldNotAsk(e));
+			sentences.add(couldNotAsk(e));
+			return List.copyOf(sentences);
 		}
+	}
+
+	/**
+	 * Returns the event of a hook, as Codex's key for the hook names it.
+	 *
+	 * @param key the hook's key, {@code <plugin>:<hooks file>:<event>:<group>:<handler>}
+	 * @return the event, such as {@code session_start}
+	 */
+	private static String eventOf(String key)
+	{
+		String[] parts = key.split(":");
+		return parts[parts.length - 3];
+	}
+
+	/**
+	 * Returns the sentence that tells the user that Codex will ask for the review of hooks that hold no trust.
+	 *
+	 * @param events the events of the hooks, in the order that the hooks file declares them
+	 * @return the sentence
+	 */
+	private static String reviewSentence(Set<String> events)
+	{
+		List<String> names = new ArrayList<>(events);
+		if (names.size() == 1)
+			return "Codex will ask you to review CAT's " + names.getFirst() + " hook before it runs it.";
+		String list = String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
+		return "Codex will ask you to review CAT's " + list + " hooks before it runs them.";
 	}
 
 	/**

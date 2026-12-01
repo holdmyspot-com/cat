@@ -455,18 +455,19 @@ public interface HarnessIntegration
 	List<String> describeAdded(Path home, Map<String, List<String>> added) throws IOException;
 
 	/**
-	 * Records the harness's own approval of CAT's hooks in the installed version folder, for a harness that asks the
-	 * user to review a plugin's hooks before it runs them, so that it runs them without that review. Install, update
-	 * and repair call it after the permission and sandbox entries. A harness that is not reachable leaves the install
-	 * successful: the sentences then tell the user that the harness may ask for the review.
+	 * Completes the harness's approval of CAT's hooks that the user gave, for a harness that asks the user to review a
+	 * plugin's hooks before it runs them, and tells the user which hooks the harness will ask about. The harness's
+	 * approval of a hook is the user's, so this adds none: a hook that the user has not approved stays for the harness
+	 * to ask about. Install, update and repair call it after the permission and sandbox entries. A harness that is not
+	 * reachable leaves the install successful: the sentences then tell the user that the harness may ask for the review.
 	 *
 	 * @param home      the absolute, normalized harness home from the trust policy
 	 * @param installer the installer launcher in the version folder
 	 * @param cli       runs the harness program
 	 * @param replacer  replaces each configuration file that this call writes, retrying while Windows refuses the
 	 *                  replacement
-	 * @return the sentences that tell the user that the harness may ask for a review; empty for a harness that runs
-	 * 	plugin hooks without a review, and when the harness lists every hook with the hash that CAT recorded
+	 * @return the sentences that tell the user that the harness will or may ask for a review; empty for a harness that
+	 * 	runs plugin hooks without a review, and when every hook keeps the approval that the user gave
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */

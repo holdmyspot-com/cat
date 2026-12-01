@@ -184,7 +184,7 @@ and the setting that hold it; with `--json`, the result's `permissions` field ho
 `install --harness codex` and `status`, and keeps Codex's prompt for `uninstall --harness codex`; each rule also
 covers the command with `--json` at the end. On Linux and macOS it
 also allows the request server's absolute path with no arguments, so that Codex runs it outside its sandbox without
-asking. The install also adds the lock folder as the next section describes, and records the hook trust below.
+asking. The install also adds the lock folder as the next section describes, and carries forward the hook trust below.
 
 **Why Claude Code 2.1.277.** Claude Code 2.1.277 and later run a command line outside the sandbox only when every
 command in it matches an entry, and a redirect, a `cd` or a `$(...)` keeps it sandboxed, so a command chained after the
@@ -229,31 +229,40 @@ and deletes the profile that CAT created, unless that profile holds settings tha
 
 ### Codex hook trust
 
-Codex runs a plugin's hook only after `config.toml` records the hash that Codex computes for the hook. CAT's hooks serve
-the runners and subagents, so without the record a fresh Codex runs none of them. The Codex install therefore writes
-the record for each hook that it installs: a `[hooks.state."cat@cat:hooks/hooks.json:<event>:<group>:<handler>"]` table
-in `config.toml` that holds `trusted_hash`, the hash of that hook. The install computes the hashes the way Codex 0.160.0
-does, for command hooks of the events `PreToolUse`, `PostToolUse`, `SessionStart` and `SubagentStart`; Codex asks you to
-review any other hook of CAT's plugin.
+Codex runs a plugin's hook only after `config.toml` records the hash that Codex computes for the hook, which it records
+when you review the hook. CAT's hooks serve the runners and subagents, so without the record a fresh Codex runs none of
+them. CAT writes that record only for a hook that you already trusted; it never trusts a hook for you.
 
-An update to a release whose hooks differ replaces the hashes that went stale, including one that you recorded for an
-earlier version of CAT's hook, and removes the record of a hook that the release no longer has. The install leaves the
-records of other plugins' hooks and of your own hooks as they are, and so leaves an `enabled = false` that you set on
-one of CAT's hooks, which keeps that hook off. An install refuses, changing nothing, a `config.toml` that holds the
-state of one of CAT's hooks in a form that it cannot edit, such as an inline table, and names the table to write.
+- **First install.** The install writes no trust. Codex asks you to review CAT's hooks, and the install result says
+  that Codex will ask, naming the events of the hooks.
+- **Update and repair.** For each hook of the new release, if `config.toml` already holds a
+  `[hooks.state."cat@cat:hooks/hooks.json:<event>:<group>:<handler>"]` table with a `trusted_hash`, the install replaces
+  the hash with the new release's hash and says nothing about it. The key holds no version folder, so it names the same
+  hook in every release. A hook with no table, such as one that you did not trust or that the release adds, gets none,
+  and the result says that Codex will ask you to review it. The install computes the hashes the way Codex 0.160.0
+  does, for command hooks of the events `PreToolUse`, `PostToolUse`, `SessionStart` and `SubagentStart`; Codex asks you
+  to review any other hook of CAT's plugin.
+- **Installations from before this rule.** Earlier installs wrote the trust of every hook themselves. A hash that
+  `config.toml` holds for one of CAT's hooks is treated as yours, because it is indistinguishable from a hash that you
+  recorded by reviewing the hook.
+
+A table that you marked `enabled = false`, and the records of other plugins' hooks and of your own hooks, stay as they
+are, and an update removes the hash that CAT wrote for a hook that the release no longer has. An install refuses, changing nothing, a `config.toml` that holds the state of one of CAT's hooks in a form that it
+cannot edit, such as an inline table, and names the table to write.
 
 When you review a hook, Codex also records `trusted_content_hash`, a hash of the plugin's content that an update
-changes even when the hooks stay the same; Codex then asks you to review CAT's hooks again. So after install, update
-and repair, the installer starts `codex app-server` with the environment that setup recorded, asks it with
-`hooks/list` for the hashes of the hooks it finds, and closes it. For each hook that Codex lists from CAT's plugin in
-the installed version folder, under the key and with the hash that the install recorded, it records the content hash
-that Codex lists. It changes no other hook's state and no other part of `config.toml`, and replaces the file
-atomically. When Codex cannot be started, does not answer within a minute or refuses, the install still succeeds and
-its result says that Codex may ask you to review CAT's hooks.
+changes even when the hooks stay the same; Codex then asks you to review CAT's hooks again. So after an update or
+repair that carried trust forward, the installer starts `codex app-server` with the environment that setup recorded,
+asks it with `hooks/list` for the hashes of the hooks it finds, and closes it. For each hook that Codex lists from
+CAT's plugin in the installed version folder, under the key of a trusted hook and with its hash, it records the content
+hash that Codex lists. It does not start Codex when no hook is trusted, changes no other hook's state and no other part
+of `config.toml`, and replaces the file atomically. When Codex cannot be started, does not answer within a minute or
+refuses, the install still succeeds and its result says that Codex may ask you to review CAT's hooks.
 
-Uninstalling CAT removes the hashes that the installs recorded, each with the content hash in its table, and the tables
-that held nothing else. It keeps a hash that you recorded yourself, because the install did not write it, and a hash
-that you changed after the install, which the uninstall result lists.
+Uninstalling CAT removes the hashes that CAT wrote, each with the content hash in its table, and the tables that held
+nothing else. It keeps a hash that you recorded yourself, because CAT did not write it, and a hash that you changed
+after the install, which the uninstall result lists. The isolated homes that CAT's runners create for their nested sessions are
+the exception to the install rule: no user reviews them, so CAT writes the trust of every hook there.
 
 ### The limits of the boundary
 
@@ -311,7 +320,7 @@ Windows, install and uninstall start Windows PowerShell, which waits for the ins
 folder, retrying for up to 60 seconds.
 
 An uninstall removes, in four steps that it records in `state/uninstall.json`: the permission entries that the install
-added for this harness (in Codex also the profile selection, the profile and the hook hashes in `config.toml`); the
+added for this harness (in Codex also the profile selection, the profile and the hook hashes that CAT wrote in `config.toml`); the
 plugin's registration in the harness; the plugin files, with all version folders and every copy of the plugin that
 the harness keeps (in Codex `plugins/cache/cat`), and the Codex custom agents that CAT owns, recorded in its ownership
 manifest and still unchanged; and, in Claude Code, your CAT credential file `~/.cat/claude/.credentials.json`, with

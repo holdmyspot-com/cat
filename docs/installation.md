@@ -94,8 +94,10 @@ on your `config.toml`:
 When your agent ran the install, the refusal names the command that gives the permission: your agent asks you first,
 and your harness then asks you to approve it.
 
-**Hook trust.** Codex runs a plugin's hook only after it records that you trust it. The install records that trust for
-CAT's hooks. If Codex asks you to review a CAT hook anyway, trust it, or CAT's runners and subagents lose that hook.
+**Hook trust.** Codex runs a plugin's hook only after you trust it. The first time you install CAT, Codex asks you to
+review CAT's hooks; trust them, or CAT's runners and subagents lose those hooks. An update or repair keeps the trust
+that you gave, even though the hooks' hashes change, and Codex asks you only about a hook that you did not trust or
+that the update adds.
 
 ## 3. Restart the harness and check CAT
 
@@ -173,7 +175,7 @@ plugin data, which is kept by default, and your harness then asks you to approve
 The first command keeps CAT's plugin data; the second deletes it. Uninstalling removes only this harness's CAT
 installation:
 
-- the entries that the install added (in Codex also the profile and hook trust it recorded);
+- the entries that the install added (in Codex also the profile and the hook trust that an update carried forward);
 - the plugin's registration;
 - the plugin files, with every version folder, and the Codex custom agents that CAT owns;
 - in Claude Code, the token that you saved with `claude-credential set` in `~/.cat/claude/.credentials.json`, whether or
@@ -225,8 +227,9 @@ These go in `rules/cat-installer.rules` and `config.toml` in the harness home.
 - **Keep sandboxed commands from writing your shell startup files**, in the profile that the installer creates or
   extends. The reason is the same as for Claude Code. Without a profile that CAT can extend, the startup files stay
   writable.
-- **Record that you trust CAT's hooks.** Without the record, Codex asks you to review each hook before it runs, and a
-  hook you do not trust does not run.
+- **Carry forward the trust that you gave CAT's hooks.** An update rewrites the hash of each hook that you trusted, so
+  that Codex does not ask you again. It writes no trust for a hook that you did not trust, so a hook you do not trust
+  does not run.
 
 ## Let sessions run CAT's runners
 

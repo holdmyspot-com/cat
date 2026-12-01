@@ -1867,7 +1867,8 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Writes the entries that CAT's installer writes for the CAT version that Codex installed into the isolated home.
+	 * Writes the entries that CAT's installer writes for the CAT version that Codex installed into the isolated home,
+	 * including the trust of every hook, because no user is there to review them.
 	 *
 	 * @param isolatedHome the isolated Codex home
 	 * @param isolatedEnvironment the isolated Codex process's environment, which CAT's installer records as the harness
@@ -1879,11 +1880,8 @@ public final class CodexRunner
 		FileReplacer replacer) throws IOException
 	{
 		Path home = isolatedHome.toAbsolutePath().normalize();
-		new CodexIntegration().installPermissions(isolatedEnvironment, home,
-			installedCat(home).resolve(PluginDirectory.INSTALLER), replacer, entries ->
-			{
-				// The nested session owns and removes this entire isolated configuration.
-			});
+		new CodexIntegration().installTrialPermissions(isolatedEnvironment, home,
+			installedCat(home).resolve(PluginDirectory.INSTALLER), replacer);
 	}
 
 	/**
