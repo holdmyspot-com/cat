@@ -1724,7 +1724,12 @@ public final class ClaudeSessionStartHookTest
 			requireThat(message, "systemMessage").
 				contains(start.project().resolve(".cat/rules/common/team.md") + ":3: `../include/build.md`").
 				contains("CAT added /.cat/sessions/ to " + start.project().resolve(".gitignore")).
-				doesNotContain(start.bin().toString()).doesNotContain("PATH").doesNotContain("sandbox");
+				doesNotContain(start.bin().toString());
+			// The temporary folder's own name may contain these words
+			String withoutPaths = message.
+				replace(Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString(), "").
+				replace(System.getProperty("java.io.tmpdir"), "");
+			requireThat(withoutPaths, "withoutPaths").doesNotContain("PATH").doesNotContain("sandbox");
 		}
 	}
 

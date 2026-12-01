@@ -1187,10 +1187,16 @@ public final class CodexSessionStartHookTest
 			HookResult result = invokeInSandbox(event(project), start.session(), start.plugin(), start.bin(),
 				GitProjects.NOT_IGNORING);
 
-			requireThat(readResponse(result).path("systemMessage").asString(), "systemMessage").
+			String message = readResponse(result).path("systemMessage").asString();
+			requireThat(message, "systemMessage").
 				contains(team + ":3: `../include/build.md`").
 				contains("CAT added /.cat/sessions/ to " + project.resolve(".gitignore")).
-				doesNotContain(start.bin().toString()).doesNotContain("PATH").doesNotContain("sandbox");
+				doesNotContain(start.bin().toString());
+			// The temporary folder's own name may contain these words
+			String withoutPaths = message.
+				replace(Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toString(), "").
+				replace(System.getProperty("java.io.tmpdir"), "");
+			requireThat(withoutPaths, "withoutPaths").doesNotContain("PATH").doesNotContain("sandbox");
 		}
 	}
 
