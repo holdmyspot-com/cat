@@ -16,12 +16,10 @@ setup()
 	export COMMON_RELEASE_DIRECTORY="${BATS_TEST_DIRNAME}/../../../../lifecycle/src/main/release"
 	export GENERATED_RUNTIME_DIRECTORY="${BATS_TEST_DIRNAME}/../../../target/runtime"
 	export FAKE_RELEASE_DIRECTORY="${TEST_ROOT}/release"
-	# Every asset of the release under test, the entry script included, is downloaded from below this URL
+	# Every asset of the release under test, the entry scripts included, is downloaded from below this URL
 	export RELEASE_DOWNLOAD_URL="https://github.com/holdmyspot-com/cat/releases/download/v1.0"
-	# The single command as users paste it, which the fake curl serves from FAKE_RELEASE_DIRECTORY
-	export SINGLE_COMMAND_URL="${RELEASE_DOWNLOAD_URL}/cat.sh"
 	# The harness that runs the tests, and the user's own overrides, must not decide what the single command does
-	unset CLAUDECODE CODEX_THREAD_ID CAT_BOOTSTRAP_REPOSITORY CAT_RELEASE_BASE_URL FAKE_INSTALL_STATUS
+	unset CLAUDECODE CODEX_THREAD_ID FAKE_INSTALL_STATUS
 	# Output capture belongs to the parent command, not the generated hook's isolated harness environment.
 	unset CAT_RUN_PART_OUTPUT
 	mkdir -p "${FAKE_BIN}" "${HOME}" "${TMPDIR}"
@@ -29,19 +27,38 @@ setup()
 	: > "${URL_LOG}"
 }
 
-# Runs the single command as a user pastes it into a shell: curl downloads the release's cat.sh and pipes it to sh.
+# Writes the address of a harness's POSIX entry script in the release under test, which the fake curl serves from
+# FAKE_RELEASE_DIRECTORY.
 #
 # Arguments:
-#   $@ - The arguments that the user passes to cat.sh, such as --harness claude.
+#   $1 - The harness, claude or codex.
+entry_url()
+{
+	printf '%s\n' "${RELEASE_DOWNLOAD_URL}/$1-installer.sh"
+}
+
+# Runs the single command as a user pastes it into a shell: curl downloads the harness's entry script from the release
+# and pipes it to sh. Arguments after the harness are for sh -s --, which the user's command never has; a test passes
+# them to check that the script refuses them.
+#
+# Arguments:
+#   $1 - The harness, claude or codex.
+#   $2... - The arguments that the test passes to the script.
 #
 # Environment:
 #   PATH must find the fake curl from create_fake_release first.
 #
 # Exit status:
-#   Returns the exit status of cat.sh.
+#   Returns the exit status of the entry script.
 single_command()
 {
-	curl -fsSL "${SINGLE_COMMAND_URL}" | sh -s -- "$@"
+	local harness="$1"
+	shift
+	if [ "$#" -eq 0 ]; then
+		curl -fsSL "$(entry_url "${harness}")" | sh
+	else
+		curl -fsSL "$(entry_url "${harness}")" | sh -s -- "$@"
+	fi
 }
 
 # Creates a uname replacement that reports an operating system and a processor.
@@ -183,9 +200,20 @@ plugin_name()
 	printf '%s\n' "cat-$1-$(current_platform)-v1.0"
 }
 
+# Writes the release's POSIX entry script of each harness into FAKE_RELEASE_DIRECTORY, filled with the digests in
+# TEST_ROOT/SHA256SUMS.txt as the release's generator does.
+publish_entry_scripts()
+{
+	local harness
+	for harness in claude codex; do
+		sh "${COMMON_RELEASE_DIRECTORY}/generate-installer.sh" "${COMMON_RELEASE_DIRECTORY}/installer.sh" "${harness}" v1.0 \
+			"${TEST_ROOT}/SHA256SUMS.txt" "${FAKE_RELEASE_DIRECTORY}/${harness}-installer.sh"
+	done
+}
+
 # Publishes a fake CAT release v1.0 for the current platform: one plugin archive for each harness, their SHA-256 list
-# and the release's cat.sh, which the generator fills with that list. Also creates a fake curl that serves the
-# release's files by name.
+# and the release's claude-installer.sh and codex-installer.sh, which the generator fills with that list. Also creates a
+# fake curl that serves the release's files by name.
 #
 # Each plugin archive holds the plugin folder, whose bin/installer stands for the plugin's installer and whose
 # bin/runtime holds a marker for the plugin's Java runtime. That launcher writes each argument it receives on its own
@@ -216,8 +244,7 @@ SCRIPT
 		pack_archive "${staging}/${plugin_directory}" "${FAKE_RELEASE_DIRECTORY}/${plugin_directory}.tar.gz"
 		sha256_line "${FAKE_RELEASE_DIRECTORY}/${plugin_directory}.tar.gz" >> "${TEST_ROOT}/SHA256SUMS.txt"
 	done
-	sh "${COMMON_RELEASE_DIRECTORY}/generate-cat-sh.sh" "${COMMON_RELEASE_DIRECTORY}/cat.sh" v1.0 \
-		"${TEST_ROOT}/SHA256SUMS.txt" "${FAKE_RELEASE_DIRECTORY}/cat.sh"
+	publish_entry_scripts
 	cat > "${FAKE_BIN}/curl" <<'SCRIPT'
 #!/usr/bin/env sh
 output=''
@@ -293,9 +320,9 @@ expect_owner_only()
 	esac
 }
 
-# Makes a test that installs Codex through cat.sh see Linux when the tests run under Git Bash, because cat.sh refuses
-# Codex on Windows, where PowerShell installs it. Elsewhere it changes nothing. The test must put FAKE_BIN first in
-# PATH before it creates the fake release, so that the release and cat.sh name the same platform.
+# Makes a test that installs Codex through codex-installer.sh see Linux when the tests run under Git Bash, because
+# codex-installer.sh refuses Windows, where PowerShell installs Codex. Elsewhere it changes nothing. The test must put
+# FAKE_BIN first in PATH before it creates the fake release, so that the release and the script name the same platform.
 #
 # Side effects:
 #   Under Git Bash, creates a uname replacement in FAKE_BIN that reports Linux on x86_64.

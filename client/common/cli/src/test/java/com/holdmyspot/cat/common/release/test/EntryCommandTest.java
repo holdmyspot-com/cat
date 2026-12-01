@@ -37,7 +37,7 @@ public final class EntryCommandTest
 		EntryCommand command = new EntryCommand(Platform.LINUX_X64, Map.of("HOME", "/home/account"), ACCOUNT_HOME);
 
 		requireThat(command.forHarness("claude"), "command").
-			isEqualTo("cat.sh --harness claude");
+			isEqualTo("claude-installer.sh");
 	}
 
 	/**
@@ -51,7 +51,7 @@ public final class EntryCommandTest
 			ACCOUNT_HOME);
 
 		requireThat(command.forHarness("claude"), "command").
-			isEqualTo("cat.sh --harness claude");
+			isEqualTo("claude-installer.sh");
 	}
 
 	/**
@@ -64,7 +64,7 @@ public final class EntryCommandTest
 		EntryCommand command = new EntryCommand(Platform.LINUX_X64, Map.of("HOME", "/home/session"), ACCOUNT_HOME);
 
 		requireThat(command.forHarness("claude"), "command").
-			isEqualTo("HOME=/home/session cat.sh --harness claude");
+			isEqualTo("HOME=/home/session claude-installer.sh");
 	}
 
 	/**
@@ -77,7 +77,7 @@ public final class EntryCommandTest
 		EntryCommand command = new EntryCommand(Platform.LINUX_X64, Map.of("HOME", "/home/account"), null);
 
 		requireThat(command.forHarness("codex"), "command").
-			isEqualTo("HOME=/home/account cat.sh --harness codex");
+			isEqualTo("HOME=/home/account codex-installer.sh");
 	}
 
 	/**
@@ -91,7 +91,7 @@ public final class EntryCommandTest
 			ACCOUNT_HOME);
 
 		requireThat(command.forHarness("claude"), "command").
-			isEqualTo("HOME='/home/Gili'\"'\"'s files' cat.sh --harness claude");
+			isEqualTo("HOME='/home/Gili'\"'\"'s files' claude-installer.sh");
 	}
 
 	/**
@@ -105,7 +105,7 @@ public final class EntryCommandTest
 			Map.of("HOME", "/home/account", "CLAUDE_CONFIG_DIR", "/data/claude home"), ACCOUNT_HOME);
 
 		requireThat(command.forHarness("claude"), "command").
-			isEqualTo("CLAUDE_CONFIG_DIR='/data/claude home' cat.sh --harness claude");
+			isEqualTo("CLAUDE_CONFIG_DIR='/data/claude home' claude-installer.sh");
 	}
 
 	/**
@@ -120,7 +120,7 @@ public final class EntryCommandTest
 			ACCOUNT_HOME);
 
 		requireThat(command.forHarness("codex"), "command").
-			isEqualTo("HOME=/home/session cat.sh --harness codex");
+			isEqualTo("HOME=/home/session codex-installer.sh");
 	}
 
 	/**
@@ -135,7 +135,7 @@ public final class EntryCommandTest
 			Path.of("C:\\Users\\account"));
 
 		requireThat(command.forHarness("codex"), "command").
-			isEqualTo("$env:CODEX_HOME='D:\\codex'; cat.ps1 -Harness codex");
+			isEqualTo("$env:CODEX_HOME='D:\\codex'; codex-installer.ps1");
 	}
 
 	/**
@@ -148,6 +148,6 @@ public final class EntryCommandTest
 		EntryCommand command = new EntryCommand(Platform.WINDOWS_X64,
 			Map.of("USERPROFILE", "C:\\Users\\account", "HOME", "C:\\Users\\session"), Path.of("C:\\Users\\account"));
 
-		requireThat(command.forHarness("claude"), "command").isEqualTo("cat.ps1 -Harness claude");
+		requireThat(command.forHarness("claude"), "command").isEqualTo("claude-installer.ps1");
 	}
 }

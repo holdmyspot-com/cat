@@ -4379,6 +4379,7 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-201 | `optimize-medium` | Keeps an installer whose version folder Codex deleted while it registered an update from asking Codex for the hashes of its hooks, which cannot start a process; the installer of the installed version asks. |
 | WI-202 | `optimize-medium` | Makes the installer of the installed version run the data migrations and train the startup cache when the harness deleted the running installer's folder while it registered an update, which the running installer cannot start; an error fails an update of a release that registers a migration, loses a migration that the earlier release left pending, or leaves the update without a startup cache. |
 | WI-203 | `optimize-medium` | Makes a successful recording of Codex's content hash of CAT's hooks silent on install, update and repair, which the user asked to be implicit; every warning that Codex may ask for a review stays. |
+| WI-207 | `optimize-medium` | Replaces the release's entry scripts `cat.sh` and `cat.ps1` with one script for each harness and shell, run with `curl -fsSL <URL>/<harness>-installer.sh \| sh` or `irm <URL>/<harness>-installer.ps1 \| iex`, with no argument, no harness detection and no special handling of the retired options; an error leaves a command that names the old scripts, makes a script act on the wrong harness, or leaves the caller's PowerShell session in strict mode. |
 | WI-206 | `optimize-medium` | Makes CAT carry forward only the hook trust that the user gave Codex: a first install writes none, an update carries the trust of each hook that has a table to the new version's hashes, and a hook with no table is left for Codex to ask about; an error trusts a hook that the user never reviewed or drops trust that the user gave. |
 | WI-205 | `optimize-medium` | Changes how every installer result reads to a person and what the `--json` result carries; an error hides a failure behind a pass symbol, puts a warning on the status line, prints two status lines for one update, or drops a notice or warning that the update and uninstall skills must relay. |
 | WI-204 | `optimize-medium` | Makes the newer of the two versions run every step of an update, from a copy of its installer and Java runtime in CAT's installer state, which no harness deletes; an error leaves an update whose harness deletes the replaced version's folder unable to start a process, runs an update with the older version's code, or leaves a copy behind. |
@@ -5625,6 +5626,7 @@ models that `codex debug models` reports and asked; given `gpt-6-luna`, `low`, i
 | WI-201 | Implemented 2026-11-30 in the delegate's clone `instdel` (user request, 2026-11-30); commits are recorded in the delegate's report. |
 | WI-202 | Implemented 2026-11-30 in the delegate's clone `instorder` (user ruling, 2026-11-30); commits are recorded in the delegate's report. |
 | WI-203 | Implemented 2026-11-30 in the delegate's clone `hashnote` (user ruling, 2026-11-30); commits are recorded in the delegate's report. |
+| WI-207 | Implemented 2026-11-30 in the delegate's clone `entryinst` (user ruling, 2026-11-30); commits are recorded in the delegate's report. |
 | WI-206 | Implemented 2026-11-30 in the delegate's clone `hooktrust` (user ruling, 2026-11-30); commits are recorded in the delegate's report. |
 | WI-205 | Implemented 2026-11-30 in the delegate's clone `outfmt` (user ruling, 2026-11-30); commits are recorded in the delegate's report. |
 | WI-204 | Implemented 2026-11-30 in the delegate's clone `newerrun` (user ruling, 2026-11-30); commits are recorded in the delegate's report. |
@@ -6215,6 +6217,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, did not list a hook as CAT trusted it, or lists no content hash for it stay. | D208, WI-203. |
+| R-I72 | A release publishes `claude-installer.sh`, `codex-installer.sh`, `claude-installer.ps1` and `codex-installer.ps1`, not `cat.sh` and `cat.ps1`. Each takes no argument and detects no harness: any argument gets the usage error before a download, which says that the script installs only its own release and that another release has its own script. A script downloads only its own harness's archive, checks its digest, runs the plugin's install and deletes its temporary folder. `codex-installer.sh` on Windows refuses and prints `irm <URL>/codex-installer.ps1 \| iex` with `$env:CODEX_HOME` only when it is not the default. A PowerShell script leaves the caller's strict mode, error preference and functions as it found them. Every command that a document, a release note, a skill, a rule or an installer message gives the user names these scripts. | D212, WI-207. |
 | R-I71 | CAT writes no trust for a hook that the user has not reviewed in Codex. A first install writes none, so Codex asks the user to review CAT's hooks. An update or repair replaces the `trusted_hash` of each CAT hook whose table holds one (the hook has the same Codex key in every version) with the new version's declaration hash, and records the content hash that Codex lists for those hooks; a hook with no table, such as one that a release adds or one that the user never trusted, gets nothing, and Codex asks. A carried trust is not mentioned; one sentence says that Codex will ask the user to review the hooks that have no table, naming them by event; the warnings stay. Uninstall removes what install wrote. The runner's `--install-cat` still writes the declaration hash of every hook. | D211, WI-206. |
 | R-I70 | An installer's result for a person opens with one status line, `✅` for a pass and `❌` for a failure, with the operation's own verb; every warning is a block of its own below it, opened by `⚠️`; notices are plain lines before `Next:`; the last line says what to do next; the exit status is 0 for a pass with or without warnings. An update that runs the installed version's installer prints one combined result. The `--json` result carries `notices`, `warnings` and `next_command`. On Windows the launcher gives the console UTF-8 for the run. | D210, WI-205. |
 | R-I69 | An installer in a version folder whose install registers a version verifies the release's signed manifest and approval and changes nothing that the harness uses; it places a copy of the newer plugin, runtime included, in the harness's installer state (the incoming plugin, verified and extracted, on an upgrade or another build of the active release; the active version's folder, with the older release's tag, on a downgrade), runs it with its own standard streams, passes it its warnings, which the copy lists first in the update's one result, deletes it afterwards and exits with its status. The copy runs every step (delivery, registration, companions, migrations, startup-cache training, entries, hook approval) while the harness deletes the replaced version's folder, and treats the starting installer's folder as the running installer's. A failure before registration leaves the earlier version registered with its data and entries unchanged. A copy that no installer holds is deleted by the next update and by uninstall. | D209, WI-204. |
@@ -13539,6 +13542,28 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-207 — One entry script for each harness and shell (user ruling, 2026-11-30)
+
+- **Problem:** `cat.sh` and `cat.ps1` served both harnesses. A user ran them with `sh -s -- --harness <h>` or a script
+	block and `-Harness <h>`, or the script detected the harness from `CLAUDECODE` and `CODEX_THREAD_ID` and, when it
+	could not, asked the user to run the command again with the argument; the commands were long and easy to mistype.
+- **Scope:** the entry-script templates and the generator under `client/common/lifecycle/src/main/release`,
+	`EntryCommand` and its callers' tests, the release and Build workflows, the release notes, `README.md`,
+	`docs/installation.md`, `docs/security-model.md`, `docs/contributing.md`, the update skill, the rule
+	`user-run-commands.md`, the Bats files `bootstrap-*.bats` and their helpers, `LifecycleSkillsTest`, this design and
+	plan.
+- **Change:** as D212 defines it.
+- **Verification:** `EntryCommandTest` and `OtherHarnessPluginTest.namesEntryCommandWithSessionHome` assert the
+	printed commands, failing first; `bootstrap-common.bats`, `bootstrap-claude.bats` and `bootstrap-codex.bats` run each
+	script through the piped command, refuse any argument, drop detection and print the PowerShell command with the
+	Codex home; `bootstrap-windows.bats` runs each PowerShell script through `Invoke-Expression` on the Windows build;
+	`LifecycleSkillsTest` asserts the update skill's commands.
+- **Tier and dependencies:** `optimize-medium`. Nothing.
+- **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml clean
+	verify` passes, and the Bats files `bootstrap-common`, `bootstrap-claude`, `bootstrap-codex`, `installer-launcher`,
+	`install-linux-test-tools`, `jlink-launchers`, `codex-plugin-launchers` and `release-packages` pass; no design or plan
+	ID appears in code. Closes R-I72.
+
 ### WI-206 — CAT carries forward only the trust that the user gave Codex (user ruling, 2026-11-30)
 
 - **Problem:** `install` wrote the declaration hash of every CAT hook, so Codex never asked the user to review a hook
@@ -13810,6 +13835,7 @@ blocks only the part of a work item that it names.
 | WI-201 | Nothing |
 | WI-202 | WI-201. |
 | WI-203 | Nothing |
+| WI-207 | Nothing |
 | WI-206 | Nothing |
 | WI-205 | Nothing |
 | WI-204 | WI-201, WI-202. |

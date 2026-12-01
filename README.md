@@ -57,8 +57,8 @@ Run the command for each harness you use, in your own terminal or at a Claude Co
 the paragraph at the top of this page instead.
 
 ```bash
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.sh | sh -s -- --harness claude
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.sh | sh -s -- --harness codex
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/claude-installer.sh | sh
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/codex-installer.sh | sh
 ```
 
 Windows commands, checking the install, updating, uninstalling, a custom harness home, and the permission entries that

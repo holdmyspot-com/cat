@@ -126,8 +126,10 @@ public final class LifecycleSkillsTest
 				contains("Any result may carry `notices`").contains("then every one of `warnings`").
 				contains("When the result has a `next_command` field, give the user that command, character for " +
 					"character").
-				contains("releases/latest/download/cat.sh").
-				contains("releases/download/<tag>/cat.sh").contains("cat.ps1").contains("`-Harness <h>`").
+				contains("releases/latest/download/<h>-installer.sh").
+				contains("releases/download/<tag>/<h>-installer.sh").contains("`<h>-installer.ps1`").
+				contains("with `irm` and pipes it to `iex`").doesNotContain("cat.ps1").doesNotContain("-Harness").
+				doesNotContain("sh -s --").doesNotContain("script block").
 				contains("Reply at once with the command: do not download, read or run the release's files first").
 				contains("print this session's `HOME` and that variable in your shell").
 				contains("Write the command with no variable assignments except the following.").

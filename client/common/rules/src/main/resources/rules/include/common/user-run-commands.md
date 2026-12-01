@@ -17,8 +17,9 @@ harness home (for example `~/.claude`) instead of this session's.
 
 1. Trace what the command reads. Read the command and every script it runs (for a downloaded installer, read the
 	script's source). List each environment variable that chooses a path, account, harness or other target, with the
-	line that reads it and the default it falls back to. For the CAT release installer `cat.sh`, the harness folder comes
-	from `CLAUDE_CONFIG_DIR`, else `$HOME/.claude`, for Claude Code, and from `CODEX_HOME`, else `$HOME/.codex`, for Codex.
+	line that reads it and the default it falls back to. For the CAT release installers `claude-installer.sh` and
+	`codex-installer.sh`, the harness folder comes from `CLAUDE_CONFIG_DIR`, else `$HOME/.claude`, for Claude Code, and
+	from `CODEX_HOME`, else `$HOME/.codex`, for Codex.
 2. Read the session's value of each listed variable from the session, for example with `printenv NAME` in the tool
 	shell; "unset" is a value. Do not use a remembered or assumed value.
 3. Determine which variables the command needs:
@@ -33,7 +34,7 @@ harness home (for example `~/.claude`) instead of this session's.
 	  default that the script derives from the session's `HOME`, which the terminal then has. Omit it when the
 	  session's value equals that default, including when the session leaves it unset and the script's default gives
 	  the session's path.
-	- Put the assignments on the command that runs the script (`curl … | HOME=… sh -s -- …`), not on an earlier stage of
+	- Put the assignments on the command that runs the script (`curl … | HOME=… sh`), not on an earlier stage of
 	  a pipeline that never reads them.
 	- When the user's terminal could plausibly hold an overriding value for an omitted variable, such as an exported
 	  `CLAUDE_CONFIG_DIR`, say so in one sentence beside the command ("if your terminal exports `CLAUDE_CONFIG_DIR`,
@@ -53,6 +54,6 @@ harness home (for example `~/.claude`) instead of this session's.
 For example, suppose a session runs with `HOME=/srv/agent/home`, which differs from the account's home folder
 `/home/alice` in the account database, `CLAUDE_CONFIG_DIR` unset and `CODEX_HOME=/srv/agent/home/.codex` (read the
 current values first). Then `HOME=/srv/agent/home` alone is the right setup command for both harnesses:
-`curl -fsSL <installer URL> | HOME=/srv/agent/home sh -s -- --harness claude`, and the same with
-`--harness codex`. `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are omitted because `cat.sh` derives them from `HOME` and the
-session's values equal what it derives. These paths illustrate the form; use the values that the session prints.
+`curl -fsSL <claude-installer.sh URL> | HOME=/srv/agent/home sh`, and the same with the `codex-installer.sh` URL.
+`CODEX_HOME` and `CLAUDE_CONFIG_DIR` are omitted because the entry scripts derive them from `HOME` and the session's
+values equal what they derive. These paths illustrate the form; use the values that the session prints.

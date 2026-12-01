@@ -166,8 +166,8 @@
 							<executable>shellcheck</executable>
 							<arguments>
 								<argument>-x</argument>
-								<argument>${project.basedir}/../lifecycle/src/main/release/cat.sh</argument>
-								<argument>${project.basedir}/../lifecycle/src/main/release/generate-cat-sh.sh</argument>
+								<argument>${project.basedir}/../lifecycle/src/main/release/installer.sh</argument>
+								<argument>${project.basedir}/../lifecycle/src/main/release/generate-installer.sh</argument>
 							</arguments>
 						</configuration>
 					</execution>

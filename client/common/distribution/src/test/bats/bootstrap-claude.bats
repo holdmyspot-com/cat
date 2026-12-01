@@ -1,20 +1,25 @@
 #!/usr/bin/env bats
 
-# Tests how the release's entry script cat.sh runs the installer's install for Claude Code, from detecting a Claude Code
-# shell to choosing Claude Code's configuration directory as the harness home, what the generated Claude plugin
-# launchers and hooks report, that the generated claude-credential launcher saves a token from standard input without
+# Tests how the release's entry script claude-installer.sh runs the installer's install for Claude Code, from installing
+# for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, what the generated
+# Claude plugin launchers and hooks report, that the generated claude-credential launcher saves a token from standard input without
 # printing it, and that each command of the hooks' manifest starts its hook.
 
 load bootstrap-helpers
 
-@test "entry script installs CAT for Claude Code in a Claude Code shell" {
+# The script's harness is fixed, so a shell that names Codex, or both harnesses, does not change it
+@test "entry script installs CAT for Claude Code whichever harness the shell belongs to" {
 	create_fake_release
-	export PATH="${FAKE_BIN}:${PATH}" CLAUDECODE=1
+	export PATH="${FAKE_BIN}:${PATH}"
 
-	run single_command
+	for environment in "CLAUDECODE=1" "CODEX_THREAD_ID=019a0000-0000-7000-8000-000000000000" \
+		"CLAUDECODE=1 CODEX_THREAD_ID=019a0000-0000-7000-8000-000000000000"; do
+		# shellcheck disable=SC2086
+		run env ${environment} sh -c 'curl -fsSL "$1" | sh' sh "$(entry_url claude)"
 
-	[ "${status}" -eq 0 ]
-	expect_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
+		[ "${status}" -eq 0 ]
+		expect_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
+	done
 }
 
 @test "entry script gives install the default Claude Code home when CLAUDE_CONFIG_DIR is unset" {
@@ -22,7 +27,7 @@ load bootstrap-helpers
 	export PATH="${FAKE_BIN}:${PATH}"
 	unset CLAUDE_CONFIG_DIR
 
-	run single_command --harness claude
+	run single_command claude
 
 	[ "${status}" -eq 0 ]
 	expect_install_ran_for claude "${HOME}/.claude"

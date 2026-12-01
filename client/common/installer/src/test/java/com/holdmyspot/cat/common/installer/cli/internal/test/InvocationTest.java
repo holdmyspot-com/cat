@@ -220,7 +220,7 @@ public final class InvocationTest
 			requireThat(run.status, "status").isEqualTo(3);
 			requireThat(run.result().path("result").stringValue(), "result").isEqualTo("refused");
 			requireThat(run.result().path("message").stringValue(), "message").
-				contains("cat.sh --harness harness-a").doesNotContain("cat.ps1");
+				contains("harness-a-installer.sh").doesNotContain("harness-a-installer.ps1");
 			requireThat(run.output.lines().count(), "outputLines").isEqualTo(1L);
 		}
 	}
@@ -284,7 +284,7 @@ public final class InvocationTest
 				new RecordingIntegration(), "status", "--harness", "harness-a");
 
 			requireThat(run.result().path("message").stringValue(), "message").
-				contains("HOME=" + ShellQuoting.posix(installation.root.toString()) + " cat.sh --harness harness-a");
+				contains("HOME=" + ShellQuoting.posix(installation.root.toString()) + " harness-a-installer.sh");
 		}
 	}
 
@@ -361,7 +361,7 @@ public final class InvocationTest
 
 			requireThat(run.status, "status").isEqualTo(3);
 			requireThat(run.result().path("result").stringValue(), "result").isEqualTo("refused");
-			requireThat(run.result().path("message").stringValue(), "message").contains("cat.sh --harness harness-a");
+			requireThat(run.result().path("message").stringValue(), "message").contains("harness-a-installer.sh");
 		}
 	}
 
@@ -470,7 +470,7 @@ public final class InvocationTest
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(3);
 			requireThat(run.result().path("result").stringValue(), "result").isEqualTo("refused");
 			requireThat(run.result().path("message").stringValue(), "message").
-				contains(installation.policyFile.toString()).contains("cat.sh --harness harness-a");
+				contains(installation.policyFile.toString()).contains("harness-a-installer.sh");
 			requireThat(Files.exists(installation.data.resolve("state"), NOFOLLOW_LINKS), "state").isFalse();
 			requireThat(Files.readAllBytes(installation.policyFile), "policy").isEqualTo(policy);
 		}
@@ -508,7 +508,7 @@ public final class InvocationTest
 			requireThat(run.result().path("message").stringValue(), "message").
 				startsWith("Product harness-a at " + installation.program + " could not start in this environment " +
 					"(status 127). Its output: node: nvm is not installed. Install recorded this program").
-				contains(installation.policyFile.toString()).contains("cat.sh --harness harness-a").
+				contains(installation.policyFile.toString()).contains("harness-a-installer.sh").
 				doesNotContain("no longer");
 			requireThat(Files.readAllBytes(installation.policyFile), "policy").isEqualTo(policy);
 		}

@@ -1,28 +1,28 @@
 #!/usr/bin/env sh
-# Installs CAT for Claude Code or Codex: the release's plugin, with its Java runtime and installer, and the agent
-# permissions that later updates need, by running the install of the installer in the plugin that this release
-# publishes for the harness.
+# Installs CAT for one harness, Claude Code or Codex: the release's plugin, with its Java runtime and installer, and the
+# agent permissions that later updates need, by running the install of the installer in the plugin that this release
+# publishes for the harness. Each release publishes one such script for each harness, named claude-installer.sh and
+# codex-installer.sh.
 #
-#   curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/<tag>/cat.sh | sh -s -- --harness claude
+#   curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/<tag>/claude-installer.sh | sh
 #
-# The release is fixed: the script takes no version and downloads only this release's plugin archive for the harness
-# and platform, which it checks against the SHA-256 digest that it embeds before it extracts or runs anything from it.
-# No argument or environment variable changes where it downloads from. It extracts the archive into a temporary
-# directory, runs the plugin's installer from there, prints the installer's result, exits with its exit status and
-# deletes the temporary directory. The installer asks the harness to install the plugin.
+# The release and the harness are fixed: the script takes no argument and downloads only this release's plugin archive
+# for its harness and the platform, which it checks against the SHA-256 digest that it embeds before it extracts or
+# runs anything from it. No environment variable changes where it downloads from. It extracts the archive into a
+# temporary directory, runs the plugin's installer from there, prints the installer's result, exits with its exit status
+# and deletes the temporary directory. The installer asks the harness to install the plugin.
 #
-# On Windows, the script installs only Claude Code: the Codex plugin for Windows has only PowerShell launchers, so the
-# script refuses Codex there and names the PowerShell entry script cat.ps1 that installs it.
+# On Windows, claude-installer.sh installs Claude Code. The Codex plugin for Windows has only PowerShell launchers, so
+# codex-installer.sh refuses there and names the PowerShell entry script codex-installer.ps1 that installs it.
 #
-# Inside an agent session the script detects the harness when --harness is absent. To uninstall CAT, ask the agent to
-# uninstall it: the agent runs the installed plugin's installer uninstall.
+# To uninstall CAT, ask the agent to uninstall it: the agent runs the installed plugin's installer uninstall.
 set -eu
 
-# The generator replaces these two values when it publishes the script with a release
+# The generator replaces these three values when it publishes the script with a release
+CAT_HARNESS='@CAT_HARNESS@'
 CAT_RELEASE_TAG='@CAT_RELEASE_TAG@'
 CAT_SHA256SUMS='@CAT_SHA256SUMS@'
 CAT_DOWNLOAD_URL="https://github.com/holdmyspot-com/cat/releases/download/${CAT_RELEASE_TAG}"
-CAT_ENTRY_URL="${CAT_DOWNLOAD_URL}/cat.sh"
 # The temporary directory that holds the downloaded and extracted plugin, deleted at exit
 CAT_WORK_DIRECTORY=""
 
@@ -35,96 +35,16 @@ CAT_WORK_DIRECTORY=""
 #   Exits with status 2.
 cat_print_usage()
 {
-	echo "Usage: cat.sh [--harness claude|codex]" >&2
-	echo "This script installs ${CAT_RELEASE_TAG} and takes no version: to install another release, run that" \
-		"release's cat.sh." >&2
+	echo "Usage: ${CAT_HARNESS}-installer.sh" >&2
+	echo "This script installs only CAT ${CAT_RELEASE_TAG} and takes no argument, such as a version: to install" \
+		"another release, run that release's own ${CAT_HARNESS}-installer.sh." >&2
 	exit 2
 }
 
-# Refuses an option that earlier releases accepted, telling the user how to reach what it did, and exits with the
-# command-line usage status.
-#
-# Arguments:
-#   $1 - The retired option, such as --uninstall.
-#
-# Errors:
-#   Writes the refusal to standard error.
-#
-# Exit status:
-#   Exits with status 2.
-cat_refuse_retired_option()
-{
-	echo "$1 is no longer supported. Run cat.sh [--harness claude|codex] to install CAT, including its" \
-		"installer. To uninstall CAT, ask your agent to uninstall CAT: it runs the installed plugin's" \
-		"bin/installer uninstall, and asks you first whether to delete CAT's data." >&2
-	exit 2
-}
-
-# Writes a word so that a POSIX shell passes it to a program unchanged.
-#
-# Arguments:
-#   $1 - The word.
-#
-# Output:
-#   Writes the word to standard output, in single quotes unless it holds only characters that the shell leaves alone.
-cat_quote_word()
-{
-	case "$1" in
-		''|*[!A-Za-z0-9_@%+=:,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
-		*) printf '%s' "$1" ;;
-	esac
-}
-
-# Writes the home directory that the user database records for the account that runs this script.
-#
-# Output:
-#   Writes the directory to standard output, or nothing when it cannot be determined.
-cat_account_home()
-{
-	cat_account="$(id -un 2>/dev/null)" || return 0
-	case "${cat_account}" in
-		''|[!A-Za-z0-9_]*|*[!A-Za-z0-9._-]*) return 0 ;;
-	esac
-	# A tilde followed by the account's name expands from the user database, not from HOME
-	cat_account_directory="$(eval "printf '%s' ~${cat_account}")"
-	case "${cat_account_directory}" in
-		/*) printf '%s' "${cat_account_directory}" ;;
-	esac
-}
-
-# Writes the environment variable assignments that a copy of this script's entry command needs when the user runs it in
-# a terminal whose environment may differ from this one: HOME when it is not the account's home directory in the user
-# database or that directory cannot be determined, and the harness's home variable when it names a directory other
-# than the harness's default one in HOME. The entry script takes the harness home from those variables.
-#
-# Arguments:
-#   $1 - The harness, claude or codex.
-#
-# Environment:
-#   HOME - The home directory of this script's process.
-#   CLAUDE_CONFIG_DIR - The Claude Code home, when this script's process sets it.
-#   CODEX_HOME - The Codex home, when this script's process sets it.
-#
-# Output:
-#   Writes each assignment, quoted for a POSIX shell and followed by a space, to standard output.
-cat_command_environment()
-{
-	cat_session_home="${HOME:-}"
-	cat_account_directory="$(cat_account_home)"
-	if [ -n "${cat_session_home}" ] && [ "${cat_session_home%/}" != "${cat_account_directory%/}" ]; then
-		printf 'HOME=%s ' "$(cat_quote_word "${cat_session_home}")"
-	fi
-	cat_harness_home "$1"
-	cat_default_home="${cat_session_home%/}/${CAT_HARNESS_DEFAULT}"
-	if [ -n "${CAT_HARNESS_VALUE}" ] && [ "${CAT_HARNESS_VALUE%/}" != "${cat_default_home}" ]; then
-		printf '%s=%s ' "${CAT_HARNESS_VARIABLE}" "$(cat_quote_word "${CAT_HARNESS_VALUE}")"
-	fi
-}
-
-# Writes the environment variable assignment that the PowerShell form of this script's entry command needs for Codex
-# when the user runs it in a terminal whose environment may differ from this one. The PowerShell entry script takes the
-# user's home from the user profile, so only CODEX_HOME, when it names a directory other than the default one in HOME,
-# needs an assignment.
+# Writes the environment variable assignment that the PowerShell entry command codex-installer.ps1 needs when the user
+# runs it in a terminal whose environment may differ from this one. The PowerShell entry script takes the user's home
+# from the user profile, so only CODEX_HOME, when it names a directory other than the default one in HOME, needs an
+# assignment.
 #
 # Environment:
 #   HOME - The home directory of this script's process.
@@ -320,57 +240,17 @@ cat_run_install()
 	"${cat_launcher}" --home "$(cat_native_path "$1" "$3")" install --harness "$2"
 }
 
-CAT_HARNESS=""
-while [ "$#" -gt 0 ]; do
-	case "$1" in
-		--harness)
-			[ "$#" -ge 2 ] || cat_print_usage
-			CAT_HARNESS="$2"
-			shift
-			;;
-		--updater-only|--uninstall|--delete-data) cat_refuse_retired_option "$1" ;;
-		*) cat_print_usage ;;
-	esac
-	shift
-done
-
-case "${CAT_HARNESS}" in
-	claude|codex) ;;
-	'')
-		# Claude Code sets CLAUDECODE=1 in the shells that run an agent's commands. Codex sets CODEX_THREAD_ID in them:
-		# see open_session_with_sandbox in codex-rs/core/src/unified_exec/process_manager.rs, which inserts it into
-		# every command's environment, and codex-rs/core/src/tasks/user_shell.rs for the commands that a user runs.
-		if [ "${CLAUDECODE:-}" = 1 ] && [ -z "${CODEX_THREAD_ID:-}" ]; then
-			CAT_HARNESS=claude
-		elif [ -n "${CODEX_THREAD_ID:-}" ] && [ "${CLAUDECODE:-}" != 1 ]; then
-			CAT_HARNESS=codex
-		else
-			echo "CAT cannot tell whether this shell belongs to Claude Code or Codex, so it changed nothing. Run the" \
-				"command again with --harness claude or --harness codex, such as:" >&2
-			echo >&2
-			echo "  curl -fsSL ${CAT_ENTRY_URL} | $(cat_command_environment claude)sh -s -- --harness claude" >&2
-			echo "  curl -fsSL ${CAT_ENTRY_URL} | $(cat_command_environment codex)sh -s -- --harness codex" >&2
-			exit 2
-		fi
-		;;
-	*)
-		echo "Unknown harness: ${CAT_HARNESS}. Use --harness claude or --harness codex." >&2
-		exit 2
-		;;
-esac
+[ "$#" -eq 0 ] || cat_print_usage
 
 # Each harness moves its home with its own variable
-if [ "${CAT_HARNESS}" = claude ]; then
-	CAT_HARNESS_HOME="${CLAUDE_CONFIG_DIR:-${HOME:?HOME must be set}/.claude}"
-else
-	CAT_HARNESS_HOME="${CODEX_HOME:-${HOME:?HOME must be set}/.codex}"
-fi
+cat_harness_home "${CAT_HARNESS}"
+CAT_HARNESS_HOME="${CAT_HARNESS_VALUE:-${HOME:?HOME must be set}/${CAT_HARNESS_DEFAULT}}"
 CAT_PLATFORM="$(cat_detect_platform)"
 # The Windows Codex plugin has only PowerShell launchers, so its installer cannot run from this shell
 if [ "${CAT_HARNESS}" = codex ] && [ "${CAT_PLATFORM}" = windows-x64 ]; then
 	echo "On Windows, CAT installs Codex from PowerShell, so it changed nothing. In PowerShell, run:" >&2
 	echo >&2
-	echo "  $(cat_powershell_environment)& ([scriptblock]::Create((irm ${CAT_DOWNLOAD_URL}/cat.ps1))) -Harness codex" >&2
+	echo "  $(cat_powershell_environment)irm ${CAT_DOWNLOAD_URL}/codex-installer.ps1 | iex" >&2
 	exit 1
 fi
 trap cat_cleanup EXIT

@@ -34,19 +34,20 @@ signing-key fingerprint in the release notes through a source you trust.
 Linux and macOS:
 
 ```bash
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.sh | sh -s -- --harness claude
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.sh | sh -s -- --harness codex
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/claude-installer.sh | sh
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/codex-installer.sh | sh
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.ps1))) -Harness claude
-& ([scriptblock]::Create((irm https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.ps1))) -Harness codex
+irm https://github.com/holdmyspot-com/cat/releases/download/v1.0/claude-installer.ps1 | iex
+irm https://github.com/holdmyspot-com/cat/releases/download/v1.0/codex-installer.ps1 | iex
 ```
 
-Run only the line for each harness you use. Git Bash on Windows also runs the `cat.sh` command for Claude Code, but
-Codex on Windows needs `cat.ps1`. Each harness gets its own installation, which never changes the other's and may run a
+Run only the line for each harness you use. Each release has one installer script for each harness, so the script takes
+no argument and installs only its own release. Git Bash on Windows also runs the `claude-installer.sh` command for
+Claude Code, but Codex on Windows needs `codex-installer.ps1`. Each harness gets its own installation, which never changes the other's and may run a
 different CAT release. You copy no settings: the installer adds the entries described in
 [What the installer adds, and why](#what-the-installer-adds-and-why).
 
@@ -61,22 +62,22 @@ macOS) or a statement first (PowerShell). The installation records its harness h
 variables do not redirect an update.
 
 ```bash
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.sh | CLAUDE_CONFIG_DIR=/path/to/claude-home sh -s -- --harness claude
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.sh | CODEX_HOME=/path/to/codex-home sh -s -- --harness codex
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/claude-installer.sh | CLAUDE_CONFIG_DIR=/path/to/claude-home sh
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/v1.0/codex-installer.sh | CODEX_HOME=/path/to/codex-home sh
 ```
 
 ```powershell
 $env:CODEX_HOME = 'C:\path\to\codex-home'
-& ([scriptblock]::Create((irm https://github.com/holdmyspot-com/cat/releases/download/v1.0/cat.ps1))) -Harness codex
+irm https://github.com/holdmyspot-com/cat/releases/download/v1.0/codex-installer.ps1 | iex
 ```
 
 | Variable | What it changes | Default |
 | --- | --- | --- |
 | `CLAUDE_CONFIG_DIR` (Claude Code), `CODEX_HOME` (Codex) | The harness home, an existing absolute folder. It holds CAT's plugin folders, plugin data and permission entries. | `.claude` or `.codex` in your home folder |
 | `HOME` (`USERPROFILE` on Windows) | Your home folder, an absolute path. It holds the default harness home and `~/.cat/locks`. | Your account's home folder |
-| `TMPDIR` (`cat.sh`), `TEMP` (`cat.ps1`) | Where the script downloads and unpacks the plugin, and deletes it afterwards. `TEMP` must be set. | `/tmp` |
+| `TMPDIR` (the `.sh` scripts), `TEMP` (the `.ps1` scripts) | Where the script downloads and unpacks the plugin, and deletes it afterwards. `TEMP` must be set. | `/tmp` |
 
-A variable that your terminal already exports applies to the command. On Windows, `cat.ps1` takes the default harness
+A variable that your terminal already exports applies to the command. On Windows, the `.ps1` scripts take the default harness
 home from your user profile folder, so `USERPROFILE` moves `.cat\locks` but not the harness home; set `CLAUDE_CONFIG_DIR`
 or `CODEX_HOME` for that.
 

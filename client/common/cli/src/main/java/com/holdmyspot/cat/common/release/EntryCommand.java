@@ -11,10 +11,12 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Writes the CAT entry command that a message tells the user to run in a terminal. The user's terminal may have a
- * different home directory than the process that writes the message, such as an agent session whose {@code HOME} is not
- * the account's home. The entry script installs into the harness home that {@code HOME}, {@code CLAUDE_CONFIG_DIR} or
- * {@code CODEX_HOME} select, so the command sets each of those variables whose value the user's terminal may not have.
+ * Writes the CAT entry command that a message tells the user to run in a terminal. The command names the release's
+ * entry script of the harness, {@code <harness>-installer.sh} or {@code <harness>-installer.ps1}. The user's terminal
+ * may have a different home directory than the process that writes the message, such as an agent session whose
+ * {@code HOME} is not the account's home. The entry script installs into the harness home that {@code HOME},
+ * {@code CLAUDE_CONFIG_DIR} or {@code CODEX_HOME} select, so the command sets each of those variables whose value the
+ * user's terminal may not have.
  */
 public final class EntryCommand
 {
@@ -106,11 +108,11 @@ public final class EntryCommand
 			return assignments.entrySet().stream().
 				map(assignment -> "$env:" + assignment.getKey() + "=" +
 					ShellQuoting.powerShellString(assignment.getValue()) + "; ").
-				collect(Collectors.joining()) + "cat.ps1 -Harness " + harness;
+				collect(Collectors.joining()) + harness + "-installer.ps1";
 		}
 		return assignments.entrySet().stream().
 			map(assignment -> assignment.getKey() + "=" + ShellQuoting.posix(assignment.getValue()) + " ").
-			collect(Collectors.joining()) + "cat.sh --harness " + harness;
+			collect(Collectors.joining()) + harness + "-installer.sh";
 	}
 
 	/**

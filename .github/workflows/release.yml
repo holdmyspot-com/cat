@@ -103,17 +103,19 @@ jobs:
           fi
           fingerprint="$(openssl pkey -in "${key_file}" -pubout -outform DER | sha256sum | awk '{ print $1 }')"
           echo "CAT_KEY_FINGERPRINT=${fingerprint}" >> "${GITHUB_ENV}"
-      # The entry script embeds the release's tag and every archive's SHA-256 digest, and downloads only from the
-      # release
+      # Each entry script embeds its harness, the release's tag and every archive's SHA-256 digest, and downloads only
+      # from the release
       - name: Write entry scripts
         run: |
           release_sources=client/common/lifecycle/src/main/release
-          sh "${release_sources}/generate-cat-sh.sh" "${release_sources}/cat.sh" "${GITHUB_REF_NAME}" \
-            release/SHA256SUMS.txt release/cat.sh
-          sh "${release_sources}/generate-cat-sh.sh" "${release_sources}/cat.ps1" "${GITHUB_REF_NAME}" \
-            release/SHA256SUMS.txt release/cat.ps1
-          # 10 archives, SHA256SUMS.txt, the manifest, its signature, cat.sh and cat.ps1
-          test "$(find release -type f | wc -l)" -eq 15
+          for harness in claude codex; do
+            sh "${release_sources}/generate-installer.sh" "${release_sources}/installer.sh" "${harness}" \
+              "${GITHUB_REF_NAME}" release/SHA256SUMS.txt "release/${harness}-installer.sh"
+            sh "${release_sources}/generate-installer.sh" "${release_sources}/installer.ps1" "${harness}" \
+              "${GITHUB_REF_NAME}" release/SHA256SUMS.txt "release/${harness}-installer.ps1"
+          done
+          # 10 archives, SHA256SUMS.txt, the manifest, its signature, and each harness's .sh and .ps1 entry scripts
+          test "$(find release -type f | wc -l)" -eq 17
       # The notes start with the agent pointer and this release's install commands, followed by the notes that GitHub
       # generates, which end with the link to the full changelog
       - name: Write release notes

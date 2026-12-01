@@ -30,7 +30,7 @@ final class EntryCommands
 	{
 		requireThat(harness, "harness").isNotBlank();
 		if (Platform.current().isWindows())
-			return "cat.ps1 -Harness " + harness;
-		return "cat.sh --harness " + harness;
+			return harness + "-installer.ps1";
+		return harness + "-installer.sh";
 	}
 }

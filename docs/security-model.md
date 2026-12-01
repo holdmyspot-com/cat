@@ -10,7 +10,8 @@ the sessions they start. The [installation guide](installation.md) is for the pe
 
 Each release publishes ten plugin archives, one per harness and platform, named
 `cat-<harness>-<platform>-v<version>.tar.gz` (for example `cat-claude-linux-x64-v1.0.tar.gz`), `SHA256SUMS.txt`,
-`cat-release-manifest.json` with its Ed25519 signature, and the entry scripts `cat.sh` and `cat.ps1`. A plugin carries
+`cat-release-manifest.json` with its Ed25519 signature, and four entry scripts, `claude-installer.sh`,
+`codex-installer.sh`, `claude-installer.ps1` and `codex-installer.ps1`, one for each harness and shell. A plugin carries
 its own installer, `bin/installer`, and its own Java runtime, `bin/runtime/`, so nothing else is needed to install or
 change a release. Claude Code and Codex each have their own installation, which never changes the other's and may run a
 different release.
@@ -49,11 +50,11 @@ entry command in your terminal and restart the harness to load the repaired perm
 
 ### First-download trust
 
-The first `cat.sh` or `cat.ps1` download relies on HTTPS to GitHub. It contains the selected release tag and pinned
-archive digests, including the digest of the plugin archive that supplies the default public key. The release notes
-publish the SHA-256 fingerprint of the public key's X.509 encoding; confirm that fingerprint through a source you trust
-before you run the command. Entry scripts never fetch bootstrap code from a branch or `HEAD`. The script downloads only
-the plugin archive for the chosen harness and platform, checks it against the embedded digest, and runs the installer
+The first entry script download relies on HTTPS to GitHub. The script contains the selected release tag, its harness
+and pinned archive digests, including the digest of the plugin archive that supplies the default public key. The release
+notes publish the SHA-256 fingerprint of the public key's X.509 encoding; confirm that fingerprint through a source you
+trust before you run the command. Entry scripts never fetch bootstrap code from a branch or `HEAD`. The script downloads
+only the plugin archive for its harness and the platform, checks it against the embedded digest, and runs the installer
 from the extracted archive. It deletes its download folder when it finishes.
 
 ### The policy and who can change it

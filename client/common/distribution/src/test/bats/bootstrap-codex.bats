@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 
-# Tests how the release's entry script cat.sh runs the installer's install for Codex, from detecting a Codex shell to
-# choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs Codex, what the
-# generated Codex hooks report when Codex runs them on this platform, that each command of the hooks' manifest starts
-# its hook, and that the run-part command of the read-file rule reaches the plugin's run-part.
+# Tests how the release's entry script codex-installer.sh runs the installer's install for Codex, from installing for
+# Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
+# Codex, and the PowerShell command that it prints for that, what the generated Codex hooks report when Codex runs them
+# on this platform, that each command of the hooks' manifest starts its hook, and that the run-part command of the
+# read-file rule reaches the plugin's run-part.
 
 bats_require_minimum_version 1.5.0
 
@@ -43,15 +44,20 @@ codex_hook()
 	esac
 }
 
-@test "entry script installs CAT for Codex in a Codex shell" {
+# The script's harness is fixed, so a shell that names Claude Code, or both harnesses, does not change it
+@test "entry script installs CAT for Codex whichever harness the shell belongs to" {
 	simulate_posix_platform
-	export PATH="${FAKE_BIN}:${PATH}" CODEX_THREAD_ID=019a0000-0000-7000-8000-000000000000
+	export PATH="${FAKE_BIN}:${PATH}"
 	create_fake_release
 
-	run single_command
+	for environment in "CODEX_THREAD_ID=019a0000-0000-7000-8000-000000000000" "CLAUDECODE=1" \
+		"CLAUDECODE=1 CODEX_THREAD_ID=019a0000-0000-7000-8000-000000000000"; do
+		# shellcheck disable=SC2086
+		run env ${environment} sh -c 'curl -fsSL "$1" | sh' sh "$(entry_url codex)"
 
-	[ "${status}" -eq 0 ]
-	expect_install_ran_for codex "${CODEX_HOME}"
+		[ "${status}" -eq 0 ]
+		expect_install_ran_for codex "${CODEX_HOME}"
+	done
 }
 
 @test "entry script gives install the default Codex home when CODEX_HOME is unset" {
@@ -60,37 +66,91 @@ codex_hook()
 	create_fake_release
 	unset CODEX_HOME
 
-	run single_command --harness codex
+	run single_command codex
 
 	[ "${status}" -eq 0 ]
 	expect_install_ran_for codex "${HOME}/.codex"
 }
 
-# The Windows Codex plugin has only PowerShell launchers, so under Git Bash cat.sh could not run its installer
+# The Windows Codex plugin has only PowerShell launchers, so under Git Bash codex-installer.sh could not run its installer
 @test "entry script refuses Codex on Windows before downloading and gives the PowerShell command that installs it" {
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}"
 	create_fake_uname MINGW64_NT-10.0-26100 x86_64
 
-	run single_command --harness codex
+	run single_command codex
 
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"  \$env:CODEX_HOME='${CODEX_HOME}'; & ([scriptblock]::Create((irm ${RELEASE_DOWNLOAD_URL}/cat.ps1))) -Harness codex"* ]]
-	[ "$(cat "${URL_LOG}")" = "${SINGLE_COMMAND_URL}" ]
+	[[ "${output}" == *"  \$env:CODEX_HOME='${CODEX_HOME}'; irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
+	[ "$(cat "${URL_LOG}")" = "$(entry_url codex)" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
 
-@test "entry script's PowerShell command for Codex on Windows omits the default Codex home" {
+# The commands that the entry script prints are for a terminal that may have another environment than this process
+# These tests refuse Codex on Windows, where the script prints a command, and read the command from the refusal
+refuse_codex_on_windows()
+{
 	create_fake_release
 	export PATH="${FAKE_BIN}:${PATH}"
 	create_fake_uname MINGW64_NT-10.0-26100 x86_64
-	export CODEX_HOME="${HOME}/.codex"
 
-	run single_command --harness codex
+	run single_command codex
 
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"  & ([scriptblock]::Create((irm ${RELEASE_DOWNLOAD_URL}/cat.ps1))) -Harness codex"* ]]
+}
+
+@test "entry script's PowerShell command for Codex on Windows omits the default Codex home" {
+	export CODEX_HOME="${HOME}/.codex"
+
+	refuse_codex_on_windows
+
+	[[ "${output}" == *"  irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
+	[[ "${output}" != *'$env:'* ]]
+}
+
+@test "entry script's PowerShell command for Codex on Windows prints the plain command when no Codex home is set" {
+	export HOME
+	HOME="$(eval "printf '%s' ~$(id -un)")"
+	unset CODEX_HOME
+
+	refuse_codex_on_windows
+
+	[[ "${output}" == *"  irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
+	[[ "${output}" != *'$env:'* ]]
+}
+
+@test "entry script's PowerShell command for Codex on Windows omits a default Codex home that ends in a slash" {
+	export HOME
+	HOME="$(eval "printf '%s' ~$(id -un)")"
+	export CODEX_HOME="${HOME}/.codex/"
+
+	refuse_codex_on_windows
+
+	[[ "${output}" == *"  irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
+	[[ "${output}" != *'$env:'* ]]
+}
+
+@test "entry script's PowerShell command for Codex on Windows sets only a Codex home that is not the default one" {
+	export HOME
+	HOME="$(eval "printf '%s' ~$(id -un)")"
+	export CODEX_HOME="${TEST_ROOT}/elsewhere"
+	export CLAUDE_CONFIG_DIR="${TEST_ROOT}/claude elsewhere"
+
+	refuse_codex_on_windows
+
+	[[ "${output}" == *"  \$env:CODEX_HOME='${CODEX_HOME}'; irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
+	[[ "${output}" != *"CLAUDE_CONFIG_DIR"* ]]
+	[[ "${output}" != *"\$env:HOME"* ]]
+}
+
+@test "entry script quotes a Codex home with an apostrophe in the PowerShell command so that PowerShell reads it unchanged" {
+	export CODEX_HOME="${TEST_ROOT}/it's home"
+
+	refuse_codex_on_windows
+
+	# PowerShell writes an apostrophe inside a single-quoted string as two apostrophes
+	[[ "${output}" == *"  \$env:CODEX_HOME='${TEST_ROOT}/it''s home'; irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
 }
 
 @test "generated Codex SessionStart launcher injects the packaged routing and the project's rules" {

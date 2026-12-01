@@ -5,15 +5,15 @@
 Run the command for your harness once for each harness you use, in your own terminal or at a Claude Code prompt prefixed with `! `:
 
 ```bash
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/cat.sh | sh -s -- --harness claude
-curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/cat.sh | sh -s -- --harness codex
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/claude-installer.sh | sh
+curl -fsSL https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/codex-installer.sh | sh
 ```
 
 Codex or Claude Code on Windows, in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/cat.ps1))) -Harness codex
-& ([scriptblock]::Create((irm https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/cat.ps1))) -Harness claude
+irm https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/claude-installer.ps1 | iex
+irm https://github.com/holdmyspot-com/cat/releases/download/${GITHUB_REF_NAME}/codex-installer.ps1 | iex
 ```
 
 This release's manifest, `cat-release-manifest.json`, is signed with the Ed25519 public key whose X.509 encoding has SHA-256 fingerprint `${CAT_KEY_FINGERPRINT}`. Compare this fingerprint through a source you trust before you run a command.

@@ -39,14 +39,13 @@
 2. When the launcher does not exist, CAT's trusted installer is not installed for this harness: the plugin's version
 	folder is incomplete. The other harness's installation does not count. End your turn with a reply that says so and
 	gives the user, in its own code block, the one command that installs CAT for this harness. The user runs it in a
-	terminal outside the sandbox. The command downloads the release's entry script `cat.sh` with `curl -fsSL` and
-	pipes it to `sh -s --` with the arguments `--harness` and `<h>`. In PowerShell on Windows, the user instead
-	downloads `cat.ps1` from the same address with `irm`, creates a script block from it and runs the script block
-	with the argument `-Harness <h>`.
+	terminal outside the sandbox. The command downloads the release's entry script for this harness,
+	`<h>-installer.sh`, with `curl -fsSL` and pipes it to `sh`. In PowerShell on Windows, the user instead downloads
+	`<h>-installer.ps1` from the same address with `irm` and pipes it to `iex`. The script takes no argument.
 
-	The entry script's address is `https://github.com/holdmyspot-com/cat/releases/download/<tag>/cat.sh` for a release
-	that the user names, with its tag such as `v1.1`, and otherwise
-	`https://github.com/holdmyspot-com/cat/releases/latest/download/cat.sh`. Say that the command installs the
+	The entry script's address is `https://github.com/holdmyspot-com/cat/releases/download/<tag>/<h>-installer.sh` for a
+	release that the user names, with its tag such as `v1.1`, and otherwise
+	`https://github.com/holdmyspot-com/cat/releases/latest/download/<h>-installer.sh`. Say that the command installs the
 	installer, a Java runtime for it, CAT and the permissions that let you install, update and uninstall CAT afterwards,
 	so that the user runs it only this once for this harness, and that they ask you again once it is done. Do not run
 	another installer or the entry script yourself instead.
@@ -68,8 +67,8 @@
 		other than the default folder under this session's `HOME`. When the session leaves it unset, say in one sentence
 		beside the command that the user should unset it first if their terminal exports it.
 	- In PowerShell, which reads no `HOME`, the user instead sets the harness-home variable, to the session's harness
-		home, before running the script block, only when the session sets it to a value other than the default folder
-		under the user profile.
+		home, in a statement before the `irm` command, only when the session sets it to a value other than the default
+		folder under the user profile.
 
 	After the user says the command is done, and before you rely on it, check that a version folder of CAT's plugin
 	under the session's harness home now holds the launcher. When none does, the command acted on another harness

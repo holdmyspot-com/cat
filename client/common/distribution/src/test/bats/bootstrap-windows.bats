@@ -1,19 +1,20 @@
 #!/usr/bin/env bats
 
-# Tests how the release's PowerShell entry script cat.ps1 installs CAT on Windows when Windows PowerShell runs it as a
-# script block, as the installation instructions do: which plugin archive it downloads, how it checks the archive's
-# digest, how it chooses the harness, which install of the plugin's installer it runs and from where, how the
-# installer's output and exit status reach the caller, that it deletes its temporary folder, and how it refuses retired
-# switches. The tests publish a fake release whose installer only records how it was run. Only the Windows build runs
-# this file; bootstrap-common.bats, bootstrap-claude.bats and bootstrap-codex.bats test the POSIX entry script cat.sh.
+# Tests how the release's PowerShell entry scripts claude-installer.ps1 and codex-installer.ps1 install CAT on Windows
+# when Windows PowerShell runs them through Invoke-Expression, as the installation instructions do: which plugin archive
+# each downloads, how it checks the archive's digest, which install of the plugin's installer it runs and from where,
+# how the installer's output and exit status reach the caller, that it deletes its temporary folder, and that it leaves
+# nothing of its own in the caller's session. The tests publish a fake release whose installer only records how it was
+# run. Only the Windows build runs this file; bootstrap-common.bats, bootstrap-claude.bats and bootstrap-codex.bats test
+# the POSIX entry scripts.
 
 bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
 load windows-helpers
 
-# Publishes a fake CAT release v1.0 for Windows: one plugin archive for each harness and the release's cat.ps1, which
-# the release's generator fills with the archives' SHA-256 digests.
+# Publishes a fake CAT release v1.0 for Windows: one plugin archive for each harness and the release's
+# claude-installer.ps1 and codex-installer.ps1, which the release's generator fills with the archives' SHA-256 digests.
 #
 # Each plugin archive holds the plugin folder, whose bin\installer.ps1 stands for the plugin's installer and whose
 # bin\runtime holds a marker for the plugin's Java runtime. That installer writes each argument it receives on its own
@@ -31,7 +32,7 @@ load windows-helpers
 #   COMMON_RELEASE_DIRECTORY - The folder of the release's entry script templates and their generator.
 #
 # Side effects:
-#   Creates FAKE_RELEASE_DIRECTORY with the plugin archives and cat.ps1.
+#   Creates FAKE_RELEASE_DIRECTORY with the plugin archives and the entry scripts.
 create_windows_release()
 {
 	local staging="${TEST_ROOT}/release staging"
@@ -52,8 +53,10 @@ SCRIPT
 		pack_archive "${staging}/${plugin_directory}" "${FAKE_RELEASE_DIRECTORY}/${plugin_directory}.tar.gz"
 		sha256_line "${FAKE_RELEASE_DIRECTORY}/${plugin_directory}.tar.gz" >> "${TEST_ROOT}/SHA256SUMS.txt"
 	done
-	sh "${COMMON_RELEASE_DIRECTORY}/generate-cat-sh.sh" "${COMMON_RELEASE_DIRECTORY}/cat.ps1" v1.0 \
-		"${TEST_ROOT}/SHA256SUMS.txt" "${FAKE_RELEASE_DIRECTORY}/cat.ps1"
+	for harness in claude codex; do
+		sh "${COMMON_RELEASE_DIRECTORY}/generate-installer.sh" "${COMMON_RELEASE_DIRECTORY}/installer.ps1" "${harness}" v1.0 \
+			"${TEST_ROOT}/SHA256SUMS.txt" "${FAKE_RELEASE_DIRECTORY}/${harness}-installer.ps1"
+	done
 	if [ "${1:-}" = tampered ]; then
 		for harness in claude codex; do
 			printf 'tampered' > "${FAKE_RELEASE_DIRECTORY}/$(plugin_name "${harness}").tar.gz"
@@ -61,19 +64,22 @@ SCRIPT
 	fi
 }
 
-# Runs the fake release's cat.ps1 as the installation instructions do, as a script block in Windows PowerShell, with a
-# function in place of the cmdlet that downloads release assets: it appends each URL to URL_LOG and copies the asset of
-# that name from FAKE_RELEASE_DIRECTORY. An error that cat.ps1 throws is printed after "error: ", and ends PowerShell
-# with $LASTEXITCODE when a program set a nonzero one, and with status 1 otherwise.
+# Runs the fake release's entry script of a harness as the installation instructions do, by passing its text to
+# Invoke-Expression in Windows PowerShell, with a function in place of the cmdlet that downloads release assets: it
+# appends each URL to URL_LOG and copies the asset of that name from FAKE_RELEASE_DIRECTORY. An error that the script
+# throws is printed after "error: ", and ends PowerShell with $LASTEXITCODE when a program set a nonzero one, and with
+# status 1 otherwise. After the script ends without an error, PowerShell prints "session: " and the progress preference of
+# its session, which the script sets while it runs, and the number of the script's functions that remain defined, so
+# that a test can check that the script left nothing behind in the session.
 #
 # Arguments:
-#   $1 - The parameters to pass to cat.ps1, such as -Harness claude.
-#   $2... - NAME=VALUE assignments of the environment that the agent's shell adds, such as CLAUDECODE=1.
+#   $1 - The harness, claude or codex.
+#   $2... - NAME=VALUE assignments of the environment that the agent's shell adds.
 #
 # Environment:
 #   FAKE_RELEASE_DIRECTORY - The fake release, from create_windows_release.
 #   CLAUDE_CONFIG_DIR, CODEX_HOME - The harness homes.
-#   TMPDIR - The folder that cat.ps1 receives as TEMP, for its temporary folder.
+#   TMPDIR - The folder that the script receives as TEMP, for its temporary folder.
 #   INSTALL_ARGUMENTS, INSTALL_LOCATION - The files that the fake installer writes.
 #   URL_LOG - The file that the fake download appends each URL to.
 #
@@ -84,10 +90,11 @@ SCRIPT
 #   Returns PowerShell's exit status.
 run_entry()
 {
-	local parameters="$1"
+	local harness="$1"
 	shift
 	: > "${URL_LOG}"
 	local script='$ErrorActionPreference = "Stop"
+$ProgressPreference = "Continue"
 function Invoke-WebRequest
 {
 	param([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing)
@@ -98,7 +105,9 @@ function Invoke-WebRequest
 $global:LASTEXITCODE = 0
 try
 {
-	& ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:FAKE_RELEASE_DIRECTORY "cat.ps1")))) '"${parameters}"'
+	Invoke-Expression ([IO.File]::ReadAllText((Join-Path $env:FAKE_RELEASE_DIRECTORY "'"${harness}"'-installer.ps1")))
+	[Console]::Out.WriteLine("session: " + $ProgressPreference + " " +
+		@(Get-Command -CommandType Function -Name "*-CatVerifiedAsset" -ErrorAction SilentlyContinue).Count)
 }
 catch
 {
@@ -122,8 +131,8 @@ catch
 	)
 }
 
-# Checks that the last run of cat.ps1 ran the install of the installer in its extracted plugin archive for a harness,
-# beside that plugin's runtime, with exactly the arguments that install accepts.
+# Checks that the last run of an entry script ran the install of the installer in its extracted plugin archive for a
+# harness, beside that plugin's runtime, with exactly the arguments that install accepts.
 #
 # Arguments:
 #   $1 - The harness, claude or codex.
@@ -131,7 +140,7 @@ catch
 #
 # Environment:
 #   INSTALL_ARGUMENTS, INSTALL_LOCATION - What the fake installer recorded.
-#   TMPDIR - The folder that cat.ps1 received as TEMP.
+#   TMPDIR - The folder that the script received as TEMP.
 expect_windows_install_ran_for()
 {
 	[ "$(tr -d '\r' < "${INSTALL_ARGUMENTS}")" = "--home
@@ -147,22 +156,37 @@ $1" ]
 	[ "$(sed -n '2p' "${INSTALL_LOCATION}" | tr -d '\r')" = "release runtime" ]
 }
 
-@test "cat.ps1 downloads only the named harness's plugin and runs its installer's install from the extracted plugin" {
+@test "each PowerShell entry script downloads only its harness's plugin and runs its installer's install from the extracted plugin" {
 	create_windows_release
 
-	run --separate-stderr run_entry '-Harness claude'
+	for harness in claude codex; do
+		run --separate-stderr run_entry "${harness}"
 
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *'{"result":"installed"}'* ]]
-	[ "$(tr -d '\r' < "${URL_LOG}")" = "${RELEASE_DOWNLOAD_URL}/$(plugin_name claude).tar.gz" ]
-	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
-	[ -z "$(ls -A "${TMPDIR}")" ]
+		[ "${status}" -eq 0 ]
+		[[ "${output}" == *'{"result":"installed"}'* ]]
+		[ "$(tr -d '\r' < "${URL_LOG}")" = "${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
+		if [ "${harness}" = claude ]; then
+			expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
+		else
+			expect_windows_install_ran_for codex "${CODEX_HOME}"
+		fi
+		[ -z "$(ls -A "${TMPDIR}")" ]
+	done
 }
 
-@test "cat.ps1 passes the installer's nonzero exit status to its caller and still deletes its temporary folder" {
+@test "a PowerShell entry script leaves the caller's session as it found it" {
 	create_windows_release
 
-	run --separate-stderr run_entry '-Harness codex' FAKE_INSTALL_STATUS=5
+	run --separate-stderr run_entry claude
+
+	[ "${status}" -eq 0 ]
+	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"session: Continue 0"* ]]
+}
+
+@test "a PowerShell entry script passes the installer's nonzero exit status to its caller and still deletes its temporary folder" {
+	create_windows_release
+
+	run --separate-stderr run_entry codex FAKE_INSTALL_STATUS=5
 
 	[ "${status}" -eq 5 ]
 	[[ "${output}" == *"error: CAT's installer install exited with status 5."* ]]
@@ -170,65 +194,28 @@ $1" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
 
-@test "cat.ps1 without -Harness installs for Claude Code in a Claude Code shell" {
+# A script chooses its harness itself, so the harness variables of the shell make no difference
+@test "a PowerShell entry script installs for its own harness whichever harness the shell belongs to" {
 	create_windows_release
 
-	run --separate-stderr run_entry '' CLAUDECODE=1
+	run --separate-stderr run_entry claude CODEX_THREAD_ID=thread
 
 	[ "${status}" -eq 0 ]
 	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
+
+	run --separate-stderr run_entry codex CLAUDECODE=1
+
+	[ "${status}" -eq 0 ]
+	expect_windows_install_ran_for codex "${CODEX_HOME}"
 }
 
-# Checks that cat.ps1, run without -Harness in a shell whose harness it cannot tell, asks for -Harness and changes
-# nothing.
-#
-# Arguments:
-#   $@ - NAME=VALUE assignments of the shell's harness variables.
-#
-# Environment:
-#   URL_LOG, INSTALL_ARGUMENTS - What the fake download and the fake installer recorded.
-expect_harness_refused()
-{
-	run --separate-stderr run_entry '' "$@"
-
-	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"-Harness claude or -Harness codex"* ]]
-	[ ! -s "${URL_LOG}" ]
-	[ ! -e "${INSTALL_ARGUMENTS}" ]
-}
-
-@test "cat.ps1 without -Harness refuses a shell of both harnesses or of neither before downloading anything" {
-	create_windows_release
-	# A shell that no harness started sets neither harness's variable, so it names no harness
-	neither=()
-	# A shell whose environment holds both harnesses' variables names two harnesses
-	both=(CLAUDECODE=1 CODEX_THREAD_ID=thread)
-
-	expect_harness_refused "${neither[@]}"
-	expect_harness_refused "${both[@]}"
-}
-
-@test "cat.ps1 refuses a plugin archive whose digest differs from the pinned one without running its installer" {
+@test "a PowerShell entry script refuses a plugin archive whose digest differs from the pinned one without running its installer" {
 	create_windows_release tampered
 
-	run --separate-stderr run_entry '-Harness codex'
+	run --separate-stderr run_entry codex
 
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"does not match the SHA-256 digest"* ]]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
-}
-
-@test "cat.ps1 refuses each retired switch before downloading anything and says how to uninstall CAT" {
-	create_windows_release
-
-	for retired in -UpdaterOnly -Uninstall -DeleteData; do
-		run --separate-stderr run_entry "-Harness codex ${retired}"
-
-		[ "${status}" -eq 1 ]
-		[[ "${output}" == *"${retired} is no longer supported"* ]]
-		[[ "${output}" == *"ask your agent to uninstall CAT"* ]]
-		[ ! -s "${URL_LOG}" ]
-		[ ! -e "${INSTALL_ARGUMENTS}" ]
-	done
 }
