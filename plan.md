@@ -4615,6 +4615,12 @@ records 8,019 cases, zero failures and errors, 21 skips, and 32 cases of at leas
 cases passed afterward. This run used the base `a7a74aae4` and the checked workspace staging changes. The rest of
 the Gate 6 audit and the native receipts are still open.
 
+The Claude Code read-rule test matcher now compiles each rule segment once per fixture invocation. It checks the
+same file names, descendants and 499 sibling slots. Across five runs per variant, the
+[timing receipts](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/read-glob-timings/summary.txt)
+record a median of 4.059 to 0.696 seconds for the glob cases together and 1.170 to 0.739 seconds for the sibling
+case. The final package-scoped helper passed all 163 cases across its seven caller test classes.
+
 ### Continuation after the transfer
 
 - Commit `aa7b81c56468180bd4cd8c6ab4ac4d3b1594b468` passed the five-platform

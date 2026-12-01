@@ -3,7 +3,10 @@ package com.holdmyspot.cat.claude.runner.test;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -24,41 +27,85 @@ final class ReadRules
 	 */
 	static boolean denies(List<String> rules, Path path)
 	{
-		for (String rule : rules)
-		{
-			if (rule.startsWith("Read(") && rule.endsWith(")") &&
-				matches(rule.substring("Read(".length(), rule.length() - 1), path))
-			{
-				return true;
-			}
-		}
-		return false;
+		return deniedPaths(rules).test(path);
 	}
 
 	/**
-	 * Indicates whether a rule's path pattern covers a path.
+	 * Builds a matcher for the paths denied by any {@code Read} rule in the settings.
 	 *
-	 * @param pattern a rule's pattern, which starts with {@code //}
-	 * @param path    an absolute path
-	 * @return {@code true} if {@code path}, or a folder that holds it, matches the pattern
+	 * @param rules the permission rules of a session's settings
+	 * @return a predicate that answers whether a {@code Read} rule covers an absolute path
 	 */
-	static boolean matches(String pattern, Path path)
+	static Predicate<Path> deniedPaths(List<String> rules)
 	{
-		String names = pattern.substring(1);
-		if (names.endsWith("/**"))
-			names = names.substring(0, names.length() - "/**".length());
-		List<String> patterns = split(names);
+		List<String> patterns = new ArrayList<>();
+		for (String rule : rules)
+		{
+			if (rule.startsWith("Read(") && rule.endsWith(")"))
+				patterns.add(rule.substring("Read(".length(), rule.length() - 1));
+		}
+		return coveredPaths(patterns);
+	}
+
+	/**
+	 * Builds a matcher for a list of absolute path patterns that start with {@code //}.
+	 *
+	 * @param patterns the patterns that can cover a path
+	 * @return a predicate that answers whether an absolute path or one of its ancestors matches a pattern
+	 */
+	static Predicate<Path> coveredPaths(List<String> patterns)
+	{
+		Map<String, Pattern> segments = new HashMap<>();
+		List<List<Pattern>> compiledPatterns = new ArrayList<>(patterns.size());
+		for (String pattern : patterns)
+		{
+			String names = pattern.substring(1);
+			if (names.endsWith("/**"))
+				names = names.substring(0, names.length() - "/**".length());
+			compiledPatterns.add(split(names).stream().
+				map(segment -> segments.computeIfAbsent(segment, ReadRules::compile)).toList());
+		}
+
+		return path -> covers(compiledPatterns, path);
+	}
+
+	/**
+	 * Indicates whether a compiled path pattern covers a path.
+	 *
+	 * @param compiledPatterns the patterns, each in path order
+	 * @param path             an absolute path
+	 * @return {@code true} if the path or one of its ancestors matches a pattern
+	 */
+	private static boolean covers(List<List<Pattern>> compiledPatterns, Path path)
+	{
 		List<String> pathNames = new ArrayList<>();
 		for (String name : ClaudeConnectionSettings.rulePath(path).split("/"))
 		{
 			if (!name.isEmpty())
 				pathNames.add(canonical(name));
 		}
+		for (List<Pattern> patterns : compiledPatterns)
+		{
+			if (matches(patterns, pathNames))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Indicates whether the names of a path start with the compiled pattern's segment matches.
+	 *
+	 * @param patterns  the pattern for each name in the rule
+	 * @param pathNames the path names in their comparison form
+	 * @return {@code true} if the corresponding names satisfy every segment pattern
+	 */
+	private static boolean matches(List<Pattern> patterns, List<String> pathNames)
+	{
 		if (pathNames.size() < patterns.size())
 			return false;
 		for (int index = 0; index < patterns.size(); ++index)
 		{
-			if (!compile(patterns.get(index)).matcher(pathNames.get(index)).matches())
+			if (!patterns.get(index).matcher(pathNames.get(index)).matches())
 				return false;
 		}
 		return true;

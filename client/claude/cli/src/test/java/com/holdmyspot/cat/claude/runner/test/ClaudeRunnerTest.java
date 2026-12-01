@@ -60,6 +60,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
@@ -1131,6 +1132,8 @@ public final class ClaudeRunnerTest
 	 * sessions of all the others and the requester's own files with a number of denied paths that is a small fraction of
 	 * the number of sessions, so that its settings stay within what Claude Code can sandbox its commands with, and that
 	 * the session's own project stays readable.
+	 * The test checks every sibling slot because an uncovered slot can leave the compressed rules under the size limit
+	 * while still exposing that sibling's files.
 	 *
 	 * @throws IOException if the nested sessions cannot be created
 	 */
@@ -1176,14 +1179,15 @@ public final class ClaudeRunnerTest
 			List<String> rules = new ArrayList<>();
 			for (JsonNode rule : written.path("permissions").path("deny"))
 				rules.add(rule.asString());
+			Predicate<Path> denied = ReadRules.deniedPaths(rules);
 			for (int other = 1; other <= sessionRequests; ++other)
 			{
 				if (other == ordinal)
 					continue;
 				Path slot = firstAccess.requestedResultsFolder(other);
-				requireThat(ReadRules.denies(rules, slot), "slotDenied").withContext(other, "ordinal").isTrue();
+				requireThat(denied.test(slot), "slotDenied").withContext(other, "ordinal").isTrue();
 			}
-			requireThat(ReadRules.denies(rules, nestedProject), "ownProjectDenied").isFalse();
+			requireThat(denied.test(nestedProject), "ownProjectDenied").isFalse();
 		}
 	}
 

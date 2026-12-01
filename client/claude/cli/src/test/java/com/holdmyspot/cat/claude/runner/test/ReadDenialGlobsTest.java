@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -49,6 +50,8 @@ public final class ReadDenialGlobsTest
 	 * Verifies that the patterns around some paths of a folder cover every name that a folder can hold, as an entry that
 	 * is created after the patterns are written, except the names of those paths, and everything below the entries that
 	 * they cover, and leave the paths and everything below them uncovered.
+	 * Each case checks a range of characters at several positions to catch gaps in the pattern ranges, including when
+	 * file names resemble an allowed name but differ at one position.
 	 *
 	 * @param names the names of the paths that stay readable, which lie directly inside the folder
 	 */
@@ -93,6 +96,7 @@ public final class ReadDenialGlobsTest
 				candidates.add(name.substring(0, name.length() - 1) + character);
 			}
 		}
+		Predicate<Path> covered = ReadRules.coveredPaths(patterns);
 		for (String candidate : candidates)
 		{
 			if (!usable(candidate) || candidate.isEmpty())
@@ -104,10 +108,10 @@ public final class ReadDenialGlobsTest
 			if (candidate.endsWith("\\") && usable.stream().anyMatch(name -> name.matches(".*[\\[\\]^].*")))
 				continue;
 			Path path = folder.resolve(candidate);
-			boolean denied = covers(patterns, path);
+			boolean denied = covered.test(path);
 			requireThat(denied, "denied").withContext(candidate, "path").isEqualTo(!readableName);
 			Path below = path.resolve("child").resolve("file.txt");
-			requireThat(covers(patterns, below), "denied").
+			requireThat(covered.test(below), "denied").
 				withContext(below, "path").isEqualTo(!readableName);
 		}
 	}
@@ -127,15 +131,16 @@ public final class ReadDenialGlobsTest
 
 		List<String> patterns = ReadDenialGlobs.around(folder, List.of(readable));
 
+		Predicate<Path> covered = ReadRules.coveredPaths(patterns);
 		for (String pattern : patterns)
 			requireThat(pattern, "pattern").doesNotContain("\\\\");
-		requireThat(covers(patterns, readable.resolve("ok.txt")), "denied").isFalse();
-		requireThat(covers(patterns, folder.resolve("mx224bfz-vapgg79vh/later")), "denied").isTrue();
+		requireThat(covered.test(readable.resolve("ok.txt")), "denied").isFalse();
+		requireThat(covered.test(folder.resolve("mx224bfz-vapgg79vh/later")), "denied").isTrue();
 		for (String name : List.of("mx224bf\\x", "mx224bf[x", "mx224bf]x", "mx224bf^x", "mx224bfax", "mx224bf_x"))
 		{
 			Path path = folder.resolve(name);
 			if (usable(name))
-				requireThat(covers(patterns, path), "denied").withContext(path, "path").isTrue();
+				requireThat(covered.test(path), "denied").withContext(path, "path").isTrue();
 		}
 	}
 
@@ -154,12 +159,12 @@ public final class ReadDenialGlobsTest
 
 		List<String> patterns = ReadDenialGlobs.around(folder, List.of(project, evidence, home));
 
-
+		Predicate<Path> covered = ReadRules.coveredPaths(patterns);
 		for (Path readable : List.of(folder.resolve(".cat"), folder.resolve(".cat/sessions"),
 			folder.resolve(".cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85"), project, project.resolve("src/A.java"),
 			evidence, evidence.resolve("report.txt"), home, home.resolve(".claude/settings.json"),
 			folder.resolve(".cat/sessions/aaaa")))
-			requireThat(covers(patterns, readable), "denied").withContext(readable, "path").isFalse();
+			requireThat(covered.test(readable), "denied").withContext(readable, "path").isFalse();
 		for (Path denied : List.of(folder.resolve("docs"), folder.resolve(".cat2"), folder.resolve(".ca"),
 			folder.resolve(".cat/session"), folder.resolve(".cat/sessions2"), folder.resolve(".cat/other/x"),
 			folder.resolve(".cat/sessions/aaab"), folder.resolve(".cat/sessions/aaa"),
@@ -169,7 +174,7 @@ public final class ReadDenialGlobsTest
 			folder.resolve(".cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/projects"),
 			folder.resolve(".cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/hom"),
 			folder.resolve(".cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/.lock")))
-			requireThat(covers(patterns, denied), "denied").withContext(denied, "path").isTrue();
+			requireThat(covered.test(denied), "denied").withContext(denied, "path").isTrue();
 		requireThat(patterns.size(), "patterns.size()").isLessThan(500);
 	}
 
@@ -198,22 +203,5 @@ public final class ReadDenialGlobsTest
 		}
 		Charset encoding = Charset.forName(System.getProperty("sun.jnu.encoding", "UTF-8"));
 		return !name.isEmpty() && encoding.newEncoder().canEncode(name);
-	}
-
-	/**
-	 * Indicates whether any of the patterns covers a path.
-	 *
-	 * @param patterns the patterns
-	 * @param path     the path
-	 * @return {@code true} if a pattern covers the path
-	 */
-	private static boolean covers(List<String> patterns, Path path)
-	{
-		for (String pattern : patterns)
-		{
-			if (ReadRules.matches(pattern, path))
-				return true;
-		}
-		return false;
 	}
 }
