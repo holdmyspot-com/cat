@@ -191,6 +191,35 @@ pack_archive()
 	tar -czf - -C "$(dirname -- "$1")" "$(basename -- "$1")" > "$2"
 }
 
+# Writes the archive that an attacker puts in place of a plugin archive: it holds the plugin directory, the entry
+# ../../../outside-marker, which an entry script that extracted it into the folder "extracted" of its temporary
+# directory would write into TEST_ROOT, and the entry TEST_ROOT/absolute-marker, an absolute path in the form of this
+# shell. Both markers hold the text "tampered". The archive's digest differs from that of every archive the release
+# publishes.
+#
+# Arguments:
+#   $1 - The plugin directory, whose name becomes the archive's top directory.
+#   $2 - The archive to write.
+#
+# Environment:
+#   TEST_ROOT - The test's own folder, where the entries outside the archive's directory point, and whose absence of
+#     outside-marker and absolute-marker shows that nothing extracted them.
+#
+# Side effects:
+#   Creates TEST_ROOT/archive escape, which holds the source of the entry ../../../outside-marker; leaves no
+#   TEST_ROOT/outside-marker or TEST_ROOT/absolute-marker.
+pack_escaping_archive()
+{
+	local escape="${TEST_ROOT}/archive escape"
+	mkdir -p "${escape}/a/b/c"
+	printf 'tampered\n' > "${escape}/outside-marker"
+	printf 'tampered\n' > "${TEST_ROOT}/absolute-marker"
+	# -P keeps each name as given, so the archive holds the leading ../ and / that tar strips by default
+	tar -czPf - -C "$(dirname -- "$1")" "$(basename -- "$1")" -C "${escape}/a/b/c" ../../../outside-marker \
+		"${TEST_ROOT}/absolute-marker" > "$2"
+	rm -- "${TEST_ROOT}/absolute-marker"
+}
+
 # Writes the name of the fake release's plugin archive for a harness on the current platform, without its extension.
 #
 # Arguments:

@@ -75,16 +75,21 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 }
 
-# Requirement: R-I72
-@test "entry script refuses a plugin that does not match the release's digest without running its installer" {
+# The tampered archive holds entries that point outside the folder it would be extracted into, so a script that
+# extracted it before checking its digest could write anywhere the user may write
+# Requirement: R-I72, R-I75
+@test "entry script refuses a tampered plugin archive before extracting any of it or running its installer" {
 	create_fake_release
-	printf 'tampered\n' > "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
+	pack_escaping_archive "${TEST_ROOT}/release staging/$(plugin_name claude)" \
+		"${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
 	export PATH="${FAKE_BIN}:${PATH}"
 
 	run single_command claude
 
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"$(plugin_name claude).tar.gz does not match the SHA-256 digest"* ]]
+	[ ! -e "${TEST_ROOT}/outside-marker" ]
+	[ ! -e "${TEST_ROOT}/absolute-marker" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }

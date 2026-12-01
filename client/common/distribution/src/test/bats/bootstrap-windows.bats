@@ -24,8 +24,9 @@ load windows-helpers
 # its files without the byte order mark that Set-Content writes in Windows PowerShell.
 #
 # Arguments:
-#   $1 - "tampered" to replace each archive's content after its digest is pinned, so that no download matches it;
-#     absent otherwise.
+#   $1 - "tampered" to replace each archive, after its digest is pinned, with one from pack_escaping_archive, whose
+#     entries point outside the folder it would be extracted into and whose download matches no digest; absent
+#     otherwise.
 #
 # Environment:
 #   TEST_ROOT - The test's own folder, which holds the archives' staging folder and digest list.
@@ -60,7 +61,8 @@ SCRIPT
 	done
 	if [ "${1:-}" = tampered ]; then
 		for harness in claude codex; do
-			printf 'tampered' > "${FAKE_RELEASE_DIRECTORY}/$(plugin_name "${harness}").tar.gz"
+			pack_escaping_archive "${staging}/$(plugin_name "${harness}")" \
+				"${FAKE_RELEASE_DIRECTORY}/$(plugin_name "${harness}").tar.gz"
 		done
 	fi
 }
@@ -332,14 +334,18 @@ $1" ]
 	expect_windows_install_ran_for codex "${CODEX_HOME}"
 }
 
-# Requirement: R-I72
-@test "a PowerShell entry script refuses a plugin archive whose digest differs from the pinned one without running its installer" {
+# The tampered archive holds entries that point outside the folder it would be extracted into, so a script that
+# extracted it before checking its digest could write anywhere the user may write
+# Requirement: R-I72, R-I75
+@test "a PowerShell entry script refuses a tampered plugin archive before extracting any of it or running its installer" {
 	create_windows_release tampered
 
 	run --separate-stderr run_entry codex
 
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"does not match the SHA-256 digest"* ]]
+	[ ! -e "${TEST_ROOT}/outside-marker" ]
+	[ ! -e "${TEST_ROOT}/absolute-marker" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
