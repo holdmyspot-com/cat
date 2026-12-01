@@ -56,8 +56,8 @@ background process was left running.
 3. **Hosted Build.** Runs 46715813738 (`4f7627d7c`) and 46718673551 (`dc6c11670`) were still queued at transfer.
 	Once the clones above are integrated, the next green Build on all 5 platforms is the one to release.
 4. **Gate 4 (final-build prompt-optimization runs, E1–E8) has not passed.** By the user's ruling of 2026-12-01
-	(D222), prompt-optimization runs use Claude Code only for now: Codex runs are deferred and hold back no milestone or
-	gate. Run folders are
+	(D222), each section of the plan passes on a single harness, Claude Code for now: Codex checks are deferred and hold
+	back nothing. Run folders are
 	`worktrees/E<n>-<harness>-g4*`.
 	- Claude: E1 (`g4u`), E3a (`g4ta`), E5 (`g4ta`) and E6 (`g4tc`) ended on the rate limit or lost their operator.
 		Rerun them fresh. E2 (`g4t`) passed everything except the certification index, then paused when the Claude
@@ -14480,11 +14480,13 @@ These rules restate `design.md` §10 as checks for reviewers:
 
 ## 9. Final gates
 
-**Harness scope of the optimization runs (user ruling, 2026-12-01; D222).** Every gate clause below that names an
-installed prompt-optimization run in both harnesses, or in each harness (gate 4's E1 to E8 and WI-149, the E-proof
-receipts of 2c, the native clauses of gate 5 and 7, and the failure-reporting runs), passes on its Claude Code run. The
-Codex run of each is deferred, recorded as deferred rather than passed, and holds back no milestone or gate. Gates that
-are not optimization runs (builds, unit and contract tests, installation in both harnesses, Bats) keep both harnesses.
+**Harness scope (user rulings, 2026-12-01; D222).** Each section of this plan (work item, milestone or gate) passes
+when it is tested against a single harness, and for now that harness is Claude Code. Every clause below that names an
+installed, live or native check in both harnesses or in each harness (gate 4's E1 to E8 and WI-149, the E-proof
+receipts of 2c, the native clauses of gates 5 and 7, the failure-reporting runs, and the live checks that work items
+name) passes on its Claude Code check. The Codex check of each is deferred, recorded as deferred rather than passed,
+and holds back nothing; support for the other harnesses is added later. Gate 1 still builds and tests the whole
+client as it is.
 
 See [Final candidate `1345051c3`](#final-candidate-1345051c3) for the last installed scenario receipts and
 [Local verification of `5614865b1`](#local-verification-of-5614865b1) for the newer local build and install.
