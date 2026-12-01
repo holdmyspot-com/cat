@@ -4536,6 +4536,12 @@ Gate 2 evidence outside the Java and Bats tags:
   failed before their fixes. The [clean verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/integration-summary.json)
   passed all 350 cases in the four runner and broker suites. The policy checks rely on stable resolved paths during
   staging. Protection against concurrent external ancestor changes and the remaining native R-I64 receipts are open.
+- R-I64 follow-up. The [existing-file regression](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/overlay-existing-leaf/red.log)
+  reproduced a collision when the caller could write the existing file below an outside directory link. The runner
+  now updates those bytes while preserving the directory link and its siblings. The
+  [clean verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/overlay-verify-2CLItr/build-summary.json)
+  also covers read-only flag replay on resume and the Claude settings' suppression of caller write grants when the
+  flag is set. Codex's model-free tests still start from an already shaped child policy. Native behavior remains open.
 
 Gate 5 partial reconciliation for `1345051c3` against the
 [retained Surefire reports](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/surefire-reports.zip):
@@ -4580,7 +4586,13 @@ Disposable installations in both harness homes report `1.0+b5614865b1a35` and `c
 and [Claude Code status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installed-claude-status.json).
 The installed Codex rules contain the standalone-start instruction, and Codex's `execpolicy check` returned
 [`allow` for the exact installed request-server path](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installed-codex-request-server-policy.json).
-The native agent routing scenarios and all Gate 4 scenarios still need execution on the updated artifact.
+Starting that disposable launcher from the existing Codex owner returned exit 2 because the owner's sandbox can
+write the disposable plugin. CAT named the active launcher in its refusal. The native agent routing scenarios need
+an owner running the updated installation. Fresh E1 repositories for
+[Codex](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/E1-codex-preflight.txt)
+and [Claude Code](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/E1-claude-preflight.txt)
+are clean and match fixture tree `9f42f159219017533863323be3d152254bbe4d58`. All Gate 4 scenarios still need
+execution on the updated artifact.
 
 The Gate 3 source audit reviewed the 11 changed Java test files from `1345051c3` to `5614865b1`. Seven changes are
 Javadoc only. The other four exercise workspace files in test directories, report data, bundled rule text, or deterministic
@@ -4595,6 +4607,13 @@ All Surefire reports recorded the requested `user.home` and isolated JVM tempora
 a `.m2/wrapper` directory under that home before the tests began. The
 [build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/build-summary.json)
 records 39 cases taking at least one second, but this run does not prove the absent-home clause of Gate 6.
+
+The subsequent clean uncached build left the home absent by using the existing Maven wrapper cache outside the test
+home. All 547 reports recorded the requested home and JVM temporary directory. The
+[build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/overlay-verify-2CLItr/build-summary.json)
+records 8,019 cases, zero failures and errors, 21 skips, and 32 cases of at least one second. All 102 Gate 1 Bats
+cases passed afterward. This run used the base `a7a74aae4` and the checked workspace staging changes. The rest of
+the Gate 6 audit and the native receipts are still open.
 
 ### Continuation after the transfer
 

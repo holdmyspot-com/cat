@@ -1521,6 +1521,43 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a caller with a grant to one existing file can update it through an outside directory link.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void updatesFileBelowOutsideLink() throws IOException
+	{
+		// Requirement: R-I64
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path outside = Files.createDirectories(root.resolve("outside/tree"));
+			Path notes = Files.writeString(outside.resolve("notes.md"), "notes");
+			Path sibling = Files.writeString(outside.resolve("sibling.md"), "sibling");
+			Path project = Files.createDirectories(root.resolve("project"));
+			Files.createSymbolicLink(project.resolve("tree"), Path.of("../outside/tree"));
+			Path workspace = Files.createDirectories(root.resolve("workspace"));
+			Files.writeString(Files.createDirectory(workspace.resolve("tree")).resolve("notes.md"), "updated");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			manager.copyProject(project, nestedSession);
+			Path copiedLink = nestedSession.directory().resolve("project/tree");
+			Path copiedTarget = Files.readSymbolicLink(copiedLink);
+			ParentPolicy caller = new ParentPolicy(true, List.of(notes.toRealPath()), List.of(), List.of(), List.of(),
+				HostAccess.NONE, false, List.of());
+
+			manager.copyWorkspace(workspace, nestedSession, caller, false);
+
+			requireThat(Files.readSymbolicLink(copiedLink), "copiedLinkTarget").isEqualTo(copiedTarget);
+			requireThat(Files.readString(notes), "notes").isEqualTo("updated");
+			requireThat(Files.readString(sibling), "sibling").isEqualTo("sibling");
+		}
+	}
+
+	/**
 	 * Verifies that a workspace file copied through a link to an outside file updates the authorized target and
 	 * preserves the project link.
 	 *
@@ -2268,8 +2305,8 @@ public final class NestedSessionManagerTest
 
 	/**
 	 * Verifies that a runner that resumes a nested session takes the options that the nested session's start fixed,
-	 * followed by its own. The launch record fixes the relative result project directory and a resume cannot
-	 * replace it.
+	 * followed by its own. The launch record fixes the relative result project directory and the read-only links
+	 * option. A resume rejects attempts to supply either again.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -2277,11 +2314,12 @@ public final class NestedSessionManagerTest
 	public void resumedRunnerTakesLaunchFixedAtStart() throws IOException
 	{
 		// Requirement: R-I12
+		// Requirement: R-I64
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
 			List<String> fixed = List.of("--project", "/source", "--deny-read", "/secret",
-				RunnerArguments.RESULT_PROJECT_LINKS_OPTION, "test_revision_draft");
+				RunnerArguments.RESULT_PROJECT_LINKS_OPTION, "test_revision_draft", RunnerArguments.READ_ONLY_LINKS_OPTION);
 			List<String> start = new ArrayList<>(fixed);
 			start.addAll(List.of("--model", "model-a"));
 			String harness = "codex";
@@ -2318,6 +2356,13 @@ public final class NestedSessionManagerTest
 			InvalidArgumentsException refusedDraft = expectThrows(InvalidArgumentsException.class,
 				() -> NestedSessionLaunch.resumedArguments(json, harness, draftOverride.toArray(String[]::new)));
 			requireThat(refusedDraft.getMessage(), "refusedDraft").contains(RunnerArguments.RESULT_PROJECT_LINKS_OPTION);
+
+			List<String> readOnlyLinksOverride = new ArrayList<>(own);
+			readOnlyLinksOverride.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
+			InvalidArgumentsException refusedReadOnlyLinks = expectThrows(InvalidArgumentsException.class,
+				() -> NestedSessionLaunch.resumedArguments(json, harness, readOnlyLinksOverride.toArray(String[]::new)));
+			requireThat(refusedReadOnlyLinks.getMessage(), "refusedReadOnlyLinks").
+				contains(RunnerArguments.READ_ONLY_LINKS_OPTION);
 
 			String[] started = {"--project", "/source", "--model", "model-a"};
 			requireThat(List.of(NestedSessionLaunch.resumedArguments(json, harness, started)), "started").

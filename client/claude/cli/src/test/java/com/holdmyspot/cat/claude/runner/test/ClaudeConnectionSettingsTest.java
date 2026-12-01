@@ -184,22 +184,27 @@ public final class ClaudeConnectionSettingsTest
 	@Test
 	public void readsLinkTargetsWhenReadOnly() throws IOException
 	{
+		// Requirement: R-I64
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-read-only-link-permissions-")).toRealPath();
-			Path notes = Files.writeString(Files.createDirectories(root.resolve("outside")).resolve("notes.md"), "notes");
-			Path tree = Files.createDirectories(root.resolve("outside/tree"));
-			Path project = Files.createDirectories(root.resolve("session/project"));
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path notes = Files.writeString(outside.resolve("notes.md"), "notes");
+			Path tree = Files.createDirectories(outside.resolve("tree"));
+			Path sessionFolder = Files.createDirectories(root.resolve("session"));
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
 			Files.createSymbolicLink(project.resolve("notes.md"), notes);
 			Files.createSymbolicLink(project.resolve("tree"), tree);
 			Files.createSymbolicLink(project.resolve("inside.md"), Path.of("own.md"));
 			Files.writeString(project.resolve("own.md"), "own");
 			Path destination = root.resolve("isolated/settings.json");
-			ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"), destination,
-				root.resolve("session/claude"), root.resolve("session/home"), List.of(), root.resolve("session"), List.of(),
-				List.of(), "", null, project, root.resolve("session"), null, ExtraPermissions.NONE, "api.anthropic.com", "",
-				true, List.of(), null, true);
+			ChildPolicy bound = new ChildPolicy(List.of(sessionFolder, outside), List.of(), List.of(),
+				List.of(), Set.of("api.anthropic.com"), false);
+			ChildPolicy effective = ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"),
+				destination, sessionFolder.resolve("claude"), sessionFolder.resolve("home"), List.of(), sessionFolder,
+				List.of(), List.of(), "", null, project, sessionFolder, bound, ExtraPermissions.NONE, "api.anthropic.com",
+				"", true, List.of(), null, true);
 			JsonNode settings = scope.json().readTree(Files.readString(destination));
 
 			List<String> grants = strings(settings.path("permissions").path("allow"));
@@ -207,6 +212,8 @@ public final class ClaudeConnectionSettingsTest
 			List<String> deniedWrites = strings(settings.path("sandbox").path("filesystem").path("denyWrite"));
 			for (Path target : List.of(notes, tree))
 			{
+				requireThat(bound.asParentPolicy().mayWrite(target), "callerMayWrite").isTrue();
+				requireThat(effective.asParentPolicy().mayWrite(target), "sessionMayWrite").isFalse();
 				String pattern = "/" + ClaudeConnectionSettings.rulePath(target);
 				requireThat(grants, "grants").contains("Read(" + pattern + ")").contains("Read(" + pattern + "/**)");
 				requireThat(denials, "denials").contains("Edit(" + pattern + ")").contains("Edit(" + pattern + "/**)");

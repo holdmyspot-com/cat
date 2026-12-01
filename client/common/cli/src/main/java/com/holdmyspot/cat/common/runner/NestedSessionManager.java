@@ -1505,6 +1505,8 @@ public final class NestedSessionManager
 
 	/**
 	 * Copies workspace files into a nested session using the caller's policy for paths outside the project.
+	 * A workspace file can replace the contents of a regular file reached through an outside link when the caller
+	 * may write that file and the launch permits writes through outside links.
 	 *
 	 * @param source        the directory that holds the workspace files
 	 * @param nestedSession the owned nested session
@@ -1611,9 +1613,14 @@ public final class NestedSessionManager
 							"below a link to a directory outside the project");
 					}
 				}
-				if (attributes.isRegularFile() && Files.isSymbolicLink(target))
+				boolean targetIsLink = Files.isSymbolicLink(target);
+				boolean regularOutsideTarget = !target.startsWith(realDestination) &&
+					Files.isRegularFile(target, NOFOLLOW_LINKS);
+				if (attributes.isRegularFile() && (targetIsLink || regularOutsideTarget))
 				{
-					Path resolved = target.toRealPath();
+					Path resolved = target;
+					if (targetIsLink)
+						resolved = target.toRealPath();
 					if (resolved.startsWith(realDestination) || !Files.isRegularFile(resolved, NOFOLLOW_LINKS))
 						throw new FileAlreadyExistsException(target.toString());
 					requireWorkspaceWrite(resolved, realDestination, caller, readOnlyLinks);
