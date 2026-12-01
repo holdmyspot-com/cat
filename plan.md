@@ -4677,6 +4677,24 @@ The [focused legacy handoff test](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f5
 passed for R-I67. It observed the earlier permission entries when startup-cache training began, verified their
 replacement in the harness and ownership record, and confirmed one training attempt across the handoff and retry.
 
+### Runtime review after the Windows test changes
+
+The [ordinary-build review](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-verify-DBrUyo/previous-ordinary-runtime.md)
+maps all 32 slow observations from `overlay-verify-2CLItr` to 29 methods. Five optimizer methods gained workload
+explanations for the scripted judging, public revision transitions, or filesystem delivery they exercise. Two build
+process cases inherit the explanation from their shared contract. `ResultsCopyTest.copyNeverShowsAnotherIdentity`
+still needs a minimality review. Its 800 files and six copies widen a race, but the test does not establish that
+the pruning pass observed publication.
+
+The [clean uncached verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-verify-DBrUyo/build-summary.json)
+ran on `b739f4823` plus the Javadoc changes in `db86d6107`. The 547 Surefire reports list 8,019 cases, zero failures
+or errors, 21 skips, and the requested JVM home and temp paths. The test home remained absent. All 102
+[Linux Bats cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-verify-DBrUyo/bats.log) passed.
+This run recorded 27 slow cases and surfaced eight methods absent from the prior ordinary run. Five need a workload
+review: `OptimizerCoreTest.reviseRunsRerunPilotInSlices`, `ClaudeRequestedLaterEntriesTest.deniesEntriesCreatedBesidePlugin`,
+and `ClaudeRunnerCliTest.refusesInvalidLoginClass`, `refusesLaunchWithoutProfile`, and `refusesInvalidSourceHome`.
+The earlier receipts still have eleven additional methods to reconcile. Gate 6 stays open.
+
 ### Continuation after the transfer
 
 - Commit `aa7b81c56468180bd4cd8c6ab4ac4d3b1594b468` passed the five-platform
