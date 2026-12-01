@@ -9,6 +9,7 @@ import com.holdmyspot.cat.distribution.bundle.Launcher;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -16,6 +17,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public interface DistributionMainAccess
 {
+	/**
+	 * Returns the root modules that both plugins resolve their runtime from.
+	 *
+	 * @return the module names
+	 */
+	Set<String> sharedRoots();
+
 	/**
 	 * Returns the launchers of the Claude plugin.
 	 *

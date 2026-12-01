@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
+import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
 import com.holdmyspot.cat.common.optimizer.contract.TrialRecord;
 import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
@@ -259,7 +260,7 @@ public final class AssertionExamplesTest
 	public void acceptsActivityInTheFormCatWrites() throws IOException
 	{
 		// Requirement: R-L15
-		TrialRecord rendered = renderActivity("""
+		RecordedTrial rendered = renderActivity("""
 			{
 			  "format_version": 1,
 			  "entries": [
@@ -287,7 +288,7 @@ public final class AssertionExamplesTest
 	/**
 	 * Verifies that an example shell command written as a JSON object of command and working directory is refused
 	 * with a message that tells the author that CAT records only the command text. Neither harness records a
-	 * working directory, so a check program that passes such an example fails every trial.
+	 * working directory, so a tool that passes such an example can fail every trial.
 	 *
 	 * @throws IOException if the example cannot be prepared or is refused
 	 */
@@ -321,7 +322,7 @@ public final class AssertionExamplesTest
 	public void acceptsAShellCommandAsCommandText() throws IOException
 	{
 		// Requirement: R-L15
-		TrialRecord rendered = renderActivity("""
+		RecordedTrial rendered = renderActivity("""
 			{
 			  "format_version": 1,
 			  "entries": [
@@ -343,7 +344,7 @@ public final class AssertionExamplesTest
 	 * @return the rendered record
 	 * @throws IOException if the example cannot be prepared or is refused
 	 */
-	private static TrialRecord renderActivity(String activityJson) throws IOException
+	private static RecordedTrial renderActivity(String activityJson) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

@@ -53,19 +53,31 @@ public class RecordedTrial implements TrialRecord
 		this.effects = effects;
 	}
 
-	@Override
+	/**
+	 * Returns the normalized activity available to the judge.
+	 *
+	 * @return the normalized activity
+	 */
 	public final SessionEvidence activity()
 	{
 		return activity;
 	}
 
-	@Override
+	/**
+	 * Returns the path of the project's initial snapshot.
+	 *
+	 * @return the snapshot path
+	 */
 	public final Path initialProject()
 	{
 		return initialProject;
 	}
 
-	@Override
+	/**
+	 * Returns the path of the project's final snapshot.
+	 *
+	 * @return the snapshot path
+	 */
 	public final Path effects()
 	{
 		return effects;

@@ -626,8 +626,7 @@ prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.mi
 From Codex, CAT allows it under any of Codex's Windows sandboxes, but use `mxc` or `elevated`, because under
 `unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases. No Windows sandbox
 has yet run a prompt optimizer trial in CAT's checks (see
-[Sandboxes on native Windows](#sandboxes-on-native-windows)). CAT refuses check programs on native Windows in both
-harnesses and directs you to WSL2, so a campaign whose tests use a check program runs only inside WSL2 there.
+[Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 ### Sandboxes on native Windows
 

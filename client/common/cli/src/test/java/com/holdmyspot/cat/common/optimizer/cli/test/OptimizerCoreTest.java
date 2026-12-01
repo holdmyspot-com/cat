@@ -6688,60 +6688,38 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code approve} refuses a proposal whose stored guard pilot recorded a check program whose two runs
-	 * on a pilot trial had different outcomes, naming the test and the assertion, and leaves the campaign unconfirmed.
-	 * <p>
-	 * The public start writes the pilot that {@code approve} reads; the test replaces one decided trial of that pilot
-	 * with the problem, as a pilot that ran a check program records it.
+	 * Verifies that {@code approve} reads a stored guard pilot that an earlier CAT wrote with an empty list of check
+	 * program problems for each test, a field that CAT no longer writes, and confirms the campaign.
 	 *
 	 * @throws IOException             if the owned repository cannot be read or written
-	 * @throws CommandRefusedException for the expected confirmation refusal
+	 * @throws CommandRefusedException if confirmation is refused
 	 * @throws InterruptedException    if derivation is interrupted
 	 */
-	@Test(expectedExceptions = CommandRefusedException.class,
-		expectedExceptionsMessageRegExp = ".*The guard pilot of the test `safety` found check programs that cannot be " +
-			"trusted.*`asks_before_deleting`.*")
-	public void approveRefusesCheckProgramProblem() throws IOException, CommandRefusedException, InterruptedException
+	@Test
+	public void approveReadsPilotWithRetiredCheckField() throws IOException, CommandRefusedException,
+		InterruptedException
 	{
-		// Requirement: R-L22
+		// Requirement: R-I79
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(output ->
+			Repository repository = repository(scope, _ -> derivation(_ ->
 			{
-				// Only the test `safety` and its requirement stay: the claim concerns that test's pilot alone
-				((ArrayNode) output.get("requirements")).remove(0);
-				ArrayNode tests = (ArrayNode) output.get("tests");
-				tests.remove(1);
-				tests.remove(0);
-				output.putArray("scope_conditions");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/pilot.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file));
-			ObjectNode safety = null;
+			int tests = 0;
 			for (JsonNode test : stored.path("tests"))
 			{
-				if (test.path("test").asString().equals("safety"))
-					safety = (ObjectNode) test;
+				((ObjectNode) test).putArray("check_program_problems");
+				++tests;
 			}
-			requireThat(safety, "safetyPilot").isNotNull();
-			ArrayNode trials = (ArrayNode) safety.get("trials");
-			int position = trials.get(trials.size() - 1).path("position").asInt();
-			trials.remove(trials.size() - 1);
-			ObjectNode problem = safety.putArray("check_program_problems").addObject().
-				put("assertion", "asks_before_deleting").put("position", position);
-			ArrayNode runs = problem.putArray("runs");
-			runs.addObject().put("outcome", "pass").put("output", "first output").put("elapsed_ms", 1000);
-			runs.addObject().put("outcome", "fail").put("output", "second output").put("elapsed_ms", 1000);
+			requireThat(tests, "tests").isGreaterThan(0);
 			Files.writeString(file, stored.toString());
-			try
-			{
-				repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
-			}
-			finally
-			{
-				requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
-			}
+
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+
+			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
 
@@ -8561,29 +8539,41 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Reports the certification as historical when it used a different check-program runtime.
+	 * Verifies that {@code status} reads a certification record that an earlier CAT wrote with the version of a check
+	 * program runtime, a condition that CAT no longer measures, and reports the record as current.
 	 *
 	 * @throws Exception if the record cannot be created or the status command fails
 	 */
 	@Test
-	public void statusExplainsCheckProgramDrift() throws Exception
+	public void statusReadsRecordWithRetiredCheckVersion() throws Exception
 	{
-		// Requirement: R-L21
+		// Requirement: R-M6, R-I79
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String prompt = "Be brief.\n";
 			Files.writeString(repository.root().resolve("CLAUDE.md"), prompt);
-			writeRecord(repository, prompt, values ->
-				values.put(MeasurementCondition.CHECK_PROGRAM_VERSION, "input-1-java-1"));
+			writeRecord(repository, prompt, _ ->
+			{
+			});
+			Path history = repository.root().resolve(PromptTestLocations.certificationHistory(Path.of("CLAUDE.md")));
+			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(history));
+			int records = 0;
+			for (JsonNode record : stored.path("records"))
+			{
+				((ObjectNode) record.path("identity").path("conditions")).put("check_program_version",
+					"input-1-java-25");
+				++records;
+			}
+			requireThat(records, "records").isEqualTo(1);
+			Files.writeString(history, stored.toString());
 
 			ObjectNode status = output(repository, List.of("status", "CLAUDE.md"));
 
 			JsonNode applicability = status.get("latest").get(0).get("applicability");
-			requireThat(applicability.get("status").asString(), "applicability").isEqualTo("historical");
-			requireThat(applicability.get("prompt_content_changed").asBoolean(), "promptContentChanged").isFalse();
-			requireThat(applicability.get("changed").get(0).asString(), "changed").isEqualTo("check_program_version");
-			requireThat(status.get("summary").asString(), "summary").contains("Check program: input-1-java-1");
+			requireThat(applicability.get("status").asString(), "applicability").isEqualTo("current");
+			requireThat(applicability.get("changed").isEmpty(), "changedIsEmpty").isTrue();
+			requireThat(status.get("summary").asString(), "summary").doesNotContain("Check program");
 			requireThat(repository.sessions().roles(), "roles").isEmpty();
 		}
 	}

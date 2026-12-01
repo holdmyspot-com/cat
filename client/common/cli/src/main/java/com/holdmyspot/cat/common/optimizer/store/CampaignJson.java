@@ -224,7 +224,8 @@ final class CampaignJson
 	 * The names of measurement conditions that CAT no longer records. A document written while CAT recorded one still
 	 * loads: reading drops the condition.
 	 */
-	private static final Set<String> RETIRED_CONDITIONS = Set.of("model_provider", "host_tools", "external_sources");
+	private static final Set<String> RETIRED_CONDITIONS = Set.of("model_provider", "host_tools", "external_sources",
+		"check_program_version");
 	private static final String TOKEN_USAGE = "token_usage";
 	private static final String COMMANDS = "commands";
 	/**

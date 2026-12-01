@@ -3,12 +3,9 @@ package com.holdmyspot.cat.common.optimizer.proposal.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.cli.Commands;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
@@ -29,7 +26,6 @@ import java.util.OptionalLong;
 import java.util.StringJoiner;
 
 import org.testng.annotations.AfterClass;
-import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -146,56 +142,9 @@ public final class ContractCheckTest
 	}
 
 	/**
-	 * Verifies that {@code contract check} runs each check program twice on each of its assertion's examples and
-	 * reports a program that fails a passing example in the words of the session-end validation, naming the test, the
-	 * assertion, the example and both outputs, but no part.
-	 *
-	 * @throws IOException if a file cannot be read or written
-	 */
-	@Test
-	public void reportsContradictedCheckProgram() throws IOException
-	{
-		// Requirement: R-C27
-		// Requirement: R-L15
-		Path project = directories.add(Files.createTempDirectory("contract-check-program-"));
-		Path contextFile = writeCheckProgramDraft(project);
-		ScriptedCheckPrograms checkPrograms = new ScriptedCheckPrograms(Map.of(
-			"A passing reply.", ScriptedCheckPrograms.agreeing(CheckProgram.Outcome.FAIL, "the passing example"),
-			"A failing reply.", ScriptedCheckPrograms.agreeing(CheckProgram.Outcome.FAIL, "the failing example")));
-
-		Report report = ContractToolSessions.check(json, contextFile, checkPrograms);
-
-		List<String> problems;
-		try
-		{
-			ContractToolSessions.contractAuthor(json, _ -> OptionalLong.empty(), checkPrograms).
-				proposal(ContractToolSessions.completed(project,
-					directories.add(Files.createTempDirectory("contract-check-program-initial-"))),
-					ContractToolSessions.PROMPT_SYSTEM, PROFILES, ContractFixtures.SALT);
-			throw new AssertionError("The session-end validation accepted the proposal");
-		}
-		catch (InvalidProposalException e)
-		{
-			problems = e.problems();
-		}
-		requireThat(problems, "problems").size().isEqualTo(1);
-		requireThat(problems.getFirst(), "problem").startsWith("Prompt test `plain_list`, assertion " +
-			"`keeps_requested_tone`, example `pass_item_kind`: the check program failed this passing example.\n").
-			contains("first run on the passing example").contains("second run on the passing example").
-			doesNotContain("held-out").doesNotContain("development");
-		StringJoiner expected = new StringJoiner(System.lineSeparator(), "", System.lineSeparator());
-		expected.add("`contract check` found 1 problem(s):");
-		expected.add("- " + problems.getFirst());
-		requireThat(report.output(), "output").isEqualTo(expected.toString());
-		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
-		requireThat(checkPrograms.calls().stream().map(ScriptedCheckPrograms.Call::runs).toList(), "runs").
-			isEqualTo(List.of(2, 2, 2, 2));
-	}
-
-	/**
-	 * Verifies that {@code contract check} refuses a check-program example whose {@code activity.json} names the main
-	 * agent {@code main}, as CAT never does, and that its problem names the test, the assertion and the example and
-	 * tells the author to name the main agent {@code root}, without running the check program on the example.
+	 * Verifies that {@code contract check} refuses an assertion example whose {@code activity.json} names the main agent
+	 * {@code main}, as CAT never does, and that its problem names the test, the assertion and the example and tells the
+	 * author to name the main agent {@code root}.
 	 *
 	 * @throws IOException if a file cannot be read or written
 	 */
@@ -204,7 +153,7 @@ public final class ContractCheckTest
 	{
 		// Requirement: R-L15
 		Path project = directories.add(Files.createTempDirectory("contract-check-activity-"));
-		Path contextFile = writeCheckProgramDraft(project);
+		Path contextFile = writeExampleDraft(project);
 		Path example = project.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
 			resolve(".cat/tests/CLAUDE/plain_list/examples/keeps_requested_tone/pass_item_kind");
 		Files.writeString(example.resolve("activity.json"), """
@@ -212,93 +161,38 @@ public final class ContractCheckTest
 			  {"type":"assistant","entry":{"turn":1,"agent":"main","position":1,"text":"A passing reply.","questions":[]}}
 			]}
 			""", UTF_8);
-		ScriptedCheckPrograms checkPrograms = new ScriptedCheckPrograms(Map.of(
-			"A passing reply.", ScriptedCheckPrograms.agreeing(CheckProgram.Outcome.PASS, "the passing example"),
-			"A failing reply.", ScriptedCheckPrograms.agreeing(CheckProgram.Outcome.FAIL, "the failing example")));
 
-		Report report = ContractToolSessions.check(json, contextFile, checkPrograms);
+		Report report = ContractToolSessions.check(json, contextFile);
 
 		requireThat(report.output(), "output").startsWith("`contract check` found 1 problem(s):" +
 			System.lineSeparator() + "- Prompt test `plain_list`, assertion `keeps_requested_tone`, example " +
 			"`pass_item_kind`: activity.json entry 1 (assistant) names its agent \"main\"").
 			contains("name the main agent \"root\"");
 		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
-		requireThat(checkPrograms.calls().stream().map(ScriptedCheckPrograms.Call::runs).toList(), "runs").
-			isEqualTo(List.of(2));
 	}
 
 	/**
-	 * Writes a contract author session whose draft gives the first assertion of {@code plain_list} a check program,
-	 * with a passing example whose first reply is {@code A passing reply.} and a failing example whose first reply is
-	 * {@code A failing reply.}.
+	 * Writes a contract author session whose draft gives the first assertion of {@code plain_list} a passing example
+	 * whose first reply is {@code A passing reply.} and a failing example whose first reply is {@code A failing reply.}.
 	 *
 	 * @param project the session's project directory
 	 * @return the session's context file
 	 * @throws IOException if a file cannot be written
 	 */
-	private Path writeCheckProgramDraft(Path project) throws IOException
+	private Path writeExampleDraft(Path project) throws IOException
 	{
 		Path contextFile = ContractToolSessions.write(json, contractAuthor, PROFILES,
-			ContractToolSessions.derivation(json, proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
-				put("tool", "check-program checks/Check.java").put("on_tool_failure", "fail")), project);
+			ContractToolSessions.derivation(json, _ ->
+			{
+			}), project);
 		Path test = project.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
 			resolve(".cat/tests/CLAUDE/plain_list");
-		Files.createDirectories(test.resolve("checks"));
-		Files.writeString(test.resolve("checks/Check.java"), "class Check\n{\n}\n", UTF_8);
 		Path examples = test.resolve("examples/keeps_requested_tone");
 		Files.writeString(Files.createDirectories(examples.resolve("pass_item_kind")).resolve("replies.json"),
 			"[[\"A passing reply.\"]]", UTF_8);
 		Files.writeString(Files.createDirectories(examples.resolve("fail_omits_answer")).resolve("replies.json"),
 			"[[\"A failing reply.\"]]", UTF_8);
 		return contextFile;
-	}
-
-	/**
-	 * Verifies that {@code contract check}, run where Bubblewrap cannot be found or on native Windows, refuses each
-	 * example of a check program and names the missing sandbox, instead of accepting the examples unchecked.
-	 *
-	 * @param platform the platform that runs the contract tool
-	 * @param missing  the reason that each example's problem ends with
-	 * @throws IOException if a file cannot be read or written
-	 */
-	@Test(dataProvider = "hostsWithoutSandbox")
-	public void refusesCheckProgramWithoutSandbox(Platform platform, String missing) throws IOException
-	{
-		// Requirement: R-C27
-		// Requirement: R-L15
-		// Requirement: R-L21
-		Path project = directories.add(Files.createTempDirectory("contract-check-sandbox-"));
-		Path contextFile = writeCheckProgramDraft(project);
-
-		Report report = ContractToolSessions.check(json, contextFile,
-			Commands.contractCheckPrograms(json, platform, Map.of(), Thread::yield));
-
-		StringJoiner expected = new StringJoiner(System.lineSeparator(), "", System.lineSeparator());
-		expected.add("`contract check` found 2 problem(s):");
-		for (String example : List.of("fail_omits_answer", "pass_item_kind"))
-		{
-			expected.add("- Prompt test `plain_list`, assertion `keeps_requested_tone`, example `" + example + "`: " +
-				missing);
-		}
-		requireThat(report.output(), "output").isEqualTo(expected.toString());
-		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
-	}
-
-	/**
-	 * Returns hosts that cannot run a check program, with the reason that the contract tool reports.
-	 *
-	 * @return the data rows
-	 */
-	@DataProvider
-	public static Object[][] hostsWithoutSandbox()
-	{
-		return new Object[][]
-		{
-			{Platform.LINUX_X64, "Check programs require Bubblewrap (bwrap) at an absolute location on PATH."},
-			{Platform.WINDOWS_X64, "CAT refuses check programs on native Windows because it has no sandbox for them " +
-				"there, one that denies the network and every write outside a scratch directory. Run the prompt " +
-				"optimizer inside WSL2."}
-		};
 	}
 
 	/**

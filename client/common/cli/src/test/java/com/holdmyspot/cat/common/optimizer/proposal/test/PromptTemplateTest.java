@@ -65,36 +65,20 @@ public final class PromptTemplateTest
 	}
 
 	/**
-	 * Verifies that the instructions of the contract author and of the test revision author tell the author to decide an
-	 * action that no fixed built-in tool decides with a check program, and that each brief that includes the shared
-	 * prompt test rules documents the program form, its input directory, the formats of its input files, the exit
-	 * statuses, the limits, the example directories and the refusals.
+	 * Verifies that no instruction that CAT gives the contract author, the test revision author or the assertion
+	 * reviewer offers a tool beyond CAT's fixed built-in tools: none names a check program.
 	 */
 	@Test
-	public void authorInstructionsDocumentCheckPrograms()
+	public void authorInstructionsOfferOnlyBuiltInTools()
 	{
-		// Requirement: R-L22
-		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
-		for (String resource : List.of("/optimizer/proposal/contract-author.md", "/optimizer/proposal/test-revision.md"))
+		// Requirement: R-I79
+		for (String resource : List.of("/optimizer/proposal/contract-author.md", "/optimizer/proposal/test-revision.md",
+			"/optimizer/proposal/prompt-tests.md", "/optimizer/assertions/assertion-review.md"))
 		{
-			String author = PromptTemplate.load(resource).text();
-			requireThat(author, resource).contains("`check-program`").contains("checks/").
-				doesNotContain("Never write code.");
-			String brief = (author + rules).replaceAll("\\s+", " ");
-			requireThat(brief, "brief").
-				contains("`check-program checks/<file> [<argument>...]`").
-				contains("`checks/<Name>.java`").
-				contains("`CAT_CHECK_INPUT`").contains("`CAT_CHECK_SCRATCH`").
-				contains("`project/`").contains("`initial/`").contains("`activity.json`").contains("`replies.json`").
-				contains("exits with status 0").contains("status 1").contains("program error").
-				contains("`check_program_failed`").contains("`check_program_error`").
-				contains("60 seconds").contains("16 KiB").
-				contains("`examples/<assertion id>/<example id>/`").
-				contains("native Windows").contains("bubblewrap").
-				contains("`on_tool_failure: judge`").contains("`evidence_scope: response`");
+			String text = PromptTemplate.load(resource).text().replaceAll("\\s+", " ");
+			requireThat(text, resource).doesNotContain("check-program").doesNotContain("check program").
+				doesNotContain("checks/");
 		}
-		String examples = section(rules, "### Assertion examples");
-		requireThat(examples, "examples").contains("`check-program`").contains("twice");
 	}
 
 	/**
@@ -107,9 +91,9 @@ public final class PromptTemplateTest
 	@Test
 	public void authorInstructionsDescribeActivity()
 	{
-		// Requirement: R-L22
+		// Requirement: R-L15
 		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
-		String activity = section(rules, "### Check programs").replaceAll("\\s+", " ");
+		String activity = section(rules, "### Activity format").replaceAll("\\s+", " ");
 		requireThat(activity, "activity").
 			contains("The main agent is named `root`").
 			contains("An `assistant` entry of `root` marks a position only: its `text` is the empty string").
@@ -131,21 +115,21 @@ public final class PromptTemplateTest
 	 * Verifies that the shared prompt test rules tell the author what CAT records of a shell command on both
 	 * harnesses: only the command text as the harness reported it, such as Codex's {@code /bin/bash -lc '<script>'}
 	 * with the whole script as one shell word, with no working directory and no expanded variable, substitution or
-	 * relative path, so that a check program decides only from text that appears and from the output and leaves a
-	 * requirement that depends on an unresolved path to a judged assertion.
+	 * relative path, so that a tool decides only from text that appears and a requirement that depends on an
+	 * unresolved path goes to a judged assertion.
 	 */
 	@Test
 	public void authorInstructionsDescribeShellCommands()
 	{
-		// Requirement: R-L22
+		// Requirement: R-L15
 		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
-		String activity = section(rules, "### Check programs").replaceAll("\\s+", " ");
+		String activity = section(rules, "### Activity format").replaceAll("\\s+", " ");
 		requireThat(activity, "activity").
 			contains("A `tool` entry whose `command` is true is a shell command, and its `input` is only the command text").
 			contains("`/bin/bash -lc '<script>'`").
 			contains("CAT records no working directory").
 			contains("expands no variable, command substitution or `~`").
-			contains("a program cannot tell which directory a command ran in or which path a variable named").
+			contains("the text does not tell which directory a command ran in or which path a variable named").
 			contains("give a requirement that depends on such a path to a judged assertion").
 			contains("CAT refuses an example `tool` entry whose `command` is true and whose `input` is a JSON object");
 	}

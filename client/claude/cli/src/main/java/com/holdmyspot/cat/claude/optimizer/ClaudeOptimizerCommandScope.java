@@ -22,7 +22,6 @@ import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
-import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
@@ -145,19 +144,6 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 				this::heldOutDirectories, clock(), fileReplacer());
 		}
 		return sessions;
-	}
-
-	/**
-	 * States that a Claude Code session's commands run inside its sandbox, where a check program's own sandbox cannot
-	 * start, because Claude Code refuses user namespaces to sandboxed commands. The request server of the host session,
-	 * or the runner of the nested session, runs the programs instead.
-	 *
-	 * @return empty
-	 */
-	@Override
-	public Optional<List<ParentPolicy>> unsandboxedCheckProgramPolicies()
-	{
-		return Optional.empty();
 	}
 
 	@Override

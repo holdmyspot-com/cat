@@ -454,8 +454,8 @@ public final class ClaudeConnectionSettingsTest
 	/**
 	 * Verifies that the policy that a nested session's runner reports for a session that installs CAT keeps the
 	 * installed plugin out of the session's writable paths, and that its sandbox settings deny the commands writing
-	 * there, so that a check program that the session's driver starts runs on a runtime that the session cannot
-	 * change, and that the rest of the session's home stays writable.
+	 * there, so that a CAT command that the session runs uses a runtime that the session cannot change, and that the
+	 * rest of the session's home stays writable.
 	 *
 	 * @throws IOException   if fixture I/O fails
 	 * @throws PolicyRefusal if the policy would let the session change the runtime

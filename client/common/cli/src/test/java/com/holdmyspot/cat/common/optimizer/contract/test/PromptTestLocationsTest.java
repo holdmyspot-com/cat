@@ -138,17 +138,16 @@ public final class PromptTestLocationsTest
 	 * @throws IOException if the recorded fork or trial source cannot be written
 	 */
 	@Test
-	public void excludesCheckFilesFromTrialSource() throws IOException
+	public void excludesTestFilesFromTrialSource() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "check-source-"));
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "test-files-"));
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path testDirectory = Path.of(".cat/tests/main/tone_kept");
 			Path scenario = testDirectory.resolve("scenario.md");
-			Path check = testDirectory.resolve("checks/Check.java");
 			Path example = testDirectory.resolve("examples/tone/pass_unchanged/replies.json");
-			for (Path file : List.of(TARGET, check, example))
+			for (Path file : List.of(TARGET, example))
 			{
 				Path resolved = project.resolve(file);
 				Files.createDirectories(resolved.getParent());
@@ -158,7 +157,7 @@ public final class PromptTestLocationsTest
 			Contract contract = ContractFixtures.citing(ContractFixtures.contract(),
 				Map.of("formatting", List.of(".cat/tests/main/tone_kept/scenario.md")));
 			Path storage = root.resolve("campaign");
-			ForkTree fork = ForkTree.record(project, storage, Set.of(TARGET, scenario, check, example));
+			ForkTree fork = ForkTree.record(project, storage, Set.of(TARGET, scenario, example));
 			Workspace workspace = new Workspace(fork, storage, root.resolve("worktree"), PlainWorktreeLinks.INSTANCE);
 			Set<Path> excluded = PromptTestLocations.excluded(contract, TARGET, project);
 			Path trial = workspace.stage(Overlay.of(fork.inventory()), excluded);

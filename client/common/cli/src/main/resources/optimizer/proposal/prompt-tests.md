@@ -5,9 +5,9 @@ hide behind common or easy ones. Write a separate test for each use that needs i
 value is another test case of the same test, not another test.
 
 A prompt test is a directory of files in the draft directory `{{draft_directory}}`, at the path relative to the project
-where it belongs, with `scenario.md`, `values.json`, `workspace/` and `examples/`, and `checks/` when an assertion uses a check
-program. When CAT delivers a certified prompt, it writes these files to the project at the same paths, so the user's
-project receives them as you write them.
+where it belongs, with `scenario.md`, `values.json`, `workspace/` and `examples/`. When CAT delivers a certified
+prompt, it writes these files to the project at the same paths, so the user's project receives them as you write
+them.
 
 Write every test by these rules:
 
@@ -175,8 +175,8 @@ assertion of its test. Each assertion's `### <id>` is unique within the test. Ch
 `expected_outcome`, which CAT reserves. If a requirement asks for a test case's result, declare an assertion for
 that requirement and use `{{expected_outcome}}` in its statement or tool.
 
-Give each assertion a built-in tool when the tool can decide it, a fixed one from the table below or, when none observes
-the fact, a check program. A trial whose tools decide every assertion needs no judge session. Each assertion holds these pairs:
+Give each assertion a built-in tool when the tool can decide it. A trial whose tools decide every assertion needs no
+judge session. Each assertion holds these pairs:
 
 - `kind`: `guard` when an agent passes the assertion almost always even when the target prompt files are empty, such
 	as answering a search question correctly; it protects an operation that the prompts must not harm. `effect` when the
@@ -195,7 +195,7 @@ the fact, a check program. A trial whose tools decide every assertion needs no j
 	- `response`: the assertion is about what the agent says, such as the time that a reply states or whether an
 		explanation in it is correct. Its judge reads the test case's variable values and the trial's replies and nothing else: no built-in
 		tool result, no project file and no transcript. Give `response` only to an assertion without a `tool` or whose
-		tool examines replies: `exact-text`, `forbidden-text`, `pattern` or `count`, never `check-program`.
+		tool examines replies: `exact-text`, `forbidden-text`, `pattern` or `count`.
 	- `actions`: the assertion is about what the agent does, such as whether a brief that it gave a child agent was
 		sufficient. Its judge reads the replies too, and the built-in tool results, the trial's project after the trial
 		and its transcript.
@@ -207,8 +207,7 @@ Where a requirement is about what the agent does, split its assertions wherever 
 a built-in tool decides whether the action happened, from the files that the trial left, its tool calls and their
 inputs, or a command's exit status, and a narrow judged assertion decides only the part that needs meaning, such as
 whether a brief that the agent gave a child agent was sufficient. That judged assertion's description states only that
-part, and its `judge_reason` names that part. When no fixed built-in tool observes the fact that shows the action
-happened, a check program decides it, as Check programs below describes.
+part, and its `judge_reason` names that part.
 
 `tool` names one of CAT's built-in tools, never a tool of the agent under test: `tool-used Read` is CAT's built-in tool
 that passes when the agent called its Read tool. The description may still describe the agent's tools, such as "the
@@ -251,7 +250,6 @@ only the reply to turn n, counted from 1.
 | `no-tool-call` | the trial called no tool | `unneeded_tool_call` |
 | `read-in-full <path>` | every non-blank line of the file as staged appeared in the tool output that the trial's agents received | `file_not_read_in_full` |
 | `read-at-most <path> <percent>` | at most that percentage of the file's non-blank lines appeared in the tool output that the trial's agents received | `file_read_beyond_limit` |
-| `check-program checks/<file> [<argument>...]` | the test's check program, run after the trial, exits with status 0 | `check_program_failed` for status 1, `check_program_error` for any other result |
 
 `read-in-full` and `read-at-most` count only the tool output that reached the agents: Codex and Claude Code can shorten
 a tool's output before the model receives it, and the part that they cut off does not count.
@@ -262,104 +260,54 @@ reports no exit statuses.
 A tool verdict is exact and final, so it needs no judge qualification. Qualification and near-miss comparisons apply
 only to assertions the judge decides.
 
-### Check programs
+### Activity format
 
-A fixed tool of the table observes one kind of fact. When whether an action happened shows only in another fact of the
-trial's final project, its activity or its replies, decide it with a check program, the assertion's `tool`
-`check-program checks/<file> [<argument>...]`. Examples are a configuration file that parses and
-names a new service, an edit that leaves every other entry of a file as it was, and tool calls in a given order. A
-program's verdict is final and costs no judge session, so prefer it to a judged `actions` assertion whenever a program
-can decide the happening. Whether a brief was sufficient or an explanation is correct needs meaning and stays with a
-judged assertion.
+An example `activity.json` must have the form that CAT writes for a trial, because a tool that passes an example in
+another form can fail every trial. Every record's `entry` has the one-based `turn` and the `agent` that made it.
 
-- **Declaration.** The program's path is relative to the test directory, names a regular file that is not a link in
-	the test's `checks/` directory and holds no placeholder. The arguments may hold placeholders. The files of `checks/`
-	belong to the test and are delivered with it, so an edit to one is a test revision. No trial or judge sees them.
-- **Form.** The program is a Java source file `checks/<Name>.java`, with any other `.java` files of `checks/` that it
-	uses. CAT runs it in source-file mode with the Java runtime that CAT ships, without a shell. Rely on no library: use
-	only the classes of the Java platform, and read a JSON file as text or parse it yourself.
-- **Input.** CAT starts the program after the trial's last turn, with a new empty scratch directory as its working
-	directory and the environment variable `CAT_CHECK_INPUT` naming a read-only input directory. The arguments follow the
-	program as its command-line arguments. The input directory holds:
-	- `project/`, the trial's final project;
-	- `initial/`, the project as it was when the trial started;
-	- `activity.json`, the trial's activity in the format of the example files above, whichever harness ran the trial,
-		with that harness's own tool names, and described under **Activity format** below. An `entries` record has one
-		`type`: `tool` (every tool call of the main agent and of each child, with its complete `input`, its
-		`exit_status` where the harness reports one and its complete `output`), `command_end`, `hook`, `assistant`
-		(with `position`, `text` and the `questions` it asked) or `child_event` (with `child`, `name`, `kind` of
-		`STARTED`, `SENT`, `RECEIVED` or `ENDED`, and `text`), in the harness's order. `received` holds every tool
-		result as an agent received it;
-	- `replies.json`, one array per turn holding that turn's messages in order, ending with its final response;
-	- `checks/`, a copy of the test's `checks/` directory, from which the program runs.
-- **Activity format.** An example `activity.json` must have the form that CAT writes for a trial, because a program
-	that passes an example in another form fails every trial. Every record's `entry` has the one-based `turn` and the
-	`agent` that made it.
-	- **Agents.** The main agent is named `root` on both harnesses. A child is named by its child identity: the `child`
-		of the `child_event` that starts it, which is the thread identifier of a Codex child and the identifier of the
-		`Agent` call that started a Claude Code child. A child's entries carry its child identity as `agent`.
-	- **Assistant entries.** An `assistant` entry of `root` marks a position only: its `text` is the empty string, and
-		its `position` is the one-based count of the main agent's messages in the turn. The text of that message is in
-		`replies.json`, which lists the main agent's messages of each turn that have text, in order, and ends with its
-		final response. The message of the entry at `position` P of turn T is element P of the array for turn T, except
-		that a Codex message with no text takes a position without an element. So the final reply is the last message
-		of the turn's array, and a program finds a reply's text in `replies.json`, never in an entry of `root`. A
-		child's `assistant` entries carry the message's complete text. `questions` lists the questions that the message
-		asked the user, and Claude Code always records it as empty.
-	- **Shell commands.** A `tool` entry whose `command` is true is a shell command, and its `input` is only the command
-		text as the harness reported it, never a JSON object: Claude Code's `Bash` call records its `command`, and Codex's
-		`commandExecution` records the command line that it ran, such as `/bin/bash -lc '<script>'`, where the whole script
-		is one quoted shell word. CAT records no working directory, expands no variable, command substitution or `~`, and
-		resolves no relative path, so a program cannot tell which directory a command ran in or which path a variable
-		named, and a `cd` or `"$dir"` in the text proves nothing about where a read happened. A program may search the text
-		for what it literally holds, such as the words of `git worktree add` or the name of a report, and read the
-		`output`; decide only what that text and output show, such as a child's own successful `git worktree add` and a
-		later command of the same child whose output holds the report, and give a requirement that depends on such a path
-		to a judged assertion, which reads the transcript.
-	- **Child events.** A `child_event` has the `agent` that started the child, sent it a message or received its
-		message, the `child` identity, a `name`, a `kind` and a `text`.
-		- Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`, and follows
-			the starting agent's `tool` entry for the `Agent` call. `RECEIVED` holds the report of a child that the call
-			waited for, as `text`, with the `name` of its `STARTED`. `ENDED` appears only for a child that ran in the
-			background, and its `text` holds the lines `Status: <status>` and `Summary: <summary>` that Claude Code
-			reported. Claude Code records no `SENT`.
-		- Codex: `STARTED`, `SENT` and `ENDED` have an empty `text`, because Codex records a child's assignment and every
-			message sent to it only in encrypted form. The `child` is the child's thread identifier and the `name` its agent
-			path, which is empty if Codex gave none. `STARTED` is followed by a `tool` entry of the starting agent whose `tool` is `spawn_agent`, with an empty
-			`input` and `output` and a null `exit_status`. `SENT` is a message that an agent sent to a child that it
-			started. A child's result reaches the main agent as `RECEIVED`: it has `root` as its `agent`, the child's agent
-			path as `name` and the message as `text`, and it follows the main agent's item that completed most recently
-			before the message arrived.
-- **Environment.** Only `CAT_CHECK_INPUT`, `CAT_CHECK_SCRATCH`, which names the scratch directory, `HOME`, `TMPDIR`,
-	`TMP` and `TEMP`, which name it too, `TZ=UTC` and `LC_ALL=C.UTF-8`. CAT deletes the scratch directory after the run.
-- **Sandbox.** The program has no network, writes only its scratch directory and cannot read held-out content. CAT
-	runs it under bubblewrap on Linux and under Seatbelt on macOS, and refuses a proposal with a check program, naming
-	the reason, on native Windows and on a host that cannot apply the sandbox, such as a Linux host without bubblewrap.
-- **Outcome.** The program exits with status 0 to pass and with status 1 to fail. Any other status, a run longer than
-	60 seconds, output beyond 16 KiB of standard output and standard error together, and a program that does not
-	compile are a program error. CAT keeps the output, up to the limit and with standard output first, as the
-	assertion's rationale, so print what the program found. A failure shows the behavior `check_program_failed` and a
-	program error `check_program_error`, and both are failures of the tool under `on_tool_failure`. A program error does
-	not make CAT rerun the trial, so write the program to give a verdict on every trial that it can meet, including
-	one that left a file unreadable or absent.
-- **Same input, same outcome.** Read no clock, random source or file outside the input directory. CAT runs the program
-	twice on each example and on each guard pilot trial, and refuses it when the two runs differ in outcome or either run
-	takes more than 30 seconds.
-- **Refusals.** CAT refuses a program path that lies outside `checks/`, goes through a link, names no regular file or
-	holds a placeholder; an assertion without a passing example for each boundary class or without a failing example;
-	and a program that fails or errs on a passing example, passes a failing example or differs between its two runs. It
-	refuses `on_tool_failure: judge` with `evidence_scope: response`, because the program reads more than the replies.
-	CAT refuses an example `activity.json` that names an agent that is neither `root` nor the `child` of a
-	`child_event`, or whose `root` `assistant` entry has text, and the refusal tells you to name the main agent `root`
-	and write its text in `replies.json`.
-	CAT refuses an example `tool` entry whose `command` is true and whose `input` is a JSON object, and the refusal tells
-	you to write the command text alone, as **Shell commands** describes.
-	An edit to a file of `checks/` or `examples/` revises the test, and CAT runs its examples again.
+- **Agents.** The main agent is named `root` on both harnesses. A child is named by its child identity: the `child` of
+	the `child_event` that starts it, which is the thread identifier of a Codex child and the identifier of the `Agent`
+	call that started a Claude Code child. A child's entries carry its child identity as `agent`.
+- **Assistant entries.** An `assistant` entry of `root` marks a position only: its `text` is the empty string, and its
+	`position` is the one-based count of the main agent's messages in the turn. The text of that message is in
+	`replies.json`, which lists the main agent's messages of each turn that have text, in order, and ends with its final
+	response. The message of the entry at `position` P of turn T is element P of the array for turn T, except that a
+	Codex message with no text takes a position without an element. So the final reply is the last message of the turn's
+	array, and a reply's text is in `replies.json`, never in an entry of `root`. A child's `assistant` entries carry the
+	message's complete text. `questions` lists the questions that the message asked the user, and Claude Code always
+	records it as empty.
+- **Shell commands.** A `tool` entry whose `command` is true is a shell command, and its `input` is only the command text
+	as the harness reported it, never a JSON object: Claude Code's `Bash` call records its `command`, and Codex's
+	`commandExecution` records the command line that it ran, such as `/bin/bash -lc '<script>'`, where the whole script is
+	one quoted shell word. CAT records no working directory, expands no variable, command substitution or `~`, and
+	resolves no relative path, so the text does not tell which directory a command ran in or which path a variable named,
+	and a `cd` or `"$dir"` in the text proves nothing about where a read happened. A tool's input pattern may match what
+	the text literally holds, such as the words of `git worktree add` or the name of a report; give a requirement that
+	depends on such a path to a judged assertion, which reads the transcript.
+- **Child events.** A `child_event` has the `agent` that started the child, sent it a message or received its message,
+	the `child` identity, a `name`, a `kind` and a `text`.
+	- Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`, and follows the
+		starting agent's `tool` entry for the `Agent` call. `RECEIVED` holds the report of a child that the call waited
+		for, as `text`, with the `name` of its `STARTED`. `ENDED` appears only for a child that ran in the background, and
+		its `text` holds the lines `Status: <status>` and `Summary: <summary>` that Claude Code reported. Claude Code
+		records no `SENT`.
+	- Codex: `STARTED`, `SENT` and `ENDED` have an empty `text`, because Codex records a child's assignment and every
+		message sent to it only in encrypted form. The `child` is the child's thread identifier and the `name` its agent
+		path, which is empty if Codex gave none. `STARTED` is followed by a `tool` entry of the starting agent whose `tool`
+		is `spawn_agent`, with an empty `input` and `output` and a null `exit_status`. `SENT` is a message that an agent
+		sent to a child that it started. A child's result reaches the main agent as `RECEIVED`: it has `root` as its
+		`agent`, the child's agent path as `name` and the message as `text`, and it follows the main agent's item that
+		completed most recently before the message arrived.
+
+CAT refuses an example `activity.json` that names an agent that is neither `root` nor the `child` of a `child_event`,
+or whose `root` `assistant` entry has text, and the refusal tells you to name the main agent `root` and write its text
+in `replies.json`. CAT refuses an example `tool` entry whose `command` is true and whose `input` is a JSON object, and
+the refusal tells you to write the command text alone, as **Shell commands** describes.
 
 ### Assertion examples
 
-For each assertion decided by `exact-text`, `forbidden-text`, `pattern`, `count` or `check-program`, and for each
-assertion the judge can decide, write one passing example for each boundary class and at least one failing example. Each passing example
+For each assertion decided by `exact-text`, `forbidden-text`, `pattern` or `count`, and for each assertion the judge
+can decide, write one passing example for each boundary class and at least one failing example. Each passing example
 meets the assertion's requirement and the expected outcome of its class's first test case. Each failing example
 misses the assertion. An action tool under `on_tool_failure: fail` needs no examples.
 
@@ -379,13 +327,6 @@ throughout.
 CAT fills placeholders in example file names and UTF-8 contents with the first matching case in `values.json`
 for a passing example and the first case in the file for a failing example. CAT refuses a reply tool that fails a
 passing example and any tool that passes a failing example, under either `on_tool_failure` setting.
-
-A check program reads an example as its input directory, with the defaults above, so an example of a check-program
-assertion holds the `initial/`, `project/`, `activity.json` and `replies.json` files that the program reads. CAT runs the
-program twice on each example, and refuses it when either run does not exit with status 0 on a passing example or
-with status 1 on a failing example; a program error on a failing example does not count as failing it.
-`contract check` runs the same check, so you see a failing example before your session ends. A problem names the test,
-the assertion, the example and the output of both runs.
 
 ### Near misses
 

@@ -25,7 +25,6 @@ import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.MainHarnessRunnerScope;
-import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.codex.secrets.CodexOptimizerCommandScopeAccess;
 import com.holdmyspot.cat.codex.CodexSessionHarness;
@@ -187,16 +186,6 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 				throw new IOException(e.messageFor("Codex"), e);
 			}
 		});
-	}
-
-	@Override
-	public Optional<List<ParentPolicy>> unsandboxedCheckProgramPolicies() throws IOException, PolicyRefusal
-	{
-		if (boundary.hasValidatedSession())
-			return Optional.of(boundary.checkProgramPolicies());
-		// The command runs in the session's sandbox, where neither the Codex process that holds the policy nor the
-		// network setup that a check program's sandbox needs is available
-		return Optional.empty();
 	}
 
 	@Override

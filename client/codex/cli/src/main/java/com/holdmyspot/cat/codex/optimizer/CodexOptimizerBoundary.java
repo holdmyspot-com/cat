@@ -8,7 +8,6 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -227,38 +226,6 @@ public final class CodexOptimizerBoundary
 		if (session == null)
 			throw new IOException("The optimizer has no validated host session for its exit notice.");
 		return session;
-	}
-
-	/**
-	 * Indicates whether {@link #validate(Command)} authenticated the host session that runs the command, which it does
-	 * only for a command that runs outside the session's sandbox. A command inside the sandbox cannot find the session
-	 * among its own processes.
-	 *
-	 * @return {@code true} if the command's host session is authenticated
-	 */
-	public boolean hasValidatedSession()
-	{
-		return session != null;
-	}
-
-	/**
-	 * Reads the authenticated owner's policies before running a check program.
-	 *
-	 * @return the initial policy when available and the current readings, before intersection
-	 * @throws IOException if the session or its policy cannot be read
-	 * @throws PolicyRefusal if the owner or its policy cannot be authenticated
-	 */
-	List<ParentPolicy> checkProgramPolicies() throws IOException, PolicyRefusal
-	{
-		RequestServer.Session owner = session;
-		if (owner == null)
-			owner = sessions.find();
-		List<ParentPolicy> policies = new ArrayList<>(owner.policy().readings(owner.askingThread()));
-		if (validatedPolicy != null)
-			policies.addFirst(validatedPolicy);
-		for (ParentPolicy policy : policies)
-			validateOwner(owner, policy);
-		return List.copyOf(policies);
 	}
 
 	/**

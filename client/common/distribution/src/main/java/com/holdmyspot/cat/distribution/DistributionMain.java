@@ -69,6 +69,12 @@ public final class DistributionMain
 		DistributionMainSecrets.setDistributionMainAccess(new DistributionMainAccess()
 		{
 			@Override
+			public Set<String> sharedRoots()
+			{
+				return DistributionMain.sharedRoots();
+			}
+
+			@Override
 			public List<Launcher> claudeLaunchers()
 			{
 				return DistributionMain.claudeLaunchers();
@@ -243,10 +249,7 @@ public final class DistributionMain
 
 		List<Path> applicationModules = append(append(append(append(append(sharedRuntimeModules, packagedClaudeCli),
 			packagedCodexCli), layoutModules), installerModules), jsonRuntimeModules);
-		// Each plugin runs its own installer and needs the compiler to run check programs from source
-		Set<String> sharedRoots = Set.of("com.holdmyspot.cat.common.installer",
-			"com.holdmyspot.cat.claude.installer", "com.holdmyspot.cat.codex.installer", "com.holdmyspot.cat.common.cli",
-			"java.net.http", "jdk.compiler", "org.slf4j.nop");
+		Set<String> sharedRoots = sharedRoots();
 		ApplicationModules claudeApplication = ApplicationModules.resolve(applicationModules,
 			roots(withRoot(sharedRoots, "com.holdmyspot.cat.claude.cli"), claudeLaunchers()));
 		ApplicationModules codexApplication = ApplicationModules.resolve(applicationModules,
@@ -720,6 +723,19 @@ public final class DistributionMain
 				"com.holdmyspot.cat.codex.optimizer.CodexPromptOptimizer"),
 			new Launcher("wait-until", "com.holdmyspot.cat.codex.cli",
 				"com.holdmyspot.cat.codex.CodexWaitUntil")));
+	}
+
+	/**
+	 * Returns the root modules that both plugins resolve their runtime from.
+	 *
+	 * @return the module names
+	 */
+	static Set<String> sharedRoots()
+	{
+		// Each plugin runs its own installer
+		return Set.of("com.holdmyspot.cat.common.installer", "com.holdmyspot.cat.claude.installer",
+			"com.holdmyspot.cat.codex.installer", "com.holdmyspot.cat.common.cli", "java.net.http",
+			"org.slf4j.nop");
 	}
 
 	/**

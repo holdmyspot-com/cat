@@ -12,9 +12,6 @@ import com.holdmyspot.cat.common.test.SessionRecords;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgramStartFailure;
-import com.holdmyspot.cat.common.optimizer.execution.contract.test.CheckProgramFixtures;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport.HookDifference;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
@@ -28,7 +25,6 @@ import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
-import com.holdmyspot.cat.common.runner.CheckProgramClient;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
@@ -2124,129 +2120,6 @@ public final class RequestServerTest
 		 * @throws IOException if the operation fails or is refused
 		 */
 		void run() throws IOException;
-	}
-
-	/**
-	 * Verifies that the server runs a check program for a command that runs in the served session's sandbox, under the
-	 * server's reading of the session's policy, so that a path that the session may not read stays unreadable to the
-	 * program, and that it leaves nothing of the run in the session's responses.
-	 * The request server starts Bubblewrap and compiles the Java check there, so the returned result shows that
-	 * the server enforced the policy in the program's process.
-	 *
-	 * @throws IOException          if the fixture cannot be created or a request cannot be served
-	 * @throws InterruptedException if the run is interrupted
-	 */
-	@Test(timeOut = 120_000)
-	public void runsCheckProgramUnderSessionPolicy() throws IOException, InterruptedException
-	{
-		// Requirement: R-L21
-		CheckProgramFixtures.requireBubblewrap();
-		try (Fixture fixture = new Fixture())
-		{
-			Path secret = Files.createDirectory(fixture.root.resolve("secret"));
-			Path secretFile = Files.writeString(secret.resolve("token.txt"), "do not read\n");
-			fixture.policy.allow(new ParentPolicy(true, List.of(fixture.project), List.of(), List.of(secret),
-				List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
-			try (Fixture.Running server = fixture.start())
-			{
-				CheckProgramClient client = new CheckProgramClient(
-					() -> Optional.of(new ServerChannel(server.requests(), server.exit())), JsonMapper.builder().build(),
-					Thread::yield);
-
-				CheckProgram.Result result = CheckProgramFixtures.runDeniedRead(client, JsonMapper.builder().build(),
-					Files.createDirectory(fixture.root.resolve("run")), secretFile, List.of());
-
-				requireThat(result.outcome(), "outcome").withContext(result.observed(), "observed").
-					isEqualTo(CheckProgram.Outcome.PASS);
-				requireThat(result.observed(), "observed").contains("service after").contains("secret readable: false");
-				try (Stream<Path> responses = Files.list(fixture.sessionDirectory().resolve("responses")))
-				{
-					requireThat(responses.toList(), "responses").isEmpty();
-				}
-			}
-		}
-	}
-
-	/**
-	 * Verifies that a check program that cannot start reaches the command that asked as a start failure with its
-	 * cause, not as a plain failure whose cause is only text, so that the guard pilot can stop at once. The program's
-	 * sandbox cannot execute {@code env}, which the request holds out.
-	 *
-	 * @throws IOException          if the fixture cannot be created or a request cannot be served
-	 * @throws InterruptedException if the run is interrupted
-	 */
-	@Test(timeOut = 120_000)
-	public void keepsTheCauseOfAStartThatFailed() throws IOException, InterruptedException
-	{
-		// Requirement: R-L23
-		CheckProgramFixtures.requireBubblewrap();
-		try (Fixture fixture = new Fixture())
-		{
-			Path secret = Files.createDirectory(fixture.root.resolve("secret"));
-			Path secretFile = Files.writeString(secret.resolve("token.txt"), "do not read\n");
-			Path env = Path.of("/usr/bin/env").toRealPath();
-			fixture.policy.allow(new ParentPolicy(true, List.of(fixture.project), List.of(), List.of(secret),
-				List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
-			try (Fixture.Running server = fixture.start())
-			{
-				CheckProgramClient client = new CheckProgramClient(
-					() -> Optional.of(new ServerChannel(server.requests(), server.exit())), JsonMapper.builder().build(),
-					Thread::yield);
-
-				CheckProgramStartFailure failure = null;
-				try
-				{
-					CheckProgramFixtures.runDeniedRead(client, JsonMapper.builder().build(),
-						Files.createDirectory(fixture.root.resolve("run")), secretFile, List.of(env));
-				}
-				catch (CheckProgramStartFailure e)
-				{
-					failure = e;
-				}
-
-				requireThat(failure, "failure").isNotNull();
-				requireThat(failure.reason(), "reason").isEqualTo(CheckProgramStartFailure.Reason.SANDBOX_CANNOT_START);
-				requireThat(failure.isInfrastructure(), "isInfrastructure").isFalse();
-				requireThat(failure.getMessage(), "message").contains("bwrap:").contains("/usr/bin/env");
-			}
-		}
-	}
-
-	/**
-	 * Verifies that the server refuses to run a check program once the session's sandbox lets its commands write the
-	 * installed plugin, as it refuses a launch, so that no program runs on a runtime that the session could change.
-	 *
-	 * @throws IOException          if the fixture cannot be created or a request cannot be served
-	 * @throws InterruptedException if the run is interrupted
-	 */
-	@Test(timeOut = 60_000)
-	public void refusesCheckProgramWhenPluginIsWritable() throws IOException, InterruptedException
-	{
-		// Requirement: R-L21
-		try (Fixture fixture = new Fixture())
-		{
-			try (Fixture.Running server = fixture.start())
-			{
-				fixture.policy.allow(fixture.policy(List.of(fixture.project, fixture.plugin)));
-				CheckProgramClient client = new CheckProgramClient(
-					() -> Optional.of(new ServerChannel(server.requests(), server.exit())), JsonMapper.builder().build(),
-					Thread::yield);
-
-				SessionRefusedException refused = null;
-				try
-				{
-					CheckProgramFixtures.runDeniedRead(client, JsonMapper.builder().build(),
-						Files.createDirectory(fixture.root.resolve("run")), fixture.root.resolve("unused"), List.of());
-				}
-				catch (SessionRefusedException e)
-				{
-					refused = e;
-				}
-
-				requireThat(refused, "refused").isNotNull();
-				requireThat(refused.getMessage(), "message").contains("lets its commands write " + fixture.plugin);
-			}
-		}
 	}
 
 	/**

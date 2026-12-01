@@ -17,7 +17,7 @@ your own terminal, or at a Claude Code prompt after `! `. An AI agent follows th
   and prompt optimization, which needs a sandbox, runs from Claude Code inside WSL2 (install your harness and CAT
   there and follow the Linux steps). From Codex, CAT allows it under any of Codex's Windows sandboxes, but use `mxc` or `elevated`,
   because under `unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases.
-  No Windows sandbox has yet run a prompt optimizer trial in CAT's checks. CAT refuses check programs on native Windows in both harnesses and directs you to WSL2. Codex
+  No Windows sandbox has yet run a prompt optimizer trial in CAT's checks. Codex
   runs its sessions, and those that CAT starts for it, in the Windows sandbox that its configuration selects, or in none
   under full access mode, and CAT recommends `mxc`. CAT refuses to start a Codex session there when no layer sets
   `[windows] sandbox` and the requirements set neither `[windows] require_mxc` nor `allowed_sandbox_implementations`;

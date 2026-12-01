@@ -113,7 +113,6 @@ import com.holdmyspot.cat.common.optimizer.proposal.PluginCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.PluginMapping;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
-import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
@@ -532,12 +531,10 @@ public final class OptimizerCore implements Core
 		if (!evaluators.isEmpty())
 		{
 			return new ContractAuthorProtocol(scope.json(), schema, judge, scenarios, header.target(), header.goal(),
-				reportsExitStatus, evaluatorPlugins(campaign), scope.launcher(), scope.profiles()::toolOutputBytes,
-				scope.checkPrograms());
+				reportsExitStatus, evaluatorPlugins(campaign), scope.launcher(), scope.profiles()::toolOutputBytes);
 		}
 		return new ContractAuthorProtocol(scope.json(), schema, judge, scenarios, header.target(), header.goal(),
-			reportsExitStatus, campaign.plugins().orElseThrow(), scope.launcher(), scope.profiles()::toolOutputBytes,
-			scope.checkPrograms());
+			reportsExitStatus, campaign.plugins().orElseThrow(), scope.launcher(), scope.profiles()::toolOutputBytes);
 	}
 
 	/**
@@ -2755,7 +2752,7 @@ public final class OptimizerCore implements Core
 				pauseAssertionChecks(store, campaign, e.getMessage(), "");
 				return Examined.notice(assertionChecksPaused(campaign.header().id()));
 			}
-			catch (AssertionCheckRun.Interrupted | ProposalCheck.Interrupted e)
+			catch (AssertionCheckRun.Interrupted e)
 			{
 				throw (InterruptedException) e.getCause();
 			}
@@ -3202,7 +3199,7 @@ public final class OptimizerCore implements Core
 	 * @return the status
 	 * @throws IOException if a prompt file cannot be read
 	 */
-	private CertificationStatus certificationStatus(CertificationHistory history, Entries files,
+	private static CertificationStatus certificationStatus(CertificationHistory history, Entries files,
 		MeasurementIdentity known, Function<CertificationRecord, BigDecimal> minimumPassRate) throws IOException
 	{
 		Map<Path, Sha256> promptFiles = new TreeMap<>();
@@ -3215,8 +3212,7 @@ public final class OptimizerCore implements Core
 					promptFiles.put(path, file.contentHash());
 			}
 		}
-		MeasurementIdentity observed = known.replaceWith(checkProgramEnvironment());
-		return CertificationStatus.of(history, promptFiles, observed, minimumPassRate);
+		return CertificationStatus.of(history, promptFiles, known, minimumPassRate);
 	}
 
 	/**
@@ -3322,9 +3318,8 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Verifies that the first proposal's pilot in each evaluator still matches the current judge, trial and
-	 * check-program conditions. The evaluator probe alone verifies neither the owner judge version that a sole
-	 * evaluator's pilot used nor the version of the runtime that ran each evaluator's check programs.
+	 * Verifies that the first proposal's pilot in each evaluator still matches the current judge and trial conditions.
+	 * The evaluator probe alone does not verify the owner judge version that a sole evaluator's pilot used.
 	 *
 	 * @param campaign the campaign awaiting confirmation
 	 * @param fork the proposal's frozen sources
@@ -4120,7 +4115,7 @@ public final class OptimizerCore implements Core
 			reports.keySet().removeIf(id -> checked.findTest(id).isEmpty());
 			derived = derived.withJudgedReports(reports);
 		}
-		catch (AssertionCheckRun.Interrupted | ProposalCheck.Interrupted e)
+		catch (AssertionCheckRun.Interrupted e)
 		{
 			throw (InterruptedException) e.getCause();
 		}
@@ -4582,7 +4577,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Binds the pilot to the owning judge, each selected evaluator's trial port and the owner's check programs.
+	 * Binds the pilot to the owning judge and each selected evaluator's trial port.
 	 *
 	 * @param campaign the campaign
 	 * @param fork the proposal's frozen sources
@@ -4595,7 +4590,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Binds a pilot to the evaluator reports verified for its proposed lineage and to the owner's check programs.
+	 * Binds a pilot to the evaluator reports verified for its proposed lineage.
 	 *
 	 * @param campaign the campaign
 	 * @param fork the frozen sources
@@ -4620,7 +4615,7 @@ public final class OptimizerCore implements Core
 		VerdictRecords verdicts = new VerdictRecords(store, campaign.header().id(), campaign.header().harness(),
 			owner.judgeVersion());
 		return new GuardPilot(owner, trialSessions(campaign, owner, evaluators), fork.workspace(), relativeTarget(campaign),
-			judgePrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling(), scope.checkPrograms());
+			judgePrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
 	}
 
 	/**
@@ -5084,6 +5079,8 @@ public final class OptimizerCore implements Core
 		boolean migratingExamples) throws IOException
 	{
 		List<CampaignEvent> events = proposal.confirmation(certificationScope, scope.random().nextLong());
+		if (evaluators.isEmpty() && !migratingExamples)
+			return events;
 		List<CampaignEvent> scoped = new ArrayList<>();
 		for (CampaignEvent event : events)
 		{
@@ -5092,12 +5089,8 @@ public final class OptimizerCore implements Core
 				MeasurementIdentity environment;
 				if (evaluators.isEmpty())
 				{
-					environment = checkProgramEnvironment(confirm.contract());
-					if (migratingExamples)
-					{
-						environment = environment.extendWith(new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE,
-							String.valueOf(scope.sessions().judgeVersion()))));
-					}
+					environment = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE,
+						String.valueOf(scope.sessions().judgeVersion())));
 				}
 				else
 					environment = evaluatorEnvironment(confirm.contract(), evaluators, evaluatorPlugins(campaign), workspace);
@@ -5401,7 +5394,7 @@ public final class OptimizerCore implements Core
 			file.write(draft);
 			return continueAuthor(port, request, file, draft);
 		}
-		catch (AssertionCheckRun.Interrupted | ProposalCheck.Interrupted e)
+		catch (AssertionCheckRun.Interrupted e)
 		{
 			throw (InterruptedException) e.getCause();
 		}
@@ -5877,7 +5870,7 @@ public final class OptimizerCore implements Core
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
 			runSettings(), scope.json(), scope.profiles().candidateJudgeProfiles(), scope.judgeRecords(),
 			evaluators,
-			scope.temporaryDirectory(), scope.checkPrograms());
+			scope.temporaryDirectory());
 	}
 
 	/**
@@ -5891,12 +5884,7 @@ public final class OptimizerCore implements Core
 	private MeasurementIdentity driverEnvironment(Campaign campaign, ForkView fork) throws IOException
 	{
 		if (campaign.header().evaluationHarnesses().equals(Set.of(campaign.header().harness())))
-		{
-			MeasurementIdentity known = environment(fork.inventory()::entry);
-			if (campaign.isConfirmed())
-				known = known.extendWith(checkProgramEnvironment(campaign.contract()));
-			return known;
-		}
+			return environment(fork.inventory()::entry);
 		if (!campaign.isConfirmed())
 			return campaignEnvironment();
 		Map<Harness, EvaluatorMetadata> evaluators = reports(campaign);
@@ -5951,31 +5939,7 @@ public final class OptimizerCore implements Core
 		Map<MeasurementCondition, String> shared = new EnumMap<>(campaignEnvironment().values());
 		shared.put(MeasurementCondition.JUDGE_HARNESS, scope.harness().commandName());
 		shared.put(MeasurementCondition.JUDGE, String.valueOf(scope.sessions().judgeVersion()));
-		return new MeasurementIdentity(shared, cells).extendWith(checkProgramEnvironment(contract));
-	}
-
-	/**
-	 * Returns the check-program version when the confirmed contract uses it.
-	 *
-	 * @param contract the contract to measure
-	 * @return the check-program condition, or an empty identity for a contract without check programs
-	 */
-	private MeasurementIdentity checkProgramEnvironment(Contract contract)
-	{
-		if (contract.tests().stream().noneMatch(PromptTest::hasCheckProgram))
-			return MeasurementIdentity.EMPTY;
-		return checkProgramEnvironment();
-	}
-
-	/**
-	 * Returns the currently observable runtime condition for a check program.
-	 *
-	 * @return the check-program condition
-	 */
-	private MeasurementIdentity checkProgramEnvironment()
-	{
-		return new MeasurementIdentity(Map.of(MeasurementCondition.CHECK_PROGRAM_VERSION,
-			scope.checkPrograms().version()));
+		return new MeasurementIdentity(shared, cells);
 	}
 
 	/**

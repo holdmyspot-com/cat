@@ -7,14 +7,11 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgramStartFailure;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.RequestArchive.LaunchRequest;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
-import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.BufferedReader;
 import java.io.Closeable;
@@ -349,8 +346,8 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Creates a broker for an already prepared nested session whose commands may ask the broker for the policy that the
-	 * runner applied to the nested session's sandbox. The runner creates its access directories before sandbox setup.
+	 * Creates a broker for an already prepared nested session whose requests the broker checks against the policy that
+	 * the runner applied to the nested session's sandbox. The runner creates its access directories before sandbox setup.
 	 *
 	 * @param nestedSession the requesting nested session
 	 * @param manager       records the nested session's lifecycle in its manifest, including how many requests the broker
@@ -359,7 +356,7 @@ public final class SessionRequestBroker implements Closeable
 	 * @param catPlugin     the directory of the CAT plugin installed in the nested session's harness session's home,
 	 *                      whose launchers the session's commands run, or {@code null} if the session has none
 	 * @param ownerPolicy   the policy that the nested session's sandbox applies to its commands, or {@code null} if the
-	 *                      runner states none, in which case a check program request is refused
+	 *                      runner states none, in which case a request that needs the policy is refused
 	 * @param starter       resolves and starts child runners
 	 */
 	public SessionRequestBroker(NestedSession nestedSession, NestedSessionManager manager, HarnessRunnerOptions options,
@@ -583,8 +580,6 @@ public final class SessionRequestBroker implements Closeable
 			return takeWorktree(id, file, directory);
 		if (id.startsWith(DiscardRequest.PREFIX))
 			return takeDiscard(id, file, directory);
-		if (id.startsWith(CheckProgramRequest.PREFIX))
-			return takeCheckProgram(id, file, directory);
 		if (id.startsWith(SandboxCheckRequest.PREFIX))
 			return takeSandboxCheck(id, file, directory);
 		if (id.startsWith(SandboxStatusRequest.PREFIX))
@@ -1058,106 +1053,6 @@ public final class SessionRequestBroker implements Closeable
 			catch (IOException e)
 			{
 				response = WorktreeResponse.failed(String.valueOf(e.getMessage()));
-			}
-			response.write(json, id, directory);
-		}
-		catch (IOException e)
-		{
-			synchronized (this)
-			{
-				recordUnanswered(id, e);
-			}
-		}
-	}
-
-	/**
-	 * Takes a check program request, which takes no slot, no permit and no count of the requests that the site allows:
-	 * the broker runs the program on its own thread, outside the sandbox of the session that asked.
-	 *
-	 * @param id        the request ID
-	 * @param file      the request archive
-	 * @param directory the request's response directory
-	 * @return {@code true} if the request was answered or started, or {@code false} if its archive is busy
-	 * @throws IOException if a response cannot be published
-	 */
-	private boolean takeCheckProgram(String id, Path file, Path directory) throws IOException
-	{
-		if (stopped)
-		{
-			WorktreeResponse.failed(site.closedReason()).write(json, id, directory);
-			return true;
-		}
-		Path inputs = directory.resolve(INPUTS);
-		CheckProgramRequest request;
-		try
-		{
-			unpack(file, directory, inputs);
-			request = CheckProgramRequest.read(json, inputs);
-		}
-		catch (RequestArchiveBusyException _)
-		{
-			Files.delete(directory);
-			return false;
-		}
-		catch (IOException | IllegalArgumentException | JacksonException e)
-		{
-			if (Files.exists(inputs, LinkOption.NOFOLLOW_LINKS))
-				TemporaryDirectories.deleteRecursively(inputs);
-			WorktreeResponse.refused(String.valueOf(e.getMessage())).write(json, id, directory);
-			return true;
-		}
-		children.submit(() -> serveCheckProgram(id, directory, request));
-		return true;
-	}
-
-	/**
-	 * Runs a check program under the policy of the session that asked, and publishes its result. The program's input and
-	 * scratch directory live in the request's response directory, which the session may read, and are deleted before the
-	 * answer is published.
-	 *
-	 * @param id        the request ID
-	 * @param directory the request's response directory
-	 * @param request   the validated run, whose input is the extracted copy
-	 */
-	private void serveCheckProgram(String id, Path directory, CheckProgramRequest request)
-	{
-		try
-		{
-			WorktreeResponse response;
-			Path scratch = directory.resolve("scratch");
-			try
-			{
-				Files.createDirectory(scratch);
-				CheckProgram.Launch launch = CheckProgram.ownerLaunch(Platform.current(), System.getenv(),
-					site.ownerPolicies(), request.heldOut());
-				CheckProgram.Result result = CheckProgram.run(launch, request.input(), scratch, request.program(),
-					request.arguments(), CheckProgram.TIME_LIMIT, CheckProgram.OUTPUT_LIMIT);
-				response = new WorktreeResponse(WorktreeRequest.DONE, "", Optional.of(
-					CheckProgramRequest.encode(json, result)));
-			}
-			catch (SessionRefusedException | PolicyRefusal e)
-			{
-				response = WorktreeResponse.refused(String.valueOf(e.getMessage()));
-			}
-			catch (CheckProgramStartFailure e)
-			{
-				// The reason travels with the message, so that the command that asked can tell a cause from a timeout
-				response = new WorktreeResponse(WorktreeRequest.FAILED, String.valueOf(e.getMessage()),
-					Optional.of(e.reason().name()));
-			}
-			catch (IOException e)
-			{
-				response = WorktreeResponse.failed(String.valueOf(e.getMessage()));
-			}
-			catch (InterruptedException _)
-			{
-				Thread.currentThread().interrupt();
-				response = WorktreeResponse.failed("The runner stopped the check program");
-			}
-			finally
-			{
-				TemporaryDirectories.deleteRecursively(directory.resolve(INPUTS));
-				TemporaryDirectories.deleteRecursively(scratch);
 			}
 			response.write(json, id, directory);
 		}
@@ -2123,7 +2018,7 @@ public final class SessionRequestBroker implements Closeable
 				continue;
 			String id = directory.getFileName().toString();
 			if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
-				id.startsWith(CheckProgramRequest.PREFIX) || id.startsWith(RetainedTrialRequest.PREFIX) ||
+				id.startsWith(RetainedTrialRequest.PREFIX) ||
 				id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
 				id.startsWith(SandboxStatusRequest.PREFIX))
 				WorktreeResponse.failed(ENDED).write(json, id, directory);
@@ -2301,7 +2196,7 @@ public final class SessionRequestBroker implements Closeable
 			try
 			{
 				if (id.startsWith(WorktreeRequest.PREFIX) || id.startsWith(DiscardRequest.PREFIX) ||
-					id.startsWith(CheckProgramRequest.PREFIX) || id.startsWith(RetainedTrialRequest.PREFIX) ||
+					id.startsWith(RetainedTrialRequest.PREFIX) ||
 					id.startsWith(HookComparisonRequest.PREFIX) || id.startsWith(SandboxCheckRequest.PREFIX) ||
 					id.startsWith(SandboxStatusRequest.PREFIX))
 				{
@@ -2522,8 +2417,8 @@ public final class SessionRequestBroker implements Closeable
 		WorktreeResponse worktree(WorktreeRequest request);
 
 		/**
-		 * Reads the policy that bounds the commands of the session that the site serves, for the check program request of
-		 * a command that cannot run the program itself inside the session's sandbox.
+		 * Reads the policy that bounds the commands of the session that the site serves, which those commands cannot read
+		 * from inside the session's sandbox.
 		 *
 		 * @return the readings of the policy, which the requester intersects
 		 * @throws SessionRefusedException if the policy cannot be read safely, or the site states none; the message says

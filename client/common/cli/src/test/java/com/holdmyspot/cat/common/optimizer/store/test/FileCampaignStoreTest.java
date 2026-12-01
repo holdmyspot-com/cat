@@ -643,6 +643,48 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
+	 * Verifies that a campaign written while CAT recorded the version of the programs that a prompt test supplied to
+	 * decide its assertions loads without it: reading drops it from every identity and from a pending measurement
+	 * change, and drops a pending measurement change that names nothing else.
+	 *
+	 * @throws IOException if the fixture cannot be stored or loaded
+	 */
+	@Test
+	public void loadsCampaignWithRetiredCheckVersion() throws IOException
+	{
+		// Requirement: R-M8, R-I79
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("retired-check-program"));
+			MeasurementIdentity observed = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "codex"),
+				Map.of("safety", Map.of(MeasurementCondition.MODEL, "model-b")));
+			Campaign campaign = new Builder().confirmed().working(1).readyBaseline().
+				pending(new PendingDecision.MeasurementChanged(observed, List.of(MeasurementCondition.MODEL))).
+				pending(new PendingDecision.MeasurementChanged(observed, List.of(MeasurementCondition.PROVIDER))).
+				build();
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(campaign);
+			Path file = heldOutDirectory(campaigns).resolve("campaign.json");
+			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
+			String retired = "check_program_version";
+			((ObjectNode) root.get("identity").get("conditions")).put(retired, "input-1-java-25");
+			((ObjectNode) root.get("baseline").get("identity").get("conditions")).put(retired, "input-1-java-25");
+			JsonNode decisions = root.get("pending_decisions");
+			((ObjectNode) decisions.get(0).get("observed").get("conditions")).put(retired, "input-1-java-26");
+			((ArrayNode) decisions.get(0).get("changed")).add(retired);
+			((ArrayNode) decisions.get(1).get("changed")).removeAll().add(retired);
+			Files.writeString(file, JSON.writeValueAsString(root), UTF_8);
+
+			Campaign loaded = store.load(ID).orElseThrow();
+
+			requireThat(loaded.identity(), "identity").isEqualTo(campaign.identity());
+			requireThat(loaded.baseline().identity(), "baselineIdentity").isEqualTo(campaign.baseline().identity());
+			requireThat(loaded.pendingDecisions(), "pendingDecisions").isEqualTo(List.of(
+				new PendingDecision.MeasurementChanged(observed, List.of(MeasurementCondition.MODEL))));
+		}
+	}
+
+	/**
 	 * Verifies that the held-out directories are each campaign's {@code held_out} directory, which holds the snapshot,
 	 * the proposal and the trial records, that it is listed before any record is written, so that a session that
 	 * starts first is denied the records written while it runs, and that the campaign's other entries stay outside it.

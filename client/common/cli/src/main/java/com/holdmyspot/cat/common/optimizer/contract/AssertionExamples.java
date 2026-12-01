@@ -103,10 +103,9 @@ public final class AssertionExamples
 	/**
 	 * Refuses an example activity that is not in the form that CAT writes for a trial of either harness. CAT names the
 	 * main agent {@code root} and writes its assistant entries as position markers with empty text, so that its reply
-	 * text is only in {@code replies.json}; an example in another form would pass a check program that no trial of
-	 * either harness can pass. CAT also records a shell command as the command text alone, with no working directory,
-	 * so an example that writes a command as a JSON object of command and working directory is refused for the same
-	 * reason.
+	 * text is only in {@code replies.json}; an example in another form would pass a tool that no trial of either
+	 * harness can pass. CAT also records a shell command as the command text alone, with no working directory, so an
+	 * example that writes a command as a JSON object of command and working directory is refused for the same reason.
 	 *
 	 * @param json     the process mapper
 	 * @param activity the example's activity

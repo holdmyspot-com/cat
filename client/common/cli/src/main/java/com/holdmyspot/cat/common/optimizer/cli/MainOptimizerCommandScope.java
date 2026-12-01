@@ -18,8 +18,6 @@ import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgram;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgramEvaluation;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibration;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
@@ -27,13 +25,11 @@ import com.holdmyspot.cat.common.optimizer.workspace.GitForks;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
-import com.holdmyspot.cat.common.runner.CheckProgramClient;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessMarkers;
 import com.holdmyspot.cat.common.runner.HarnessSandbox;
 import com.holdmyspot.cat.common.runner.LaunchRoute;
-import com.holdmyspot.cat.common.runner.NestedSessionChannel;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RetainedNestedSessionClient;
@@ -43,17 +39,13 @@ import com.holdmyspot.cat.common.runner.SandboxCheckClient;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.WorktreeRequestClient;
-import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
-import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import io.github.cowwoc.pouch10.core.LazyReference;
 import io.github.cowwoc.pouch10.core.Reference;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -292,49 +284,6 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 * @return the native optimizer adapter
 	 */
 	protected abstract SessionPort evaluatorSessions(RunnerSessions.Settings settings, Bridge bridge);
-
-	/**
-	 * Reads the policies of the authenticated owner that starts this optimizer command, when the command runs outside
-	 * the owner's sandbox and so can run check programs itself.
-	 *
-	 * @return the initial and current policy readings used to bound its check programs, or empty if the command runs
-	 *   inside the owner's sandbox, where a check program's own sandbox cannot start and the receiver that serves the
-	 *   owner's requests runs the programs instead
-	 * @throws IOException   if the owner or its policy cannot be read
-	 * @throws PolicyRefusal if the owner or its policy cannot be authenticated
-	 */
-	protected abstract Optional<List<ParentPolicy>> unsandboxedCheckProgramPolicies() throws IOException, PolicyRefusal;
-
-	@Override
-	public final CheckProgramEvaluation checkPrograms()
-	{
-		return (test, assertionIds, testCase, record, runs) ->
-		{
-			ensureOpen();
-			try
-			{
-				List<Path> heldOut = new ArrayList<>(heldOutDirectories());
-				Path heldOutResults = RunnerSessions.Settings.heldOutResultsFolder(resultsFolder());
-				heldOut.add(Files.createDirectories(heldOutResults).toRealPath());
-				Optional<List<ParentPolicy>> policies = unsandboxedCheckProgramPolicies();
-				if (policies.isEmpty())
-				{
-					CheckProgramClient client = new CheckProgramClient(this::worktreeChannel, json(),
-						waiting().every(SessionRequestForwarder.RESPONSE_POLL));
-					return CheckProgramEvaluation.requested(client, json(), temporaryDirectory(), heldOut).run(test,
-						assertionIds, testCase, record, runs);
-				}
-				CheckProgram.Launch launch = CheckProgram.ownerLaunch(Platform.current(), environment, policies.get(),
-					heldOut);
-				return CheckProgramEvaluation.isolated(launch, json(), temporaryDirectory()).run(test, assertionIds,
-					testCase, record, runs);
-			}
-			catch (PolicyRefusal e)
-			{
-				throw new IOException(e.messageFor(harness.productName()), e);
-			}
-		};
-	}
 
 	/**
 	 * Returns the ID of the host session that the harness's session variable names.
@@ -708,6 +657,32 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	{
 		ensureOpen();
 		return CapCalibration::calibrate;
+	}
+
+	/**
+	 * The channel to the runner of the nested session whose session runs the command. The runner lives as long as the
+	 * nested session, and removes the nested session's responses with it.
+	 *
+	 * @param requests the nested session's requests directory
+	 */
+	private record NestedSessionChannel(Path requests) implements WorktreeRequestClient.Channel
+	{
+		@Override
+		public boolean isServed()
+		{
+			return true;
+		}
+
+		@Override
+		public boolean removesResponses()
+		{
+			return false;
+		}
+
+		@Override
+		public void close()
+		{
+		}
 	}
 
 	/**

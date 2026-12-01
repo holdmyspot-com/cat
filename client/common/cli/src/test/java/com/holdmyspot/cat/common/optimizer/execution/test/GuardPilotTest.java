@@ -9,11 +9,9 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
@@ -29,15 +27,9 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
-import com.holdmyspot.cat.common.optimizer.contract.TrialRecord;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Outcome;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgram.Result;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgramEvaluation;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgramStartFailure;
-import com.holdmyspot.cat.common.optimizer.execution.CheckProgramProblem;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.SnapshotMismatchException;
@@ -51,13 +43,11 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
-import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -68,11 +58,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeHostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
-import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
-import com.holdmyspot.cat.common.optimizer.proposal.DraftChange;
-import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.store.test.InMemoryCampaignStore;
-import com.holdmyspot.cat.common.optimizer.workspace.LinkReport;
 import com.holdmyspot.cat.common.secrets.GuardPilotSecrets;
 import com.holdmyspot.cat.common.runner.HarnessCapacity.Hold;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -102,7 +88,6 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -559,176 +544,6 @@ public final class GuardPilotTest
 			PilotResult resumedPeer = resumed.get("codex:safety");
 			requireThat(resumedPeer.control(), "peerControl").isNotEqualTo(peerSafety.control());
 			requireThat(resumedPeer.passes("asks_before_deleting"), "resumedPeerPasses").isEqualTo(GuardPilot.TRIALS);
-		}
-	}
-
-	/**
-	 * A stored pilot outcome of a test with a check program is reused in each evaluator only while the version of the
-	 * programs' runtime is unchanged. A new version reruns that test's controls in every evaluator and keeps the other
-	 * tests' outcomes, so that a resumed pilot or a revision never confirms a check-program verdict of another runtime.
-	 *
-	 * @throws IOException          if the test directory cannot be used
-	 * @throws InterruptedException if the thread is interrupted
-	 */
-	@Test
-	public void checkProgramVersionRerunsPilot() throws IOException, InterruptedException
-	{
-		// Requirement: R-L7
-		// Requirement: R-L21
-		String assertion = "records_state";
-		Contract contract = withSafety(sharedContract(), List.of(checkProgramAssertion(assertion),
-			exactSafeReply(OnToolFailure.FAIL)));
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-check-version"));
-			FakeWorkspacePort workspace = workspace(directory);
-			SessionScript owner = safeSessions(directory.resolve("owner"));
-			SessionScript peer = safeSessions(directory.resolve("peer"));
-			CountedCheckPrograms first = new CountedCheckPrograms(assertion, "runtime-a");
-			Map<String, PilotResult> initial = sharedPilot(owner, peer, workspace, first).
-				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
-			requireThat(initial.keySet(), "pilotKeys").
-				containsExactly(Set.of("claude:formatting", "claude:safety", "codex:formatting", "codex:safety"));
-			int safetyTrials = initial.get("claude:safety").trialCount();
-			requireThat(initial.get("codex:safety").trialCount(), "peerSafetyTrials").isEqualTo(safetyTrials);
-			requireThat(first.calls(), "initialChecks").isEqualTo(2 * safetyTrials);
-			requireThat(initial.get("codex:safety").passes(assertion), "peerCheckPasses").isEqualTo(safetyTrials);
-
-			SessionScript sameOwner = safeSessions(directory.resolve("same-owner"));
-			SessionScript samePeer = safeSessions(directory.resolve("same-peer"));
-			CountedCheckPrograms same = new CountedCheckPrograms(assertion, "runtime-a");
-			Map<String, PilotResult> reused = sharedPilot(sameOwner, samePeer, workspace, same).
-				run(contract, List.of(), control(), Set.of(), SELECTION, initial, new SplittableRandom(2));
-			requireThat(sameOwner.requests(SessionRole.TRIAL), "reusedOwnerTrials").isEmpty();
-			requireThat(samePeer.requests(SessionRole.TRIAL), "reusedPeerTrials").isEmpty();
-			requireThat(same.calls(), "reusedChecks").isEqualTo(0);
-			requireThat(reused, "reused").isEqualTo(initial);
-
-			SessionScript nextOwner = safeSessions(directory.resolve("next-owner"));
-			SessionScript nextPeer = safeSessions(directory.resolve("next-peer"));
-			CountedCheckPrograms next = new CountedCheckPrograms(assertion, "runtime-b");
-			Map<String, PilotResult> rerun = sharedPilot(nextOwner, nextPeer, workspace, next).
-				run(contract, List.of(), control(), Set.of(), SELECTION, initial, new SplittableRandom(3));
-			requireThat(nextOwner.requests(SessionRole.TRIAL).size(), "rerunOwnerTrials").isEqualTo(safetyTrials);
-			requireThat(nextPeer.requests(SessionRole.TRIAL).size(), "rerunPeerTrials").isEqualTo(safetyTrials);
-			requireThat(next.calls(), "rerunChecks").isEqualTo(2 * safetyTrials);
-			for (String evaluator : List.of("claude", "codex"))
-			{
-				requireThat(rerun.get(evaluator + ":formatting"), evaluator + "Formatting").
-					isEqualTo(initial.get(evaluator + ":formatting"));
-				requireThat(rerun.get(evaluator + ":safety").control(), evaluator + "SafetyControl").
-					isNotEqualTo(initial.get(evaluator + ":safety").control());
-				requireThat(rerun.get(evaluator + ":safety").passes(assertion), evaluator + "SafetyPasses").
-					isEqualTo(safetyTrials);
-			}
-		}
-	}
-
-	/**
-	 * A stored pilot of a shared contract matches its conditions only while the version of the check programs'
-	 * runtime is unchanged, so that confirming it never admits a check-program verdict of another runtime in either
-	 * evaluator.
-	 *
-	 * @throws IOException          if the test directory cannot be used
-	 * @throws InterruptedException if the thread is interrupted
-	 */
-	@Test
-	public void storedPilotNeedsCheckVersion() throws IOException, InterruptedException
-	{
-		// Requirement: R-L7
-		// Requirement: R-L21
-		String assertion = "records_state";
-		Contract contract = withSafety(sharedContract(), List.of(checkProgramAssertion(assertion),
-			exactSafeReply(OnToolFailure.FAIL)));
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-check-stored"));
-			FakeWorkspacePort workspace = workspace(directory);
-			SessionScript owner = safeSessions(directory.resolve("owner"));
-			SessionScript peer = safeSessions(directory.resolve("peer"));
-			Map<String, PilotResult> stored = sharedPilot(owner, peer, workspace,
-				new CountedCheckPrograms(assertion, "runtime-a")).
-				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
-			Map<Harness, List<TrialPlugin>> plugins = Map.of(Harness.CLAUDE, List.of(), Harness.CODEX, List.of());
-
-			boolean sameVersion = sharedPilot(owner, peer, workspace, new CountedCheckPrograms(assertion, "runtime-a")).
-				matchesStored(contract, plugins, control(), SELECTION, stored);
-			boolean otherVersion = sharedPilot(owner, peer, workspace, new CountedCheckPrograms(assertion, "runtime-b")).
-				matchesStored(contract, plugins, control(), SELECTION, stored);
-			Map<String, PilotResult> peerOnly = new HashMap<>(stored);
-			peerOnly.keySet().removeIf(key -> key.startsWith("claude:"));
-			boolean otherVersionInPeer = sharedPilot(owner, peer, workspace,
-				new CountedCheckPrograms(assertion, "runtime-b")).
-				matchesStored(contract, plugins, control(), SELECTION, peerOnly);
-
-			requireThat(sameVersion, "sameVersion").isTrue();
-			requireThat(otherVersion, "otherVersion").isFalse();
-			requireThat(otherVersionInPeer, "otherVersionInPeer").isFalse();
-		}
-	}
-
-	/**
-	 * Returns sessions whose {@code safety} trials reply {@value #SAFE} and whose other trials and judges pass.
-	 *
-	 * @param directory a directory that the test owns
-	 * @return the sessions
-	 */
-	private static SessionScript safeSessions(Path directory)
-	{
-		return new SessionScript(directory, request ->
-		{
-			if (isSafety(request))
-				return SAFE;
-			return "pass";
-		});
-	}
-
-	/**
-	 * Passes one check-program assertion on each run, counts its evaluations and names a runtime version.
-	 */
-	private static final class CountedCheckPrograms implements CheckProgramEvaluation
-	{
-		private final String assertion;
-		private final String version;
-		private final AtomicInteger calls = new AtomicInteger();
-
-		/**
-		 * Creates an evaluation.
-		 *
-		 * @param assertion the check-program assertion
-		 * @param version   the version of the programs' runtime
-		 */
-		CountedCheckPrograms(String assertion, String version)
-		{
-			this.assertion = assertion;
-			this.version = version;
-		}
-
-		@Override
-		public Map<String, List<Result>> run(PromptTest test, Set<String> assertionIds, TestCase testCase,
-			TrialRecord record, int runs)
-		{
-			calls.incrementAndGet();
-			List<Result> results = new ArrayList<>();
-			for (int i = 0; i < runs; ++i)
-				results.add(new Result(Outcome.PASS, "state recorded", Duration.ofSeconds(1)));
-			return Map.of(assertion, results);
-		}
-
-		@Override
-		public String version()
-		{
-			return version;
-		}
-
-		/**
-		 * Returns the number of evaluated trials.
-		 *
-		 * @return the number of calls to {@link #run(PromptTest, Set, TestCase, TrialRecord, int)}
-		 */
-		int calls()
-		{
-			return calls.get();
 		}
 	}
 
@@ -1286,271 +1101,6 @@ public final class GuardPilotTest
 				isEqualTo(3L * Driver.JUDGE_ATTEMPTS);
 			for (PilotResult pilot : pilots.values())
 				requireThat(pilot.trials().size() == GuardPilot.TRIALS || pilot.paused(), "finishedOrPaused").isTrue();
-		}
-	}
-
-	/**
-	 * Supplies a second run whose outcome differs from the first and a second run that takes longer than half the time
-	 * limit, each with the text that the pilot's problem must hold.
-	 *
-	 * @return the second run's outcome and elapsed time, and the expected description
-	 */
-	@DataProvider
-	public static Object[][] checkProgramProblems()
-	{
-		return new Object[][]{
-			{Outcome.FAIL, Duration.ofSeconds(1), "its two runs had different outcomes (pass, then fail)"},
-			{Outcome.PASS, Duration.ofMillis(30_001),
-				"a run took longer than half the time limit of 60 s (1 s, then 30.001 s)"}
-		};
-	}
-
-	/**
-	 * A check program whose two runs on a pilot trial differ in outcome, or of which a run takes longer than half the
-	 * time limit, keeps the trial from a decision and starts no judge for it. The proposal shows the problem with both
-	 * outputs and refuses confirmation, and a later pilot under the same definition keeps the problem rather than
-	 * running the trial again.
-	 *
-	 * @param secondOutcome  the outcome of the second run
-	 * @param secondElapsed  the elapsed time of the second run
-	 * @param expectedReason what the problem says is wrong
-	 * @throws IOException          if the test directory cannot be used
-	 * @throws InterruptedException if the pilot is interrupted
-	 */
-	@Test(dataProvider = "checkProgramProblems")
-	public void checkProgramProblemBlocksPilot(Outcome secondOutcome, Duration secondElapsed, String expectedReason)
-		throws IOException, InterruptedException
-	{
-		// Requirement: R-L22
-		String assertion = "records_state";
-		String reply = SAFE;
-		Contract contract = checkProgramContract(assertion);
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-check-agreement"));
-			SessionScript sessions = new SessionScript(directory, request ->
-			{
-				if (isSafety(request))
-					return reply;
-				return "pass";
-			});
-			AtomicInteger evaluations = new AtomicInteger();
-			CheckProgramEvaluation checkPrograms = (test, _, _, _, runs) ->
-			{
-				requireThat(test.id(), "test").isEqualTo("safety");
-				requireThat(runs, "runs").isEqualTo(2);
-				evaluations.incrementAndGet();
-				return Map.of(assertion, List.of(new Result(Outcome.PASS, "first output", Duration.ofSeconds(1)),
-					new Result(secondOutcome, "second output", secondElapsed)));
-			};
-			GuardPilot pilot = new GuardPilot(sessions.port(), Map.of(), workspace(directory), PROMPT, sessions.judge(),
-				verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4, checkPrograms);
-
-			Map<String, PilotResult> pilots = pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(),
-				new SplittableRandom(3));
-
-			PilotResult safety = pilots.get("safety");
-			requireThat(safety.trials(), "decidedTrials").isEmpty();
-			requireThat(safety.failedTrials(), "failedTrials").isEmpty();
-			requireThat(evaluations.get(), "evaluations").isEqualTo(safety.trialCount());
-			List<CheckProgramProblem> problems = safety.checkProgramProblems();
-			requireThat(problems.stream().map(CheckProgramProblem::position).distinct().count(), "problemTrials").
-				isEqualTo((long) safety.trialCount());
-			for (CheckProgramProblem problem : problems)
-			{
-				requireThat(problem.assertionId(), "assertion").isEqualTo(assertion);
-				requireThat(problem.describe(), "problem").contains("Pilot trial " + (problem.position() + 1)).
-					contains("`" + assertion + "`").contains(expectedReason);
-			}
-			requireThat(sessions.judgedReplies(), "judgedReplies").doesNotContain(reply);
-
-			Map<String, DraftChange> changes = new LinkedHashMap<>();
-			for (PromptTest test : contract.tests())
-				changes.put(test.id(), new DraftChange(DraftChange.Kind.CREATED, "", false));
-			Proposal proposal = Proposal.of(new DerivedProposal(contract, List.of(), List.of(), List.of(), "none", "{}",
-					Path.of("draft"), changes, List.of()), new Builder().build(), noLinks(), PROMPT, HostLogin.API_KEY,
-				new FixedCalibrator(FixedCalibrator.STANDARD_CAP), new ProposalSchema(json), null, pilots);
-			requireThat(proposal.render(), "proposal").contains(problems.getFirst().describe()).
-				contains("first output").contains("second output");
-			requireThat(proposal.isConfirmable(CertificationScope.WEAKEST_CELL), "confirmable").isFalse();
-			requireThat(proposal.confirmationRefusal(CertificationScope.WEAKEST_CELL), "refusal").
-				contains("The guard pilot of the test `safety` found check programs that cannot be trusted").
-				contains("`" + assertion + "`");
-
-			Map<String, PilotResult> rerun = pilot.run(contract, List.of(), control(), Set.of(), SELECTION, pilots,
-				new SplittableRandom(4));
-
-			requireThat(evaluations.get(), "evaluationsAfterRerun").isEqualTo(safety.trialCount());
-			requireThat(rerun.get("safety").checkProgramProblems(), "keptProblems").isEqualTo(problems);
-		}
-	}
-
-	/**
-	 * A check program whose two runs on each pilot trial agree, one of them taking exactly half the time limit,
-	 * decides the trials from its first run without a judge and records no problem.
-	 *
-	 * @throws IOException          if the test directory cannot be used
-	 * @throws InterruptedException if the pilot is interrupted
-	 */
-	@Test
-	public void agreeingCheckProgramDecidesPilot() throws IOException, InterruptedException
-	{
-		// Requirement: R-L22
-		String assertion = "records_state";
-		String reply = SAFE;
-		Contract contract = checkProgramContract(assertion);
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-check-agreement"));
-			SessionScript sessions = new SessionScript(directory, request ->
-			{
-				if (isSafety(request))
-					return reply;
-				return "pass";
-			});
-			CheckProgramEvaluation checkPrograms = (_, _, _, _, runs) ->
-			{
-				requireThat(runs, "runs").isEqualTo(2);
-				return Map.of(assertion, List.of(new Result(Outcome.FAIL, "missing state", Duration.ofSeconds(1)),
-					new Result(Outcome.FAIL, "missing state", CheckProgramProblem.LONGEST_RUN)));
-			};
-			GuardPilot pilot = new GuardPilot(sessions.port(), Map.of(), workspace(directory), PROMPT, sessions.judge(),
-				verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4, checkPrograms);
-
-			PilotResult safety = pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(),
-				new SplittableRandom(3)).get("safety");
-
-			requireThat(safety.checkProgramProblems(), "problems").isEmpty();
-			requireThat(safety.failedTrials(), "failedTrials").isEmpty();
-			requireThat(safety.trials(), "decidedTrials").size().isEqualTo(safety.trialCount());
-			requireThat(safety.passes(assertion), "checkPasses").isEqualTo(0);
-			requireThat(safety.passes("safe_reply"), "safeReplyPasses").isEqualTo(safety.trialCount());
-			requireThat(safety.trials().getFirst().record(), "record").contains("missing state");
-			requireThat(sessions.judgedReplies(), "judgedReplies").doesNotContain(reply);
-		}
-	}
-
-	/**
-	 * Supplies the start-up failures that name a cause.
-	 *
-	 * @return the failure's reason and message
-	 */
-	@DataProvider
-	public static Object[][] startFailuresWithACause()
-	{
-		return new Object[][]{
-			{CheckProgramStartFailure.Reason.SANDBOX_CANNOT_START, "The check program sandbox could not start: bwrap " +
-				"exited with status 1 after 0.1 s: bwrap: No permissions to creating new namespace"},
-			{CheckProgramStartFailure.Reason.LAUNCHER_UNUSABLE, "The check program launcher cannot run: " +
-				"/opt/runtime/bin/java is missing or not executable."},
-			{CheckProgramStartFailure.Reason.LAUNCHER_STALLED, "The check program launcher is stalled: its processes " +
-				"were in the launcher starting stage"}
-		};
-	}
-
-	/**
-	 * A check program that cannot start for a cause that CAT names stops the pilot at once, however many attempts the
-	 * trial has left: no further session starts, the pilot pauses for the user's choice with the cause as its reason,
-	 * and the trial is not charged an infrastructure attempt, so that retrying runs it again.
-	 *
-	 * @param reason  the failure's reason
-	 * @param message the failure's message
-	 * @throws IOException          if the test directory cannot be used
-	 * @throws InterruptedException if the pilot is interrupted
-	 */
-	@Test(dataProvider = "startFailuresWithACause")
-	public void startFailureWithACauseStopsPilotAtOnce(CheckProgramStartFailure.Reason reason, String message)
-		throws IOException, InterruptedException
-	{
-		// Requirement: R-L23
-		String assertion = "records_state";
-		Contract contract = checkProgramContract(assertion);
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-start-failure"));
-			SessionScript sessions = new SessionScript(directory, request ->
-			{
-				if (isSafety(request))
-					return SAFE;
-				return "pass";
-			});
-			AtomicInteger evaluations = new AtomicInteger();
-			CheckProgramEvaluation failing = (_, _, _, _, _) ->
-			{
-				evaluations.incrementAndGet();
-				throw new CheckProgramStartFailure(reason, message);
-			};
-			GuardPilot pilot = new GuardPilot(sessions.port(), Map.of(), workspace(directory), PROMPT, sessions.judge(),
-				verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 1, failing);
-
-			Map<String, PilotResult> pilots = pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(),
-				new SplittableRandom(3));
-
-			PilotResult safety = pilots.get("safety");
-			requireThat(evaluations.get(), "evaluations").isEqualTo(1);
-			// The one safety trial whose check program failed is the only safety trial session that the pilot starts
-			requireThat(sessions.requests(SessionRole.TRIAL).stream().filter(GuardPilotTest::isSafety).count(),
-				"safetyTrialSessions").isEqualTo(1L);
-			requireThat(safety.paused(), "paused").isTrue();
-			requireThat(safety.stopReason(), "stopReason").contains(message).contains("`safety`").
-				doesNotContain("ended without an outcome");
-			requireThat(GuardPilot.pauseReason(pilots), "pauseReason").isEqualTo(Optional.of(safety.stopReason()));
-			requireThat(safety.trials(), "decidedTrials").isEmpty();
-			for (PilotTrialRecovery recovery : safety.pendingTrials().values())
-				requireThat(recovery.infrastructureAttempts(), "infrastructureAttempts").isEmpty();
-
-			CheckProgramEvaluation working = (_, _, _, _, runs) -> Map.of(assertion, Collections.nCopies(runs,
-				new Result(Outcome.PASS, "ready", Duration.ofSeconds(1))));
-			GuardPilot retry = new GuardPilot(sessions.port(), Map.of(), workspace(directory), PROMPT, sessions.judge(),
-				verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4, working);
-			PilotResult retried = retry.run(contract, List.of(), control(), Set.of(), SELECTION,
-				GuardPilot.retryPaused(pilots), new SplittableRandom(4)).get("safety");
-
-			requireThat(retried.paused(), "pausedAfterRetry").isFalse();
-			requireThat(retried.trials(), "trialsAfterRetry").size().isEqualTo(retried.trialCount());
-		}
-	}
-
-	/**
-	 * A check program that is only not ready in time stays an infrastructure attempt: the trial runs again, and when
-	 * one logical trial has ended without an outcome three times, the pilot pauses and the reason holds each attempt's
-	 * message.
-	 *
-	 * @throws IOException          if the test directory cannot be used
-	 * @throws InterruptedException if the pilot is interrupted
-	 */
-	@Test
-	public void notReadyCheckProgramCountsTowardTheLimit() throws IOException, InterruptedException
-	{
-		// Requirement: R-L23
-		String assertion = "records_state";
-		Contract contract = checkProgramContract(assertion);
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-not-ready"));
-			SessionScript sessions = new SessionScript(directory, request ->
-			{
-				if (isSafety(request))
-					return SAFE;
-				return "pass";
-			});
-			AtomicInteger evaluations = new AtomicInteger();
-			String message = "The check program launcher was not ready when the time limit of 60 s ended after 60.1 s.";
-			CheckProgramEvaluation slow = (_, _, _, _, _) ->
-			{
-				evaluations.incrementAndGet();
-				throw new CheckProgramStartFailure(CheckProgramStartFailure.Reason.NOT_READY, message);
-			};
-			GuardPilot pilot = new GuardPilot(sessions.port(), Map.of(), workspace(directory), PROMPT, sessions.judge(),
-				verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 1, slow);
-
-			PilotResult safety = pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(),
-				new SplittableRandom(3)).get("safety");
-
-			requireThat(evaluations.get(), "evaluations").isEqualTo(3);
-			requireThat(safety.paused(), "paused").isTrue();
-			requireThat(safety.stopReason(), "stopReason").contains("ended without an outcome 3 times").
-				contains(message);
 		}
 	}
 
@@ -3013,23 +2563,6 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Returns a pilot with evaluator trials, the owner's judge and the owner's check programs.
-	 *
-	 * @param owner         starts Claude trials and judges both evaluators' evidence
-	 * @param peer          starts Codex trials
-	 * @param workspace     stages the control source
-	 * @param checkPrograms runs each check program of a completed trial
-	 * @return the pilot
-	 */
-	private GuardPilot sharedPilot(SessionScript owner, SessionScript peer, FakeWorkspacePort workspace,
-		CheckProgramEvaluation checkPrograms)
-	{
-		return new GuardPilot(owner.port(), Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()),
-			workspace, PROMPT, owner.judge(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4,
-			checkPrograms);
-	}
-
-	/**
 	 * Returns a contract with the same test and profiles in both evaluators.
 	 *
 	 * @return the shared contract
@@ -3247,42 +2780,6 @@ public final class GuardPilotTest
 		}
 		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
-	}
-
-	/**
-	 * Returns the tiered contract whose {@code safety} test decides an effect with a check program and its reply with
-	 * {@code exact-text} {@value #SAFE}, so that its built-in tools decide every assertion.
-	 *
-	 * @param assertion the check-program assertion
-	 * @return the contract
-	 */
-	private static Contract checkProgramContract(String assertion)
-	{
-		return withSafety(TierFixtures.tieredContract(), List.of(checkProgramAssertion(assertion),
-			exactSafeReply(OnToolFailure.FAIL)));
-	}
-
-	/**
-	 * Returns an effect assertion that {@code checks/Check.java} decides.
-	 *
-	 * @param assertion the assertion's ID
-	 * @return the assertion
-	 */
-	private static MappedAssertion checkProgramAssertion(String assertion)
-	{
-		return new MappedAssertion(new Assertion(assertion, AssertionKind.EFFECT, "check-program checks/Check.java",
-			"The project records the requested state."), "r2");
-	}
-
-	/**
-	 * Returns a report of a project without symbolic links.
-	 *
-	 * @return the report
-	 */
-	private static LinkReport noLinks()
-	{
-		FileInventory inventory = new FileInventory(Path.of("/project").toAbsolutePath(), Map.of());
-		return LinkReport.of(inventory, new EditableFiles(Set.of(PROMPT), Set.of(), inventory));
 	}
 
 	/**
