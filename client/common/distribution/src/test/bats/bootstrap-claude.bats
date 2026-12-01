@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 
 # Tests how the release's entry script claude-installer.sh runs the installer's install for Claude Code, from installing
-# for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, what the generated
-# Claude plugin launchers and hooks report, that the generated claude-credential launcher saves a token from standard
-# input without printing it, that each command of the hooks' manifest starts its hook, and that each hook launcher gives
-# its program the caller's environment.
+# for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, that the generated
+# Claude plugin launchers and hook launchers reach their own programs with the caller's arguments, standard input and
+# environment and pass the programs' output and exit status through, and that each command of the hooks' manifest starts
+# its hook. The programs' own behavior is tested in Java.
 
 load bootstrap-helpers
 
@@ -35,36 +35,36 @@ load bootstrap-helpers
 	expect_install_ran_for claude "${HOME}/.claude"
 }
 
-@test "generated Claude plugin-info launcher reports its harness, full plugin version, and platform" {
-	expected_platform="$(current_platform)"
-	expected_version="$(< "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/VERSION")"
-
+@test "generated Claude plugin-info launcher runs Claude's plugin-info program and passes its output through" {
 	run "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/plugin-info"
 
-	[[ "${expected_version}" =~ ^1\.0\+b[0-9a-f]{12}$ ]]
 	[ "${status}" -eq 0 ]
-	[ "${output}" = "harness=claude
-version=${expected_version}
-platform=${expected_platform}" ]
+	[[ "${output}" == "harness=claude"$'\n'* ]]
 }
 
-@test "generated Claude claude-credential launcher saves a token from standard input into an owner-only file without printing it" {
+@test "generated Claude claude-credential launcher gives its program the arguments and standard input and passes its result and exit status through" {
+	# A home whose path holds a space shows that the launcher keeps the argument whole
 	home="${TEST_ROOT}/credential home"
 	mkdir -p "${home}"
-	token="sk-ant-oat01-fixture"
 
 	# The command refuses to run in a nested session, so the session that runs the tests must not make it one
-	run env -u CAT_NESTED_SESSION -u CAT_SESSION_REQUESTS sh -c 'printf "%s\n" "$1" | "$2" set --home "$3" --json' \
-		sh "${token}" "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/claude-credential" "${home}"
+	run env -u CAT_NESTED_SESSION -u CAT_SESSION_REQUESTS \
+		"${GENERATED_RUNTIME_DIRECTORY}/claude/bin/claude-credential" status --home "${home}" --json < /dev/null
 
+	# The program reports a home without a credential with status 2
+	[ "${status}" -eq 2 ]
+	[[ "${output}" == '{"result":"absent",'* ]]
+
+	run env -u CAT_NESTED_SESSION -u CAT_SESSION_REQUESTS sh -c 'printf "%s\n" "$1" | "$2" set --home "$3" --json' \
+		sh "sk-ant-oat01-fixture" "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/claude-credential" "${home}"
+
+	# The program saves only a token that it read from its standard input
 	[ "${status}" -eq 0 ]
-	[ "$(printf '%s\n' "${output}" | wc -l | tr -d ' ')" -eq 1 ]
 	[[ "${output}" == '{"result":"saved",'* ]]
-	[[ "${output}" != *"${token}"* ]]
-	expect_owner_only "${home}/.cat/claude/.credentials.json"
+	[ -f "${home}/.cat/claude/.credentials.json" ]
 }
 
-@test "generated Claude SessionStart launcher injects the packaged routing and the project's rules" {
+@test "generated Claude SessionStart launcher gives its program the event from standard input and passes the response through" {
 	project="${TEST_ROOT}/generated session project"
 	mkdir -p "${project}/.cat/rules/common"
 	printf 'project session rule\n' > "${project}/.cat/rules/common/session.md"
@@ -76,12 +76,12 @@ platform=${expected_platform}" ]
 
 	[ "${status}" -eq 0 ]
 	[[ "${output}" == *'"hookEventName":"SessionStart"'* ]]
+	# The rules hold the rule of the project that the event names only when the event reached the program
 	context_file=$(printf '%s\n' "${output}" | sed -n 's/.*Read the whole file `\([^`]*\)`.*/\1/p')
-	grep -F "CAT Rule Routing" "${context_file}"
 	grep -F "project session rule" "${context_file}"
 }
 
-@test "generated Claude SubagentStart launcher injects the project rule addressed to the subagent" {
+@test "generated Claude SubagentStart launcher gives its program the event from standard input and passes the response through" {
 	project="${TEST_ROOT}/generated subagent project"
 	mkdir -p "${project}/.cat/rules/claude"
 	printf '%s\n' '---' 'agents: ["cat:reviewer"]' '---' 'reviewer rule' > "${project}/.cat/rules/claude/reviewer.md"
@@ -93,6 +93,7 @@ platform=${expected_platform}" ]
 
 	[ "${status}" -eq 0 ]
 	[[ "${output}" == *'"hookEventName":"SubagentStart"'* ]]
+	# The rules hold the project's rule for the agent type that the event names only when the event reached the program
 	context_file=$(printf '%s\n' "${output}" | sed -n 's/.*Read the whole file `\([^`]*\)`.*/\1/p')
 	grep -F "reviewer rule" "${context_file}"
 }

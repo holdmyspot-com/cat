@@ -2,9 +2,11 @@
 
 # Tests how the release's entry script codex-installer.sh runs the installer's install for Codex, from installing for
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
-# Codex, and the PowerShell command that it prints for that, what the generated Codex hooks report when Codex runs them
-# on this platform, that each command of the hooks' manifest starts its hook, that each POSIX hook launcher gives its
-# program the caller's environment, and that the run-part command of the read-file rule reaches the plugin's run-part.
+# Codex, and the PowerShell command that it prints for that, that the generated Codex hook launchers give their programs
+# the event that Codex runs them with on this platform and pass the response through, that each command of the hooks'
+# manifest starts its hook, that the PostToolUse command passes on only the events of run-part and read-part, that each
+# POSIX hook launcher gives its program the caller's environment, and that the run-part command of the read-file rule
+# reaches the plugin's run-part. The programs' own behavior is tested in Java.
 
 bats_require_minimum_version 1.5.0
 
@@ -157,7 +159,7 @@ refuse_codex_on_windows()
 	[[ "${output}" == *"  \$env:CODEX_HOME='${TEST_ROOT}/it''s home'; irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
 }
 
-@test "generated Codex SessionStart launcher injects the packaged routing and the project's rules" {
+@test "generated Codex SessionStart launcher gives its program the event from standard input and passes the response through" {
 	project="${TEST_ROOT}/generated session project"
 	mkdir -p "${project}/.cat/rules/common"
 	printf 'project session rule\n' > "${project}/.cat/rules/common/session.md"
@@ -168,12 +170,12 @@ refuse_codex_on_windows()
 
 	[ "${status}" -eq 0 ]
 	[[ "${output}" == *'"hookSpecificOutput"'* ]]
+	# The rules hold the rule of the project that the event's session names only when the event reached the program
 	context_file=$(printf '%s\n' "${output}" | sed -n 's/.*rules for this session are in `\([^`]*\)`.*/\1/p')
-	grep -F "CAT Rule Routing" "${context_file}"
 	grep -F "project session rule" "${context_file}"
 }
 
-@test "generated Codex SubagentStart launcher injects the project rule addressed to the subagent" {
+@test "generated Codex SubagentStart launcher gives its program the event from standard input and passes the response through" {
 	project="${TEST_ROOT}/generated subagent project"
 	mkdir -p "${project}/.cat/rules/codex"
 	printf '%s\n' '---' 'agents: ["cat:reviewer"]' '---' 'reviewer rule' > "${project}/.cat/rules/codex/reviewer.md"
@@ -184,6 +186,8 @@ refuse_codex_on_windows()
 
 	[ "${status}" -eq 0 ]
 	[[ "${output}" == *'"hookEventName":"SubagentStart"'* ]]
+	# The response holds the project's rule for the agent type that the event names only when the event reached the
+	# program
 	[[ "${output}" == *"reviewer rule"* ]]
 }
 
