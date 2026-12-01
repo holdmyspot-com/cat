@@ -204,8 +204,9 @@ public final class HumanReportTest
 	}
 
 	/**
-	 * A failing install opens with a red cross and the verb that says what happened, lists each error as a bullet
-	 * below it, ends with the one step that the person takes, and exits with the failure's status.
+	 * A failing install opens with a red cross, the verb that says what happened and that no CAT version is installed,
+	 * lists each error as a bullet below it, ends with the one step that the person takes, and exits with the
+	 * failure's status.
 	 *
 	 * @throws IOException    if the fixture cannot be created
 	 * @throws TrustException if the release's policy is invalid
@@ -213,7 +214,7 @@ public final class HumanReportTest
 	@Test
 	public void failureLeadsWithCross() throws IOException, TrustException
 	{
-		// Requirement: R-I70
+		// Requirement: R-I70, R-I73
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-failure-")));
@@ -224,7 +225,8 @@ public final class HumanReportTest
 
 			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(Result.FAILED.exitStatus());
 			List<String> report = run.output.lines().toList();
-			requireThat(report.getFirst(), "statusLine").isEqualTo("\u274c Failed: CAT for Product harness-a.");
+			requireThat(report.getFirst(), "statusLine").isEqualTo("\u274c Failed: CAT for Product harness-a. No CAT " +
+				"version is installed.");
 			requireThat(report.get(1), "separator").isEmpty();
 			requireThat(report.get(2), "error").startsWith("  \u2022 The installer could not complete install: " +
 				"registration refused");

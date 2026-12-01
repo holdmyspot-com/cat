@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.installer.cli.internal.InstallerProcess;
 import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
+import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
 import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.fakes.test.ExitedProgram;
@@ -271,6 +272,65 @@ public final class UpdateEntriesTest
 			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
 			requireThat(fixture.versionFolder(OLDER), "earlierFolder").isDirectory();
 			requireThat(Fixture.entries(fixture.installerCopies()), "copiesLeft").isEmpty();
+			JsonNode result = copy.run().result();
+			requireThat(result.path("installed").booleanValue(false), "installed").withContext(result, "result").
+				isTrue();
+			requireThat(result.path("version").stringValue(), "version").isEqualTo(OLDER);
+		}
+	}
+
+	/**
+	 * When an update stops before the harness registers the new version, the status line of the failure that a person
+	 * reads names the earlier version as the version that is still installed.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedUpdateNamesEarlierVersion() throws IOException, TrustException
+	{
+		// Requirement: R-I73
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-failed-still-")), OLDER);
+			fixture.installed.fail("register");
+
+			Run update = fixture.updateForPerson(UPDATE);
+
+			Run copy = fixture.started.getFirst().run();
+			requireThat(update.status, "status").withContext(copy.output(), "copyOutput").
+				isEqualTo(Result.FAILED.exitStatus());
+			requireThat(copy.output().lines().findFirst().orElse(""), "statusLine").
+				isEqualTo("❌ Failed: CAT for Product harness-a. CAT " + OLDER + " is still installed.");
+		}
+	}
+
+	/**
+	 * When an update stops after the harness registered the new version, the status line of the failure that a person
+	 * reads names the new version as the installed one and says that its installation is incomplete, rather than
+	 * that the earlier version is still installed.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failureAfterRegistrationNamesNewVersion() throws IOException, TrustException
+	{
+		// Requirement: R-I73
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-failed-incomplete-")), OLDER);
+			fixture.installed.fail("installPermissions");
+
+			Run update = fixture.updateForPerson(UPDATE);
+
+			Run copy = fixture.started.getFirst().run();
+			requireThat(update.status, "status").withContext(copy.output(), "copyOutput").
+				isEqualTo(Result.FAILED.exitStatus());
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(PluginArchive.VERSION);
+			requireThat(copy.output().lines().findFirst().orElse(""), "statusLine").
+				isEqualTo("❌ Failed: CAT for Product harness-a. CAT " + PluginArchive.VERSION + " is installed, " +
+					"but its installation is incomplete.");
 		}
 	}
 
@@ -581,7 +641,8 @@ public final class UpdateEntriesTest
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(10);
 			List<String> report = update.output.lines().toList();
-			requireThat(report.getFirst(), "statusLine").isEqualTo("\u274c Failed: CAT for Product harness-a.");
+			requireThat(report.getFirst(), "statusLine").isEqualTo("\u274c Failed: CAT for Product harness-a. CAT " +
+				PluginArchive.VERSION + " is installed, but its installation is incomplete.");
 			requireThat(report.get(1), "separator").isEmpty();
 			requireThat(report.get(2), "error").startsWith("  \u2022 The installer of CAT ").
 				contains("harness-a refused installPermissions");

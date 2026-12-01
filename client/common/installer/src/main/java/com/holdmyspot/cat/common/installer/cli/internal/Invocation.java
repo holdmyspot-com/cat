@@ -135,6 +135,12 @@ public final class Invocation
 	 * {@code --json}.
 	 */
 	private boolean describesToPerson;
+	/**
+	 * The harness installation that an install changes and the CAT version that it had before the install, once the
+	 * install has read it, so that a failure says which version the install left installed; null for other
+	 * operations and before it is known.
+	 */
+	private InstallTarget installTarget;
 
 	/**
 	 * Creates one process invocation that downloads releases over HTTPS, with its other boundaries explicit.
@@ -647,6 +653,8 @@ public final class Invocation
 		Managed managed = manage(own, locations.policy(), false);
 		if (managed.refusal() != null)
 			return print(managed.refusal(), arguments, locations);
+		installTarget = new InstallTarget(managed.activation(), managed.home(),
+			managed.activation().installed(managed.home()).version());
 		Optional<UpdateResult> otherHome = refuseOtherHome(own, arguments.home(), managed.home());
 		if (otherHome.isPresent())
 			return print(otherHome.get(), arguments, locations);
@@ -1056,6 +1064,7 @@ public final class Invocation
 			Path real = home.toRealPath();
 			HarnessInstallation installation = integration.get().installation(real);
 			Optional<String> active = activation.installed(real).version();
+			installTarget = new InstallTarget(activation, real, active);
 			if (Files.isRegularFile(installation.policy(), NOFOLLOW_LINKS) && active.isPresent())
 			{
 				Managed managed = manage(harness, installation.policy(), false);
@@ -1561,12 +1570,41 @@ public final class Invocation
 			if (!describesToPerson)
 				stderr.println(result.message());
 			appendDiagnostic(arguments, locations, result.message());
+			if (installTarget != null)
+				putInstalledVersion(object);
 		}
 		String text = ReportAudience.text(object, describesToPerson, productName(result.harness()), reportedEntries);
 		stdout.println(text);
 		stdout.flush();
 		new ExitDeletion(platform, environment, starter, stderr).delete(result.exitDeletions());
 		return result.result().exitStatus();
+	}
+
+	/**
+	 * Puts into the encoding of a failed install the CAT version that the harness has now, as the harness reports it,
+	 * rather than as the step that failed recorded it, and the version that it had before the install: whether a
+	 * version is installed in {@code installed}, that version in {@code version} and the earlier one in
+	 * {@code previous_version}. A version that differs from the earlier one is one that the install registered before
+	 * it failed. Nothing is put when the harness cannot be read, because the installed version is then unknown.
+	 *
+	 * @param object the encoding of the failure, which receives the fields
+	 */
+	private void putInstalledVersion(ObjectNode object)
+	{
+		Optional<String> installed;
+		try
+		{
+			installed = installTarget.activation().installed(installTarget.home()).version();
+		}
+		catch (IOException _)
+		{
+			// A failure must not claim a version that it could not read
+			return;
+		}
+		object.put("installed", installed.isPresent());
+		object.put("version", installed.orElse(""));
+		object.remove("previous_version");
+		installTarget.before().ifPresent(version -> object.put("previous_version", version));
 	}
 
 	/**
@@ -1868,6 +1906,17 @@ public final class Invocation
 				result.message(), paths, result.consistent(), result.keyIds(), result.aotCache(),
 				result.exitDeletions(), result.notices(), result.warnings(), result.command()).withWarning(notice);
 		}
+	}
+
+	/**
+	 * The harness installation that an install changes.
+	 *
+	 * @param activation reads the harness's CAT version
+	 * @param home       the harness home
+	 * @param before     the CAT version that the harness had before the install, or empty when it had none
+	 */
+	private record InstallTarget(PluginActivation activation, Path home, Optional<String> before)
+	{
 	}
 
 	/**

@@ -164,8 +164,8 @@ public final class HumanReport
 					errors.add(message);
 				List<String> files = strings(result.path("paths"));
 				Optional<String> next = Optional.of(failureNext(kind, result, command));
-				return new Report(false, FAILED, failureVerb(kind), subject + ".", notices, warnings, errors, files,
-					next);
+				return new Report(false, FAILED, failureVerb(kind), subject + "." + installedVersion(result), notices,
+					warnings, errors, files, next);
 			}
 			String version = result.path("version").stringValue("");
 			String subject = "CAT for " + name;
@@ -224,6 +224,28 @@ public final class HumanReport
 			if (!versions.isEmpty())
 				subject += ", " + versions;
 			return new Report(true, PASSED, verb, subject, notices, warnings, List.of(), List.of(), next);
+		}
+
+		/**
+		 * Returns the sentence that says which CAT version a failure left installed.
+		 *
+		 * @param result the result object of a failure
+		 * @return a space and the sentence, or nothing when the result does not say whether a version is installed:
+		 * 	that no version is installed; that the version that the harness had before is still installed; or, when
+		 * 	the harness has another version than before, which the operation registered before it failed, that this
+		 * 	version's installation is incomplete
+		 */
+		private static String installedVersion(ObjectNode result)
+		{
+			JsonNode installed = result.path("installed");
+			if (!installed.isBoolean())
+				return "";
+			if (!installed.booleanValue())
+				return " No CAT version is installed.";
+			String version = result.path("version").stringValue("");
+			if (version.equals(result.path("previous_version").stringValue("")))
+				return " CAT " + version + " is still installed.";
+			return " CAT " + version + " is installed, but its installation is incomplete.";
 		}
 
 		/**
