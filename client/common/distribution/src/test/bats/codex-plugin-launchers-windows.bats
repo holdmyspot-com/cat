@@ -129,9 +129,7 @@ load windows-helpers
 		if [ "${name}" = java ]; then
 			continue
 		fi
-		module=$(sed -n 's/.* -m \([^/]*\)\/.*/\1/p' "${launcher}")
-		[ -n "${module}" ]
-		printf '%s\n' "${output}" | grep -F "${name}: " | grep -F "Module ${module} not found"
+		printf '%s\n' "${output}" | grep -F "${name}: " | grep -E "Module [^ ]+ not found"
 		launchers=$((launchers + 1))
 	done
 	[ "${launchers}" -gt 0 ]

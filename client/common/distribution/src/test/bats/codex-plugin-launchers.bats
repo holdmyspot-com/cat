@@ -3,8 +3,8 @@
 # Tests the run-part and read-part launchers in the Codex plugin's bin folder and the plugin's rg override: the
 # launchers start CAT's programs from an installed plugin path that contains spaces, run-part saves a command's
 # output in the temporary folder of the Codex thread's CAT session directory in the project, the line that ends a part
-# names the plugin's read-part, run-part runs the plugin's rg override, and the override keeps the output that run-part
-# saves short.
+# names the plugin's read-part, and rg in a command that run-part runs keeps the output that run-part saves short while
+# receiving the caller's variables as the caller had them.
 
 load bootstrap-helpers
 
@@ -46,6 +46,9 @@ EOF
 
 # Creates a fake rg after the plugin's rg on PATH. It records its arguments in the command log, prints FAKE_RG_LINES
 # lines, and exits with FAKE_RG_STATUS.
+#
+# Environment:
+#   FAKE_BIN - the folder that receives the fake rg
 create_fake_rg()
 {
 	cat > "${FAKE_BIN}/rg" <<'SCRIPT'
@@ -59,15 +62,17 @@ SCRIPT
 	chmod +x "${FAKE_BIN}/rg"
 }
 
-# Runs a command through the installed plugin's run-part in a project, with the fake rg on PATH.
+# Runs a command through the installed plugin's run-part in a project, with the fake rg in FAKE_BIN on PATH.
 #
 # Arguments:
 #   $1 - the command that run-part reads from its standard input
+#   $2... - NAME=VALUE assignments that the caller's environment adds
 # Environment:
 #   GENERATED_RUNTIME_DIRECTORY - the built runtime, whose Codex plugin is copied to a path that contains a space
 #   TEST_ROOT - the folder that receives the copied plugin and the project
-#   FAKE_BIN, COMMAND_LOG, FAKE_RG_LINES, FAKE_RG_STATUS - the fake rg's folder and settings (see create_fake_rg)
-# Output: none; Bats' run sets status, output and lines from run-part's exit status and standard output
+#   FAKE_BIN - the folder that holds the fake rg
+# Output: none; Bats' run sets status, output and lines from run-part's exit status and standard output, and printed
+#   holds that output without the closing line that run-part adds after the command's output
 run_part()
 {
 	runtime="${TEST_ROOT}/installed plugin"
@@ -75,61 +80,37 @@ run_part()
 	project="${TEST_ROOT}/project"
 	mkdir -p "${project}/.cat"
 	cd "${project}"
-	create_fake_rg
-	run env PATH="${FAKE_BIN}:${PATH}" LC_ALL=C LANG=C "${runtime}/bin/run-part" <<<"$1"
-}
-
-# Runs a command the way that run-part runs it, without starting run-part's JVM: bash runs the command with the plugin's
-# run-part overrides first on PATH, the fake rg after them, and its standard output and standard error going to the
-# file that CAT_RUN_PART_OUTPUT names, which stands for the file in which run-part saves the output. Then the stand-in
-# prints that file and exits with the command's exit status, as run-part does for output that fits in one part.
-# CodexRunPartTest proves that run-part runs a command in this environment, and the first rg test runs the override
-# through run-part itself.
-#
-# Arguments:
-#   $1 - the command
-# Environment:
-#   GENERATED_RUNTIME_DIRECTORY - the built runtime, whose Codex plugin holds the run-part overrides
-#   TEST_ROOT - the folder that receives the saved output
-#   FAKE_BIN, COMMAND_LOG, FAKE_RG_LINES, FAKE_RG_STATUS - the fake rg's folder and settings (see create_fake_rg)
-# Output: none; Bats' run sets status, output and lines from the command's exit status and saved output
-run_saved()
-{
-	local overrides="${GENERATED_RUNTIME_DIRECTORY}/codex/bin/run-part-overrides"
-	local saved="${TEST_ROOT}/run-part-1/output.txt"
-	mkdir -p "${saved%/*}"
-	create_fake_rg
-	# The inner bash stands for the command's process, whose output goes to the saved file; the outer one, for run-part
-	run env PATH="${overrides}:${FAKE_BIN}:${PATH}" CAT_RUN_PART_OUTPUT="${saved}" LC_ALL=C LANG=C bash -c \
-		'bash -c "$1" >"${CAT_RUN_PART_OUTPUT}" 2>&1; status=$?; cat "${CAT_RUN_PART_OUTPUT}"; exit "${status}"' \
-		run-part "$1"
+	run env PATH="${FAKE_BIN}:${PATH}" "${@:2}" LC_ALL=C LANG=C "${runtime}/bin/run-part" <<<"$1"
+	printed="${output%$'\n'\[End of *}"
 }
 
 @test "rg in a run-part command shortens long lines and keeps rg's exit status" {
 	export FAKE_RG_LINES=3 FAKE_RG_STATUS=1
+	create_fake_rg
 
 	run_part 'rg -n needle src'
 
 	[ "${status}" -eq 1 ]
-	[ "${lines[0]}" = "match 1" ]
-	[ "${lines[2]}" = "match 3" ]
+	[ "${printed}" = $'match 1\nmatch 2\nmatch 3' ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg --max-columns=500 --max-columns-preview -n needle src" ]
 }
 
-@test "rg whose output run-part saves prints nothing and fails when its output passes 250 lines" {
+@test "rg in a run-part command prints none of its output and fails when the output passes 250 lines" {
 	export FAKE_RG_LINES=251
+	create_fake_rg
 
-	run_saved 'rg needle'
+	run_part 'rg needle'
 
 	[ "${status}" -eq 2 ]
 	[[ "${output}" != *"match 1"* ]]
 	[[ "${lines[0]}" == "rg: "*"more than 250 lines"* ]]
 }
 
-@test "rg whose output run-part saves prints every line when CAT_RG_LINE_LIMIT is 0" {
+@test "rg in a run-part command prints every line when CAT_RG_LINE_LIMIT is 0" {
 	export FAKE_RG_LINES=251
+	create_fake_rg
 
-	run_saved 'CAT_RG_LINE_LIMIT=0 rg needle'
+	run_part 'CAT_RG_LINE_LIMIT=0 rg needle'
 
 	[ "${status}" -eq 0 ]
 	[ "${lines[250]}" = "match 251" ]
@@ -137,69 +118,82 @@ run_saved()
 
 @test "rg in a run-part command that writes into a pipe runs unchanged" {
 	export FAKE_RG_LINES=300
+	create_fake_rg
 
-	run_saved 'rg needle | wc -l'
+	run_part 'rg needle | wc -l'
 
 	[ "${status}" -eq 0 ]
 	[ "$(printf '%s' "${lines[0]}" | tr -d ' ')" = "300" ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg needle" ]
 }
 
-@test "rg --help whose output run-part saves prints all of its help" {
+@test "rg --help in a run-part command prints all of its help" {
 	export FAKE_RG_LINES=300
+	create_fake_rg
 
-	run_saved 'rg --help'
+	run_part 'rg --help'
 
 	[ "${status}" -eq 0 ]
 	[ "${lines[299]}" = "match 300" ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg --help" ]
 }
 
-# Requirement: R-I65
-@test "the rg override passes every variable that the caller had to rg as the caller had it" {
-	local overrides="${GENERATED_RUNTIME_DIRECTORY}/codex/bin/run-part-overrides"
-	local saved="${TEST_ROOT}/run-part-1/output.txt"
-	mkdir -p "${saved%/*}"
-	cat > "${FAKE_BIN}/rg" <<'SCRIPT'
+# Variables whose names the plugin's rg override once used for its own working values
+PROBED_VARIABLES=(overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES)
+
+# Runs rg through the installed plugin's run-part in each way that the rg override handles separately: into a pipe,
+# into the output that run-part saves with the default line limit and with none, and for help. The fake rg prints the
+# value of each probed variable, and the test fails unless every run of rg receives the probed variables as the
+# caller's environment had them.
+#
+# Arguments:
+#   $1 - how the caller's environment has each probed variable: set, empty or unset
+# Environment:
+#   FAKE_BIN - the folder that receives the fake rg
+expect_rg_receives_caller_variables()
+{
+	local caller_state="$1"
+	local variable
+	local -a assignments=()
+	local expected=
+	cat > "${FAKE_BIN}/rg" <<SCRIPT
 #!/bin/sh
-for probe in overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES; do
-	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
+for probe in ${PROBED_VARIABLES[*]}; do
+	eval "printf '%s=%s\\\\n' \"\\\${probe}\" \"\\\${\${probe}-unset}\""
 done
 SCRIPT
 	chmod +x "${FAKE_BIN}/rg"
-	# The names that the override used for its own working values before it kept them out of the environment
-	local names=(overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES)
-	local route caller_state caller_value arguments expected variable
-	# Output that is not saved goes straight to rg; with no line limit, saved output goes to rg after the override
-	# has read the limit, and help goes to rg after the override has looked at every argument
-	for route in plain unlimited help; do
-		for caller_state in set empty unset; do
-			arguments=()
-			expected=
-			for variable in "${names[@]}"; do
-				case "${caller_state}" in
-					set) caller_value="the caller's ${variable}" ;;
-					empty) caller_value= ;;
-				esac
-				if [ "${caller_state}" = unset ]; then
-					expected+="${variable}=unset"$'\n'
-				else
-					arguments+=("${variable}=${caller_value}")
-					expected+="${variable}=${caller_value}"$'\n'
-				fi
-			done
-			case "${route}" in
-				plain) command=("${overrides}/rg" needle) ;;
-				unlimited) command=(env CAT_RUN_PART_OUTPUT="${saved}" CAT_RG_LINE_LIMIT=0 bash -c
-					'"$@" >"${CAT_RUN_PART_OUTPUT}"; cat "${CAT_RUN_PART_OUTPUT}"' run-part "${overrides}/rg" needle) ;;
-				help) command=(env CAT_RUN_PART_OUTPUT="${saved}" bash -c
-					'"$@" >"${CAT_RUN_PART_OUTPUT}"; cat "${CAT_RUN_PART_OUTPUT}"' run-part "${overrides}/rg" --help) ;;
-			esac
-
-			run env PATH="${overrides}:${FAKE_BIN}:${PATH}" "${arguments[@]}" "${command[@]}"
-
-			[ "${status}" -eq 0 ]
-			[ "${output}" = "${expected%$'\n'}" ]
-		done
+	for variable in "${PROBED_VARIABLES[@]}"; do
+		case "${caller_state}" in
+			set)
+				assignments+=("${variable}=the caller's ${variable}")
+				expected+="${variable}=the caller's ${variable}"$'\n'
+				;;
+			empty)
+				assignments+=("${variable}=")
+				expected+="${variable}="$'\n'
+				;;
+			unset) expected+="${variable}=unset"$'\n' ;;
+		esac
 	done
+
+	run_part $'rg needle | cat\nrg needle\nCAT_RG_LINE_LIMIT=0 rg needle\nrg --help' "${assignments[@]}"
+
+	[ "${status}" -eq 0 ]
+	[ "${printed}" = "${expected}${expected}${expected}${expected%$'\n'}" ]
+}
+
+# Requirement: R-I65
+@test "rg in a run-part command receives the variables that the caller set as the caller had them" {
+	expect_rg_receives_caller_variables set
+}
+
+# Requirement: R-I65
+@test "rg in a run-part command receives the variables that the caller set empty as empty" {
+	expect_rg_receives_caller_variables empty
+}
+
+# Requirement: R-I65
+@test "rg in a run-part command receives no value for a variable that the caller did not set" {
+	expect_rg_receives_caller_variables unset
 }
