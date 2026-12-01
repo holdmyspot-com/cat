@@ -4656,6 +4656,10 @@ The refreshed Gate 2 inventory finds 219 requirement rows, 206 Java and three Ba
 no unknown tags. Of the current rows without a test tag, R-I34, R-I41 and R-I48 have their named probe or review
 receipts above. R-I1 still needs installed end-to-end proof. The new R-I63 tags cover 11 passing Java cases for
 runner link preservation and rejection, optimizer copies, and the blocked-edit trace. Native E7 stays open.
+
+For R-I1, both isolated installations' wrappers load the same `first-use.md`. The [installed skill comparison](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/installed-skill-body.txt)
+verified identical body bytes and checked that the three shipped skill sources match `20716f102`. Native execution
+of the shared wrapper loop remains open.
 The [Linux Bats run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/traceability-bats.log)
 passed all 102 cases. R-I65's tagged launcher and hook tests cover the POSIX environment. The Windows batch suite
 now checks the Java child's environment with a fake native `java.exe`, covering all seven launcher variables set
@@ -4705,10 +4709,32 @@ methods and the remaining fixture-minimality question. For the result-copy test,
 observe the states before and after publication but provide no pause in the real copy. A controlled check needs to
 run pruning after the results have been copied and before the rewritten manifest becomes visible.
 
+The result-copy test now creates the pre-publication state with a malformed source manifest. It checks that the real
+copy wrote the payload and that pruning leaves its runtime alone while the manifest is unpublished. A second copy
+publishes a valid manifest with the kept session's identity, and pruning removes only that copy's runtime. The
+[regression run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/red.xml)
+temporarily copied the source manifest with the payload and failed when pruning read that malformed manifest. The
+[restored implementation](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/green.xml)
+passed all seven results-copy tests. The new check exercises the real reader at both stable states. It does not
+sample a concurrent reader during the successful filesystem move.
+
+The [uncached client build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/build-summary.json)
+for `ed087999e` plus `9070c383a` recorded 8,019 tests, zero failures or errors, and 21 skips. The test home stayed
+absent, and all 547 reports recorded the requested home and temp paths. The result-copy check took 0.021 seconds;
+the summary retains the 27 cases that crossed one second elsewhere. All 102
+[Linux Bats cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/bats.log) passed.
+
 ### Work-item status reconciliation
 
 The older `d05e202d6` ledger remains the record of that candidate. These entries record later source integration
 and name any native evidence required by their work-item definitions.
+
+The P12/P13 review found Claude Haiku optimizer-trial receipts, Opus startup streams without completed results,
+and the standalone Sonnet runner receipt. P12 still needs the remaining optimizer-trial evidence. The retained
+[Codex E1 transcript](/home/gili/cat/worktrees/E1-codex-g4t/receipts/campaigns/live/01a22fa9-26bb-76a3-89f1-0b8cea39d567/optimizer-nested-sessions/codex/codex/01a22fb8-111b-72f0-b44f-5419da151ed3/artifacts/transcript.jsonl:3)
+reports `gpt-6-luna/low` in the native settings update before the completed turn. The startup event alone says
+`medium`. P13's observed Claude effort remains open. A Claude request value or a reported model alone cannot
+establish the executed effort.
 
 | Work item | Current evidence |
 |---|---|
