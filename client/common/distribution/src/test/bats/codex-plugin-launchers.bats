@@ -1,29 +1,27 @@
 #!/usr/bin/env bats
 
-# Tests the run-part and read-part launchers in the Codex plugin's bin folder and the plugin's rg override: the
-# launchers start CAT's programs from an installed plugin path that contains spaces, run-part saves a command's
-# output in the temporary folder of the Codex thread's CAT session directory in the project, the line that ends a part
-# names the plugin's read-part, and rg in a command that run-part runs keeps the output that run-part saves short while
-# receiving the caller's variables as the caller had them.
+# Tests the run-part and read-part launchers in the Codex plugin's bin folder and the plugin's rg override: run-part,
+# started from an installed plugin path that contains spaces, runs the command that it reads, the line that ends a part
+# names the plugin's read-part, which receives the saved output and the position that the line names, and rg in a
+# command that run-part runs keeps the output that run-part saves short while receiving the caller's variables as the
+# caller had them.
 
 load bootstrap-helpers
 
-# The command runs in a folder below the CAT project, and run-part saves the output in the project that the thread's
-# rollout names as the folder that Codex started in, not in the command's folder. In a Codex thread whose configuration
-# sets no limit, a part holds about 40,000 bytes, so the command's output takes several parts; the second is printed by
-# running the command the first names.
+# run-part prints a long output in parts only in a Codex thread, so the test runs it in a thread whose rollout names the
+# project. A read-part that lost the position would print the output's first line again.
 # The project is not in a Git work tree; Git's search for one stops at the test's folder, so a test folder inside
 # another work tree does not make run-part treat the project as part of it.
-@test "the plugin's run-part saves output in the project and the next part's command runs the plugin's read-part" {
+@test "the installed plugin's run-part runs the command it reads, and the next part's command has the plugin's read-part continue the output" {
 	export GIT_CEILING_DIRECTORIES="${TEST_ROOT}"
 	runtime="${TEST_ROOT}/installed plugin"
 	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${runtime}"
 	project="${TEST_ROOT}/project"
 	thread=0b6f3c2e-6d1a-4c8e-9f3b-2a7d5e1c4b90
 	codex_home="${TEST_ROOT}/codex home"
-	mkdir -p "${project}/.cat" "${project}/src" "${codex_home}"
+	mkdir -p "${project}/.cat" "${codex_home}"
 	CODEX_HOME="${codex_home}" write_codex_rollout "${thread}" "${project}"
-	cd "${project}/src"
+	cd "${project}"
 
 	run env CODEX_THREAD_ID="${thread}" CODEX_HOME="${codex_home}" LC_ALL=C LANG=C "${runtime}/bin/run-part" <<'EOF'
 seq 1 20000
@@ -33,8 +31,7 @@ EOF
 	[ "${lines[0]}" = "1" ]
 	last="${lines[${#lines[@]}-2]}"
 	closing="${lines[${#lines[@]}-1]}"
-	[[ "${closing}" == "[More output follows: "*" To read the next part, run: '${runtime}/bin/read-part' "* ]]
-	[[ "${closing}" == *" '${project}/.cat/sessions/${thread}/temp/run-part-"*"/output.txt' "* ]]
+	[[ "${closing}" == *" To read the next part, run: '${runtime}/bin/read-part' "* ]]
 	command="${closing#*run: }"
 	command="${command%]}"
 

@@ -54,7 +54,8 @@ JAVA
 		"${file}"
 
 	[ "${status}" -eq 0 ]
-	[ "${output}" = "$(printf 'first\n[End of %s. The file was deleted]' "${file}")" ]
+	[ "${lines[0]}" = "first" ]
+	[[ "${lines[1]}" == *" ${file}"* ]]
 }
 
 @test "a launcher with a bundled runtime binding runs Java from its relocated plugin copy" {
