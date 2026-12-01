@@ -6570,6 +6570,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I75 | When `claude-installer.sh`, `codex-installer.sh`, `claude-installer.ps1` or `codex-installer.ps1` downloads a plugin archive whose SHA-256 differs from the digest that the script pins, it exits nonzero with the message that the download does not match the SHA-256 digest that the release published. Nothing from the archive reaches the disk outside the download: no entry, including one such as `../x` or an absolute path, writes a file. It runs no installer and leaves no temporary folder. | D215, WI-210. |
 | R-I73 | The `❌` line of a failed install, update or repair whose harness installation is known says `CAT <v> is still installed.`, `No CAT version is installed.` or `CAT <v> is installed, but its installation is incomplete.`, by the version that the harness has after the failure; the `--json` result carries `installed`, `version` and `previous_version`. An update whose installed version's installer writes its notes into its `message` reports them as a notice. A failure before or at registration leaves the earlier version registered, with its folder, data and entries unchanged. | D213, WI-208. |
 | R-I72 | A release publishes `claude-installer.sh`, `codex-installer.sh`, `claude-installer.ps1` and `codex-installer.ps1`, not `cat.sh` and `cat.ps1`. Each takes no argument and detects no harness: any argument gets the usage error before a download, which says that the script installs only its own release and that another release has its own script. A script downloads only its own harness's archive, checks its digest, runs the plugin's install and deletes its temporary folder. `codex-installer.sh` on Windows refuses and prints `irm <URL>/codex-installer.ps1 \| iex` with `$env:CODEX_HOME` only when it is not the default. A PowerShell script leaves the caller's strict mode, error preference and functions as it found them. Every command that a document, a release note, a skill, a rule or an installer message gives the user names these scripts. | D212, WI-207. |
 | R-I71 | CAT writes no trust for a hook that the user has not reviewed in Codex. A first install writes none, so Codex asks the user to review CAT's hooks. An update or repair replaces the `trusted_hash` of each CAT hook whose table holds one (the hook has the same Codex key in every version) with the new version's declaration hash, and records the content hash that Codex lists for those hooks; a hook with no table, such as one that a release adds or one that the user never trusted, gets nothing, and Codex asks. A carried trust is not mentioned; one sentence says that Codex will ask the user to review the hooks that have no table, naming them by event; the warnings stay. Uninstall removes what install wrote. The runner's `--install-cat` still writes the declaration hash of every hook. | D211, WI-206. |
@@ -13899,6 +13900,25 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-210 — An archive that fails its checksum is never unpacked (user ruling, 2026-12-01)
+
+- **Problem:** the entry scripts' tests replaced the plugin archive with text that was not a tar archive, so they did
+	not show that a script refuses a tampered plugin before it extracts any of it. A script that extracted first would
+	let an entry such as `../x` or an absolute path write outside its temporary folder before the digest check rejected
+	the archive.
+- **Scope:** `bootstrap-helpers.bash`, `bootstrap-common.bats`, `bootstrap-windows.bats`, this design and plan. The
+	entry-script templates already compare the digest before they extract, so they do not change.
+- **Change:** as D215 defines it.
+- **Verification:** `bootstrap-common.bats` "entry script refuses a tampered plugin archive before extracting any of it
+	or running its installer" and `bootstrap-windows.bats` "a PowerShell entry script refuses a tampered plugin archive
+	before extracting any of it or running its installer", each with an archive whose entries point outside the
+	extraction folder. A temporary edit of `installer.sh` that extracted before the check made the POSIX test fail:
+	with the system tar at the missing refusal, and with `tar -P` at the file written outside. The Windows test runs
+	only on the hosted Windows Build.
+- **Tier and dependencies:** `optimize-high`. Nothing.
+- **Exit:** the tests pass and fail against a script that extracts first; the clean full offline build and the Linux
+	Bats files pass; no design or plan ID appears in code. Closes R-I75.
+
 ### WI-208 — A failed update says what is still installed and keeps an older installer's notes (user rulings, 2026-12-01)
 
 - **Problem:** the `❌` line of a failed install or update did not say whether the earlier version was still installed,
@@ -14212,6 +14232,7 @@ blocks only the part of a work item that it names.
 | WI-206 | Nothing |
 | WI-205 | Nothing |
 | WI-204 | WI-201, WI-202. |
+| WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
