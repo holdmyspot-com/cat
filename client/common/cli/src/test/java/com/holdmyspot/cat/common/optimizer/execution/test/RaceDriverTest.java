@@ -70,7 +70,7 @@ public final class RaceDriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = racingHarness(cleanup.add(Files.createTempDirectory("race-driver")),
-				ContractFixtures.contract());
+				ContractFixtures.contract(), 4);
 			Campaign initial = harness.campaign();
 			Round round = initial.development().round();
 			Sha256 loser = round.validationAttempts().getFirst().snapshot();
@@ -166,6 +166,35 @@ public final class RaceDriverTest
 	}
 
 	/**
+	 * Two racers with two slots each share the campaign's three available slots.
+	 *
+	 * @throws IOException if the isolated fixture cannot be used
+	 */
+	// Requirement: R-E4
+	@Test
+	public void raceAdmissionsShareCampaignCeiling() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			int ceiling = 3;
+			DriverHarness harness = racingHarness(cleanup.add(Files.createTempDirectory("race-driver")),
+				ContractFixtures.contract(), ceiling);
+			Round round = harness.campaign().development().round();
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, () -> harness.runningTrials().size() >= ceiling);
+				harness.settle(driver);
+				requireThat(harness.runningTrials().size(), "runningRaceTrials").isEqualTo(ceiling);
+				for (PromptAuthorAttempt attempt : round.validationAttempts())
+				{
+					int running = sessionsFor(harness, attempt.snapshot()).size();
+					requireThat(running, "runningTrialsForAttempt" + attempt.number()).isBetween(1, true, 2, true);
+				}
+			}
+		}
+	}
+
+	/**
 	 * Race trials take and write verdicts: the racers draw the same test case at each position, so the later racer's
 	 * trial with the same reply takes the verdict of the earlier one.
 	 *
@@ -178,7 +207,7 @@ public final class RaceDriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = racingHarness(cleanup.add(Files.createTempDirectory("race-driver")),
-				ContractFixtures.responseOnly(ContractFixtures.contract()));
+				ContractFixtures.responseOnly(ContractFixtures.contract()), 4);
 			Set<TrialKey> started = ConcurrentHashMap.newKeySet();
 			harness.trials(request ->
 			{
@@ -202,10 +231,11 @@ public final class RaceDriverTest
 	 *
 	 * @param directory the test-owned directory
 	 * @param contract  the confirmed contract
+	 * @param ceiling   the campaign's simultaneous session limit
 	 * @return the driver ports and persisted race
 	 * @throws IOException if the fixture cannot be persisted
 	 */
-	private static DriverHarness racingHarness(Path directory, Contract contract) throws IOException
+	private static DriverHarness racingHarness(Path directory, Contract contract, int ceiling) throws IOException
 	{
 		DriverHarness harness = new DriverHarness(directory, new Builder().confirmed(contract, 1).working(1).
 			readyBaseline().build());
@@ -217,7 +247,7 @@ public final class RaceDriverTest
 		DrawnTestCase trigger = Builder.targeted(CELL, "cache");
 		Builder builder = new Builder().confirmed(contract, 1).working(new Candidate(1, working.identity())).
 			readyBaseline().
-			development(CELL, 7, 1).failure(trigger).promptAuthorAttempts(2).ceiling(4).
+			development(CELL, 7, 1).failure(trigger).promptAuthorAttempts(2).ceiling(ceiling).
 			window(WorkUnit.racer(1), 2).window(WorkUnit.racer(2), 2);
 		List<PromptAuthorAttempt> attempts = new ArrayList<>();
 		for (int number = 1; number <= 2; ++number)
