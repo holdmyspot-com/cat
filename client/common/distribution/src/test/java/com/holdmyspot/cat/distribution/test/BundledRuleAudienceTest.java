@@ -1167,6 +1167,64 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the delegation rule has a parent run a requirements review of an executor agent's commits after their
+	 * decisive checks and before integration, unless the work item is purely mechanical, with the reviewer one tier
+	 * below the executor agent, the combined diff as a file and no report. It also verifies the rule sends an accepted
+	 * finding to the same executor agent, routes an unsettled decision and a design dispute, and that the companion
+	 * sends a result that fails acceptance for an unsettled decision to the same agent.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied or routed
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void executorCommitsGetRequirementsReview() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			Path include = plugin.resolve("rules/include/common");
+
+			// Requirement: R-I100
+			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
+			requireThat(delegation, "delegation").
+				contains("only when its result resolves a named decision that selects or changes implementation work, " +
+					"or when it is the requirements review of an `executor-*` agent's commits that the acceptance " +
+					"guidance below requires.").
+				contains("for an `executor-*` agent's commits, that decision includes the requirements review below.").
+				contains("After the decisive checks of an `executor-*` agent's commits pass, and before you integrate " +
+					"them, have a `requirements-*` agent review them, unless the work item is purely mechanical: its " +
+					"contract states each edit's location and content, as an `executor-low` task's does.").
+				contains("`requirements-high` for `executor-xhigh`, `requirements-medium` for `executor-high` and " +
+					"`requirements-low` for `executor-medium`.").
+				contains("Save the commits' combined diff to a file").
+				contains("Do not give it that agent's report").
+				contains("- Before a parent integrates an `executor-*` agent's commits for a work item that is not " +
+					"purely mechanical, have a fresh requirements reviewer");
+
+			// Requirement: R-I101
+			requireThat(delegation, "delegation").
+				contains("Decide each finding yourself, from the evidence it cites. Send each finding that you accept " +
+					"to the same executor agent, which still holds the work's context, as a fix within its contract " +
+					"and allowlist;").
+				contains("launch a new one of the same tier with the same contract, its commits and the finding.").
+				contains("settle that decision first, then send the fix to the same executor agent unless the " +
+					"completed contract selects another tier; in that case launch that tier with the completed " +
+					"contract, the commits and the finding.").
+				contains("Rerun the decisive checks on the fix before you integrate it.").
+				contains("A finding that disputes the design itself, rather than how the commits follow it, is a " +
+					"design question: put it to the user, or, when another agent delegated the work to you, to that " +
+					"agent, and do not send it to the executor agent.").
+				contains("Dismiss a finding that the governing passages do not support, and state why when you report " +
+					"the result.");
+			requireThat(oneLine(Files.readString(include.resolve("delegation/executor-agents.md"))), "companion").
+				contains("when that is the tier of the agent that did the work and it can still receive a message, " +
+					"send it to that agent, which still holds the work's context.");
+		}
+	}
+
+	/**
 	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it.
 	 *
 	 * @param rules the rendered rules
