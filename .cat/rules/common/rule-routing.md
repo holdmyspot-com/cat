@@ -68,7 +68,8 @@ When changing a plugin-facing skill's description, or what a hook, launcher, or 
 including its output, response, or exit code, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts/harness-contracts.md`.
 
-Before pushing a release tag, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md`.
+When a release is requested, and before pushing a release tag, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md`.
 
 When writing code, a command, a hook, or a skill or rule instruction that passes an argument to this project's launcher,
 lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-arguments.md`.
@@ -76,3 +77,16 @@ lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-argum
 When evaluating or adopting a newly available Codex model, or changing this project's Codex supported-model
 configuration or Codex-facing prompts or rules, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/codex/model-guidance-review.md`.
+
+Before delegating work in this project, writing a brief for a delegate, or writing design text for work that a delegate
+will implement, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/delegation.md`.
+
+When writing, changing, or reviewing a Bats test, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/bats-testing.md`.
+
+Before running, scripting, or reviewing an end-to-end optimizer scenario, a live probe, or a screen of a prompt, or when
+choosing the model on which a prompt is screened, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/prompt-optimization.md`.
+
+When designing, changing, or reviewing how CAT delivers guidance to an agent session, including rule routing, session
+start text, a hook, a runner or session-request launch, and the output of a read tool, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/guidance-delivery.md`.
