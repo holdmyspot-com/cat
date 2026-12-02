@@ -4,6 +4,8 @@
 
 - Ensure a claim that a project build passes is supported by the complete build scope rather than a faster diagnostic
 	subset, with a clean full run of the revision being claimed.
+- Let a reader of a build report see how long the build took and, for a long build, where the time went, from
+	measurements of that build.
 
 ## Guidance
 
@@ -14,3 +16,7 @@ establish that the whole build passes. Record diagnostic command scope separatel
 passing the build gate. Run it from a clean start on the same revision being claimed; an incremental run is diagnostic
 evidence only, even when it completes the entire workflow. A clean run must rebuild the workflow's outputs rather than
 reuse outputs or cached build results from earlier attempts.
+
+Report the duration of every build that you run, measured on that run, and never quote a duration from notes, an earlier
+session or memory. Run a build that may take longer than 2 minutes with timestamped output. When it takes longer, also
+report where the time went, by breaking the total down by module and by step from those timestamps.
