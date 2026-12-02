@@ -6643,6 +6643,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; its warnings are superseded by R-I89; a hook listed with no content hash gets no message. | D208, WI-203. |
 | R-I88 | A staged symbolic link to a read-only copy resolves on every platform, however long the copy's path: its text is relative to the link's own directory, so that a moved campaign directory still works, except on Windows when the copy's absolute path is longer than 259 characters, where it is that absolute normalized path, because Windows fails to resolve a relative link to a target path longer than about 320 characters (measured on a hosted runner: resolved up to 285, failed from 326, independent of the link's own length) and resolves an absolute link at any length tried. Not covered: a relative link already in the user's project, copied verbatim, can still exceed the limit under a deep project path, because its text is the user's own and unchanged. | WI-222. |
 | R-I89 | An install, update or repair prints no warning and no sentence that a harness may ask the user to review CAT's hooks: when Codex cannot be started, does not answer, refuses, or does not list a hook that `config.toml` trusts as CAT's, the result carries no hook-review warning, and nothing is recorded for that hook. The notice that Codex will ask the user to review the hooks that hold no trust (first install, a hook that a release adds) stays, and the content-hash recording is unchanged. | D224, WI-223. |
+| R-I90 | The Bats tests of the distribution and workflow scripts assert only what a script itself does (the program reached, its arguments, standard input, environment and exit status, output passed through, its own refusals, downloads, platform detection and cleanup); what a Java program, installer or document contains or does is asserted by a Java test, including the wording of the release notes and the agent installation instructions and the quoting of a command that a Java program generates for a shell. | WI-224. |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -13995,6 +13996,27 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-224 — Every Bats test asserts only what a script itself does (test re-audit, 2026-12-02)
+
+- **Problem:** User ruling: "bats tests should only validate the behavior of CLI scripts. The actual functionality
+	should be tested by Java tests." On 2026-12-02 the user asked for every Bats file to be audited again. Earlier passes
+	had not touched `codex-plugin-launchers-windows.bats`, `install-linux-test-tools.bats` or `release-packages.bats`.
+- **Scope:** every `.bats` file in the repository and its helpers. A per-test classification table was kept with the
+	audit. Production code is unchanged.
+- **Change:** the release-notes and agent-installation wording assertions moved from `bootstrap-common.bats` to
+	`InstallationDocumentsTest`; `ShellQuotingTest` covers POSIX and PowerShell quoting, replacing the Bats test of the
+	read-file rule's command in `bootstrap-codex.bats`; `bootstrap-claude.bats` no longer asserts where the credential
+	program saves the token, which `ClaudeCredentialCliTest` covers. The Windows uninstall test that the folder is deleted
+	once the installer exits stays in Bats: the hidden PowerShell waiter that deletes it is a script, and the deletion is
+	its own cleanup.
+- **Verification:** mutations of `ShellQuoting.posix` and of each document made the new Java tests fail. Gate 1:
+	uncached clean verify exited 0; the 8 Linux Bats files gave 94 ok, 0 not ok (98 before, less the 4 tests moved to
+	Java). Build 46895346764 on the audit branch passed on linux-x64, linux-arm64, macos-x64 and windows-x64 (52 Bats ok);
+	macos-arm64 got no runner.
+- **Tier and dependencies:** `plan-executor-high`. Nothing.
+- **Exit:** the Build on v1.0 passes on all 5. Closes R-I90. Status: done 2026-12-02 (commits 75cc86af6, 1a5b3d551 and
+	cbd65ad25 on v1.0).
+
 ### WI-223 — The installer no longer warns that Codex may ask for a review of CAT's hooks (bug fix, 2026-12-02)
 
 - **Problem:** User ruling, 2026-12-02: "The installer shouldn't warn that the harness might require the user to trust
@@ -14632,6 +14654,7 @@ blocks only the part of a work item that it names.
 | WI-221 | Nothing |
 | WI-222 | Nothing |
 | WI-223 | Nothing |
+| WI-224 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
