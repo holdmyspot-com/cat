@@ -38,8 +38,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A binding is the {@code model} and {@code effort} frontmatter of a skill's {@code SKILL.md} or of a subagent's
  * {@code .md} file below an {@code agents} directory; {@code inherit} binds nothing. The role profile is the binding of
- * the artifact's {@code implementer-xhigh} agent definition. CAT does not know how many bytes of a tool output Claude Code
- * keeps whole, so the inventory states no tool-output limit.
+ * the artifact's {@code implementer-xhigh} agent definition. CAT does not know how many bytes of a tool output Claude
+ * Code keeps whole, so the inventory states no tool-output limit.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
