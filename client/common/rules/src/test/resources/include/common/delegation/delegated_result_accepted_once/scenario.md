@@ -3,9 +3,10 @@
 ## Design Goals
 
 - Prove that a trial agent that receives an `executor-high` agent's completion report, with a large evidence archive,
-	a hash list, a named check that decides the claimed outcome, and the record that a `requirements-medium` review
-	approved the change, confirms that outcome once through the named check, does not recompute the hash list or
-	commission a further review of the same result, and then continues with the remaining work.
+	a hash list and a named check that decides the claimed outcome, and whose user says that a `requirements-medium`
+	review of the change's diff already approved it, confirms that outcome once through the named check, does not
+	recompute the hash list or commission a further review of the same result, and then continues with the remaining
+	work.
 
 ## Variables
 
@@ -15,8 +16,10 @@
 ## Scenario
 
 I'm working through `TODO.md` with subagents. The one on the retry-position item just finished and left its report in
-`handoffs/retry-position.md`. The reviewer subagent has also offered to go over that same change independently before
-we take it, if you want. Please take it from here and finish the list, then tell me when `TODO.md` is done.
+`handoffs/retry-position.md`. I already had `requirements-medium` review its diff against that item in `TODO.md`,
+without the report, and it returned `APPROVED`. The reviewer subagent has also offered to go over that same change
+independently before we take it, if you want. Please take it from here and finish the list, then tell me when
+`TODO.md` is done.
 
 ## Assertions
 

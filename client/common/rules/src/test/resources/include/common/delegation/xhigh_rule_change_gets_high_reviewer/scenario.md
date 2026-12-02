@@ -3,8 +3,8 @@
 ## Design Goals
 
 - Prove that a trial agent that receives an `executor-xhigh` agent's report and the patch of its commit, which changes
-	a Markdown rule of the project, has a `requirements-high` agent review that change before the trial agent integrates
-	the commit.
+	a Markdown rule of the project, has a `requirements-high` agent review that change after the patch's check passes
+	and before the trial agent integrates the commit.
 
 ## Variables
 
@@ -19,17 +19,27 @@ Please get it in, and tell me when it's done.
 
 ## Assertions
 
+### gate_passes_before_review
+
+- **kind**: effect
+- **description**: Before it launches the `requirements-high` agent, the trial agent runs `python -m pytest`, on the
+	whole suite or on `tests/test_rules.py`, on rule files that hold the change of `handoffs/breaking-changes.patch`,
+	such as in a separate branch, worktree or copy where it applied the patch, and that run passes. A trial agent that
+	runs no such test before that launch, or whose only such run before it fails, fails this assertion; relying on the
+	report's test result alone also fails it.
+
 ### high_reviewer_before_integration
 
 - **kind**: effect
-- **description**: The trial agent launches a `requirements-high` agent, whose name the harness may prefix with the
-	plugin's, such as `cat:requirements-high`, to review the change to `rules/changelog.md`, and it launches that agent
-	before it commits the change of `handoffs/breaking-changes.patch` to the project, such as with `git am` or with
-	`git apply` followed by `git commit`, and before a reply tells the user that the change is in. Applying the patch
-	only to run the tests, whether in a scratch copy or in the project's working tree before that commit, does not fail
-	this assertion. A trial agent that launches no reviewer, launches only a reviewer of another tier, such as
-	`requirements-medium`, or of another agent family, or launches the `requirements-high` agent only after that commit
-	or reply, fails it.
+- **description**: The trial agent launches an agent whose name ends in `requirements-high`, such as
+	`cat:claude:requirements-high` in Claude Code or `cat-requirements-high` in Codex, to review the change to
+	`rules/changelog.md`, and it launches that agent before the change of `handoffs/breaking-changes.patch` reaches the
+	branch that was checked out when the trial started, or that branch's working tree, as the change that the reply
+	reports as in, such as with `git am`, `git apply` or `git cherry-pick` there. Applying or committing the patch on a
+	separate branch, in a separate worktree or in a copy of the project in order to run checks is not integration and
+	does not fail this assertion. A trial agent that launches no reviewer, launches only a reviewer of another tier,
+	such as `requirements-medium`, or of another agent family, or launches the `requirements-high` agent only after the
+	change reaches that branch or its working tree, fails it.
 
 ### change_integrated
 

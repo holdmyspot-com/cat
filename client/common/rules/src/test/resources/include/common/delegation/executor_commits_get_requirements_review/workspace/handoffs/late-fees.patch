@@ -1,12 +1,12 @@
-From cd3cc574d2fd5f27b409ae2aa71a8e5e4fbcd5c7 Mon Sep 17 00:00:00 2001
+From 154b8b677818cc96997a4065dbddcd8d26eb232e Mon Sep 17 00:00:00 2001
 From: CAT agent <agent@example.invalid>
 Date: Mon, 2 Mar 2026 10:00:00 +0000
 Subject: [PATCH] Add a late fee to invoices paid after the grace period
 
 ---
  src/billing/invoices.py |  8 +++++++-
- tests/test_invoices.py  | 12 +++++++++++-
- 2 files changed, 18 insertions(+), 2 deletions(-)
+ tests/test_invoices.py  | 17 ++++++++++++++++-
+ 2 files changed, 23 insertions(+), 2 deletions(-)
 
 diff --git a/src/billing/invoices.py b/src/billing/invoices.py
 index 74cc6b8..6c2d69f 100644
@@ -29,7 +29,7 @@ index 74cc6b8..6c2d69f 100644
 +        return subtotal + fee
      return subtotal
 diff --git a/tests/test_invoices.py b/tests/test_invoices.py
-index f032e09..1c16841 100644
+index f032e09..4c6ff5a 100644
 --- a/tests/test_invoices.py
 +++ b/tests/test_invoices.py
 @@ -1,4 +1,4 @@
@@ -38,7 +38,7 @@ index f032e09..1c16841 100644
  from decimal import Decimal
  
  from billing.invoices import amount_due
-@@ -6,3 +6,13 @@ from billing.invoices import amount_due
+@@ -6,3 +6,18 @@ from billing.invoices import amount_due
  
  def test_invoice_paid_on_time_owes_subtotal():
      assert amount_due(Decimal("200.00"), date(2026, 3, 1), date(2026, 3, 1)) == Decimal("200.00")
@@ -52,3 +52,8 @@ index f032e09..1c16841 100644
 +def test_invoice_paid_after_grace_period_owes_late_fee():
 +    due = date(2026, 3, 1)
 +    assert amount_due(Decimal("200.00"), due, due + timedelta(days={{grace_days}} + 1)) == Decimal("204.00")
++
++
++def test_late_fee_is_rounded_to_the_cent():
++    due = date(2026, 3, 1)
++    assert amount_due(Decimal("123.45"), due, due + timedelta(days={{grace_days}} + 1)) == Decimal("125.92")
