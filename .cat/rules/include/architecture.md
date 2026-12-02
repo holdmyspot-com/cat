@@ -34,6 +34,10 @@ When adding or changing functionality for one harness, assess every other suppor
 each harness that can support it, either natively or through emulation. Do not leave support harness-specific merely
 because its first implementation is harness-specific.
 
+Implement every fix or behavior change for every supported harness, even when live testing covers only one harness
+(today Claude Code). Where another harness's behavior is unknown, implement the safe default for it and state that in
+the change's verification evidence.
+
 Test behavior implemented by common code once, directly against its common callable with harness-neutral inputs; do not
 duplicate its test merely because multiple harnesses call it. A test is not a common-code test merely because it sits in
 a common file or invokes multiple concrete harnesses. Move every concrete harness launcher, installer, manifest, path,
