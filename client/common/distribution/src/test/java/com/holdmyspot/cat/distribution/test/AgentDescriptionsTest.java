@@ -3,9 +3,11 @@ package com.holdmyspot.cat.distribution.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -128,6 +130,29 @@ public final class AgentDescriptionsTest
 			}
 			for (String name : agents.keySet())
 				requireThat(name, harness + "-" + name).doesNotStartWith("plan-");
+		}
+	}
+
+	/**
+	 * Verifies that each shared body of the planner, feasibility and executor agents starts with its title.
+	 *
+	 * @throws IOException if a body cannot be read
+	 */
+	@Test
+	public void sharedBodiesAreTitled() throws IOException
+	{
+		// Requirement: R-I102
+		Map<String, String> titles = Map.of("planner", "# Planner\n", "feasibility", "# Feasibility\n",
+			"executor", "# Executor\n");
+		for (Map.Entry<String, String> title : titles.entrySet())
+		{
+			String resource = "agents/common/" + title.getKey() + ".md";
+			try (InputStream in = AgentDescriptionsTest.class.getClassLoader().getResourceAsStream(resource))
+			{
+				requireThat(in, resource).isNotNull();
+				requireThat(new String(in.readAllBytes(), StandardCharsets.UTF_8), resource).
+					startsWith(title.getValue());
+			}
 		}
 	}
 
