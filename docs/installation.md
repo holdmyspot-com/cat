@@ -232,6 +232,9 @@ These go in `rules/cat-installer.rules` and `config.toml` in the harness home.
 - **Keep sandboxed commands from writing your shell startup files**, in the profile that the installer creates or
   extends. The reason is the same as for Claude Code. Without a profile that CAT can extend, the startup files stay
   writable.
+- **Keep sandboxed commands from writing Claude Code's CAT installation**, in the same profile. The reason is the same
+  as for Claude Code. A Codex session whose sandbox can write it cannot start a Claude Code session, and the refusal
+  says how to fix it.
 - **Carry forward the trust that you gave CAT's hooks.** An update rewrites the hash of each hook that you trusted, so
   that Codex does not ask you again. It writes no trust for a hook that you did not trust, so a hook you do not trust
   does not run.

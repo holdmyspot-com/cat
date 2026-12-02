@@ -218,6 +218,15 @@ selects:
 	no `sandbox_mode`, which no single profile matches in every project, the installer adds the lock folder to
 	`sandbox_workspace_write.writable_roots` instead, and its result says that the startup files stay writable.
 
+The profile that the installer extends or creates also gets a `read` entry for each folder of Claude Code's CAT
+installation: its marketplace folder, version folders and data directory, whether or not Claude Code has CAT installed
+yet, unless the profile already has an entry for that folder. Sandboxed commands then cannot change the CAT plugin that
+Claude Code runs. `status` reports the installation as inconsistent when the selected profile lacks any entry that the
+installer adds, or, without a profile, when `writable_roots` lacks the lock folder. A Codex session whose sandbox can
+write one of those folders cannot start a Claude Code session; the refusal says that CAT requires the denial, why, and
+how to add it: installing CAT again on top of the installed version where the installer adds the entries, or else the
+profile change to make.
+
 The installer asks in the terminal, with `Allow this change? [y/N]`. For a built-in profile, without your permission,
 or when it cannot ask, it changes nothing and refuses with a message that explains the change. When your agent ran the
 install, the refusal carries the exact command that gives the permission: the same installer command with
