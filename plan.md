@@ -4238,26 +4238,29 @@ subagent's model and reasoning effort come from its agent definition, not from t
 
 | Agent | Claude `model`, `effort` | Codex `model`, `model_reasoning_effort` | Use |
 |---|---|---|---|
-| `optimize-xhigh` | `opus`, `high` | `gpt-6.1-sol`, `high` | Correctness depends on subtle reasoning: statistics, interacting policies, concurrency, prompts. |
-| `optimize-high` | `sonnet`, `high` | `gpt-6-luna`, `high` | Logic or I/O whose failure and recovery paths must be exact. |
-| `optimize-medium` | `sonnet`, `medium` | `gpt-6-luna`, `medium` | Well-specified code against existing APIs. |
-| `optimize-low` | `haiku`, `low` | `gpt-6-luna`, `low` | Mechanical code: wiring, rendering, parsing. |
+| `plan-executor-xhigh` | `opus`, `high` | `gpt-6.1-sol`, `high` | Correctness depends on subtle reasoning: statistics, interacting policies, concurrency, prompts. |
+| `plan-executor-high` | `sonnet`, `high` | `gpt-6-luna`, `high` | Logic or I/O whose failure and recovery paths must be exact. |
+| `plan-executor-medium` | `sonnet`, `medium` | `gpt-6-luna`, `medium` | Well-specified code against existing APIs. |
+| `plan-executor-low` | `haiku`, `low` | `gpt-6-luna`, `low` | Mechanical code: wiring, rendering, parsing. |
+
+Records and assignment rows for work finished before 2026-12-01 name these agents by their former names,
+`optimize-<tier>`, of the same tiers.
 
 **Setup, before WI-0:** the orchestrator adds the tier agents beside CAT's other agents, in the same layout:
 
-- one harness-neutral body, `client/common/agents/src/main/resources/agents/common/optimize.md`, stating the
+- one harness-neutral body, `client/common/agents/src/main/resources/agents/common/plan-executor.md`, stating the
 	task-contract obligations and the decision rule below. CAT's rules reach the subagent through its start hook, so the
 	body does not repeat them. Update the directory's `README.md`, which says every shared body is read-only.
-- Claude wrappers `client/claude/plugin/src/main/resources/agents/claude/optimize-<tier>.md`, with the model and
+- Claude wrappers `client/claude/plugin/src/main/resources/agents/claude/plan-executor-<tier>.md`, with the model and
 	effort above, the tools `Read, Edit, Write, Bash, Grep, Glob` and an include of the shared body.
-- Codex wrappers `client/codex/plugin/src/main/resources/agents/codex/optimize-<tier>.toml`, named
-	`cat-optimize-<tier>`, with the model and effort above, `sandbox_mode = "workspace-write"` and the same include.
+- Codex wrappers `client/codex/plugin/src/main/resources/agents/codex/plan-executor-<tier>.toml`, named
+	`cat-plan-executor-<tier>`, with the model and effort above, `sandbox_mode = "workspace-write"` and the same include.
 
 It then runs `./mvnw verify` and the Linux Bats command of final gate 1 (§9), installs the built plugin through its documented lifecycle, and starts a new session to
 execute the plan. The agents ship in the plugin like CAT's reviewer agents. Before the first delegation, it verifies
 each agent by starting it once with a trivial task:
 
-- the harness offers it: `cat:claude:optimize-<tier>` in Claude Code, or `cat-optimize-<tier>` in Codex;
+- the harness offers it: `cat:claude:plan-executor-<tier>` in Claude Code, or `cat-plan-executor-<tier>` in Codex;
 - the model recorded in its transcript matches its definition. Effort may not be observable; record whether it is;
 - its injected context includes CAT's Default Rule Routing and Request Execution rules, and its body's decision rule.
 
@@ -4371,7 +4374,7 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-117 | `optimize-low` | Adds a bundled rule on the bounds of range parameters; an error routes it where no range is defined or teaches a convention that the language does not use. |
 | WI-119 | `optimize-medium` | Changes which files a prompt author may create, where its brief tells it to put new guidance, what `start` reports without a prompt test configuration, and how every certification report names its environment and states that CAT neither records nor controls the host machine's programs and outside sources; an error lets a candidate write rules that trials never load, hides a plugin from the user's choice, claims a certification for plugins it never ran with, fails to load a campaign or history stored with the retired host tools and external sources conditions, or lets a user believe that CAT recorded the tools and sources that trials used. |
 | WI-118 | `optimize-low` | Adds a bundled rule that names a condition whose meaning its expression does not state; an error routes it to every condition or names a condition in a way that skips a guard. |
-| WI-120 | `optimize-high` | Adds Claude's `codex-runner` skill, changes Codex's `claude-runner` skill, and adds the download of the other harness's CAT release archive; an error runs a task without CAT for that harness, runs an archive whose checksum was not verified or of another version, leaves a partial copy that a later run uses, or makes a skill fail for a user who never installed the other harness's plugin. |
+| WI-120 | `plan-executor-high` | Adds Claude's `codex-runner` skill, changes Codex's `claude-runner` skill, and adds the download of the other harness's CAT release archive; an error runs a task without CAT for that harness, runs an archive whose checksum was not verified or of another version, leaves a partial copy that a later run uses, or makes a skill fail for a user who never installed the other harness's plugin. |
 | WI-121 | `optimize-medium` | Adds the runners' `--session-transcripts` option and moves the optimizer's rollouts to it; an error leaves transcripts on disk by default, loses a kept run's transcripts, or breaks a campaign's records of what a trial's model received. |
 | WI-122 | `optimize-high` | Changes what a session's commands may read and receive in both runners; an error lets a command read a login or start a harness that reaches the provider, or breaks a tool that trials use. |
 | WI-123 | `optimize-high` | Adds requested sessions to both runners and the `request-session` launcher; an error gives a requested session more than its requester's permissions, puts a credential in reach of a command, escapes the shared capacity, or leaves a requested session running after its run ends. |
@@ -4389,10 +4392,10 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-139 | `optimize-high` | Changes the trial record, the campaign snapshot and the status; an error records 0 where a harness cannot observe a value, counts a session twice, mixes the phases or attempts that a status reports, or makes an existing campaign fail to load. |
 | WI-140 | `optimize-high` | Changes how many trials run at once for every purpose, the campaign snapshot and the status; an error wastes trials after a failure that ends work, holds work at one trial after failures that end nothing, or makes an existing campaign fail to load. |
 | WI-141 | `optimize-xhigh` | Changes how a runner launcher sends turns to a requested session and how CAT commands inside a run start sessions; an error lets a child outlive the command that holds it, delivers a turn twice or out of order, loses the child's output, or lets a child start more sessions than its caller allowed. |
-| WI-142 | `optimize-xhigh` | Moves the boundary between a sandboxed session and the sessions it starts into the runner launchers and changes what `install` writes to both harnesses' settings; an error lets a session's command run unsandboxed code, start a session wider than its own sandbox, read or write a path its sandbox denies, or leaves a user's settings with an exception that `uninstall` does not remove. |
+| WI-142 | `plan-executor-xhigh` | Moves the boundary between a sandboxed session and the sessions it starts into the runner launchers and changes what `install` writes to both harnesses' settings; an error lets a session's command run unsandboxed code, start a session wider than its own sandbox, read or write a path its sandbox denies, or leaves a user's settings with an exception that `uninstall` does not remove. |
 | WI-146 | `optimize-xhigh` | Changes when the request server and a run's runner delete a requested session's run, continues a harness session in a reused home under a newly computed sandbox bound, and changes how the optimizer reconciles an interrupted trial; an error deletes a retained campaign, signals a process by an unchecked PID, resumes a session under another ID or with wider permissions than its bound, or counts an interrupted trial as a result. |
 | WI-147 | `optimize-high` | Renames the runner's terms, files and options across code, rules, skills and documentation, and removes `--keep-run`; an error leaves a reader of an old name (a `run.json` reader, a rule that names `--keep-run`), names a results copy before its ID is known, or deletes results that their owner still needs. |
-| WI-148 | `optimize-xhigh` | Installs a new harness's package and changes another package's settings, and starts pi sessions under a boundary that CAT builds itself; an error installs a package or changes a setting the user did not agree to, leaves a subagent without CAT's context, or lets a nested pi session reach outside its bound. |
+| WI-148 | `plan-executor-xhigh` | Installs a new harness's package and changes another package's settings, and starts pi sessions under a boundary that CAT builds itself; an error installs a package or changes a setting the user did not agree to, leaves a subagent without CAT's context, or lets a nested pi session reach outside its bound. |
 | WI-145 | `optimize-xhigh` | Runs Git outside the session's sandbox in a repository that the session's commands can write, on a request that the session's model wrote; an error lets a request choose a path to delete or a registration to rewrite, run a program the session chose outside the sandbox, or leaves a campaign that cannot start or be removed. |
 | WI-150 | `optimize-xhigh` | Returns a stored verdict in place of a judge session, keyed by a digest of the evidence, with concurrent trials waiting for one session; an error returns a verdict for evidence that differs, lets two verdicts exist for one key, lets a development trial read a held-out record, or counts a hit as a shadowed trial and qualifies a judge candidate early. |
 | WI-151 | `optimize-xhigh` | Changes how held-out test cases are chosen, with a stratified split, a values-file format version and refusals; an error moves a test case's part between runs, lets the author infer a held-out value from a refusal, or leaves a class entirely in one part. |
@@ -4402,8 +4405,8 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-156 | `optimize-xhigh` | Starts judge sessions before confirmation that decide judged assertions' examples and review each judged assertion's evidence scope and split, within the one correction turn; an error accepts a judged assertion that passes a failing example, starts a session for a test without a judged assertion or for one that a mechanical check refused, holds back another test's judged checks, gives a held-out case to a session that shapes a candidate, or ends a derivation that the correction turn could have fixed. |
 | WI-157 | `optimize-xhigh` | Removes the assertion that CAT adds to every prompt test from contracts, trials, judging, adoption, reports and prompts, increments the judge version and treats stored campaigns; an error leaves a trial judged on the removed assertion, leaves an assertion without a requirement in a contract, loses a stored campaign, or keeps a certification current under a changed judge. |
 | WI-158 | `optimize-xhigh` | Records a confirmed campaign's revision request and feedback as a pending decision, retries a failed derivation, pauses with retry and stop, and makes `status` and `continue` report a waiting revision as `awaiting_user` with text that is true of its state; an error leaves a campaign that waits for a revision no session derives, reports `running` for it, loses the user's feedback, or retries a session that CAT interrupted. |
-| WI-159 | `optimize-xhigh` | Changes how every Claude session gets its credential, from a source home's Claude settings and CAT's credential file instead of from the caller's environment and a shared `/login` login, what its process environment and settings hold, what its commands may read, what the request server accepts and what the evidence records; an error lets a session's command read a secret, puts a secret in a command line, a record, an environment or a file that commands can read, leaves a session's key file behind after its Claude process ends, lets a session read, refresh or replace the source's `/login` login, starts a session under a credential other than the source home's, copies source configuration other than authentication, accepts a source file that the requester may not read, or lets a requested session name a folder that the runner reads. |
-| WI-160 | `optimize-xhigh` | Changes how every Codex session gets its credential, where its Codex files live (`CODEX_HOME` moves to the session home's `.codex` folder), what its environment and configuration hold and what its commands may read, and replaces the copy of the user's Codex login; an error lets a session's command read a secret or the login copy, leaves a login copy behind after its app-server ends, writes an inline token into a file that commands read, starts a session under a credential or host other than the source home's, loses a resumed session's files in the move, or breaks Codex sessions that a Claude session requests. |
+| WI-159 | `plan-executor-xhigh` | Changes how every Claude session gets its credential, from a source home's Claude settings and CAT's credential file instead of from the caller's environment and a shared `/login` login, what its process environment and settings hold, what its commands may read, what the request server accepts and what the evidence records; an error lets a session's command read a secret, puts a secret in a command line, a record, an environment or a file that commands can read, leaves a session's key file behind after its Claude process ends, lets a session read, refresh or replace the source's `/login` login, starts a session under a credential other than the source home's, copies source configuration other than authentication, accepts a source file that the requester may not read, or lets a requested session name a folder that the runner reads. |
+| WI-160 | `plan-executor-xhigh` | Changes how every Codex session gets its credential, where its Codex files live (`CODEX_HOME` moves to the session home's `.codex` folder), what its environment and configuration hold and what its commands may read, and replaces the copy of the user's Codex login; an error lets a session's command read a secret or the login copy, leaves a login copy behind after its app-server ends, writes an inline token into a file that commands read, starts a session under a credential or host other than the source home's, loses a resumed session's files in the move, or breaks Codex sessions that a Claude session requests. |
 | WI-161 | `optimize-xhigh` | Changes what every judge session reads, how a trial's judged assertions are grouped into sessions, which verdicts are recorded and reused, the scenario and proposal formats and the contract author's instructions; an error judges an assertion about actions without the trial's activity, reuses a verdict whose evidence differed, records or waits on an `actions` verdict, starts more than one session per scope, or loses a stored contract. |
 | WI-162 | `optimize-high` | Carries the user's Codex hook approvals into a trial copy of CAT that the project builds by declaration hash; an error approves a hook of another plugin or a changed declaration, runs a hook that Codex does not report as trusted, or leaves CAT's built hooks skipped. |
 | WI-163 | `optimize-xhigh` | Adds a built-in tool that runs a program of the test's own, sandboxed, on every trial, and changes the scenario format, the proposal checks, the assertion examples, the guard pilot and the runtime; an error passes a trial that the program fails, lets a trial or judge see the program, lets the program reach the network, write outside its scratch directory or read held-out content, accepts a program that its examples contradict, or makes a host problem count as a failure. Withdrawn 2026-12-01 (D219). |
@@ -4411,13 +4414,13 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-165 | `optimize-medium` | Renames five commands across parsing, help, status and proposal text, the skill and tests, and refuses the former names; an error leaves a former name that still runs, a refusal that changes a campaign or names the wrong command, or text that tells an agent or user to run a removed name. |
 | WI-166 | `optimize-high` | Adds a user command that saves, reports and removes a long-lived Claude token in a file of the user's home, and the uninstaller's removal of that file; an error echoes, logs or prints the token, takes it from a command line, leaves the file readable by another user or half written, accepts a value that the runner refuses, or leaves the file behind after an uninstall. |
 | WI-167 | `optimize-medium` | Changes the reasons of two launch refusals so that a copy of CAT other than the installed plugin points the user at the installed plugin. |
-| WI-168 | `optimize-xhigh` | Changes how every Codex session gets its login for every login type, adds a local login service and a header forwarder to the request server, and reads the user's keyring and `auth.json`; an error lets a nested session refresh or write the user's login and invalidate it, serves a refresh token, a token in a log or a file that a session's commands read, leaves the keyring item or its access list changed, or refuses a login type that the user's own Codex accepts. |
+| WI-168 | `plan-executor-xhigh` | Changes how every Codex session gets its login for every login type, adds a local login service and a header forwarder to the request server, and reads the user's keyring and `auth.json`; an error lets a nested session refresh or write the user's login and invalidate it, serves a refresh token, a token in a log or a file that a session's commands read, leaves the keyring item or its access list changed, or refuses a login type that the user's own Codex accepts. |
 | WI-169 | `optimize-high` | Changes which packages a release publishes, from ones that the release workflow builds itself to ones that the release commit's Build run built, and what the Build embeds and uploads; an error publishes packages of another commit, of a pull request or without the release key, or fails a release that has a passing Build. |
 | WI-170 | `optimize-xhigh` | Starts Codex's app-server from the installer and writes a hash into the user's `config.toml` that makes Codex run CAT's hooks without a review; an error trusts another plugin's, a project's or a user's hook, changes another byte of `config.toml`, leaves an app-server running, or fails an install because Codex did not answer. |
 | WI-171 | `optimize-medium` | Changes what the installer's `status` checks and reports as consistent for Claude Code's sandbox and startup-file entries; an error reports a configuration that lacks an entry that `install` maintains as consistent, reports one that holds them as inconsistent, or makes `status` write or ask for anything. |
 | WI-172 | `optimize-high` | Changes how a check program's run reports a launcher that is not ready when the run ends, from one infrastructure failure to a failure that names the cause where CAT can tell it (a sandbox that cannot start, a launcher that is missing, damaged or exits, a launcher that stalls), a guard pilot that stops at once on such a failure, and an infrastructure failure that gives the time limit, the time taken, the last start-up stage and the launcher's normal time to ready; an error reports a slow start as a hang or a hang as a slow start, names no cause where the process tree shows one, or leaves out a value that tells a short limit from a busy machine. Withdrawn 2026-12-01 (D219). |
 | WI-173 | `optimize-high` | Changes the installer's message after Codex's `hooks/list` for a Codex that keeps no content hash, and runs the recorded program's `--version` once more; an error writes a hash that Codex did not list, reports success while a newer Codex may still ask for a review, or names a program other than the one that CAT ran. |
-| WI-174 | `optimize-xhigh` | Lets install, update and repair run the harness's first program on `PATH` when the recorded program is gone and record it, and warns the user of `PATH` folders that a harness sandbox can write, at session start and when the installer selects a program from one; an error lets a `PATH` change redirect an install while the recorded program exists, blocks a session, warns for a folder that the sandbox cannot write, or misses one that it can. |
+| WI-174 | `plan-executor-xhigh` | Lets install, update and repair run the harness's first program on `PATH` when the recorded program is gone and record it, and warns the user of `PATH` folders that a harness sandbox can write, at session start and when the installer selects a program from one; an error lets a `PATH` change redirect an install while the recorded program exists, blocks a session, warns for a folder that the sandbox cannot write, or misses one that it can. |
 | WI-175 | `optimize-xhigh` | Makes the `PATH` write check read the sandbox write grants widely, reports a grant that it cannot interpret with certainty as "may be writable", reads managed and project settings in the installer, says that the warnings cover sandboxed commands only, and tells the user when a session's policy cannot be read; a session or install with no sandbox in effect reports no folder at all (follow-up, user ruling 2026-11-27); an error hides a grant that may exist, narrows the child-session readers, applies a denial that is not certain, or leaves the user unaware that the check did not run. |
 | WI-176 | `optimize-xhigh` | Makes every place where CAT reads or reproduces Codex's machine-wide layer use the folder and files that Codex uses on Windows (`OpenAI\Codex` in the program data folder that Windows names, no machine-wide managed configuration, `requirements.toml` through the registry), so that the session-start and installer `PATH` write checks and the child-session layer check run on Windows; a failure to name the folder is a could-not-check line in the check and a refusal in the readers that limit a child session (user ruling 2026-11-27, "Support codex on windows now"). |
 | WI-177 | Orchestrator for the live checks, which run on a hosted Windows runner with no credential and need a judgment on each result; `optimize-xhigh` for the code that follows | Decides from live checks whether CAT starts Codex sessions on native Windows, and changes the refusal that stops them; an error lifts it for a sandbox that lets a session write, read or connect beyond its policy, or keeps users off sessions that the sandbox contains. The code that follows first lets CAT's request server on Windows find out how its session's Codex process was launched, which the live checks need: the installer writes a rule that runs the request server outside the sandbox, and the server reads the Codex process's command line from Windows itself (user rulings 2026-11-27, "Plan the live checks" and "do the reading outside the sandbox"). |
@@ -4453,7 +4456,7 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-204 | `optimize-medium` | Makes the newer of the two versions run every step of an update, from a copy of its installer and Java runtime in CAT's installer state, which no harness deletes; an error leaves an update whose harness deletes the replaced version's folder unable to start a process, runs an update with the older version's code, or leaves a copy behind. |
 | WI-108 | `optimize-medium` | Changes how every CAT launcher starts its JVM; an error makes launchers fail outside a sandbox too, or lets two JVMs in separate PID namespaces write the same perf-data file. |
 | WI-107 | `optimize-medium` | Changes what every nested session may read and which host permissions a Claude session receives; an error lets trials and judges read the user's project again, denies a session its own run or evidence, or removes a grant that trials need. |
-| WI-15 | Orchestrator, sending ESC for E2 as in P1–P3, with the user as the fallback. `optimize-low` may run the other end-to-end scenarios and collect their receipts. | Accepting the feature is a judgment against §9. ESC needs an interactive host, as in P1–P3. |
+| WI-15 | Orchestrator, sending ESC for E2 as in P1–P3, with the user as the fallback. `plan-executor-low` may run the other end-to-end scenarios and collect their receipts. | Accepting the feature is a judgment against §9. ESC needs an interactive host, as in P1–P3. |
 
 **When to delegate:**
 
@@ -4507,7 +4510,7 @@ requirement names.
 - A reported design gap returns to the orchestrator. It fixes `design.md` first, then this plan, then relaunches the
 	work item.
 - After two failed attempts at the same exit check, the work item moves up one tier (low, medium, high, xhigh). After
-	two failures at `optimize-xhigh`, the orchestrator takes it over.
+	two failures at `plan-executor-xhigh`, the orchestrator takes it over.
 
 ## 2. Status
 
@@ -6468,7 +6471,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-E14 | Child subagents and child worktrees stay within one logical trial; reconciliation before judging; observation limits. | §3.2 | WI-8 | E: E5 child scenarios per harness (premise P7) |
 | R-E15 | The Claude adapter classifies an interrupt it requested as an interruption (H10). | §11 | WI-8 | U: `ClaudeSessionsTest`; E: E2 in Claude |
 | R-E16 | The observed model comes from harness events, never the alias. | §5 | WI-8 | U: event parsing tests per harness; E: E1 observed model per harness |
-| R-E17 | A trial session starts under its cell's profile and the contract author, judge and prompt author sessions under the role profile (the `optimize-xhigh` binding); each runner passes the model and effort to its harness; the observed profile is recorded per cell and decides comparability. | §3.1, §5, §6.6 | WI-16 | U: `RunnerSessionsTest` and `CodexProcessTest` (requested profile reaches the harness arguments), `MeasurementIdentityTest`, `ClaudeProfileInventoryTest`, `CodexProfileInventoryTest`, `FakeProfileInventoryContractTest`, `ComparabilityTest`, `CampaignStoreContract`, `StatusReportTest`, `DriverTest`, `OptimizerCoreTest`; E: E1 per harness |
+| R-E17 | A trial session starts under its cell's profile and the contract author, judge and prompt author sessions under the role profile (the `plan-executor-xhigh` binding); each runner passes the model and effort to its harness; the observed profile is recorded per cell and decides comparability. | §3.1, §5, §6.6 | WI-16 | U: `RunnerSessionsTest` and `CodexProcessTest` (requested profile reaches the harness arguments), `MeasurementIdentityTest`, `ClaudeProfileInventoryTest`, `CodexProfileInventoryTest`, `FakeProfileInventoryContractTest`, `ComparabilityTest`, `CampaignStoreContract`, `StatusReportTest`, `DriverTest`, `OptimizerCoreTest`; E: E1 per harness |
 | R-E20 | The contract author, judge and prompt author sessions run without CAT's plugin in both harnesses; trial sessions install exactly the trial plugins that the prompt test configuration lists, CAT only when it is listed (R-W12). The prompt author brief carries the complete text of its six role rules and the contract author brief the contract-design rule, read from the installed artifact with lazy-load paths naming its files; the judge brief carries none. | §3.1, D37, D78 | WI-27, WI-81 | U: runner session tests per harness (`ClaudeSessionsTest`, `CodexSessionsTest`, `CodexSessionsContractTest`), `RoleBriefTest`, `ProjectRuleLoaderTest`, contract author prompt test (`ProposalTest`) |
 | R-E21 | The trial record holds per turn the tool calls with input, exit status when reported and complete output, child activity, each child started with its assignment, each message received from a child with its sender and text, and each child's end, in the harness's order and marked unreadable where the harness recorded only an unreadable form, and hook status, then the trial's file changes against the trial's initial project, without streaming fragments, telemetry or injected session-start text, from each harness's events; the built-in tools and the judge both read it. | §6.4, D36, D112 | WI-28, WI-63, WI-74, WI-134 | U: trial record tests on recorded events per harness, `JudgePromptTest` |
 | R-E22 | Weakest cell: within the certification scope (for weakest cell only, within the latest versions), the lowest effort of the least capable model by CAT's shipped capability ranking (families ranked from the vendor's published model documentation, with its address and reading date; within a family, older versions below newer), with no trial; a prompt test with one cell uses it; the user may correct or extend the ranking in revision feedback; CAT refuses to confirm while an inventory model's family is unranked. | §6.6, D27 | WI-32 | U: `CapabilityRankingTest` (resource order for both harnesses, version order within a family, an unranked family), `CellTierTest` (weakest cell per scope, one cell, a corrected ranking) |
@@ -6638,6 +6641,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I83 | CAT's implementer agents are `plan-executor-low`, `plan-executor-medium`, `plan-executor-high` and `plan-executor-xhigh`: Claude `cat:claude:plan-executor-<tier>`, Codex `cat-plan-executor-<tier>`, with the shared body `plan-executor.md` and the rule `plan-executor-agents.md`; no shipped file names `optimize-<tier>`, `optimize.md` or `implementer-agents.md`, and recorded harness logs in test resources keep `optimize-*`. The optimizer's role profile is the binding of `plan-executor-xhigh`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as the agent name `plan-executor-xhigh`. The delegation rule chooses a CAT agent by the task's responsibility, lists every family, sends drafting of design or plan text to `plan-builder-*` (whose body drafts rulings, requirements, work items, gates and implementation plans as proposed text with its location, and the parent applies it), and has a parent stop a delegate after integrating its commits. The project rule for builds says that a build in a clone uses `<clone>/.cat/sessions/<sessionId>/temp`. | D223, WI-217. |
 | R-I82 | The CAT plugin that a runner installs into a nested session's home stays readable and executable but not writable to the session's commands, in both harnesses: the policy that the runner reports for the session denies writes to the plugin folder and trusts its tree, and Claude Code's settings for the session list the plugins folder in `denyWrite`. | D219, WI-214 (kept from WI-163). |
 | R-I81 | No settings entry or rules file that install writes lets a Claude Code or Codex session run the installer's `uninstall`, on any platform. Install, update and repair remove the uninstall entries that an earlier install recorded and keep the user's own entries. Codex's installer accepts and rewrites an earlier rules file or pending rules file that holds the uninstall rule. The `uninstall` skill runs no command. It asks about the plugin data, then gives the exact `<launcher> uninstall --harness <h>` command, with `--delete-data` only after an explicit yes and without `--json`, to run in a terminal after the user ends every session of the harness. | D221, WI-216. |
 | R-I80 | A Claude Code session's refusal of a path inside Codex's CAT folders names the folders, says that CAT requires the session's sandbox to deny writes to them and why, and gives two fixes that keep the user's write grants: ask the agent to update CAT, or run the installed installer's `install --harness claude` command in a terminal, with the session's `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when the session sets them; then start a new session. Other refused paths keep the advice to remove the path. A Codex session's refusal of a path inside Claude Code's CAT folders names the folders, states the same requirement and why, and gives the fix that works for the session's sandbox settings: the update or the installed installer's `install --harness codex` terminal command, with the session's `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set, where install adds the denials to the profile that the user's `config.toml` selects; the same with the consent that it asks for where that profile is built in; the terminal command alone where it creates the profile from `sandbox_mode`; otherwise the `read` entries to add to the session's permission profile. Then start a new session. Codex's install, update and repair add a `read` entry for each of Claude Code's CAT folders to the profile that they extend or create, unless the profile has its own entry for the folder. Codex's `status` reports the installation as inconsistent when the selected profile lacks an entry that install maintains, or, without a profile, when `writable_roots` lacks the lock folder. An `install` of the active version, through the installer, the entry script, the update skill's command or a local archive, for either harness, adds every entry that the configuration lacks and reports `updated` with `previous_version` equal to `version` when this run added one or completed the installer's permissions, otherwise `up_to_date`; the update skill tells the user that the install repaired the active release. | D220, WI-215. |
@@ -6987,7 +6991,7 @@ The riskiest pure code, built first.
 	report are keyed by cell.
 - **Sessions:** `SessionPort` takes the profile. `ClaudeSessions` passes `--model` and `--effort`; `CodexSessions`
 	passes the model and reasoning effort to the bridge. The contract author, judge and prompt author run under the role
-	profile (the `optimize-xhigh` binding per harness); `OptimizerCommandScope.JUDGE_MODEL = "harness-default"` is
+	profile (the `plan-executor-xhigh` binding per harness); `OptimizerCommandScope.JUDGE_MODEL = "harness-default"` is
 	replaced. The observed profile is recorded per trial and compared per cell (R-E16, D21).
 - **User control:** a revision may restrict the profile set; the proposal shows inventory, bindings, cells and the
 	minimum session count.
@@ -7154,7 +7158,7 @@ The riskiest pure code, built first.
 	session, the core checks each bound model; when any is unsupported, it starts no session and reports, as it reports a
 	contract author failure, every such file with its model and that the user changes the binding and runs `start` again.
 	A file that binds only its effort, or a supported model, is unaffected. Reading the Codex role profile fails, naming
-	the installed `optimize-xhigh.toml` and its model, when that model is below version 6.
+	the installed `plan-executor-xhigh.toml` and its model, when that model is below version 6.
 - **Closes:** R-D18.
 - **Tests:** `CodexProfileInventoryTest` over recorded catalog output with `gpt-5.5`, `gpt-5.6-sol`, `gpt-6-luna`,
 	`gpt-6.1-sol` and an unversioned slug, and `supportsModel` on each form; `ClaudeProfileInventoryTest`, that every
@@ -11694,7 +11698,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 	`sessionDeniedReads`), the Claude part of the option set that `SessionRequestBroker` and `ClaudeRunnerRelay` pass to
 	child runners, which carries no login store, and the Javadoc, rule and documentation text that says a session
 	shares the source's stored login.
-- **Tier and dependencies:** `optimize-xhigh`. Needs WI-142 and WI-147, which change the same runner classes and rule,
+- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-142 and WI-147, which change the same runner classes and rule,
 	and for step 7 WI-166.
 	Step 1 is done: P20 and P22 passed on 2026-11-23, and WI-147's renames are merged, so steps 2 to 5 are ready and are
 	being implemented in another clone. P29 is ready now. The rest of step 6 needs steps 2 to 5 merged, and its code is
@@ -11793,7 +11797,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 - **Classes affected:** `CodexRunnerCli`, `CodexRunner`, `CodexConnectionConfiguration`, `CodexAuthentication` (new),
 	`Credentials`, `CodexSessions`, `CodexParentMultiAgentState`, the transcript copy and rollout readers, and the
 	common classes of WI-159.
-- **Tier and dependencies:** `optimize-xhigh`. Needs WI-159, whose source home, secret-file check, broker and optimizer
+- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-159, whose source home, secret-file check, broker and optimizer
 	changes it extends. Step 1 is ready now; steps 2 to 4 once WI-159 is integrated, and they still follow P24, which is
 	not run.
 - **Exit:** P24 passed, tests (a) to (g) pass and failed before, the clean full offline build passes, and both
@@ -12559,7 +12563,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 	`RequestServer` and the broker's start of a child runner, `Credentials`, `CodexLoginService`, `CodexTokenCommand`,
 	`CodexLoginSource`, `CodexHeaderForwarder` and `KeyringReach` (new, names proposed), the bundled launcher for the
 	token command, `ParentPolicy`, `CodexSandbox` and `ClaudePolicyComputation`.
-- **Tier and dependencies:** `optimize-xhigh`. Needs WI-142, whose request server it extends, and WI-160, whose source
+- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-142, whose request server it extends, and WI-160, whose source
 	home, key file and token-command wrapper it changes. P31 to P33 can run now; P34 needs step 3; P36 needs step 8; P37 needs step 2 and a gateway that the user supplies.
 - **Exit:** P31 to P37 passed, or each failed premise's fallback is applied and recorded with its evidence; tests (a) to
 	(l) pass and failed before; the clean full offline build passes; the live checks passed for every login type that the
@@ -12758,7 +12762,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 - **Classes affected:** `HarnessProgram`, `Install`, `Invocation`, `HarnessIntegration`, Claude Code's and Codex's
 	`Integration`, `ClaudePolicyComputation`, `ClaudePolicyReading`, `CodexPolicyReader`, `PermissionEntry`, both
 	rule-injection hooks, a new `WritablePathEntries` and `SandboxWrites`, the test doubles `RecordingIntegration`.
-- **Tier and dependencies:** `optimize-xhigh`. Needs WI-173.
+- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-173.
 - **Exit:** the tests pass and failed before; the clean full offline build passes. No design or plan ID appears in
 	code. Closes R-I24, R-I25 and R-I26.
 
@@ -13985,6 +13989,30 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-217 — Plan-executor agents, and delegation by responsibility (user rulings, 2026-12-01)
+
+- **Problem:** CAT's implementer agents were named `optimize-<tier>`, which reads as the prompt optimizer's agents. The
+	delegation rule did not choose an agent by responsibility and did not name `plan-builder-*` for design and plan
+	text, so the parent drafted that text itself, and a parent left a delegate open after it integrated the delegate's
+	commits. `${CAT_RULE_STRONGEST_IMPLEMENTER}` rendered a model and effort instead of the agent's name. The project
+	build rule put a clone build's temporary folder in `<clone>/.cat-tmp` instead of the clone's session temporary
+	folder.
+- **Scope:** the Claude wrappers `agents/claude/plan-executor-<tier>.md`, the Codex wrappers
+	`agents/codex/plan-executor-<tier>.toml` (installed as `cat-plan-executor-<tier>`), the shared body
+	`agents/common/plan-executor.md`, the rule `include/common/delegation/plan-executor-agents.md`, the delegation
+	rule, `plan-builder`'s body, the rule variable in both harnesses' `RuleVariables` and role profile inventories, the
+	project rule `build.md`, their tests, this design and plan. The prompt optimizer, its `optimizer` packages and its
+	commands keep their names. Recorded harness logs in test resources keep `optimize-*`.
+- **Change:** as D223 defines it.
+- **Verification:** `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `ClaudeRoleRulesTest` and
+	`CodexRoleRulesTest` see `${CAT_RULE_STRONGEST_IMPLEMENTER}` render as `plan-executor-xhigh`;
+	`BundledRuleAudienceTest.delegationRoutesToPlanExecutorAgents` checks that the delegation rule and the four packaged
+	`plan-executor-<tier>` definitions name them.
+- **Tier and dependencies:** `plan-executor-medium`. Nothing.
+- **Exit:** the tests pass and failed before; the clean full offline build and the 8 Linux Bats files pass; no design
+	or plan ID appears in code. Closes R-I83. Status: done 2026-12-01 (commits `a1de1673b..38e8ce4b9` on v1.0; gate 1
+	passed: clean verify 177 s, Bats 98 ok, 0 not ok).
+
 ### WI-216 — CAT is uninstalled from a terminal outside the harness (user ruling, 2026-12-01)
 
 - **Problem:** install let a session run `uninstall` outside the sandbox after the user approved it, and the `uninstall`
@@ -14126,7 +14154,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	extraction folder. A temporary edit of `installer.sh` that extracted before the check made the POSIX test fail:
 	with the system tar at the missing refusal, and with `tar -P` at the file written outside. The Windows test runs
 	only on the hosted Windows Build.
-- **Tier and dependencies:** `optimize-high`. Nothing.
+- **Tier and dependencies:** `plan-executor-high`. Nothing.
 - **Exit:** the tests pass and fail against a script that extracts first; the clean full offline build and the Linux
 	Bats files pass; no design or plan ID appears in code. Closes R-I75.
 
@@ -14449,6 +14477,7 @@ blocks only the part of a work item that it names.
 | WI-214 | Nothing |
 | WI-215 | Nothing |
 | WI-216 | Nothing |
+| WI-217 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
