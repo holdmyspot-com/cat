@@ -1,0 +1,163 @@
+package com.holdmyspot.cat.distribution.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.testng.annotations.Test;
+
+/**
+ * Tests that the description of each of CAT's agents, which a harness shows in its agent list to a session choosing an
+ * agent to delegate to, says what the agent does.
+ */
+public final class AgentDescriptionsTest
+{
+	/**
+	 * The {@code description} entry of a Claude Code agent's frontmatter or of a Codex agent's TOML file.
+	 */
+	private static final Pattern DESCRIPTION = Pattern.compile("(?m)^description\\s*[:=]\\s*\"([^\"]*)\"\\s*$");
+	/**
+	 * The shared body that an agent's wrapper includes.
+	 */
+	private static final Pattern BODY = Pattern.compile("<!-- cat:include \\.\\./common/([a-z-]+)\\.md -->");
+
+	/**
+	 * Creates the test.
+	 */
+	public AgentDescriptionsTest()
+	{
+	}
+
+	/**
+	 * Verifies that the plan-builder agents of both harnesses are described as design and plan drafters in every tier,
+	 * and that their wrappers name the tier as a drafter's, not a reviewer's.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void planBuilderIsDescribedAsDrafter() throws IOException, URISyntaxException
+	{
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (String tier : List.of("low", "medium", "high"))
+			{
+				String name = "plan-builder-" + tier;
+				String definition = agents.get(name);
+				requireThat(definition, harness + "-" + name).isNotNull();
+				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
+					isEqualTo(capitalized + "-tier CAT design and plan drafter.");
+				requireThat(definition, harness + "-" + name).contains("Drafter tier: " + tier + ".").
+					doesNotContain("Reviewer tier");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that, in both harnesses, an agent is described as a reviewer exactly when its shared body reviews: the
+	 * stakeholder bodies and the plan-review body.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void onlyReviewersSayReviewer() throws IOException, URISyntaxException
+	{
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			requireThat(agents.keySet(), harness + ".agents").contains("plan-builder-high").
+				contains("plan-review-high").contains("security-high").contains("research-high").
+				contains("plan-executor-xhigh");
+			for (Map.Entry<String, String> agent : agents.entrySet())
+			{
+				String context = harness + "-" + agent.getKey();
+				Matcher body = BODY.matcher(agent.getValue());
+				requireThat(body.find(), context + ".hasBody").isTrue();
+				boolean reviews = body.group(1).startsWith("stakeholder-") || body.group(1).equals("plan-review");
+				requireThat(description(agent.getValue(), context).contains("reviewer"), context + ".reviewer").
+					withContext(body.group(1), "body").isEqualTo(reviews);
+			}
+		}
+	}
+
+	/**
+	 * Returns the description of an agent definition.
+	 *
+	 * @param definition the agent's wrapper
+	 * @param context    the agent, for the failure message
+	 * @return the description
+	 */
+	private static String description(String definition, String context)
+	{
+		Matcher matcher = DESCRIPTION.matcher(definition);
+		requireThat(matcher.find(), context + ".hasDescription").isTrue();
+		return matcher.group(1);
+	}
+
+	/**
+	 * Returns every agent wrapper that one harness's plugin ships.
+	 *
+	 * @param harness {@code claude} or {@code codex}
+	 * @return each agent's name mapped to its wrapper's text
+	 * @throws IOException        if the class path cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	private static Map<String, String> agents(String harness) throws IOException, URISyntaxException
+	{
+		Map<String, String> agents = new TreeMap<>();
+		String folder = "agents/" + harness;
+		List<URL> roots = Collections.list(AgentDescriptionsTest.class.getClassLoader().getResources(folder));
+		requireThat(roots, folder).isNotEmpty();
+		for (URL url : roots)
+		{
+			URI root = url.toURI();
+			if (!root.getScheme().equals("jar"))
+			{
+				read(Path.of(root), agents);
+				continue;
+			}
+			String location = root.getSchemeSpecificPart();
+			try (FileSystem contents = FileSystems.newFileSystem(Path.of(new URI(location.substring(0,
+				location.indexOf("!/"))))))
+			{
+				read(contents.getPath("/" + folder), agents);
+			}
+		}
+		return agents;
+	}
+
+	/**
+	 * Reads the agent wrappers of one folder.
+	 *
+	 * @param folder the folder
+	 * @param agents receives each agent's name mapped to its wrapper's text
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static void read(Path folder, Map<String, String> agents) throws IOException
+	{
+		try (Stream<Path> files = Files.list(folder))
+		{
+			for (Path file : files.filter(Files::isRegularFile).toList())
+			{
+				String name = file.getFileName().toString().replaceFirst("\\.(md|toml)$", "");
+				agents.put(name, Files.readString(file));
+			}
+		}
+	}
+}

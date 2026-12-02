@@ -1,9 +1,9 @@
 name = "cat-plan-builder-medium"
 nickname_candidates = ["plan-builder-medium"]
-description = "Medium-tier CAT Plan Builder reviewer."
+description = "Medium-tier CAT design and plan drafter."
 model = "gpt-6-luna"
 model_reasoning_effort = "medium"
 developer_instructions = '''
-Reviewer tier: medium.
+Drafter tier: medium.
 <!-- cat:include ../common/plan-builder.md -->
 '''

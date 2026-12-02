@@ -1,9 +1,9 @@
 name = "cat-plan-builder-low"
 nickname_candidates = ["plan-builder-low"]
-description = "Low-tier CAT Plan Builder reviewer."
+description = "Low-tier CAT design and plan drafter."
 model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = '''
-Reviewer tier: low.
+Drafter tier: low.
 <!-- cat:include ../common/plan-builder.md -->
 '''

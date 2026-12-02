@@ -6,7 +6,8 @@ reference to the matching body.
 
 Stakeholder bodies review a declared change and report evidence-based findings or a clean approval. The plan-builder
 body drafts design and plan text as proposed text with its location, while the plan-review body assesses a declared
-plan. These bodies instruct agents not to edit files. Codex reviewers inherit their parent session's permissions.
+plan. These bodies instruct agents not to edit files. Codex agents that run them inherit their parent session's
+permissions.
 
 The plan-executor body implements one delegated work item. It writes only within the delegation's write allowlist and
 worktree, and its wrappers grant write tools for that purpose.
