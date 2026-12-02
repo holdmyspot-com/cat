@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.claude.installer.Integration;
 import com.holdmyspot.cat.claude.optimizer.ClaudeInstalledCopies;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.RequestServer;
 
@@ -47,7 +48,9 @@ public final class ClaudeInstalledCopiesTest
 
 	/**
 	 * Verifies that the installed plugin is the marketplace version folder that Claude Code runs, so that a client in
-	 * either copy names the request server that install gives the sandbox exception.
+	 * either copy names the request server that install gives the sandbox exception, which the entry spells as the
+	 * shell of the platform quotes the server's path. On Windows, where Claude Code has no sandbox, install gives the
+	 * request server no exception.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -57,7 +60,7 @@ public final class ClaudeInstalledCopiesTest
 		// Requirement: R-I11
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path configuration = cleanup.add(Files.createTempDirectory("cat-claude-config-")).toRealPath();
+			Path configuration = cleanup.add(Files.createTempDirectory("cat claude config-")).toRealPath();
 			Path marketplace = pluginCopy(configuration.resolve("plugins/cat-marketplace/plugins/cat").resolve(VERSION));
 			Path cache = pluginCopy(configuration.resolve("plugins/cache/cat/cat").resolve(CACHE_NAME));
 			writeRecords(configuration, cache);
@@ -65,13 +68,17 @@ public final class ClaudeInstalledCopiesTest
 			List<Path> installed = ClaudeInstalledCopies.in(configuration).find();
 			requireThat(installed, "installed").isEqualTo(List.of(marketplace));
 
-			Path server = RequestServer.program(marketplace, Platform.LINUX_X64);
-			List<String> excluded = new Integration(Platform.LINUX_X64).
+			Platform platform = Platform.current();
+			Path server = RequestServer.program(marketplace, platform);
+			List<String> excluded = new Integration(platform).
 				permissions(Map.of(), marketplace.resolve("bin/installer")).get("settings.json#sandbox.excludedCommands");
-			requireThat(excluded, "excluded").contains(server.toString());
-			requireThat(RequestServer.missingServer(marketplace, installed, Platform.LINUX_X64), "fromMarketplace").
+			if (platform.isWindows())
+				requireThat(String.join("\n", excluded), "excluded").doesNotContain(RequestServer.PROGRAM);
+			else
+				requireThat(excluded, "excluded").contains(ShellQuoting.posix(server.toString()));
+			requireThat(RequestServer.missingServer(marketplace, installed, platform), "fromMarketplace").
 				contains(server.toString());
-			requireThat(RequestServer.missingServer(cache, installed, Platform.LINUX_X64), "fromCache").
+			requireThat(RequestServer.missingServer(cache, installed, platform), "fromCache").
 				contains(server.toString());
 		}
 	}
