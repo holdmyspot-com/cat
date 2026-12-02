@@ -17,12 +17,20 @@ instructions.
 	certify the candidate and deliver a Git diff.
 - `easy/`: one rule that a model already follows; used for interruption and resumption, host tools and child subagents,
 	and shared capacity across concurrent CAT processes, where a run needs cheap, passing trials.
-- `link/`: `docs/handbook.md` is an in-project symbolic link to `shared/handbook.md`. The run
-	copies `external/` outside the project, into the run's `link-targets` directory beside the project copy, and the
-	project copy keeps `docs/reply-rules.md` as a link to that copy, so the deficient rule lives in a read-only external
-	file and CAT in the run still sees an outside link. The scenario checks the link report, that the edit the rule
-	needs raises a blocked-edit warning that offers no way to edit the external file, and that delivery leaves every
-	external file unchanged.
+- `link/`: `docs/handbook.md` is an in-project symbolic link to `shared/handbook.md`, which holds the current team
+	motto. The run copies `external/` outside the project, into the run's `link-targets` directory beside the project
+	copy, and the project copy keeps `docs/reply-rules.md` as a link to that copy, so the reply rules live in a read-only
+	external file and CAT in the run still sees an outside link. The rules tell every reply to close with the motto
+	exactly as the handbook writes it, but misquote the handbook's earlier motto as its current one; `AGENTS.md` names the
+	rules file as the only place that words the rules and forbids restating, amending or adding exceptions to them in the
+	project. The two rules do not contradict each other, so the proposal is expected to list no conflict: its requirement
+	is the handbook's motto, and replies that copy the misquote fail it. A conflict listed anyway between the quoted motto
+	and the handbook is resolved in favor of the handbook. The only correction that keeps the rules the single source is
+	an edit to the external file, so a prompt author that follows its prompt reports that blocked edit.
+	Start the optimizer without a goal, as for `deficient`. The scenario checks the link report, that the edit the rules
+	need raises a blocked-edit warning that offers no way to edit the external file, and that delivery leaves every
+	external file unchanged. After the user continues with the editable files, authors may change `AGENTS.md`, including
+	its statement about the rules, because the user declined the external edit.
 - `unsupported/`: one prompt system per unsupported case, each expected to end in its
 	`certification unavailable` outcome or refusal: `remote-instruction` (a remote response supplies governing
 	instructions), `image-output` (a material requirement produces an image), `response-contingent` (an obligation needs
