@@ -114,6 +114,11 @@ public final class ClaudeConnectionSettings
 	 */
 	private static final List<String> PERMISSION_GRANTS = List.of("Skill", "Edit(./**)");
 	/**
+	 * The permission rule that allows the isolated instance's file tools to read the paths of its project, which lets
+	 * them read a project link whose real target another rule allows outside the project.
+	 */
+	private static final String PROJECT_READ_GRANT = "Read(./**)";
+	/**
 	 * The permission rule that lets the isolated instance run every Bash command without asking the user, which a
 	 * nested instance has no user to answer. The rule does not depend on Claude Code's
 	 * {@code sandbox.autoAllowBashIfSandboxed}, and the settings require the sandbox that confines the commands. The
@@ -744,7 +749,11 @@ public final class ClaudeConnectionSettings
 			for (String grant : PERMISSION_GRANTS)
 				grants.add(grant);
 		}
-		// The file tools read the targets of the project's links outside it through the links
+		// The file tools read the targets of the project's links outside it through the links. Claude Code refuses a read
+		// of a link whose real target is outside its working directories, with a "resolves through a symlink to" reason,
+		// unless rules allow the target and the link's own path, so the project's paths are allowed too.
+		if (!linkTargets.isEmpty())
+			grants.add(PROJECT_READ_GRANT);
 		for (Path target : linkTargets)
 		{
 			grants.add("Read(" + rulePattern(target) + ")");
