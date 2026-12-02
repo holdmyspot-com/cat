@@ -6,16 +6,13 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
-import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -23,43 +20,23 @@ import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
-import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
-import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
-import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
-import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery.Discard;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
-import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
-import com.holdmyspot.cat.common.optimizer.port.SessionRole;
-import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
-import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
-import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
-import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
-import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Status;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.secrets.GuardPilotSecrets;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,10 +44,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
 
@@ -132,17 +105,6 @@ public final class GuardPilot
 	 * the pilot ended without finishing it.
 	 */
 	private static final String UNFINISHED = "The process that ran the pilot ended before every trial did";
-	/**
-	 * Why a pilot that ran in a slice stopped when the slice ended before every trial did.
-	 */
-	private static final String SLICE_ENDED = "The slice ended before every trial did";
-	/**
-	 * Why a pilot that ran in a slice stopped when the host interrupted the command.
-	 */
-	private static final String HOST_INTERRUPTED = "The host interrupted the command that ran the pilot";
-	private static final TurnObserver.Progress NO_PROGRESS = new TurnObserver.Progress(0, Map.of(), false);
-	private static final PilotTrialRecovery NO_RECOVERY =
-		new PilotTrialRecovery(Optional.empty(), NO_PROGRESS, List.of(), Optional.empty());
 	private final SessionPort sessions;
 	private final Map<Harness, SessionPort> evaluators;
 	private final WorkspacePort workspace;
@@ -607,12 +569,12 @@ public final class GuardPilot
 			}
 		}
 		discardObsolete(stored, matching, scopes);
-		if (pending.stream().anyMatch(pilot -> pilot.paused))
+		if (pending.stream().anyMatch(Pilot::isPaused))
 		{
 			for (Pilot pilot : pending)
 			{
-				if (!pilot.paused)
-					pilot.stopReason = UNFINISHED;
+				if (!pilot.isPaused())
+					pilot.stop(UNFINISHED, false);
 				pilots.put(pilot.key(), pilot.result());
 			}
 			return pilots;
@@ -636,12 +598,30 @@ public final class GuardPilot
 					directories.put(evaluator, TrialPlugins.of(evaluator.orElse(null), pilot.conditions.plugins(),
 						contract, workspace, source, true, json));
 				}
+				pilot.stagedOn(new TrialSource(source, control.snapshot(), true, directories.get(evaluator)));
 			}
-			new Run(contract, source, control.snapshot(), directories, pending, pilots, checkpoint, slice).run();
+			Map<String, PilotResult> places = pilots;
+			new TrialRun(sessions, target, judge, verdicts, directoryRemoval, ceiling, "pilot", contract, pending,
+				() -> checkpoint.save(snapshot(places, pending)), slice).run();
 		}
 		for (Pilot pilot : pending)
 			pilots.put(pilot.key(), pilot.result());
 		return pilots;
+	}
+
+	/**
+	 * Returns the pilots as they stand while they run.
+	 *
+	 * @param places  the pilots by test and evaluator in contract order, with {@code null} for pending pilots
+	 * @param pending the pilots that run
+	 * @return the pilots by test and evaluator, in contract order
+	 */
+	private static Map<String, PilotResult> snapshot(Map<String, PilotResult> places, List<Pilot> pending)
+	{
+		Map<String, PilotResult> snapshot = new LinkedHashMap<>(places);
+		for (Pilot pilot : pending)
+			snapshot.put(pilot.key(), pilot.interim());
+		return snapshot;
 	}
 
 	/**
@@ -687,8 +667,8 @@ public final class GuardPilot
 			return new Pilot(test, classes, trialCount, conditions, random.nextLong(), List.of(), Map.of());
 		Pilot pilot = new Pilot(test, classes, trialCount, conditions, earlier.seed(), earlier.trials(),
 			earlier.pendingTrials());
-		pilot.stopReason = retainedPause(earlier);
-		pilot.paused = pilot.stopReason != null;
+		String pause = retainedPause(earlier);
+		pilot.stop(pause, pause != null);
 		return pilot;
 	}
 
@@ -797,50 +777,8 @@ public final class GuardPilot
 			for (PilotTrialRecovery trial : previous.pendingTrials().values())
 			{
 				if (trial.requestId().isPresent())
-					discard(trials, observe(trials, trial.requestId().orElseThrow()));
+					TrialRun.discard(trials, TrialRun.observe(trials, trial.requestId().orElseThrow(), "pilot"), "pilot");
 			}
-		}
-	}
-
-	/**
-	 * Gets the state of an original launch while keeping its request ID until the broker settles it.
-	 *
-	 * @param trials the session port of the original launch
-	 * @param requestId the original launch
-	 * @return the broker's state
-	 * @throws IOException if the lookup fails or the launch is still live
-	 */
-	private static RetainedTrialResponse observe(SessionPort trials, UUID requestId) throws IOException
-	{
-		RetainedTrialResponse response = trials.retainedTrial(RetainedTrialRequest.status(requestId));
-		if (!requestId.equals(response.requestId()))
-			throw new IOException("The broker answered for a different pilot launch: " + response.requestId());
-		if (response.status() == Status.BUSY)
-			throw new IOException("The pilot launch " + requestId + " is still settling. Run the command again.");
-		if (response.status() == Status.DISCARDED)
-			throw new IOException("The broker reported a discard while inspecting pilot launch " + requestId);
-		return response;
-	}
-
-	/**
-	 * Requires a broker acknowledgement that the observed original launch cannot run again.
-	 *
-	 * @param trials the session port of the original launch
-	 * @param observed the broker's last observation of the original launch
-	 * @throws IOException if the broker does not confirm that the launch is gone
-	 */
-	private static void discard(SessionPort trials, RetainedTrialResponse observed) throws IOException
-	{
-		// A stuck slot stays as it is for the user to remove, and its launch cannot start again
-		if (observed.status() == Status.ABSENT || observed.status() == Status.STUCK)
-			return;
-		UUID requestId = observed.requestId();
-		RetainedTrialResponse answer = trials.retainedTrial(RetainedTrialRequest.discard(requestId, observed.identity()));
-		if (!requestId.equals(answer.requestId()) || (answer.status() != Status.DISCARDED &&
-			answer.status() != Status.ABSENT))
-		{
-			throw new IOException("The broker has not confirmed discard of pilot launch " + requestId +
-				". Run the command again.");
 		}
 	}
 
@@ -874,7 +812,7 @@ public final class GuardPilot
 		requireThat(pilots, "pilots").isNotNull();
 		for (PilotResult pilot : pilots.values())
 		{
-			if (SLICE_ENDED.equals(pilot.stopReason()))
+			if (TrialRun.SLICE_ENDED.equals(pilot.stopReason()))
 				return true;
 		}
 		return false;
@@ -921,29 +859,23 @@ public final class GuardPilot
 	 * The pilot of one prompt test while it runs. The scheduling thread owns all state except the synchronized
 	 * recovery state and snapshots, which the turn observers also access.
 	 */
-	private static final class Pilot
+	private static final class Pilot extends TrialBatch
 	{
-		private final Object stateLock = new Object();
-		private final PromptTest test;
 		/**
 		 * The boundary classes that the first draws sample, {@value #TRIALS_PER_CLASS} trials each.
 		 */
 		private final List<String> classes;
-		private final int trialCount;
 		private final PilotConditions conditions;
 		private final long seed;
 		/**
 		 * The record of each decided trial, by draw position; {@code null} for a trial that is undecided.
 		 */
 		private final PilotTrial[] trials;
-		/**
-		 * Recovery and earlier infrastructure attempts of each undecided trial, by draw position.
-		 */
-		private final Map<Integer, PilotTrialRecovery> recovery = new LinkedHashMap<>();
 		private final List<String> failedTrials = new ArrayList<>();
-		private int finished;
-		private String stopReason;
-		private boolean paused;
+		/**
+		 * The staged control source that the trials run on, or {@code null} before it is staged.
+		 */
+		private TrialSource source;
 
 		/**
 		 * Creates a pilot.
@@ -959,199 +891,130 @@ public final class GuardPilot
 		Pilot(PromptTest test, List<String> classes, int trialCount, PilotConditions conditions, long seed,
 			List<PilotTrial> kept, Map<Integer, PilotTrialRecovery> undecided)
 		{
-			this.test = test;
+			super(test, conditions.cell(), conditions.trialSessions(), trialCount, "pilot", kept.size(), undecided);
 			this.classes = classes;
-			this.trialCount = trialCount;
 			this.trials = new PilotTrial[trialCount];
 			this.conditions = conditions;
 			this.seed = seed;
-			recovery.putAll(undecided);
 			for (PilotTrial trial : kept)
-			{
 				trials[trial.position()] = trial;
-				++finished;
-			}
+		}
+
+		@Override
+		public String key()
+		{
+			return PilotResult.key(test().id(), conditions.evaluator());
 		}
 
 		/**
-		 * Draws the test case of a trial. The first draws, {@value #TRIALS_PER_CLASS} for each boundary class of the
+		 * Draws the test case of each trial. The first draws, {@value #TRIALS_PER_CLASS} for each boundary class of the
 		 * test, take the classes in turn, so that every class has {@value #TRIALS_PER_CLASS} trials whatever the stream
-		 * draws; the others draw from every development test case.
+		 * draws; the others draw from every development test case. A kept trial still draws, so that every later trial
+		 * keeps its test case.
 		 *
-		 * @param generator the contract's generator
-		 * @param position the trial's draw position
-		 * @param stream the test's development stream
-		 * @return the drawn test case
+		 * @param contract the proposed contract
+		 * @return the drawn test cases, by draw position
 		 */
-		DrawnTestCase draw(Generator generator, int position, DrawStream stream)
+		@Override
+		public List<DrawnTestCase> testCases(Contract contract)
 		{
+			Generator generator = new Generator(contract);
+			DrawStream stream = DrawStream.create(DrawStream.Kind.DEVELOPMENT, seed);
 			String cellId = conditions.cell().id();
-			if (position < TRIALS_PER_CLASS * classes.size())
-				return generator.drawOfClass(cellId, classes.get(position % classes.size()), stream);
-			return generator.draw(cellId, stream);
-		}
-
-		/**
-		 * Returns the key of this test and evaluator in a pilot checkpoint.
-		 *
-		 * @return the checkpoint key
-		 */
-		String key()
-		{
-			return PilotResult.key(test.id(), conditions.evaluator());
-		}
-
-		/**
-		 * Indicates whether a trial was decided.
-		 *
-		 * @param position the trial's draw position
-		 * @return {@code true} if the trial has a decision
-		 */
-		boolean isDecided(int position)
-		{
-			return trials[position] != null;
-		}
-
-		/**
-		 * Records a decided trial.
-		 *
-		 * @param position the trial's draw position
-		 * @param testCase the trial's test case
-		 * @param assertions whether the trial passed each assertion that it decided, by assertion identifier
-		 * @param record the judge's rationale, or the record of the failed built-in tools
-		 */
-		void decided(int position, DrawnTestCase testCase, Map<String, Boolean> assertions, String record)
-		{
-			synchronized (stateLock)
+			List<DrawnTestCase> drawn = new ArrayList<>(trialCount());
+			for (int position = 0; position < trialCount(); ++position)
 			{
-				trials[position] = new PilotTrial(position, testCase.testCase().describedValues(),
-					testCase.testCase().expectedOutcome(), testCase.testCase().boundaryClass(), assertions, record,
-					recovery(position).infrastructureAttempts());
-				recovery.remove(position);
-				++finished;
-			}
-		}
-
-		/**
-		 * Records a trial attempt that ended without an outcome.
-		 *
-		 * @param position the trial's draw position
-		 * @param reason why the attempt ended without an outcome
-		 * @return the attempts that ended without an outcome so far, including this one
-		 */
-		List<String> infrastructureAttempt(int position, String reason)
-		{
-			synchronized (stateLock)
-			{
-				List<String> attempts = new ArrayList<>(recovery(position).infrastructureAttempts());
-				attempts.add(reason);
-				recovery.put(position, new PilotTrialRecovery(Optional.empty(), NO_PROGRESS, attempts, Optional.empty()));
-				return attempts;
-			}
-		}
-
-		/**
-		 * Returns the recovery state of a trial.
-		 *
-		 * @param position the trial's draw position
-		 * @return the stored state, or empty recovery if no launch or attempt has been recorded
-		 */
-		PilotTrialRecovery recovery(int position)
-		{
-			synchronized (stateLock)
-			{
-				return recovery.getOrDefault(position, NO_RECOVERY);
-			}
-		}
-
-		/**
-		 * Records a fresh launch without changing the trial's earlier infrastructure attempts.
-		 *
-		 * @param position the trial's draw position
-		 * @param requestId the fresh launch's original request identifier
-		 */
-		void begin(int position, UUID requestId)
-		{
-			synchronized (stateLock)
-			{
-				recovery.put(position, new PilotTrialRecovery(Optional.of(requestId), NO_PROGRESS,
-					recovery(position).infrastructureAttempts(), Optional.empty()));
-			}
-		}
-
-		/**
-		 * Records an observer decision for the current launch.
-		 *
-		 * @param position the trial's draw position
-		 * @param requestId the original request identifier
-		 * @param progress the completed-turn observer decision
-		 * @throws IOException if the launch has been retired, has been cancelled or the progress is out of order
-		 */
-		void receipt(int position, UUID requestId, TurnObserver.Progress progress) throws IOException
-		{
-			synchronized (stateLock)
-			{
-				PilotTrialRecovery current = recovery(position);
-				if (!current.requestId().equals(Optional.of(requestId)) || current.discard().isPresent())
-					throw new IOException("The pilot launch " + requestId + " is no longer accepting turns");
-				if (progress.completedTurn() != current.progress().completedTurn() + 1)
-					throw new IOException("Observer progress for pilot launch " + requestId + " is out of order");
-				recovery.put(position, new PilotTrialRecovery(current.requestId(), progress,
-					current.infrastructureAttempts(), current.discard()));
-			}
-		}
-
-		/**
-		 * Records an intention to retire the original launch before requesting cancellation or discard.
-		 *
-		 * @param position the trial's draw position
-		 * @param discard why this launch will be retired
-		 * @return whether an unresolved original launch was recorded
-		 */
-		boolean markDiscard(int position, Discard discard)
-		{
-			synchronized (stateLock)
-			{
-				PilotTrialRecovery current = recovery(position);
-				if (current.requestId().isEmpty())
-					return false;
-				recovery.put(position, new PilotTrialRecovery(current.requestId(), current.progress(),
-					current.infrastructureAttempts(), Optional.of(discard)));
-				return true;
-			}
-		}
-
-		/**
-		 * Clears a settled launch without charging an infrastructure attempt.
-		 *
-		 * @param position the trial's draw position
-		 */
-		void clearLaunch(int position)
-		{
-			synchronized (stateLock)
-			{
-				List<String> attempts = recovery(position).infrastructureAttempts();
-				if (attempts.isEmpty())
-					recovery.remove(position);
+				DrawnTestCase testCase;
+				if (position < TRIALS_PER_CLASS * classes.size())
+					testCase = generator.drawOfClass(cellId, classes.get(position % classes.size()), stream);
 				else
-					recovery.put(position, new PilotTrialRecovery(Optional.empty(), NO_PROGRESS, attempts, Optional.empty()));
+					testCase = generator.draw(cellId, stream);
+				drawn.add(generator.markTargeted(testCase));
 			}
+			return drawn;
 		}
 
 		/**
-		 * Records a trial that ended without a decision.
+		 * Sets the staged control source that the trials run on.
 		 *
-		 * @param position the trial's draw position
-		 * @param reason why the trial ended without a decision
+		 * @param source the staged control source
 		 */
-		void failed(int position, String reason)
+		void stagedOn(TrialSource source)
+		{
+			this.source = source;
+		}
+
+		@Override
+		public TrialSource source(int position)
+		{
+			return source;
+		}
+
+		@Override
+		public Part part()
+		{
+			return Part.DEVELOPMENT;
+		}
+
+		@Override
+		public String trialName(int position)
+		{
+			String name = "pilot trial " + (position + 1) + " of test " + test().id();
+			Harness evaluator = conditions.evaluator();
+			if (evaluator == null)
+				return name;
+			return name + ", evaluator " + EnumNames.lowerCase(evaluator);
+		}
+
+		@Override
+		public String exhaustionReason(int position, List<String> attempts)
+		{
+			return GuardPilot.exhaustionReason(key(), position, attempts);
+		}
+
+		@Override
+		public boolean deletesPassingProjects()
+		{
+			return true;
+		}
+
+		@Override
+		public Optional<SessionResult.Completed> reusable(int position)
+		{
+			// A pilot trial always runs its own session
+			return Optional.empty();
+		}
+
+		@Override
+		public Map<String, VerdictRecord> keptVerdicts(int position, DrawnTestCase testCase,
+			List<JudgedAssertion> assertions)
+		{
+			// A pilot trial that is decided again ran a new session, so no earlier verdict applies to it
+			return Map.of();
+		}
+
+		@Override
+		public boolean isDecided(int position)
 		{
 			synchronized (stateLock)
 			{
-				recovery.remove(position);
-				failedTrials.add(reason);
-				++finished;
+				return trials[position] != null;
 			}
+		}
+
+		@Override
+		protected void record(TrialDecision decision, List<String> infrastructureAttempts)
+		{
+			TestCase testCase = decision.testCase().testCase();
+			trials[decision.position()] = new PilotTrial(decision.position(), testCase.describedValues(),
+				testCase.expectedOutcome(), testCase.boundaryClass(), decision.assertions(), decision.record(),
+				infrastructureAttempts);
+		}
+
+		@Override
+		protected void recordFailure(int position, String reason)
+		{
+			failedTrials.add(reason);
 		}
 
 		/**
@@ -1161,7 +1024,7 @@ public final class GuardPilot
 		 */
 		PilotResult result()
 		{
-			return result(stopReason, paused);
+			return result(stopReason(), isPaused());
 		}
 
 		/**
@@ -1174,7 +1037,7 @@ public final class GuardPilot
 		{
 			synchronized (stateLock)
 			{
-				if (finished >= trialCount)
+				if (isFinished())
 					return result(null, false);
 				return result(UNFINISHED, false);
 			}
@@ -1189,14 +1052,17 @@ public final class GuardPilot
 		 */
 		private PilotResult result(String reason, boolean pause)
 		{
-			List<PilotTrial> decided = new ArrayList<>();
-			for (PilotTrial trial : trials)
+			synchronized (stateLock)
 			{
-				if (trial != null)
-					decided.add(trial);
+				List<PilotTrial> decided = new ArrayList<>();
+				for (PilotTrial trial : trials)
+				{
+					if (trial != null)
+						decided.add(trial);
+				}
+				return new PilotResult(test().id(), conditions.definition(), conditions.cell().id(), conditions.control(),
+					seed, decided, failedTrials, reason, pause, pendingTrials(), conditions.evaluator(), trialCount());
 			}
-			return new PilotResult(test.id(), conditions.definition(), conditions.cell().id(), conditions.control(), seed,
-				decided, failedTrials, reason, pause, recovery, conditions.evaluator(), trialCount);
 		}
 	}
 
@@ -1219,1196 +1085,5 @@ public final class GuardPilot
 		if (evaluator != null && !plugins.isEmpty())
 			conditions += "\ntrial plugins " + new TreeMap<>(MeasurementIdentity.ofPlugins(plugins, Map.of()).values());
 		return Sha256.of(conditions.getBytes(UTF_8));
-	}
-
-	/**
-	 * A session that the pilot starts.
-	 */
-	private sealed interface Job
-	{
-		/**
-		 * Returns the pilot that the session belongs to.
-		 *
-		 * @return the pilot
-		 */
-		Pilot pilot();
-
-		/**
-		 * Returns the draw position of the trial that the session runs or judges.
-		 *
-		 * @return the position
-		 */
-		int position();
-
-		/**
-		 * Returns the test case of the trial that the session runs or judges.
-		 *
-		 * @return the test case
-		 */
-		DrawnTestCase testCase();
-	}
-
-	/**
-	 * A control trial.
-	 *
-	 * @param pilot the pilot that the trial belongs to
-	 * @param position the trial's draw position
-	 * @param testCase the trial's test case
-	 * @param claim the prior launch's prefix to resume, or empty for a fresh launch
-	 */
-	private record TrialJob(Pilot pilot, int position, DrawnTestCase testCase, Optional<RetainedTrialClaim> claim)
-		implements Job
-	{
-	}
-
-	/**
-	 * A judge of a completed control trial.
-	 *
-	 * @param pilot the pilot that the trial belongs to
-	 * @param position the trial's draw position
-	 * @param testCase the trial's test case
-	 * @param trial the trial session's result
-	 * @param judged the assertions that the judge session decides: those of {@code assertions} without a stored
-	 *   verdict
-	 * @param results the results of the trial's built-in tools
-	 * @param section the rendered trial evidence, or empty if the judge template does not name it
-	 * @param attempt the number of this judge attempt, starting at 1
-	 * @param assertions every judged assertion of the trial of the session's evidence scope, in order
-	 * @param keys the key of each of {@code assertions} by its identifier, or empty for assertions of the
-	 *   {@code actions} scope, whose verdicts are never recorded
-	 * @param stored the stored verdicts of the other assertions, by assertion identifier
-	 * @param scopes the verdicts of the trial's evidence scopes, which every scope's session shares
-	 */
-	private record JudgeJob(Pilot pilot, int position, DrawnTestCase testCase, SessionResult.Completed trial,
-		List<JudgedAssertion> judged, List<BuiltInToolResult> results, String section, int attempt,
-		List<JudgedAssertion> assertions, Map<String, VerdictKey> keys, Map<String, VerdictRecord> stored,
-		PilotScopes scopes)
-		implements Job
-	{
-		/**
-		 * Returns the next attempt of the judge.
-		 *
-		 * @return the attempt
-		 */
-		JudgeJob retry()
-		{
-			return new JudgeJob(pilot, position, testCase, trial, judged, results, section, attempt + 1, assertions,
-				keys, stored, scopes);
-		}
-
-		/**
-		 * Returns the evidence scope of the assertions that the session decides.
-		 *
-		 * @return the scope
-		 */
-		EvidenceScope scope()
-		{
-			return assertions.getFirst().scope();
-		}
-
-		/**
-		 * Returns the description of the trial that its stored verdicts name.
-		 *
-		 * @return the description
-		 */
-		String trialName()
-		{
-			String name = "pilot trial " + (position + 1) + " of test " + pilot.test.id();
-			Harness evaluator = pilot.conditions.evaluator();
-			if (evaluator == null)
-				return name;
-			return name + ", evaluator " + EnumNames.lowerCase(evaluator);
-		}
-	}
-
-	/**
-	 * The verdicts of a control trial's evidence scopes, each of which its own judge session decides. The trial is
-	 * decided once every scope is.
-	 * <p>
-	 * <b>Thread Safety:</b> This class is not thread-safe. The pilot's thread is its only user.
-	 */
-	private static final class PilotScopes
-	{
-		private final List<JudgedAssertion> assertions;
-		private final Set<EvidenceScope> scopes = EnumSet.noneOf(EvidenceScope.class);
-		private final Map<EvidenceScope, Judgment> decided = new EnumMap<>(EvidenceScope.class);
-		private boolean abandoned;
-
-		/**
-		 * Creates the verdicts of a trial whose scopes are not decided yet.
-		 *
-		 * @param assertions every judged assertion of the trial, in order
-		 */
-		PilotScopes(List<JudgedAssertion> assertions)
-		{
-			this.assertions = List.copyOf(assertions);
-			for (JudgedAssertion assertion : assertions)
-				scopes.add(assertion.scope());
-		}
-
-		/**
-		 * Returns every judged assertion of the trial.
-		 *
-		 * @return the assertions, in order
-		 */
-		List<JudgedAssertion> assertions()
-		{
-			return assertions;
-		}
-
-		/**
-		 * Records the verdict of one scope.
-		 *
-		 * @param scope    the scope
-		 * @param judgment the verdict of the scope's assertions
-		 * @return the trial's verdict once every scope is decided, the {@code response} scope's first, or empty
-		 */
-		Optional<Judgment> decide(EvidenceScope scope, Judgment judgment)
-		{
-			decided.put(scope, judgment);
-			if (!decided.keySet().equals(scopes))
-				return Optional.empty();
-			return Optional.of(TrialJudgments.merged(List.copyOf(decided.values())));
-		}
-
-		/**
-		 * Drops the trial's verdicts because a scope's judge could not decide it, so that the trial runs again and the
-		 * other scopes' sessions are ignored.
-		 */
-		void abandon()
-		{
-			abandoned = true;
-		}
-
-		/**
-		 * Indicates whether a scope's judge failure dropped the trial's verdicts.
-		 *
-		 * @return {@code true} if they are abandoned
-		 */
-		boolean isAbandoned()
-		{
-			return abandoned;
-		}
-	}
-
-	/**
-	 * The end of a session.
-	 *
-	 * @param job the session's work
-	 * @param result the session's result, or {@code null} if the session failed with an exception
-	 * @param failure the exception, or {@code null}
-	 */
-	private record Ended(Job job, SessionResult result, Throwable failure)
-	{
-	}
-
-	/**
-	 * Runs the trials and judges of the pending pilots, at most {@link #ceiling} sessions at a time.
-	 */
-	private final class Run
-	{
-		private final Object checkpointLock = new Object();
-		private final Contract contract;
-		private final Path source;
-		private final FileInventory inventory;
-		private final Map<Optional<Harness>, List<TrialPluginInput>> plugins;
-		private final List<Pilot> pilots;
-		/**
-		 * The pilots that every checkpoint holds, in contract order: a stored pilot that still applies stands for its
-		 * test, and a pilot that runs has a {@code null} place until the checkpoint replaces it.
-		 */
-		private final Map<String, PilotResult> places;
-		private final PilotCheckpoint checkpoint;
-		/**
-		 * The slice's time bound, or {@code null} if the pilot runs until every trial ends or the pilot stops.
-		 */
-		private final PilotSlice slice;
-		private final Deque<Job> queue = new ArrayDeque<>();
-		private final BlockingQueue<Ended> events = new LinkedBlockingQueue<>();
-		private final Map<Job, SessionHandle> inFlight = new HashMap<>();
-		/**
-		 * When each trial session that runs started, in a slice.
-		 */
-		private final Map<Job, Instant> startedAt = new HashMap<>();
-		/**
-		 * The durations of the trials that completed in the slice, which its admission rule uses.
-		 */
-		private final SliceEvidence evidence = new SliceEvidence();
-		private Instant cancellationEnd;
-		private String stopReason;
-		/**
-		 * {@code true} if {@link #stopReason} is a pause for the user's choice to retry or to stop.
-		 */
-		private boolean paused;
-		/**
-		 * The failure to delete a passing trial's project copies, which ends the run once its running sessions end;
-		 * {@code null} if every deletion succeeded.
-		 */
-		private IOException deletionFailure;
-		/**
-		 * The first checkpoint failure on a session's turn observer, reported to the pilot thread.
-		 */
-		private volatile IOException observerCheckpointFailure;
-
-		/**
-		 * Creates a run.
-		 *
-		 * @param contract the proposed contract
-		 * @param source the staged control source
-		 * @param inventory the control snapshot
-		 * @param plugins the plugin directories that each evaluator's trials install
-		 * @param pilots the pilots to run, in contract order
-		 * @param places the pilots by test and evaluator in contract order, with {@code null} for pending pilots
-		 * @param checkpoint keeps the pilots' in-progress launches, observer decisions and trial results
-		 * @param slice the slice's time bound, or {@code null} if the pilot runs until every trial ends or the pilot
-		 *   stops
-		 */
-		Run(Contract contract, Path source, FileInventory inventory, Map<Optional<Harness>, List<TrialPluginInput>> plugins,
-			List<Pilot> pilots, Map<String, PilotResult> places, PilotCheckpoint checkpoint, PilotSlice slice)
-		{
-			this.contract = contract;
-			this.source = source;
-			this.inventory = inventory;
-			this.plugins = plugins;
-			this.pilots = pilots;
-			this.places = places;
-			this.checkpoint = checkpoint;
-			this.slice = slice;
-		}
-
-		/**
-		 * Draws each pilot's test cases, then runs their sessions until every trial ends or the pilot stops.
-		 *
-		 * @throws IOException if a passing trial's project copies cannot be deleted. No further session starts, and the
-		 *   failure is thrown once the running sessions end. If the checkpoint fails, the running sessions are
-		 *   interrupted and its failure is thrown. In a slice, a running session that cannot be interrupted when the
-		 *   host interrupts the command or the grace period ends, or the host's interrupt record that cannot be read,
-		 *   also fails the run.
-		 * @throws InterruptedException if the thread is interrupted while it waits for a session. Every running session
-		 *   is interrupted too.
-		 */
-		void run() throws IOException, InterruptedException
-		{
-			Generator generator = new Generator(contract);
-			for (Pilot pilot : pilots)
-			{
-				DrawStream stream = DrawStream.create(DrawStream.Kind.DEVELOPMENT, pilot.seed);
-				for (int position = 0; position < pilot.trialCount; ++position)
-				{
-					// A kept trial still draws, so that every later trial keeps its test case
-					DrawnTestCase drawn = generator.markTargeted(pilot.draw(generator, position, stream));
-					if (!pilot.isDecided(position))
-						queue.add(new TrialJob(pilot, position, drawn, Optional.empty()));
-				}
-			}
-			try
-			{
-				while (true)
-				{
-					int decidedBefore = endedTrials();
-					startSessions();
-					if (endedTrials() > decidedBefore)
-						save();
-					if (inFlight.isEmpty())
-						break;
-					Ended ended = awaitEnd();
-					// The slice ended, and the sessions that still ran were cancelled
-					if (ended == null)
-						break;
-					inFlight.remove(ended.job());
-					checkObserverFailure();
-					recordDuration(ended);
-					int endedBefore = endedTrials();
-					switch (ended.job())
-					{
-						case TrialJob trial -> trialEnded(trial, ended.result(), ended.failure());
-						case JudgeJob judge -> judgeEnded(judge, ended.result(), ended.failure());
-					}
-					if (endedTrials() > endedBefore)
-						save();
-				}
-			}
-			catch (InterruptedException e)
-			{
-				try
-				{
-					checkpointCancellation(HOST_INTERRUPTED);
-				}
-				catch (IOException suppressed)
-				{
-					e.addSuppressed(suppressed);
-				}
-				interruptSessions(e);
-				throw e;
-			}
-			catch (IOException e)
-			{
-				interruptSessions(e);
-				throw e;
-			}
-			if (deletionFailure != null)
-				throw deletionFailure;
-			// Trials that the slice's admission rule left in the queue run in a later command
-			if (stopReason == null && !queue.isEmpty())
-				stop(SLICE_ENDED);
-			if (stopReason == null)
-				return;
-			for (Pilot pilot : pilots)
-			{
-				if (pilot.finished < pilot.trialCount)
-				{
-					pilot.stopReason = stopReason;
-					pilot.paused = paused;
-				}
-			}
-		}
-
-		/**
-		 * Interrupts every running session while preserving the cause of the run's failure.
-		 *
-		 * @param failure the run's failure, which receives any failures to interrupt a session
-		 */
-		private void interruptSessions(Exception failure)
-		{
-			for (SessionHandle handle : inFlight.values())
-			{
-				try
-				{
-					handle.interrupt();
-				}
-				catch (IOException e)
-				{
-					failure.addSuppressed(e);
-				}
-			}
-		}
-
-		/**
-		 * Selects the retained prefix for an admitted trial, or settles the original launch before a replacement.
-		 *
-		 * @param trial the trial about to run
-		 * @return the broker's resumable prefix, or empty when a fresh launch is allowed
-		 * @throws IOException if the broker cannot settle an earlier launch, or the checkpoint fails
-		 */
-		private Optional<RetainedTrialClaim> reconcile(TrialJob trial) throws IOException
-		{
-			Pilot pilot = trial.pilot();
-			int position = trial.position();
-			PilotTrialRecovery state = pilot.recovery(position);
-			if (state.requestId().isEmpty())
-			{
-				pauseIfExhausted(pilot, position, state.infrastructureAttempts());
-				return Optional.empty();
-			}
-			UUID requestId = state.requestId().orElseThrow();
-			SessionPort trials = pilot.conditions.trialSessions();
-			RetainedTrialResponse observed = observe(trials, requestId);
-			if (observed.status() == Status.READY && state.discard().isEmpty())
-			{
-				int completed = observed.completedTurns().orElseThrow();
-				int remembered = state.progress().completedTurn();
-				if (completed <= trial.testCase().turns().size() && (completed == remembered ||
-					(completed == remembered + 1 && !state.progress().endedEarly())))
-				{
-					return Optional.of(new RetainedTrialClaim(requestId, observed.identity().orElseThrow(), completed));
-				}
-			}
-			discard(trials, observed);
-			Discard intent = state.discard().orElse(new Discard(
-				"The previous pilot launch " + requestId + " did not have a resumable checkpoint", true));
-			finishRetirement(trial, intent);
-			return Optional.empty();
-		}
-
-		/**
-		 * Waits for the next session to end. In a slice, the wait also ends when the host interrupts the command or the
-		 * grace period ends: the sessions that still run are then interrupted and the pilot stops.
-		 *
-		 * @return the end of a session, or {@code null} if the pilot cancelled the sessions that still ran
-		 * @throws IOException if the host's interrupt record cannot be read, or a session cannot be interrupted
-		 * @throws InterruptedException if the thread is interrupted while it waits for a session
-		 */
-		private Ended awaitEnd() throws IOException, InterruptedException
-		{
-			if (slice == null)
-				return events.take();
-			while (true)
-			{
-				if (slice.settings().background() && cancellationEnd == null &&
-					slice.interrupts().isInterruptedAfter(slice.start()))
-					cancellationEnd = slice.clock().instant().plus(slice.settings().grace());
-				Instant graceEnd = slice.graceEnd();
-				if (cancellationEnd != null)
-					graceEnd = cancellationEnd;
-				Duration untilGraceEnd = Duration.between(slice.clock().instant(), graceEnd);
-				Duration wait = slice.settings().pollInterval();
-				if (untilGraceEnd.compareTo(wait) < 0)
-					wait = untilGraceEnd;
-				if (wait.isNegative())
-					wait = Duration.ZERO;
-				Ended ended = events.poll(wait.toNanos(), TimeUnit.NANOSECONDS);
-				if (ended != null)
-					return ended;
-				if (!slice.settings().background() && slice.interrupts().isInterruptedAfter(slice.start()))
-				{
-					cancel(HOST_INTERRUPTED);
-					return null;
-				}
-				if (!slice.clock().instant().isBefore(graceEnd))
-				{
-					String reason = SLICE_ENDED;
-					if (slice.settings().background())
-						reason = "The user cancelled the background driver";
-					cancel(reason);
-					return null;
-				}
-			}
-		}
-
-		/**
-		 * Interrupts the sessions that still run and stops the pilot. Their trials are not infrastructure attempts,
-		 * and they run again as the same logical trials. Every session is interrupted even if interrupting one fails.
-		 *
-		 * @param reason why the pilot stopped
-		 * @throws IOException if a session cannot be interrupted
-		 */
-		private void cancel(String reason) throws IOException
-		{
-			stop(reason);
-			checkpointCancellation(reason);
-			IOException failure = null;
-			for (SessionHandle handle : inFlight.values())
-			{
-				try
-				{
-					handle.interrupt();
-				}
-				catch (IOException e)
-				{
-					if (failure == null)
-						failure = e;
-					else
-						failure.addSuppressed(e);
-				}
-			}
-			inFlight.clear();
-			if (failure != null)
-				throw failure;
-		}
-
-		/**
-		 * Records noncharging cancellation intents before the pilot interrupts handles or drops queued judges.
-		 *
-		 * @param reason why the pilot cancelled the sessions
-		 * @throws IOException if those intents cannot be recorded
-		 */
-		private void checkpointCancellation(String reason) throws IOException
-		{
-			Discard intent = new Discard(reason, false);
-			boolean changed = false;
-			for (Job job : inFlight.keySet())
-				changed |= job.pilot().markDiscard(job.position(), intent);
-			for (Job job : queue)
-			{
-				if (job instanceof JudgeJob)
-					changed |= job.pilot().markDiscard(job.position(), intent);
-			}
-			if (changed)
-				save();
-		}
-
-		/**
-		 * Records how long a trial session took if it completed, for the slice's admission rule.
-		 *
-		 * @param ended the end of a session
-		 */
-		private void recordDuration(Ended ended)
-		{
-			Instant started = startedAt.remove(ended.job());
-			if (started != null && ended.job() instanceof TrialJob && ended.result() instanceof SessionResult.Completed)
-				evidence.recordDuration(Duration.between(started, slice.clock().instant()));
-		}
-
-		/**
-		 * Returns the number of trials that ended, with a decision or without one that the proposal's tools could give.
-		 *
-		 * @return the number of trials
-		 */
-		private int endedTrials()
-		{
-			int ended = 0;
-			for (Pilot pilot : pilots)
-				ended += pilot.finished;
-			return ended;
-		}
-
-		/**
-		 * Returns the pilots as they stand.
-		 *
-		 * @return the pilots by test and evaluator, in contract order
-		 */
-		private Map<String, PilotResult> snapshot()
-		{
-			Map<String, PilotResult> snapshot = new LinkedHashMap<>(places);
-			for (Pilot pilot : pilots)
-				snapshot.put(pilot.key(), pilot.interim());
-			return snapshot;
-		}
-
-		/**
-		 * Serializes snapshots from scheduling and turn-observer threads.
-		 *
-		 * @throws IOException if the checkpoint cannot be written
-		 */
-		private void save() throws IOException
-		{
-			synchronized (checkpointLock)
-			{
-				checkObserverFailure();
-				checkpoint.save(snapshot());
-			}
-		}
-
-		/**
-		 * Transfers a checkpoint failure from a turn observer to the pilot thread.
-		 *
-		 * @throws IOException if an observer could not write its checkpoint
-		 */
-		private void checkObserverFailure() throws IOException
-		{
-			IOException failure = observerCheckpointFailure;
-			if (failure != null)
-				throw failure;
-		}
-
-		/**
-		 * Records a completed turn before its session can send another turn.
-		 *
-		 * @param trial the trial that finished the turn
-		 * @param requestId the original launch
-		 * @param progress the observer's decision
-		 * @throws IOException if the launch no longer accepts turns or the checkpoint fails
-		 */
-		private void saveReceipt(TrialJob trial, UUID requestId, TurnObserver.Progress progress)
-			throws IOException
-		{
-			synchronized (checkpointLock)
-			{
-				trial.pilot().receipt(trial.position(), requestId, progress);
-				checkObserverFailure();
-				try
-				{
-					checkpoint.save(snapshot());
-				}
-				catch (IOException e)
-				{
-					observerCheckpointFailure = e;
-					throw e;
-				}
-			}
-		}
-
-		/**
-		 * Starts queued sessions while capacity is free and the pilot has not stopped. In a slice, a trial starts only if
-		 * the slice's admission rule admits it, and a judge starts until the grace period ends.
-		 *
-		 * @throws IOException if the control source, checkpoint or earlier launch cannot be used
-		 */
-		private void startSessions() throws IOException
-		{
-			if (slice != null && slice.settings().background() && cancellationEnd == null &&
-				slice.interrupts().isInterruptedAfter(slice.start()))
-				cancellationEnd = slice.clock().instant().plus(slice.settings().grace());
-			while (stopReason == null && inFlight.size() < ceiling)
-			{
-				checkObserverFailure();
-				Job job = nextAdmitted();
-				if (job == null)
-					return;
-				if (job instanceof TrialJob trial)
-				{
-					StagedTarget.read(source, inventory, target);
-					Optional<RetainedTrialClaim> claim = reconcile(trial);
-					if (stopReason != null)
-						return;
-					job = new TrialJob(trial.pilot(), trial.position(), trial.testCase(), claim);
-				}
-				else if (job instanceof JudgeJob judging)
-				{
-					// The trial runs again after another scope's judge failed, so its verdicts are not needed
-					if (judging.scopes().isAbandoned())
-						continue;
-					// A session that ran since the judge was queued may have stored the verdicts that it needs
-					Optional<JudgeJob> rest = withStoredVerdicts(judging);
-					if (rest.isEmpty())
-						continue;
-					job = rest.get();
-				}
-				SessionRequest request = switch (job)
-				{
-					case TrialJob trial -> trialRequest(trial);
-					case JudgeJob judging -> judge.request(contract.judge(), judging.testCase(), judging.trial(),
-						judging.judged(), judging.results(), judging.section());
-				};
-				if (slice != null)
-					startedAt.put(job, slice.clock().instant());
-				checkObserverFailure();
-				SessionPort port = sessions;
-				if (job instanceof TrialJob trial)
-					port = trial.pilot().conditions.trialSessions();
-				SessionHandle handle;
-				try
-				{
-					if (job instanceof TrialJob trial && port.recoversTrials())
-					{
-						UUID requestId = trial.pilot().recovery(trial.position()).requestId().orElseThrow();
-						handle = port.startTrial(request, requestId, trial.claim());
-					}
-					else
-						handle = port.start(request);
-				}
-				catch (IOException e)
-				{
-					startedAt.remove(job);
-					sessionFailed(job, "The " + roleName(job) + " session could not start: " + Driver.describe(e));
-					continue;
-				}
-				inFlight.put(job, handle);
-				Job started = job;
-				handle.completion().whenComplete((result, failure) -> events.add(new Ended(started, result, failure)));
-			}
-		}
-
-		/**
-		 * Builds a trial request and checkpoints its original launch before it can be published.
-		 *
-		 * @param trial the assigned control trial
-		 * @return the session request with its observer
-		 * @throws IOException if a fresh launch cannot be checkpointed
-		 */
-		private SessionRequest trialRequest(TrialJob trial) throws IOException
-		{
-			Pilot pilot = trial.pilot();
-			Cell cell = pilot.conditions.cell();
-			return new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT, source, trial.testCase().turns(), List.of(),
-				pilot.test.timeLimit(), cell.profile(), TestWorkspace.of(pilot.test, trial.testCase().testCase()),
-				Optional.empty(), true, plugins.get(cell.evaluator())).
-				withTurnObserver(trialObserver(trial));
-		}
-
-		/**
-		 * Creates the observer with the durable state for the trial's exact launch.
-		 *
-		 * @param trial the admitted trial
-		 * @return the observer
-		 * @throws IOException if a fresh launch cannot be checkpointed
-		 */
-		private TurnObserver trialObserver(TrialJob trial) throws IOException
-		{
-			Pilot pilot = trial.pilot();
-			SessionPort trials = pilot.conditions.trialSessions();
-			if (!trials.recoversTrials())
-				return EarlyTrialEnd.forTest(pilot.test, trial.testCase().testCase(), trials);
-			if (trial.claim().isEmpty())
-			{
-				pilot.begin(trial.position(), UUID.randomUUID());
-				save();
-			}
-			PilotTrialRecovery state = pilot.recovery(trial.position());
-			UUID requestId = state.requestId().orElseThrow();
-			return EarlyTrialEnd.forTest(pilot.test, trial.testCase().testCase(), trials, state.progress(),
-				progress -> saveReceipt(trial, requestId, progress));
-		}
-
-		/**
-		 * Removes the first queued session that may start now from the queue.
-		 *
-		 * @return the session, or {@code null} if the queue holds none: it is empty, or its trials are not admitted
-		 */
-		private Job nextAdmitted()
-		{
-			Iterator<Job> candidates = queue.iterator();
-			while (candidates.hasNext())
-			{
-				Job job = candidates.next();
-				boolean startable = switch (job)
-				{
-					// An abandoned judge is dropped at once instead of waiting for a running session
-					case JudgeJob judging -> judging.scopes().isAbandoned() || !waitsForRunningJudge(judging);
-					case TrialJob trial -> slice == null || isAdmitted(trial);
-				};
-				if (startable)
-				{
-					candidates.remove();
-					return job;
-				}
-			}
-			return null;
-		}
-
-		/**
-		 * Indicates whether the slice admits a trial: it is expected to end by the slice's deadline.
-		 *
-		 * @param trial the trial
-		 * @return {@code true} if the slice admits it
-		 */
-		private boolean isAdmitted(TrialJob trial)
-		{
-			if (slice.settings().background())
-				return cancellationEnd == null;
-			return evidence.admits(slice.clock().instant(), slice.deadline(), trial.pilot().test.timeLimit());
-		}
-
-		/**
-		 * Returns the name of a session's role.
-		 *
-		 * @param job the session's work
-		 * @return {@code trial} or {@code judge}
-		 */
-		private static String roleName(Job job)
-		{
-			return switch (job)
-			{
-				case TrialJob _ -> "trial";
-				case JudgeJob _ -> "judge";
-			};
-		}
-
-		/**
-		 * Consumes the end of a trial session. A completed trial's built-in tools decide it or send it to its judge.
-		 *
-		 * @param trial the trial
-		 * @param result the session's result, or {@code null} if the session failed with an exception
-		 * @param failure the exception, or {@code null}
-		 * @throws IOException if the checkpoint fails or the original launch has not settled
-		 */
-		private void trialEnded(TrialJob trial, SessionResult result, Throwable failure) throws IOException
-		{
-			switch (result)
-			{
-				case null -> infrastructureFailed(trial, "The trial session failed: " + Driver.describe(failure));
-				case SessionResult.Completed completed -> decideTools(trial, completed);
-				case SessionResult.RateLimited _ ->
-				{
-					retire(trial, new Discard("The provider rate-limited the pilot trial", false));
-					queue.addFirst(fresh(trial));
-				}
-				case SessionResult.Refused refused ->
-				{
-					retire(trial, new Discard("The provider refused the pilot trial", false));
-					refused(fresh(trial), refused);
-				}
-				case SessionResult.Interrupted _ -> stopCancelled(trial, "The trial session was interrupted");
-				case SessionResult.Failed failed -> infrastructureFailed(trial, failed.reason());
-				case SessionResult.LaunchRefused refused when trial.claim().isPresent() ->
-					infrastructureFailed(trial, refused.reason());
-				case SessionResult.LaunchRefused refused -> stopCancelled(trial, refused.reason());
-			}
-		}
-
-		/**
-		 * Runs a completed trial's built-in tools, as {@link Driver} does for a campaign's trial: a tool that failed
-		 * under {@code on_tool_failure: fail} fails its own assertion and no other, so the trial still waits for a
-		 * judge of the assertions without a {@code tool} and the assertions whose failed tool leaves them to the judge.
-		 * A trial whose
-		 * tools decide every assertion starts no judge. A tool that the trial's record cannot decide makes the trial a
-		 * failed trial with a recorded reason. Unreadable or unrenderable evidence makes it an infrastructure attempt.
-		 *
-		 * @param trial the trial
-		 * @param completed the trial session's result
-		 * @throws IOException if the checkpoint fails or the original launch has not settled
-		 */
-		private void decideTools(TrialJob trial, SessionResult.Completed completed) throws IOException
-		{
-			Pilot pilot = trial.pilot();
-			DrawnTestCase testCase = trial.testCase();
-			List<BuiltInToolResult> results;
-			String section = "";
-			try
-			{
-				TrialEvidence evidence = TrialEvidence.read(pilot.conditions.trialSessions(), completed);
-				results = pilot.test.decide(testCase.testCase(), evidence);
-				if (contract.judge().prompt().contains("{{evidence}}"))
-					section = evidence.render();
-			}
-			catch (UndecidableToolException e)
-			{
-				pilot.failed(trial.position(), "The built-in tools could not be decided: " + Driver.describe(e));
-				return;
-			}
-			catch (IOException e)
-			{
-				infrastructureFailed(trial, "The built-in tools could not be decided: " + Driver.describe(e));
-				return;
-			}
-			List<JudgedAssertion> judged = JudgedAssertion.of(pilot.test, contract.requirements(), results);
-			if (judged.isEmpty())
-			{
-				// Every assertion has a tool that decided it, so no judge has anything to decide
-				boolean failed = results.stream().anyMatch(BuiltInToolResult::failsTrial);
-				Map<String, Boolean> assertions = new LinkedHashMap<>();
-				for (BuiltInToolResult result : results)
-					assertions.put(result.assertion().id(), result.passed());
-				String record;
-				if (failed)
-					record = Driver.toolRecord("Failed built-in tools:", Driver.failedTools(results));
-				else
-					record = Driver.toolRecord("Passed built-in tools:", results);
-				pilot.decided(trial.position(), testCase, assertions, record);
-				if (!failed)
-					deleteProjects(completed);
-				return;
-			}
-			// Each evidence scope is judged in its own session, the response scope first
-			PilotScopes scopes = new PilotScopes(judged);
-			Map<EvidenceScope, List<JudgedAssertion>> byScope = new EnumMap<>(EvidenceScope.class);
-			for (JudgedAssertion assertion : judged)
-				byScope.computeIfAbsent(assertion.scope(), _ -> new ArrayList<>()).add(assertion);
-			List<JudgeJob> jobs = new ArrayList<>();
-			for (Map.Entry<EvidenceScope, List<JudgedAssertion>> entry : byScope.entrySet())
-			{
-				List<JudgedAssertion> assertions = List.copyOf(entry.getValue());
-				Map<String, VerdictKey> byId = new LinkedHashMap<>();
-				if (entry.getKey() == EvidenceScope.RESPONSE)
-				{
-					List<VerdictKey> keys = verdicts.keys(contract.judge(), testCase, assertions, completed);
-					for (int i = 0; i < assertions.size(); ++i)
-						byId.put(assertions.get(i).assertion().id(), keys.get(i));
-				}
-				JudgeJob judging = new JudgeJob(pilot, trial.position(), testCase, completed, assertions, results,
-					section, 1, assertions, Collections.unmodifiableMap(byId), Map.of(), scopes);
-				Optional<JudgeJob> rest = withStoredVerdicts(judging);
-				if (rest.isPresent())
-					jobs.add(rest.get());
-			}
-			for (JudgeJob job : jobs.reversed())
-				queue.addFirst(job);
-		}
-
-		/**
-		 * Takes the stored verdicts of a judged trial. A trial whose assertions all have one is decided by them and
-		 * starts no judge session; otherwise the session decides only the assertions without one.
-		 *
-		 * @param judging the judged trial
-		 * @return the judge session that decides the rest, or empty if the stored verdicts decided the trial
-		 * @throws IOException if the stored verdicts cannot be read
-		 */
-		private Optional<JudgeJob> withStoredVerdicts(JudgeJob judging) throws IOException
-		{
-			if (judging.keys().isEmpty())
-				return Optional.of(judging);
-			Map<String, VerdictRecord> stored = new HashMap<>(judging.stored());
-			List<JudgedAssertion> missing = new ArrayList<>();
-			for (JudgedAssertion assertion : judging.judged())
-			{
-				String id = assertion.assertion().id();
-				Optional<VerdictRecord> found = verdicts.find(judging.keys().get(id));
-				if (found.isPresent())
-					stored.put(id, found.get());
-				else
-					missing.add(assertion);
-			}
-			if (missing.isEmpty())
-			{
-				decided(judging, VerdictRecords.judgment(judging.assertions(), stored, judging.trialName()));
-				return Optional.empty();
-			}
-			return Optional.of(new JudgeJob(judging.pilot(), judging.position(), judging.testCase(), judging.trial(),
-				List.copyOf(missing), judging.results(), judging.section(), judging.attempt(), judging.assertions(),
-				judging.keys(), Map.copyOf(stored), judging.scopes()));
-		}
-
-		/**
-		 * Indicates whether a judge session waits for a running one that decides one of its assertions' keys, so that
-		 * it takes that session's verdict instead of deciding the same evidence again.
-		 *
-		 * @param judging the judged trial
-		 * @return {@code true} if a running judge session decides one of the keys of {@code judging}
-		 */
-		private boolean waitsForRunningJudge(JudgeJob judging)
-		{
-			if (judging.keys().isEmpty())
-				return false;
-			Set<VerdictKey> needed = new HashSet<>();
-			for (JudgedAssertion assertion : judging.judged())
-				needed.add(judging.keys().get(assertion.assertion().id()));
-			for (Job running : inFlight.keySet())
-			{
-				if (running instanceof JudgeJob other && !other.keys().isEmpty())
-				{
-					for (JudgedAssertion assertion : other.judged())
-					{
-						if (needed.contains(other.keys().get(assertion.assertion().id())))
-							return true;
-					}
-				}
-			}
-			return false;
-		}
-
-		/**
-		 * Consumes the end of a judge session. A valid judgment decides the trial; any other result reruns the judge
-		 * until it has failed {@value Driver#JUDGE_ATTEMPTS} times.
-		 *
-		 * @param judging the judged trial
-		 * @param result the session's result, or {@code null} if the session failed with an exception
-		 * @param failure the exception, or {@code null}
-		 * @throws IOException if the checkpoint fails or the original launch has not settled
-		 */
-		private void judgeEnded(JudgeJob judging, SessionResult result, Throwable failure) throws IOException
-		{
-			// The trial runs again after another scope's judge failed, so this session's verdicts are not needed
-			if (judging.scopes().isAbandoned())
-				return;
-			switch (result)
-			{
-				case null -> sessionFailed(judging, "The judge session failed: " + Driver.describe(failure));
-				case SessionResult.Completed completed ->
-				{
-					Optional<List<AssertionVerdict>> decided = judge.verdicts(completed, judging.judged());
-					if (decided.isEmpty())
-					{
-						sessionFailed(judging, "The judge's output does not match its result schema");
-						return;
-					}
-					decided(judging, recorded(judging, decided.get()));
-				}
-				// A rate limit is not a failure of the judge, which reruns once the shared hold ends
-				case SessionResult.RateLimited _ -> queue.addFirst(judging);
-				case SessionResult.Refused refused -> refused(judging, refused);
-				// Like an interrupted trial, an interrupted judge is not an attempt of the judge or of its trial
-				case SessionResult.Interrupted _ -> stopCancelled(judging, "The judge session was interrupted");
-				case SessionResult.Failed failed -> sessionFailed(judging, failed.reason());
-				case SessionResult.LaunchRefused refused -> stopCancelled(judging, refused.reason());
-			}
-		}
-
-		/**
-		 * Stores the verdicts of a judge session under their keys and returns the trial's judgment. The first verdict
-		 * stored under a key counts, so a verdict that another trial's session stored first replaces this session's.
-		 *
-		 * @param judging the judged trial
-		 * @param decided the session's verdict of each assertion that it decides
-		 * @return the judgment
-		 * @throws IOException if the verdicts cannot be stored
-		 */
-		private Judgment recorded(JudgeJob judging, List<AssertionVerdict> decided) throws IOException
-		{
-			if (judging.keys().isEmpty())
-				return AssertionVerdict.judgment(decided);
-			TrialProfile profile = contract.judge().profile();
-			String trial = judging.trialName();
-			Map<String, VerdictRecord> counted = new HashMap<>(judging.stored());
-			for (AssertionVerdict verdict : decided)
-			{
-				VerdictKey key = judging.keys().get(verdict.assertion());
-				counted.put(verdict.assertion(), verdicts.write(key, new VerdictRecord(verdict, profile.model(),
-					profile.effort(), trial)));
-			}
-			return VerdictRecords.judgment(judging.assertions(), counted, trial);
-		}
-
-		/**
-		 * Records the verdict of one evidence scope of a trial, and records the trial once every scope is decided. A
-		 * trial that passes every assertion has its effects and its copy of the initial project deleted; a trial that
-		 * fails one keeps them as the evidence of its failure.
-		 *
-		 * @param judging the judged trial
-		 * @param scopeJudgment the judge's verdict of the scope's assertions
-		 */
-		private void decided(JudgeJob judging, Judgment scopeJudgment)
-		{
-			Optional<Judgment> trialJudgment = judging.scopes().decide(judging.scope(), scopeJudgment);
-			if (trialJudgment.isEmpty())
-				return;
-			Judgment judgment = trialJudgment.get();
-			Set<String> failed = new HashSet<>();
-			for (FailedAssertion failure : judgment.failures())
-				failed.add(failure.assertionId());
-			Map<String, Boolean> assertions = new LinkedHashMap<>();
-			for (BuiltInToolResult result : judging.results())
-				assertions.put(result.assertion().id(), result.passed());
-			for (JudgedAssertion assertion : judging.scopes().assertions())
-			{
-				String id = assertion.assertion().id();
-				assertions.put(id, !failed.contains(id));
-			}
-			List<BuiltInToolResult> failedTools = Driver.failedTools(judging.results());
-			String record = judgment.rationale();
-			if (!failedTools.isEmpty())
-				record = Driver.toolRecord("Failed built-in tools:", failedTools) + "\n\n" + record;
-			judging.pilot().decided(judging.position(), judging.testCase(), assertions, record);
-			if (assertions.containsValue(false))
-				return;
-			deleteProjects(judging.trial());
-		}
-
-		/**
-		 * Deletes the effects and the copy of the initial project of a trial that passed every assertion. A failure to
-		 * delete them is kept for the pilot's report and stops the pilot.
-		 *
-		 * @param trial the passing trial's session result
-		 */
-		private void deleteProjects(SessionResult.Completed trial)
-		{
-			try
-			{
-				directoryRemoval.remove(trial.effects());
-				directoryRemoval.remove(trial.initialProject());
-			}
-			catch (IOException e)
-			{
-				if (deletionFailure == null)
-					deletionFailure = e;
-				else
-					deletionFailure.addSuppressed(e);
-				stop("The project copies of a passing trial could not be deleted: " + Driver.describe(e));
-			}
-		}
-
-		/**
-		 * Consumes a session that failed to start or ended without a usable result. A judge reruns until it has
-		 * failed {@value Driver#JUDGE_ATTEMPTS} times; then, like a failed trial, its trial is an infrastructure
-		 * attempt.
-		 *
-		 * @param job the session's work
-		 * @param reason why the session failed
-		 * @throws IOException if the checkpoint fails or the original launch has not settled
-		 */
-		private void sessionFailed(Job job, String reason) throws IOException
-		{
-			switch (job)
-			{
-				case TrialJob trial -> infrastructureFailed(trial, reason);
-				case JudgeJob judging when judging.attempt() < Driver.JUDGE_ATTEMPTS -> queue.addFirst(judging.retry());
-				case JudgeJob judging ->
-				{
-					judging.scopes().abandon();
-					infrastructureFailed(judging, "The judge failed " + Driver.JUDGE_ATTEMPTS + " times. Last " +
-						"failure: " + reason);
-				}
-			}
-		}
-
-		/**
-		 * Records a trial attempt that ended without an outcome. The logical trial runs again with the same
-		 * test case, unless it has now ended without an outcome {@value Campaign#INFRASTRUCTURE_FAILURE_LIMIT} times:
-		 * then the pilot pauses.
-		 *
-		 * @param job    the session's work, which belongs to the logical trial
-		 * @param reason why the attempt ended without an outcome
-		 * @throws IOException if the checkpoint fails or the original launch has not settled
-		 */
-		private void infrastructureFailed(Job job, String reason) throws IOException
-		{
-			retire(job, new Discard(reason, true));
-			if (job.pilot().recovery(job.position()).infrastructureAttempts().size() < Campaign.INFRASTRUCTURE_FAILURE_LIMIT)
-				queue.addFirst(fresh(job));
-		}
-
-		/**
-		 * Pauses once the trial has spent its infrastructure allowance.
-		 *
-		 * @param pilot    the trial's pilot
-		 * @param position the trial's draw position
-		 * @param attempts why its earlier attempts ended
-		 */
-		private void pauseIfExhausted(Pilot pilot, int position, List<String> attempts)
-		{
-			if (stopReason == null && attempts.size() >= Campaign.INFRASTRUCTURE_FAILURE_LIMIT)
-			{
-				stopReason = exhaustionReason(pilot.key(), position, attempts);
-				paused = true;
-			}
-		}
-
-		/**
-		 * Records and settles a current launch before permitting a replacement.
-		 *
-		 * @param job the job associated with the original trial
-		 * @param intent why the launch will be retired
-		 * @throws IOException if the checkpoint fails or the broker has not settled the launch
-		 */
-		private void retire(Job job, Discard intent) throws IOException
-		{
-			Pilot pilot = job.pilot();
-			if (pilot.markDiscard(job.position(), intent))
-			{
-				save();
-				SessionPort trials = pilot.conditions.trialSessions();
-				discard(trials, observe(trials, pilot.recovery(job.position()).requestId().orElseThrow()));
-			}
-			finishRetirement(job, intent);
-		}
-
-		/**
-		 * Records a settled launch's disposition and checkpoints it before the position can launch again.
-		 *
-		 * @param job the job associated with the original trial
-		 * @param intent why the launch was retired
-		 * @throws IOException if the checkpoint fails
-		 */
-		private void finishRetirement(Job job, Discard intent) throws IOException
-		{
-			Pilot pilot = job.pilot();
-			int position = job.position();
-			if (intent.charged())
-				pauseIfExhausted(pilot, position, pilot.infrastructureAttempt(position, intent.reason()));
-			else
-				pilot.clearLaunch(position);
-			if (pilot.conditions.trialSessions().recoversTrials())
-				save();
-		}
-
-		/**
-		 * Stops after a CAT interruption or launch refusal and preserves its noncharging disposition.
-		 *
-		 * @param job the job that was interrupted or refused
-		 * @param reason why the pilot stopped
-		 * @throws IOException if the checkpoint fails
-		 */
-		private void stopCancelled(Job job, String reason) throws IOException
-		{
-			if (job.pilot().markDiscard(job.position(), new Discard(reason, false)))
-				save();
-			stop(reason);
-		}
-
-		/**
-		 * Returns the same logical trial ready for a fresh launch.
-		 *
-		 * @param job the job that ran or judged the trial
-		 * @return the original assignment without an earlier launch to resume
-		 */
-		private static TrialJob fresh(Job job)
-		{
-			return new TrialJob(job.pilot(), job.position(), job.testCase(), Optional.empty());
-		}
-
-		/**
-		 * Consumes a session that the provider refused. The session runs again once the harness's shared hold ends,
-		 * unless the refusal followed a hold of the longest length.
-		 *
-		 * @param job     the session's work
-		 * @param refused the session's result
-		 */
-		private void refused(Job job, SessionResult.Refused refused)
-		{
-			if (refused.afterLongestHold())
-				stop("The provider refused a pilot session after a 30-minute hold.");
-			else
-				queue.addFirst(job);
-		}
-
-		/**
-		 * Stops the pilot from starting further sessions.
-		 *
-		 * @param reason why the pilot stopped
-		 */
-		private void stop(String reason)
-		{
-			if (stopReason == null)
-				stopReason = reason;
-		}
 	}
 }
