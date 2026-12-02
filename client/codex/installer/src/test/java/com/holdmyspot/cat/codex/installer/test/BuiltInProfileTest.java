@@ -128,8 +128,8 @@ public final class BuiltInProfileTest
 
 	/**
 	 * With the user's permission, install selects CAT's profile, which extends the built-in one and holds only the lock
-	 * folder's write entry and the read entries of the other harness's folders, changing nothing else. It tells the user so, and a repeated install changes nothing and
-	 * tells nothing. Uninstall then restores the original file.
+	 * folder's write entry and the read entries of the other harness's folders, changing nothing else. It tells the
+	 * user so, and a repeated install changes nothing and tells nothing. Uninstall then restores the original file.
 	 *
 	 * @param original the existing {@code config.toml}
 	 * @param edited   the expected {@code config.toml} after install, with {@code %1$s} for the quoted lock folder and
