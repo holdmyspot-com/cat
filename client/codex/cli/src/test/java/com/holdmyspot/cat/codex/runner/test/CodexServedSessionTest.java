@@ -45,6 +45,11 @@ public final class CodexServedSessionTest
 	 * A process table in which no process runs, which no identification reads.
 	 */
 	private static final HarnessProcesses NO_PROCESSES = _ -> Optional.empty();
+	/**
+	 * The version folder of the CAT plugin whose installer a refusal names.
+	 */
+	private static final Path PLUGIN = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().
+		resolve("codex-plugin");
 
 	/**
 	 * Creates the test.
@@ -75,8 +80,8 @@ public final class CodexServedSessionTest
 				new ProcessDescription(4200, Optional.of("1731067200"), Optional.of("/opt/codex/bin/codex"),
 					Optional.of("codex"), Optional.of(List.of())));
 
-			RequestServer.Session session = CodexServedSession.sessions(fixture.environment(), fixture.home,
-				NO_PROCESSES, ancestors, fixture.reader()).find();
+			RequestServer.Session session = CodexServedSession.sessions(fixture.environment(), PLUGIN,
+				fixture.home, NO_PROCESSES, ancestors, fixture.reader()).find();
 
 			requireThat(session.transcript(), "transcript").isEqualTo(fixture.rolloutFile());
 			requireThat(session.project(), "project").isEqualTo(fixture.project);
@@ -107,8 +112,8 @@ public final class CodexServedSessionTest
 					"\"C:\\Program Files\\Codex\\vendor\\bin\\codex.exe\" exec --skip-git-repo-check -C " +
 						fixture.project + " \"summarize the project\""));
 
-			RequestServer.Session session = CodexServedSession.sessions(fixture.environment(), fixture.home,
-				NO_PROCESSES, ancestors, fixture.reader()).find();
+			RequestServer.Session session = CodexServedSession.sessions(fixture.environment(), PLUGIN,
+				fixture.home, NO_PROCESSES, ancestors, fixture.reader()).find();
 
 			requireThat(session.transcript(), "transcript").isEqualTo(fixture.rolloutFile());
 			requireThat(session.project(), "project").isEqualTo(fixture.project);
@@ -146,8 +151,8 @@ public final class CodexServedSessionTest
 			fixture.rollout("", "");
 			List<ProcessDescription> ancestors = List.of(new ProcessDescription(4300, Optional.of("1731067201"),
 				Optional.of("/bin/bash"), Optional.empty(), Optional.of(List.of("-c", fixture.server.toString()))));
-			RequestServer.SessionFinder finder = CodexServedSession.sessions(fixture.environment(), fixture.home,
-				NO_PROCESSES, ancestors, fixture.reader());
+			RequestServer.SessionFinder finder = CodexServedSession.sessions(fixture.environment(), PLUGIN,
+				fixture.home, NO_PROCESSES, ancestors, fixture.reader());
 			try
 			{
 				finder.find();

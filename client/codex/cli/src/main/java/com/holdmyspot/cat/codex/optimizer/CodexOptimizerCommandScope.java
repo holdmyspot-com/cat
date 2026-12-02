@@ -126,7 +126,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 		this.configurationDirectory = configurationDirectory;
 		this.home = home;
 		this.boundary = new CodexOptimizerBoundary(artifact, directory,
-			CodexServedSession.sessions(environment),
+			CodexServedSession.sessions(environment, artifact),
 			() -> CodexServedSession.sandboxed(
 				artifact.resolve("bin/prompt-optimizer"), environment).replace("request server", "prompt optimizer"),
 			environment);

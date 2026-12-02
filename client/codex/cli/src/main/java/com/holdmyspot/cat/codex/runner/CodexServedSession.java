@@ -1,11 +1,17 @@
 package com.holdmyspot.cat.codex.runner;
 
+import com.holdmyspot.cat.claude.layout.ClaudeInstallation;
+import com.holdmyspot.cat.codex.installer.CodexIntegration;
+import com.holdmyspot.cat.codex.installer.DenialRepair;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.policy.CodexCommandSession;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexRollout;
 import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.ShellQuoting;
+import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.LauncherSpelling;
 import com.holdmyspot.cat.common.runner.RequestServer;
@@ -15,11 +21,13 @@ import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.RequiredWriteDenials;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,13 +67,15 @@ public final class CodexServedSession
 	 * Returns the finder of the Codex session that runs this process.
 	 *
 	 * @param environment the process's environment
+	 * @param plugin      the absolute version folder of the process's CAT plugin, whose installer a refusal names
 	 * @return the finder
-	 * @throws NullPointerException if {@code environment} is null
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static RequestServer.SessionFinder sessions(Map<String, String> environment)
+	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path plugin)
 	{
 		requireThat(environment, "environment").isNotNull();
-		return () -> sessions(environment, accountHome(), HarnessProcesses.system(),
+		requireThat(plugin, "plugin").isNotNull();
+		return () -> sessions(environment, plugin, accountHome(), HarnessProcesses.system(),
 			HarnessProcesses.ancestorsOf(ProcessHandle.current()), new CodexPolicyReader(systemFiles())).find();
 	}
 
@@ -74,6 +84,7 @@ public final class CodexServedSession
 	 * policy a {@link CodexPolicyReader} reads.
 	 *
 	 * @param environment the command's environment
+	 * @param plugin      the absolute version folder of the command's CAT plugin, whose installer a refusal names
 	 * @param accountHome the user's home folder in the account database
 	 * @param processes   tells, at each reading of the policy, whether the session's Codex process still runs
 	 * @param ancestors   the processes that run the command, from its parent up
@@ -81,10 +92,11 @@ public final class CodexServedSession
 	 * @return the finder
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path accountHome,
-		HarnessProcesses processes, List<ProcessDescription> ancestors, CodexPolicyReader reader)
+	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path plugin,
+		Path accountHome, HarnessProcesses processes, List<ProcessDescription> ancestors, CodexPolicyReader reader)
 	{
 		requireThat(environment, "environment").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
 		requireThat(accountHome, "accountHome").isNotNull();
 		requireThat(processes, "processes").isNotNull();
 		requireThat(ancestors, "ancestors").isNotNull();
@@ -102,8 +114,8 @@ public final class CodexServedSession
 					"session that it serves");
 			}
 			ProcessIdentity harness = RequestServer.harnessIdentity(codex.get().processId(), chain);
-			return new RequestServer.Session(policySource(reader, processes, harness, found.session()), found.rollout(),
-				found.project(), found.askingThread(), harness);
+			return new RequestServer.Session(policySource(reader, processes, harness, found.session(), plugin),
+				found.rollout(), found.project(), found.askingThread(), harness);
 		};
 	}
 
@@ -111,22 +123,26 @@ public final class CodexServedSession
 	 * Returns the sandbox policy source of a Codex session that runs a command. Each reading takes the command line
 	 * of the session's Codex process, as {@link CodexPolicyReader#readForCommand(CodexSession, Optional)} reads it, so
 	 * that a thread on Codex's shared background server has the latest turn policy that its rollout records, and is
-	 * refused once that process has ended, even when another process has taken its identifier.
+	 * refused once that process has ended, even when another process has taken its identifier. A refusal of a path in
+	 * Claude Code's CAT folders, which the session's sandbox must not let its commands write, says so, why, and how
+	 * the user adds the denials.
 	 *
 	 * @param reader    reads the session's policy
 	 * @param processes tells whether the session's Codex process still runs
 	 * @param codex     the session's Codex process
 	 * @param session   the session
+	 * @param plugin    the absolute version folder of the session's CAT plugin, whose installer a refusal names
 	 * @return the source
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static ParentPolicySource policySource(CodexPolicyReader reader, HarnessProcesses processes,
-		ProcessIdentity codex, CodexSession session)
+		ProcessIdentity codex, CodexSession session, Path plugin)
 	{
 		requireThat(reader, "reader").isNotNull();
 		requireThat(processes, "processes").isNotNull();
 		requireThat(codex, "codex").isNotNull();
 		requireThat(session, "session").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
 		return new ParentPolicySource()
 		{
 			@Override
@@ -154,6 +170,33 @@ public final class CodexServedSession
 			{
 				requireThat(askingThread, "askingThread").isNotNull();
 				return reader.readSandboxSelection(running());
+			}
+
+			@Override
+			public PolicyRefusal explain(PolicyRefusal refusal) throws IOException
+			{
+				requireThat(refusal, "refusal").isNotNull();
+				Optional<RequiredWriteDenials> denials = claudeFolderDenials(reader, current(), plugin);
+				if (denials.isEmpty())
+					return refusal;
+				return denials.get().explain(refusal);
+			}
+
+			/**
+			 * Returns the session as its Codex process runs it now, or as it was found once that process has ended.
+			 *
+			 * @return the session
+			 */
+			private CodexSession current()
+			{
+				try
+				{
+					return running();
+				}
+				catch (PolicyRefusal _)
+				{
+					return session;
+				}
 			}
 
 			@Override
@@ -185,6 +228,129 @@ public final class CodexServedSession
 					session.cwd(), session.transcript(), session.sessionId());
 			}
 		};
+	}
+
+	/**
+	 * Returns the folders of Claude Code's CAT installation that a Codex session's sandbox must not let its commands
+	 * write, with how the user adds the denials: install adds them as read entries to the permission profile that the
+	 * user's {@code config.toml} selects, so where that file alone selects the session's sandbox the fix is an install
+	 * on top of the installed version, from the agent or from a terminal, as {@link CodexIntegration#denialRepair} tells
+	 * which applies. Anywhere else the fix is the profile change that adds the entries. The terminal command sets
+	 * {@code CODEX_HOME} and {@code CLAUDE_CONFIG_DIR} when the session's environment sets them.
+	 *
+	 * @param reader  reads the session's configuration
+	 * @param session the session
+	 * @param plugin  the absolute version folder of the session's CAT plugin
+	 * @return the folders and the fix, or empty when the session's environment names no usable home
+	 */
+	private static Optional<RequiredWriteDenials> claudeFolderDenials(CodexPolicyReader reader, CodexSession session,
+		Path plugin)
+	{
+		Map<String, String> environment = session.environment();
+		Platform platform = Platform.current();
+		ClaudeInstallation claude;
+		Path codexHome;
+		try
+		{
+			claude = ClaudeInstallation.fromEnvironment(environment, platform.homeDirectory(environment));
+			codexHome = CodexInstallation.resolveHome(environment, session.accountHome(), session.cwd());
+		}
+		catch (IOException | IllegalArgumentException _)
+		{
+			return Optional.empty();
+		}
+		List<Path> folders = List.of(claude.marketplaceRoot(), claude.versionFolders(), claude.dataDirectory());
+		DenialRepair repair = DenialRepair.PROFILE_CHANGE;
+		try
+		{
+			if (reader.userConfigurationSelectsSandbox(session))
+				repair = CodexIntegration.denialRepair(codexHome, folders);
+		}
+		catch (IOException | PolicyRefusal | IllegalArgumentException _)
+		{
+			// Without a reading of the configuration, only the profile change is sure to add the denials
+		}
+		Path file = new CodexInstallation(codexHome).configuration();
+		String command = installCommand(environment, codexHome, claude.home(), plugin, platform);
+		String fix = "CAT requires this session's sandbox to deny writes to Claude Code's CAT folders: " +
+			folders.get(0) + ", " + folders.get(1) + " and " + folders.get(2) + ". Otherwise a command that this " +
+			"session runs, including one that the model writes, could change the CAT plugin or data that Claude Code " +
+			"uses, and CAT trusts that plugin and runs it outside this sandbox when this session asks for a Claude " +
+			"Code session. " + switch (repair)
+		{
+			case INSTALL -> "CAT's install adds these denials as read entries to the permission profile that " + file +
+				" selects, and keeps the paths that you let the sandbox write. To add them back, install CAT on top " +
+				"of the installed version: ask Codex to update CAT, which runs CAT's update skill, or run `" + command +
+				"` in a terminal. Then start a new session";
+			case INSTALL_WITH_PROFILE -> file + " selects a permission profile that is built into Codex, which CAT " +
+				"cannot change. CAT's install adds these denials as read entries to a permission profile of CAT's that " +
+				"extends it, once you allow install to create that profile, and keeps the paths that you let the " +
+				"sandbox write. To add them, install CAT on top of the installed version: ask Codex to update CAT and " +
+				"allow the change that it asks about, or run `" + command + "` in a terminal and answer yes when it " +
+				"asks. Then start a new session";
+			case TERMINAL_INSTALL_WITH_PROFILE -> file + " selects no permission profile, and the writable roots " +
+				"that sandbox_mode uses cannot deny a path inside them. CAT's install adds these denials as read " +
+				"entries to a permission profile of CAT's that it selects in place of sandbox_mode, once you allow " +
+				"install to create that profile, and keeps the paths that you let the sandbox write. To add them, run `" +
+				command + "` in a terminal and answer yes when it asks to create the profile. Then start a new session";
+			case PROFILE_CHANGE -> "CAT's install does not add these denials to the sandbox settings that this " +
+				"session uses. Add " + readEntry(folders.get(0)) + ", " + readEntry(folders.get(1)) + " and " +
+				readEntry(folders.get(2)) + " to the filesystem table of the permission profile that this session " +
+				"uses, selecting a permission profile with default_permissions if it uses none, or stop letting this " +
+				"session's sandbox write those folders. Then start a new session";
+		};
+		return Optional.of(new RequiredWriteDenials(folders, fix));
+	}
+
+	/**
+	 * Returns a permission profile's entry that lets sandboxed commands read a folder but not write it.
+	 *
+	 * @param folder the folder
+	 * @return {@code `"<folder>" = "read"`}, in backquotes
+	 */
+	private static String readEntry(Path folder)
+	{
+		return "`\"" + TomlStrings.escape(folder.toString()) + "\" = \"read\"`";
+	}
+
+	/**
+	 * Returns the terminal command that installs CAT for Codex on top of the installed version, with the installer of
+	 * the session's plugin, in the form of the platform's shell.
+	 *
+	 * @param environment the session's environment
+	 * @param codexHome   Codex's home
+	 * @param claudeHome  Claude Code's home
+	 * @param plugin      the absolute version folder of the session's CAT plugin
+	 * @param platform    the platform
+	 * @return the command
+	 */
+	private static String installCommand(Map<String, String> environment, Path codexHome, Path claudeHome,
+		Path plugin, Platform platform)
+	{
+		Map<String, String> assignments = new LinkedHashMap<>();
+		if (!environment.getOrDefault("CODEX_HOME", "").isEmpty())
+			assignments.put("CODEX_HOME", codexHome.toString());
+		if (!environment.getOrDefault("CLAUDE_CONFIG_DIR", "").isEmpty())
+			assignments.put("CLAUDE_CONFIG_DIR", claudeHome.toString());
+		boolean windows = platform.isWindows();
+		Path installer = PluginInstall.installer(plugin, windows);
+		List<String> words = new ArrayList<>();
+		for (Map.Entry<String, String> assignment : assignments.entrySet())
+		{
+			if (windows)
+			{
+				words.add("$env:" + assignment.getKey() + " = " + ShellQuoting.powerShellString(assignment.getValue()) +
+					";");
+			}
+			else
+				words.add(assignment.getKey() + "=" + ShellQuoting.posix(assignment.getValue()));
+		}
+		if (windows)
+			words.add("& " + ShellQuoting.powerShellString(installer.toString()));
+		else
+			words.add(ShellQuoting.posix(installer.toString()));
+		words.add("install --harness codex");
+		return String.join(" ", words);
 	}
 
 	/**

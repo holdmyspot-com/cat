@@ -111,7 +111,7 @@ public final class CodexRequestServerCli
 			Optional.empty(), plugin,
 			CodexRunnerCli.installedCopies(environment),
 			() -> CodexServedSession.sandboxed(RequestServer.program(plugin, platform), environment),
-			CodexServedSession.sessions(environment),
+			CodexServedSession.sessions(environment, plugin),
 			() -> CodexRunnerCli.toolScope(environment, scope.waiting()),
 			RequestServer.LoginServices.system(environment),
 			variables -> starter(scope, plugin, environment, variables),

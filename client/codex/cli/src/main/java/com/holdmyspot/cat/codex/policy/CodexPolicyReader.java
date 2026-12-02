@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Reads the sandbox policy of the Codex 0.160.0 session that runs a hook.
@@ -233,6 +234,48 @@ public final class CodexPolicyReader
 			setting = "Codex's default sandbox, which neither sandbox_mode nor default_permissions sets";
 		return new WriteTestLaunch(CodexPermissions.selectedProfile(configuration, launch), setting,
 			launch.overrides(), launch.profile());
+	}
+
+	/**
+	 * Indicates whether the user's {@code config.toml} in the session's Codex home alone selects the session's sandbox,
+	 * so that a change to that file applies when the session starts again: the session's Codex process is not Codex's
+	 * shared background server, whose command line does not give a session's sandbox; its command line neither selects
+	 * a sandbox mode, bypasses the sandbox nor skips the user's configuration; the file sets
+	 * {@code default_permissions} or {@code sandbox_mode}; and no configuration layer above the file, such as the
+	 * profile file of {@code -p}, a project's configuration, the {@code -c} overrides or the machine's managed
+	 * configuration, sets {@code default_permissions}, {@code sandbox_mode} or {@code permissions}.
+	 *
+	 * @param session the session
+	 * @return {@code true} if the user's {@code config.toml} alone selects the session's sandbox
+	 * @throws NullPointerException if {@code session} is null
+	 * @throws IOException          if a file cannot be read
+	 * @throws PolicyRefusal        if the command line or configuration cannot be read safely
+	 */
+	public boolean userConfigurationSelectsSandbox(CodexSession session) throws IOException, PolicyRefusal
+	{
+		requireThat(session, "session").isNotNull();
+		List<String> arguments = codexArguments(session);
+		if (CodexCommandLine.runsSharedServer(arguments))
+			return false;
+		CodexLaunch launch = CodexCommandLine.parse(arguments);
+		if (launch.sandboxMode().isPresent() || launch.bypassSandbox() || launch.ignoreUserConfig())
+			return false;
+		Path codexHome = CodexInstallation.resolveHome(session.environment(), session.accountHome(), session.cwd());
+		Optional<Path> userFile = Optional.of(codexHome.resolve("config.toml"));
+		CodexConfiguration configuration = CodexConfiguration.load(systemFiles, codexHome, session.cwd(), launch);
+		boolean selects = false;
+		for (CodexConfiguration.Layer layer : configuration.layers())
+		{
+			ObjectNode values = layer.values();
+			if (!layer.flags() && layer.file().equals(userFile))
+				selects = values.has("default_permissions") || values.has("sandbox_mode");
+			else if (selects && (values.has("default_permissions") || values.has("sandbox_mode") ||
+				values.has("permissions")))
+			{
+				return false;
+			}
+		}
+		return selects;
 	}
 
 	/**

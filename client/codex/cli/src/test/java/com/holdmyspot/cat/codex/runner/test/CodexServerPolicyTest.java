@@ -526,7 +526,7 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(system),
 				List.of(system.resolve("managed.plist")), slashTmp));
 			return CodexServedSession.policySource(reader, processes, new ProcessIdentity(CODEX_PID, CODEX_START),
-				session);
+				session, project.resolveSibling("codex-plugin"));
 		}
 	}
 
