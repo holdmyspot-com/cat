@@ -63,7 +63,7 @@ differs from a path that names `{platform}`, such as `<!-- cat:include platform/
 replaces `{platform}` with `windows` on Windows and `posix` elsewhere, so give each fragment a file at the same path
 under both folders.
 
-Use `${CAT_RULE_STRONGEST_IMPLEMENTER}` for the name of the current harness's strongest plan-executor agent. The harness
+Use `${CAT_RULE_STRONGEST_IMPLEMENTER}` for the name of the current harness's strongest executor agent. The harness
 supplies the name from its installed agent definitions. The loader substitutes references in rendered rule bodies and
 injects a definition into session context for bundled lazy rules, which agents read directly. These are context
 variables, not shell environment variables. A harness supplies each supported variable by name; the loader rejects an

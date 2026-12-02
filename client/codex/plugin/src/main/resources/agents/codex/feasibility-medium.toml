@@ -1,0 +1,9 @@
+name = "cat-feasibility-medium"
+nickname_candidates = ["feasibility-medium"]
+description = "Medium-tier CAT plan feasibility reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+developer_instructions = '''
+Reviewer tier: medium.
+<!-- cat:include ../common/feasibility.md -->
+'''

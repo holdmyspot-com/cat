@@ -60,7 +60,7 @@ public final class ClaudeSessionStartHookTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
 			Path agent = Files.createDirectories(plugin.resolve("agents/claude")).
-				resolve("plan-executor-xhigh.md");
+				resolve("executor-xhigh.md");
 			String definition = """
 				---
 				model: %s
@@ -83,8 +83,8 @@ public final class ClaudeSessionStartHookTest
 				String rules = Files.readString(referencedFile(context(result)));
 
 				requireThat(result.error(), "error").isEmpty();
-				requireThat(rules, "rules").contains("An owned finding is not an escalation to plan-executor-xhigh.").
-					contains("`${CAT_RULE_STRONGEST_IMPLEMENTER}` stands for plan-executor-xhigh.");
+				requireThat(rules, "rules").contains("An owned finding is not an escalation to executor-xhigh.").
+					contains("`${CAT_RULE_STRONGEST_IMPLEMENTER}` stands for executor-xhigh.");
 			}
 		}
 	}

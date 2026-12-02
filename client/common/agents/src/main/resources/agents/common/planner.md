@@ -1,4 +1,4 @@
-# Plan-builder
+# Planner
 
 ## Design Goals
 

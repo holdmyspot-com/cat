@@ -1316,7 +1316,7 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Adds the profile used when an independent validator reads completed executor evidence.
+	 * Adds the profile used when an independent validator reads the completed evidence of the run that it validates.
 	 *
 	 * @param destination the isolated Codex configuration
 	 * @param evidenceRoots the completed evidence directories and files
@@ -1342,7 +1342,8 @@ public final class CodexConnectionConfiguration
 		String configuration = BoundedInput.readUtf8(destination, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
 		if (!configuration.contains("[permissions." + RUNNER_PERMISSION_PROFILE + "]"))
 			throw new IOException("Read-only validator evidence requires the CAT runner permission profile");
-		// A validator's verdict is credible only if the harness can read executor evidence but cannot rewrite it.
+		// A validator's verdict is credible only if the harness can read the validated run's evidence but cannot rewrite
+		// it.
 		Files.writeString(destination, configuration + System.lineSeparator() + "[permissions." +
 			VALIDATOR_PERMISSION_PROFILE + "]" + System.lineSeparator() + "extends = \"" + runnerProfile +
 			"\"" + System.lineSeparator() + "[permissions." + VALIDATOR_PERMISSION_PROFILE + ".filesystem]" +

@@ -91,10 +91,11 @@ directory, then publish all four artifacts for that pair only after both runs co
 language-specific validation. A failed Base or CAT run remains diagnostic evidence and must not replace either member of
 the previously published pair.
 
-When the capture executor yields a long-running runner command, retain its returned terminal session identifier and
-poll that same session until the runner exits. A yielded outer command is not capture completion. Do not accept a run
-whose manifest remains `initializing`, `idle`, or `working`, even when it has partial events or changed source; retain
-the partial evidence only to diagnose the interruption and rerun the capture through the retained terminal session.
+When the agent that runs a capture yields a long-running runner command, retain its returned terminal session identifier
+and poll that same session until the runner exits. A yielded outer command is not capture completion. Do not accept a
+run whose manifest remains `initializing`, `idle`, or `working`, even when it has partial events or changed source;
+retain the partial evidence only to diagnose the interruption and rerun the capture through the retained terminal
+session.
 
 The present page is constructed from the retained controlled captures. Each Base Codex run disables plugins explicitly;
 each Base Claude run has an empty plugin directory and no CAT `--add-dir` argument. Each CAT run records the packaged

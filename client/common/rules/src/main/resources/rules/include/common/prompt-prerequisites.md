@@ -21,12 +21,12 @@ For each required outcome or behavior, list its prerequisites: state, files, per
 configuration, environment values, and prior steps. In each context, name the mechanism that establishes each
 prerequisite before the instruction needs it. Inspect the provider's actual contract or behavior, whether it is another
 prompt instruction, a hook, launcher or runner setup, a tool contract, or a documented harness default. The instruction
-itself may establish a prerequisite. Do not infer provision from a mechanism's name or the author's own environment.
-A required outcome that the reader does not start and observe synchronously, such as a retry, notification, cleanup or
+itself may establish a prerequisite. Do not infer provision from a mechanism's name or the author's own environment. A
+required outcome that the reader does not start and observe synchronously, such as a retry, notification, cleanup or
 background job, has the prerequisite of a mechanism that starts it and returns its result: name its trigger or event
-source, the executor that remains active while the reader is busy or absent, the delivery path to the consumer, its
-lifetime, and evidence that the action occurs. A prompt or stated intention does not schedule itself, wake a busy agent
-or deliver a callback.
+source, the process or service that remains active while the reader is busy or absent, the delivery path to the
+consumer, its lifetime, and evidence that the action occurs. A prompt or stated intention does not schedule itself, wake
+a busy agent or deliver a callback.
 
 When a prerequisite has no verified provider in a context, resolve it before accepting the instruction:
 

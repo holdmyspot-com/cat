@@ -16,7 +16,7 @@ Look for these entry points when tracing callers upward:
 - A `public static void main(String[])` method, and the dispatcher that maps its arguments to a command handler.
 - A method that a framework or container calls: an annotated handler such as `@Path` with `@GET`, `@RequestMapping`, or
 	`@Test`; a servlet's `doGet` or `doPost`; a listener or callback interface method.
-- A `Runnable` or `Callable` submitted to an executor or scheduler.
+- A `Runnable` or `Callable` submitted to an `Executor` or scheduler.
 - A service implementation loaded with `ServiceLoader`, named by a `provides` clause in `module-info.java` or by a
 	`META-INF/services` file.
 - For a library, the public methods of the packages that `module-info.java` exports.
@@ -35,8 +35,8 @@ Look for these entry points when tracing callers upward:
 	step when it is changed, and show a `finally` block or a try-with-resources `close()` method when it runs changed code.
 - **Reflection, `ServiceLoader`, or a runtime-processed annotation**: name the code that performs the lookup and the
 	class or member it selects.
-- **Another thread**: a task submitted to an executor or a started `Thread` runs later and concurrently. Mark the step as
-	asynchronous and state what, if anything, the caller waits for.
+- **Another thread**: a task submitted to an `Executor` or a started `Thread` runs later and concurrently. Mark the step
+	as asynchronous and state what, if anything, the caller waits for.
 
 ### Changes outside a call
 

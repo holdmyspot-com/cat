@@ -59,7 +59,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 *
 	 * @param json the campaign's mapper
 	 * @param schema the schema that records the checked inputs
-	 * @param checks the executor with the campaign's records and session port
+	 * @param checks the judged assertion checks, with the campaign's records and session port
 	 * @param project the staged default project
 	 * @param directory the private judge directory
 	 * @param base the snapshot of the default project

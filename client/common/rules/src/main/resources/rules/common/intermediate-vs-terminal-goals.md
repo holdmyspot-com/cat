@@ -9,7 +9,7 @@
 - Require every terminal gate to be closed only by evidence that directly establishes its own claim, distinguishing an
 	available prerequisite from an executed behavior and its required effect.
 - Keep goal status tied to user-authorized constraints and unavailable external prerequisites, rather than to the
-	executor's temporary turn, context, polling, or duration limits.
+	current agent's temporary turn, context, polling, or duration limits.
 
 ## Guidance
 
@@ -37,15 +37,15 @@ from the next unmet condition. Do not report completion, return control as compl
 on intermediate evidence. A passing intermediate check is not by itself a reason to extend intermediate work; to choose
 the next work of a multi-step plan or goal, lazy load `../include/common/implementation-planning.md`.
 
-Do not mark a goal blocked because the current executor reaches a turn, token, context, polling, tool-wait, or estimated
+Do not mark a goal blocked because the current agent reaches a turn, token, context, polling, tool-wait, or estimated
 duration limit. Those limits constrain the current attempt, not the user-authorized outcome: record the last verified
 state and the next required action, then resume it in a later attempt. Treat such a limit as a blocking condition only
 when the user explicitly made that limit a constraint of the goal.
 
 Before deciding whether a goal is blocked, reporting that work is blocked, or classifying a missing input as external;
 before stopping work on an active goal because a tool call, delegate, handoff, validator, check, or prerequisite failed
-or seems unavailable; and when a delegate, executor, validator, or tool response is labelled `BLOCKED`, `blocked`, or
-`BLOCKED_*`, lazy load `../include/common/intermediate-vs-terminal-goals/blocked-status.md`.
+or seems unavailable; and when a delegate, nested session, validator, or tool response is labelled `BLOCKED`, `blocked`,
+or `BLOCKED_*`, lazy load `../include/common/intermediate-vs-terminal-goals/blocked-status.md`.
 
 Before an irreversible action that represents completion—such as committing, finalizing, publishing, or declaring a
 workflow complete—record the user-authorized scope and compare it with terminal acceptance evidence. Every scoped item

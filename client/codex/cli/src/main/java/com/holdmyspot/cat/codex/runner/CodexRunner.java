@@ -134,7 +134,7 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Starts a runner whose validator may read, but not modify, completed executor evidence.
+	 * Starts a runner whose validator may read, but not modify, the completed evidence of the run that it validates.
 	 *
 	 * @param artifact the complete Codex artifact that the session installs as CAT and whose launcher the session
 	 *   requests sessions through

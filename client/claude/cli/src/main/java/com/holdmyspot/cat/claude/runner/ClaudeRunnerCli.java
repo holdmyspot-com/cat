@@ -508,7 +508,7 @@ public final class ClaudeRunnerCli
 	 * @param scope the borrowed command scope
 	 * @param options parsed shared bridge options
 	 * @param agent optional direct CAT agent
-	 * @param readOnlyEvidence completed executor evidence visible without write authority
+	 * @param readOnlyEvidence the validated run's completed evidence, visible without write authority
 	 * @param instructionFilesMode the choice of which instruction files load, or an empty string to keep the parent's
 	 *   choice
 	 * @param role the session's role, or empty for Claude Code's defaults

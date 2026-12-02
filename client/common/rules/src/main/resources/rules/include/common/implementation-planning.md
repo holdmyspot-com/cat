@@ -3,7 +3,7 @@
 ## Design Goals
 
 - Let agents translate a design into implementation work whose required outcomes remain covered and whose connected
-	execution paths are feasible, while ready assignments contain the decisions and evidence their executors need.
+	execution paths are feasible, while ready assignments contain the decisions and evidence their assignees need.
 - Make decomposition, ordering, detail, ownership, and verification choices respond to the work's dependencies and
 	uncertainty, with stated reasons that include coordination and rework without claiming an unmeasured speed advantage.
 - Keep the executable plan current when evidence changes a design premise or task dependency, preserving valid work and
@@ -130,10 +130,10 @@ phase is an independently runnable assignment.
 
 ## Set Detail, Ownership, and Verification
 
-Make each ready assignment complete for its selected executor: identify the intended result, relevant decisions and
+Make each ready assignment complete for its selected assignee: identify the intended result, relevant decisions and
 constraints, available prerequisite inputs, ownership, and the check that accepts its output. Reference authoritative
-contracts for settled details. An executor expected to exercise judgment may own stated design choices; a mechanical
-executor must receive those choices resolved before handoff.
+contracts for settled details. An assignee expected to exercise judgment may own stated design choices; a mechanical
+assignee must receive those choices resolved before handoff.
 
 Keep later work in the outcome and dependency outline. Defer an implementation choice only when identified evidence
 could change it; name the unresolved choice, the work or input that resolves it, its responsible decision maker, and
@@ -151,7 +151,7 @@ When selecting verification work, lazy load `testing.md`.
 
 Derive the plan's checks from the applicable rules' execution and handoff requirements. Name each required check and
 schedule it before accepting the result or releasing the handoff it governs, even when the current task is only to plan
-and the executor will run it later. A reference to a rule does not supply a missing plan step. Schedule focused checks
+and the assignee will run it later. A reference to a rule does not supply a missing plan step. Schedule focused checks
 with the work they can accept, and the governing design's integration checks when the relevant components can first run
 together. Batch checks for a coherent stable group when they still establish its required outcomes; neither frequent
 checks nor a final broad check substitutes for missing boundary evidence.

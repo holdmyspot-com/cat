@@ -42,21 +42,21 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Verifies that the plan-builder agents of both harnesses are described as design and plan drafters in every tier,
-	 * and that their wrappers name the tier as a drafter's, not a reviewer's.
+	 * Verifies that the planner agents of both harnesses are described as design and plan drafters in every tier, and
+	 * that their wrappers name the tier as a drafter's, not a reviewer's.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void planBuilderIsDescribedAsDrafter() throws IOException, URISyntaxException
+	public void plannerIsDescribedAsDrafter() throws IOException, URISyntaxException
 	{
 		for (String harness : List.of("claude", "codex"))
 		{
 			Map<String, String> agents = agents(harness);
 			for (String tier : List.of("low", "medium", "high"))
 			{
-				String name = "plan-builder-" + tier;
+				String name = "planner-" + tier;
 				String definition = agents.get(name);
 				requireThat(definition, harness + "-" + name).isNotNull();
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
@@ -69,8 +69,71 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
+	 * Verifies that the feasibility agents of both harnesses are described as plan feasibility reviewers in every
+	 * tier, and that their wrappers name the tier as a reviewer's.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void feasibilityIsDescribedAsReviewer() throws IOException, URISyntaxException
+	{
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (String tier : List.of("low", "medium", "high"))
+			{
+				String name = "feasibility-" + tier;
+				String definition = agents.get(name);
+				requireThat(definition, harness + "-" + name).isNotNull();
+				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
+					isEqualTo(capitalized + "-tier CAT plan feasibility reviewer.");
+				requireThat(definition, harness + "-" + name).contains("Reviewer tier: " + tier + ".");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that each harness ships the planner, feasibility and executor tiers, each including its shared body,
+	 * that no agent file name starts with {@code plan-}, and that each Codex agent's name is {@code cat-} and its file
+	 * name, with that file name as its nickname.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void agentsHaveRoleNames() throws IOException, URISyntaxException
+	{
+		Map<String, List<String>> tiers = Map.of("planner", List.of("low", "medium", "high"),
+			"feasibility", List.of("low", "medium", "high"), "executor", List.of("low", "medium", "high", "xhigh"));
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (Map.Entry<String, List<String>> role : tiers.entrySet())
+			{
+				for (String tier : role.getValue())
+				{
+					String name = role.getKey() + "-" + tier;
+					String context = harness + "-" + name;
+					String definition = agents.get(name);
+					requireThat(definition, context).isNotNull();
+					requireThat(definition, context).contains("../common/" + role.getKey() + ".md");
+					if (harness.equals("codex"))
+					{
+						requireThat(definition, context).contains("name = \"cat-" + name + "\"").
+							contains("nickname_candidates = [\"" + name + "\"]");
+					}
+				}
+			}
+			for (String name : agents.keySet())
+				requireThat(name, harness + "-" + name).doesNotStartWith("plan-");
+		}
+	}
+
+	/**
 	 * Verifies that, in both harnesses, an agent is described as a reviewer exactly when its shared body reviews: the
-	 * stakeholder bodies and the plan-review body.
+	 * stakeholder bodies and the feasibility body.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -81,15 +144,15 @@ public final class AgentDescriptionsTest
 		for (String harness : List.of("claude", "codex"))
 		{
 			Map<String, String> agents = agents(harness);
-			requireThat(agents.keySet(), harness + ".agents").contains("plan-builder-high").
-				contains("plan-review-high").contains("security-high").contains("research-high").
-				contains("plan-executor-xhigh");
+			requireThat(agents.keySet(), harness + ".agents").contains("planner-high").
+				contains("feasibility-high").contains("security-high").contains("research-high").
+				contains("executor-xhigh");
 			for (Map.Entry<String, String> agent : agents.entrySet())
 			{
 				String context = harness + "-" + agent.getKey();
 				Matcher body = BODY.matcher(agent.getValue());
 				requireThat(body.find(), context + ".hasBody").isTrue();
-				boolean reviews = body.group(1).startsWith("stakeholder-") || body.group(1).equals("plan-review");
+				boolean reviews = body.group(1).startsWith("stakeholder-") || body.group(1).equals("feasibility");
 				requireThat(description(agent.getValue(), context).contains("reviewer"), context + ".reviewer").
 					withContext(body.group(1), "body").isEqualTo(reviews);
 			}

@@ -353,7 +353,7 @@ public final class DeliveryTest
 					requireThat(interrupted.changes().get(interrupted.applied()).target(), "interruptedTarget").
 						isEqualTo(crashAfter);
 
-					// The restarted process opens a new store and executor over the same base worktree
+					// The restarted process opens a new store and delivery over the same base worktree
 					DeliveryResult result = fixture.delivery(resumedStore, candidate, NO_HOOK).
 						deliver(CAMPAIGN, request, candidate, candidate, fixture.promptSources(), RECORD, List.of());
 
@@ -1802,7 +1802,7 @@ public final class DeliveryTest
 			}
 			requireThat(completedTimes.containsKey(interruptedTarget), "completedPromptTestFile").isTrue();
 
-			// The restarted process opens a new store and executor over the same base worktree
+			// The restarted process opens a new store and delivery over the same base worktree
 			DeliveryResult result = fixture.delivery(resumedStore, candidate, NO_HOOK).
 				deliver(CAMPAIGN, request, candidate, candidate, fixture.promptSources(), RECORD, List.of(created));
 
@@ -2434,12 +2434,12 @@ public final class DeliveryTest
 		}
 
 		/**
-		 * Returns a delivery executor whose optimization worktree holds the working candidate.
+		 * Returns a delivery whose optimization worktree holds the working candidate.
 		 *
 		 * @param store the store that holds the delivery journal
 		 * @param working the working candidate
 		 * @param afterWrite receives each change after its file is written
-		 * @return the executor
+		 * @return the delivery
 		 */
 		Delivery delivery(CampaignStore store, Overlay working, Consumer<DeliveryChange> afterWrite)
 		{
@@ -2447,13 +2447,13 @@ public final class DeliveryTest
 		}
 
 		/**
-		 * Returns a delivery executor whose optimization worktree holds the working candidate and can read forked files.
+		 * Returns a delivery whose optimization worktree holds the working candidate and can read forked files.
 		 *
 		 * @param store      the store that holds the delivery journal
 		 * @param working    the working candidate
 		 * @param afterWrite receives each change after its file is written
 		 * @param recorded   the forked content of each file that delivery reads, keyed by its path
-		 * @return the executor
+		 * @return the delivery
 		 */
 		Delivery delivery(CampaignStore store, Overlay working, Consumer<DeliveryChange> afterWrite,
 			Map<Path, FileContent> recorded)

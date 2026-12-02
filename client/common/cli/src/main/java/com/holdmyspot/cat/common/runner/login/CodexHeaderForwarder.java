@@ -107,7 +107,7 @@ public final class CodexHeaderForwarder implements AutoCloseable
 	 * @return the forwarder
 	 * @throws IOException if it cannot listen
 	 */
-	// The forwarder's close() shuts the executor down
+	// The forwarder's close() shuts the ExecutorService down
 	@SuppressWarnings("PMD.CloseResource")
 	public static CodexHeaderForwarder start() throws IOException
 	{

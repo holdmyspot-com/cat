@@ -25,7 +25,7 @@ public final class CodexAppServerProtocol
 	 */
 	public static String initialize()
 	{
-		// Validator runs supply runtimeWorkspaceRoots so Codex can preserve the executor evidence as read-only. That
+		// Validator runs supply runtimeWorkspaceRoots so Codex can preserve the validated run's evidence as read-only. That
 		// app-server field is gated behind this explicitly negotiated capability.
 		return "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"cat-runner\",\"version\":\"" +
 			PluginInfo.CAT_VERSION + "\"},\"capabilities\":{\"experimentalApi\":true}}}\n";
@@ -118,7 +118,8 @@ public final class CodexAppServerProtocol
 			permissionParameter = "\"sandbox\":\"danger-full-access\"";
 		else if (!permissionProfile.isBlank())
 		{
-			// Validators must inspect executor evidence without being able to alter the evidence used to justify a verdict.
+			// Validators must inspect the validated run's evidence without being able to alter the evidence used to justify
+			// a verdict.
 			permissionParameter = "\"permissions\":\"" + escape(permissionProfile) +
 				"\",\"runtimeWorkspaceRoots\":[\"" + escape(workingDirectory.toString()) + "\"]";
 		}

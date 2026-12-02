@@ -1669,7 +1669,7 @@ public final class CodexConnectionConfigurationTest
 	}
 
 	/**
-	 * Verifies a validator profile can inspect immutable executor evidence without making it writable.
+	 * Verifies a validator profile can inspect the validated run's immutable evidence without making it writable.
 	 */
 	@Test
 	public void addsReadOnlyEvidenceProfile() throws IOException

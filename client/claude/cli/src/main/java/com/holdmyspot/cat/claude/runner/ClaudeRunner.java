@@ -121,7 +121,7 @@ public final class ClaudeRunner
 	}
 
 	/**
-	 * Starts a validator with completed executor evidence mounted outside its writable workspace.
+	 * Starts a validator with the completed evidence of the run that it validates mounted outside its writable workspace.
 	 *
 	 * @param artifact the complete Claude artifact that the session installs as CAT and whose launcher the session
 	 *   requests sessions through
@@ -136,7 +136,7 @@ public final class ClaudeRunner
 	 * @param effort the requested reasoning effort
 	 * @param agent the optional CAT agent selected for the session
 	 * @param installCat whether CAT is installed, along with a copy of the parent user's rules in the isolated home
-	 * @param readOnlyEvidence executor evidence exposed through added directories
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
 	 * @param deniedReads the files and directories that the session must not read
 	 * @param instructionFilesMode the choice of which instruction files load, such as {@code claude-md}, or an empty
 	 *   string to keep the parent's choice
@@ -194,7 +194,7 @@ public final class ClaudeRunner
 	 * @param effort the requested reasoning effort
 	 * @param agent the optional CAT agent selected for the session
 	 * @param installCat whether CAT is installed
-	 * @param readOnlyEvidence executor evidence exposed through added directories
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
 	 * @param deniedReads the files and directories that the session must not read
 	 * @param instructionFilesMode the choice of which instruction files load
 	 * @param sessionTranscripts whether the nested session copies the session's transcripts
@@ -1034,7 +1034,7 @@ public final class ClaudeRunner
 	 * @param marketplace the optional marketplace
 	 * @param installCat whether CAT is installed
 	 * @param hookResults the hook context directory
-	 * @param readOnlyEvidence executor evidence exposed through added directories
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
 	 * @return the complete harness command
 	 */
 	public static List<String> command(String executable, String model, String effort, String agent, Path marketplace,
@@ -1191,7 +1191,7 @@ public final class ClaudeRunner
 	 * @param agent            the optional direct CAT agent name
 	 * @param plugins          the directories of the plugins installed in the isolated home
 	 * @param hookResults      the hook context directory
-	 * @param readOnlyEvidence executor evidence exposed through added directories
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
 	 * @return the complete harness command
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code executable}, {@code model} or {@code effort} is blank
@@ -1212,7 +1212,7 @@ public final class ClaudeRunner
 	 * @param agent            the optional direct CAT agent name
 	 * @param plugins          the directories of the plugins installed in the isolated home
 	 * @param hookResults      the hook context directory
-	 * @param readOnlyEvidence executor evidence exposed through added directories
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
 	 * @param tools            the only tools that the session's model is offered, or none to keep every tool. The
 	 *   option {@code --tools} removes the other tools' definitions from the model's requests, which
 	 *   {@code --allowedTools} does not
@@ -1251,7 +1251,7 @@ public final class ClaudeRunner
 		for (Path evidence : evidenceDirectories(readOnlyEvidence))
 		{
 			// Claude accepts directories here. Mounting a result file's parent preserves the validator's read access without
-			// copying evidence or granting it write access to the executor's retained state.
+			// copying evidence or granting it write access to the validated run's retained state.
 			command.add("--add-dir");
 			command.add(evidence.toString());
 		}
@@ -1342,7 +1342,7 @@ public final class ClaudeRunner
 	/**
 	 * Converts immutable evidence files to the narrowest directory accepted by Claude's {@code --add-dir} option.
 	 *
-	 * @param evidence completed executor evidence paths
+	 * @param evidence the paths of the validated run's completed evidence
 	 * @return distinct evidence directories in declaration order
 	 */
 	static List<Path> evidenceDirectories(List<Path> evidence)

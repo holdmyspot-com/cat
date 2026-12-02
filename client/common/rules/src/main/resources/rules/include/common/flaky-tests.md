@@ -25,12 +25,11 @@ test, is reliable only when the seed is its only source of variation, each run r
 seed gives the same outcome. A new failure that such a test finds is a reproducible defect: fix it and keep the failing
 seed as a fixed case. A randomized test that does not meet those conditions is flaky.
 
-When a test that should reproduce a problem triggers it on only some runs, first try to make a reliable test of the
-same claim. Find the factor that decides whether the problem occurs, such as thread scheduling, event ordering, the
-clock, load, iteration order, or a resource limit, and control it from the test. For example, force the racing
-interleaving with latches or an injected executor, pass a fixed clock, supply the elements in each order that matters,
-or configure a small resource limit so that exhaustion occurs after a few operations. Keep the reliable test as the
-regression check.
+When a test that should reproduce a problem triggers it on only some runs, first try to make a reliable test of the same
+claim. Find the factor that decides whether the problem occurs, such as thread scheduling, event ordering, the clock,
+load, iteration order, or a resource limit, and control it from the test. For example, force the racing interleaving
+with latches or an injected `Executor`, pass a fixed clock, supply the elements in each order that matters, or configure
+a small resource limit so that exhaustion occurs after a few operations. Keep the reliable test as the regression check.
 
 If no reliable test can be made, write a temporary test that is more likely to trigger the problem, such as a stress
 test that runs the racing operation on many threads for many iterations. Keep it uncommitted in the working tree or in

@@ -105,7 +105,7 @@ public final class ClaudeRoleRulesTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-role-rules-"));
 			Path artifact = PackagedRuleArtifact.write(root.resolve("artifact"), RULES, AGENTS, "claude");
-			ClaudeAgentDefinition agent = ClaudeAgentDefinition.load(artifact, "plan-executor-xhigh");
+			ClaudeAgentDefinition agent = ClaudeAgentDefinition.load(artifact, "executor-xhigh");
 
 			String brief = deliver(jvm, root, artifact, SessionRole.PROMPT_AUTHOR);
 

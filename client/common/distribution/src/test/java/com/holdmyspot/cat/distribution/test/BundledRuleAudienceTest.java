@@ -25,6 +25,11 @@ import org.testng.annotations.Test;
  */
 public final class BundledRuleAudienceTest
 {
+	/**
+	 * The start of the former names of CAT's agent families and of the delegation rule's companion.
+	 */
+	private static final String FORMER_PREFIX = "plan-";
+
 	/** Creates a test instance. */
 	public BundledRuleAudienceTest()
 	{
@@ -117,7 +122,7 @@ public final class BundledRuleAudienceTest
 			"Record every required terminal gate and its required evidence before execution.",
 			"Match evidence to the claim each terminal gate makes.",
 			"When new work arises, such as a user instruction",
-			"Do not mark a goal blocked because the current executor reaches a turn, token, context, polling, tool-wait, " +
+			"Do not mark a goal blocked because the current agent reaches a turn, token, context, polling, tool-wait, " +
 				"or estimated duration limit.",
 			"Before deciding whether a goal is blocked, reporting that work is blocked, or classifying a missing input as " +
 				"external",
@@ -364,28 +369,35 @@ public final class BundledRuleAudienceTest
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void delegationRoutesToPlanExecutorAgents() throws IOException, URISyntaxException
+	public void delegationRoutesToExecutorAgents() throws IOException, URISyntaxException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
-			Path companion = plugin.resolve("rules/include/common/delegation/plan-executor-agents.md");
+			Path companion = plugin.resolve("rules/include/common/delegation/executor-agents.md");
 
 			String delegation = Files.readString(plugin.resolve("rules/include/common/delegation.md")).
 				replaceAll("\\s+", " ");
 			requireThat(delegation, "delegation").
-				contains("When choosing which of CAT's plan-executor agents runs a delegated task, and before each " +
+				contains("When choosing which of CAT's executor agents runs a delegated task, and before each " +
 					"launch of one, including a launch whose agent a note or handoff already names, lazy load " +
-					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/plan-executor-agents.md`.").
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/executor-agents.md`.").
 				contains("Launch each CAT agent with no model or effort setting of your own, so that the model and " +
 					"reasoning effort its definition sets apply").
 				contains("This governs CAT's agents only; the harness's catch-all agent and any other agent are " +
 					"launched under the rules that normally govern them.");
+			requireThat(delegation, "delegation").
+				contains("- `executor-*`:").contains("- `planner-*`:").
+				contains("- `feasibility-*`: checks whether a plan or a change to one can deliver and prove its outcome.").
+				doesNotContain(FORMER_PREFIX + "executor").doesNotContain(FORMER_PREFIX + "builder").
+				doesNotContain(FORMER_PREFIX + "review");
+			requireThat(Files.exists(plugin.resolve("rules/include/common/delegation/" + FORMER_PREFIX +
+				"executor-agents.md")), "oldCompanionExists").isFalse();
 			requireThat(companion, "companion").isRegularFile();
 			String guidance = Files.readString(companion);
-			requireThat(guidance, "guidance").startsWith("# Delegation: Plan-Executor Agents\n");
+			requireThat(guidance, "guidance").startsWith("# Delegation: Executor Agents\n");
 			String flatGuidance = guidance.replaceAll("\\s+", " ");
 			requireThat(flatGuidance, "flatGuidance").
 				contains("launch each with no model or effort setting of your own").
@@ -396,9 +408,9 @@ public final class BundledRuleAudienceTest
 			Pattern model = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
 			for (String tier : List.of("low", "medium", "high", "xhigh"))
 			{
-				requireThat(guidance, "guidance").contains("`plan-executor-" + tier + "`");
-				for (String definition : List.of("agents/claude/plan-executor-" + tier + ".md",
-					"agents/codex/plan-executor-" + tier + ".toml"))
+				requireThat(guidance, "guidance").contains("`executor-" + tier + "`");
+				for (String definition : List.of("agents/claude/executor-" + tier + ".md",
+					"agents/codex/executor-" + tier + ".toml"))
 				{
 					try (InputStream in = loader.getResourceAsStream(definition))
 					{

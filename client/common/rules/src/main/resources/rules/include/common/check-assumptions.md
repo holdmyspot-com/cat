@@ -195,11 +195,12 @@ When writing or changing a prompt instruction that requires an outcome, lazy loa
 the instruction's prerequisites.
 
 Before a plan or workflow requires work that the current actor does not synchronously start and observe, identify the
-mechanism that starts it and returns its result. Name the trigger or event source, the executor that remains active
-while the actor is busy or absent, the delivery path that returns control or a result to the required consumer, its
-lifetime, and evidence that the required action occurs. A prompt, rule, or stated intention does not schedule itself, wake a busy agent, run a
-background action, or deliver a callback. If the mechanism is absent, either provide and verify an authorized scheduler,
-monitor, callback, worker, handoff, or bounded control-return mechanism, make the behavior conditional on an existing
-mechanism, or state the external dependency. Apply this to progress reports, retries, polling, cleanup, notifications,
-deadlines, callbacks, background jobs, and every other asynchronous or deferred workflow requirement. This does not add
-a trigger requirement to work that the current actor explicitly invokes and observes synchronously.
+mechanism that starts it and returns its result. Name the trigger or event source, the process or service that remains
+active while the actor is busy or absent, the delivery path that returns control or a result to the required consumer,
+its lifetime, and evidence that the required action occurs. A prompt, rule, or stated intention does not schedule
+itself, wake a busy agent, run a background action, or deliver a callback. If the mechanism is absent, either provide
+and verify an authorized scheduler, monitor, callback, worker, handoff, or bounded control-return mechanism, make the
+behavior conditional on an existing mechanism, or state the external dependency. Apply this to progress reports,
+retries, polling, cleanup, notifications, deadlines, callbacks, background jobs, and every other asynchronous or
+deferred workflow requirement. This does not add a trigger requirement to work that the current actor explicitly invokes
+and observes synchronously.

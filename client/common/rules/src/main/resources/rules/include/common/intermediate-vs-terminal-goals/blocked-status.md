@@ -29,11 +29,11 @@ active and perform its next local implementation or focused acceptance gate whil
 implementation, an unreviewed batch, the amount of remaining work, a prior `blocked` label, a delegate response, a
 failed or unrun test, or uncertainty about a later live execution is not evidence that a prerequisite is unavailable.
 
-Treat `BLOCKED`, `blocked`, and `BLOCKED_*` in a delegate, executor, validator, or tool response as that response's
-local outcome, not as authority to change the active goal's status. Classify the response at its owning workflow
-boundary and take its documented recovery action. A plan ambiguity, unreadable handoff, retryable failure, missing
-receipt, or unavailable internal workflow capability remains recoverable work unless the parent has established the
-fact that a required external prerequisite is unavailable and has recorded the actor or action that can restore it.
+Treat `BLOCKED`, `blocked`, and `BLOCKED_*` in a delegate, nested session, validator, or tool response as that
+response's local outcome, not as authority to change the active goal's status. Classify the response at its owning
+workflow boundary and take its documented recovery action. A plan ambiguity, unreadable handoff, retryable failure,
+missing receipt, or unavailable internal workflow capability remains recoverable work unless the parent has established
+the fact that a required external prerequisite is unavailable and has recorded the actor or action that can restore it.
 Only that goal-level evidence may justify a blocked active goal.
 
 Before changing an active goal to blocked, record one blocker decision that identifies the next unmet terminal gate; its

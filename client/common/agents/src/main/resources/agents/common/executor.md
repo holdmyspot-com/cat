@@ -1,4 +1,4 @@
-# Plan-executor
+# Executor
 
 ## Design Goals
 

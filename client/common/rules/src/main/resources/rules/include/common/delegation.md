@@ -13,10 +13,10 @@
 - Keep each delegate's builds and tests from deleting or reading another delegate's unfinished work, so that concurrent
 	delegates neither fail on each other's build output or edits nor spend builds treating such failures as defects of
 	their own change.
-<!-- Parent launch and handoff failures were previously misreported as executor failure or unavailable external state,
+<!-- Parent launch and handoff failures were previously misreported as delegate failure or unavailable external state,
      causing recovery to stop at the wrong responsible boundary. -->
 - Require a parent to classify an observed delegated outcome before selecting recovery, so an unreadable handoff or
-	parent launch mistake cannot be reported as an executor failure or an unavailable external prerequisite.
+	parent launch mistake cannot be reported as a delegate failure or an unavailable external prerequisite.
 <!-- A parent repeatedly made placeholder tool calls while direct delegation was available, then treated the absence of
      a launch receipt as a launch failure. -->
 - Ensure a required delegate launch uses its documented direct operation and receipt before any wait, recovery, or
@@ -132,16 +132,16 @@ out of the breakdown and briefs. Never rephrase or delegate restricted work to g
 
 Before briefing an implementation task, separate the choices it leaves open, such as an interface, a behavior, a
 placement or a wording, from the edits that follow once those choices are made. Settle the choices first, with the
-higher-level model or in a task contract that leaves nothing to decide, then delegate the edits as their own tasks;
-when those edits are too small to outweigh a subagent's fixed cost, whoever settles the choices makes them. Give each
-task to the least costly available agent whose result a build, a test or a check of its diff can accept, and keep with
-the higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's
-plan-executor agents runs a delegated task, and before each launch of one, including a launch whose agent a note or
-handoff already names, lazy load `delegation/plan-executor-agents.md`.
+higher-level model or in a task contract that leaves nothing to decide, then delegate the edits as their own tasks; when
+those edits are too small to outweigh a subagent's fixed cost, whoever settles the choices makes them. Give each task to
+the least costly available agent whose result a build, a test or a check of its diff can accept, and keep with the
+higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's executor agents
+runs a delegated task, and before each launch of one, including a launch whose agent a note or handoff already names,
+lazy load `delegation/executor-agents.md`.
 
-Delegate the drafting of the governing design or plan text to `plan-builder-*`, in the lowest tier that fits, and apply
-the text it returns yourself, because CAT's plan-executor agents may not edit either document. Put a product-policy
-choice to the user first: the planner records a ruling and does not make one.
+Delegate the drafting of the governing design or plan text to `planner-*`, in the lowest tier that fits, and apply the
+text it returns yourself, because CAT's executor agents may not edit either document. Put a product-policy choice to the
+user first: a `planner-*` agent records a ruling and does not make one.
 
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
 decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a
@@ -153,13 +153,12 @@ When another agent delegated the work to you, report the open approach to that a
 choosing.
 
 Choose a CAT agent by the task's responsibility, not by which tools the agent has. CAT ships these agent families in
-each harness, each in the tiers low, medium and high, and `plan-executor-*` also in xhigh. Only `plan-executor-*` edits
-files or runs commands; the others return text.
+each harness, each in the tiers low, medium and high, and `executor-*` also in xhigh. Only `executor-*` edits files or
+runs commands; the others return text.
 
-- `plan-executor-*`: implements one decided work item.
-- `plan-builder-*`: drafts design or plan text, including decisions, requirements, work items, gates and recorded
-	rulings.
-- `plan-review-*`: checks a plan or a change to one.
+- `executor-*`: implements one decided work item.
+- `planner-*`: drafts design or plan text, including decisions, requirements, work items, gates and recorded rulings.
+- `feasibility-*`: checks whether a plan or a change to one can deliver and prove its outcome.
 - `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`, `requirements-*`,
 	`security-*`, `testing-*` and `ux-*`: check a change from the stakeholder viewpoint that the name gives.
 - `research-*`: researches online.
@@ -228,11 +227,12 @@ agent's own transcript, and only then report the result as missing.
 After you integrate a delegate's commits, stop that delegate through the harness's stop operation. A delegate that
 reported its result and stays open looks active to the user and can refuse a later report.
 
-When a high-judgment reviewer prepares a task for a mechanical executor, require its returned plan amendment to make
-the task decision-free: exact API/schema and failure semantics, factory and registration points, static-analysis-safe
-test names or one explicit narrow exception, literal verification commands and expected results, predecessor snapshot,
-and integration boundary. Reject a handoff that leaves an executor to choose a behavior, fixture, schema, responsible
-component, or verification interpretation. Advice or a list of alternatives is not an executable handoff.
+When a high-judgment reviewer prepares a task for an `executor-*` agent to carry out mechanically, require its returned
+plan amendment to make the task decision-free: exact API/schema and failure semantics, factory and registration points,
+static-analysis-safe test names or one explicit narrow exception, literal verification commands and expected results,
+predecessor snapshot, and integration boundary. Reject a handoff that leaves that agent to choose a behavior, fixture,
+schema, responsible component, or verification interpretation. Advice or a list of alternatives is not an executable
+handoff.
 
 Use the task message for any new assignment instructions. For a task contract or accepted amendment already recorded,
 send the path and identify the governing section. Verify that the delegate can read it. Do not copy an encrypted,
@@ -249,7 +249,7 @@ contract-defined plan-ambiguity result goes to the workflow's declared high-judg
 the authoritative plan and its acceptance evidence before a fresh execution attempt. An unreadable contract, malformed
 delivery, absent launch invocation, or missing terminal receipt is a parent delivery failure: repair or resend the
 handoff and obtain a new receipt. Handle a completed execution failure at the boundary its evidence identifies as
-responsible. Do not present a parent delivery failure as executor, plan, or external-prerequisite evidence, and do not
+responsible. Do not present a parent delivery failure as delegate, plan, or external-prerequisite evidence, and do not
 use it to justify a goal-level blocked state. When a delegated operation's failure is reported as blocked, lazy load
 `./intermediate-vs-terminal-goals/blocked-status.md` for the evidence that a repeated failure and an external
 prerequisite require.
@@ -277,11 +277,11 @@ failure, wait, recovery, status report, or blocked decision. This does not prohi
 establishes the task contract; once that preflight has established `ready-to-launch`, the next delegation action is
 the direct spawn call.
 
-When a delegation is required, inspect the direct top-level contract first and classify that launch operation. A
-catalog visible inside an `exec`/script sandbox is scoped only to that sandbox and cannot select or rule out a
-top-level operation. If direct spawn returns an invocation error, retain that call and its error as a parent delivery
-failure, return to `ready-to-launch`, and repair or resend the handoff. If no direct launch operation is exposed, enter
-`launch-not-invocable` and report only that fact for the current turn. Neither state is executor, plan, or external-
+When a delegation is required, inspect the direct top-level contract first and classify that launch operation. A catalog
+visible inside an `exec`/script sandbox is scoped only to that sandbox and cannot select or rule out a top-level
+operation. If direct spawn returns an invocation error, retain that call and its error as a parent delivery failure,
+return to `ready-to-launch`, and repair or resend the handoff. If no direct launch operation is exposed, enter
+`launch-not-invocable` and report only that fact for the current turn. Neither state is delegate, plan, or external-
 prerequisite evidence, and neither authorizes a goal-level blocked state.
 
 Derive a write allowlist from the complete change closure before launching the delegate. For an API, schema, or
@@ -347,10 +347,10 @@ its accepted receipt.
 Make quality closure part of the producer cluster, not a later repair queue. Before a parent accepts or hands off a
 cluster, run the checks the project configures for its owned paths, when it has any. Run configured compilation and
 static-analysis checks as soon as those paths exist, then any configured focused behavior gate. An owned compiler or
-static-analysis finding with a plan-determined repair remains with that same executor and allowlist; it is not an
+static-analysis finding with a plan-determined repair remains with that same delegate and allowlist; it is not an
 escalation to ${CAT_RULE_STRONGEST_IMPLEMENTER} or a new repair agent. Record known unrelated module-wide quality
-failures as an environmental baseline and use the exact owned-path gates while developing; run broad quality gates
-only at the plan's declared integration boundaries.
+failures as an environmental baseline and use the exact owned-path gates while developing; run broad quality gates only
+at the plan's declared integration boundaries.
 
 A delegate never integrates its own result. The parent or an authoritative integration operation first rejects changed
 paths outside the allowlist, then integrates accepted results one at a time, runs the combined affected checks, and then

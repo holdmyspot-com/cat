@@ -119,7 +119,7 @@ public final class Delivery
 	private final Set<Path> loaderPaths;
 
 	/**
-	 * Creates a delivery executor.
+	 * Creates a delivery.
 	 *
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
@@ -135,7 +135,7 @@ public final class Delivery
 	}
 
 	/**
-	 * Creates a delivery executor that compares live project loader files with the measured source.
+	 * Creates a delivery that compares live project loader files with the measured source.
 	 *
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
@@ -154,7 +154,7 @@ public final class Delivery
 	}
 
 	/**
-	 * Creates a delivery executor that reports each written change.
+	 * Creates a delivery that reports each written change.
 	 *
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
@@ -172,7 +172,7 @@ public final class Delivery
 	}
 
 	/**
-	 * Creates an executor with the loader paths and delivery observer supplied by its caller.
+	 * Creates a delivery with the loader paths and delivery observer supplied by its caller.
 	 *
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree

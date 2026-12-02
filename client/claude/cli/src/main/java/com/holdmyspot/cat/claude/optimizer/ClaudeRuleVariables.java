@@ -46,6 +46,6 @@ public final class ClaudeRuleVariables
 	 */
 	private static String strongestImplementer(Path pluginRoot) throws IOException
 	{
-		return ClaudeAgentDefinition.load(pluginRoot, "plan-executor-xhigh").name();
+		return ClaudeAgentDefinition.load(pluginRoot, "executor-xhigh").name();
 	}
 }
