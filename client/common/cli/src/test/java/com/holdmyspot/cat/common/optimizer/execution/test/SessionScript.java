@@ -1,7 +1,5 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
-
-
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -13,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import tools.jackson.databind.json.JsonMapper;
@@ -72,6 +71,10 @@ final class SessionScript
 	private volatile Duration trialDuration = Duration.ZERO;
 	private volatile int stallAfter = Integer.MAX_VALUE;
 	private volatile Runnable stall;
+	/**
+	 * Whether a trial session asks its turn observer, after its first turn, whether to end before its other turns.
+	 */
+	private volatile boolean observesTurns;
 
 	/**
 	 * Creates a script.
@@ -233,6 +236,16 @@ final class SessionScript
 	}
 
 	/**
+	 * Makes each trial session that has a turn observer ask it after the first turn whether the trial ends there, as a
+	 * harness's session does: a session that the observer ends reports one reply of its requested turns, ended early,
+	 * with the turn at which each assertion settled.
+	 */
+	void observeTurns()
+	{
+		observesTurns = true;
+	}
+
+	/**
 	 * Returns the requests of the sessions that started with a role.
 	 *
 	 * @param role the role
@@ -304,7 +317,7 @@ final class SessionScript
 			result = rejection;
 		else if (request.role() == SessionRole.TRIAL)
 		{
-			SessionResult.Completed trial = completed(number, replies.apply(request));
+			SessionResult.Completed trial = trial(request, completed(number, replies.apply(request)));
 			synchronized (lock)
 			{
 				trials.add(trial);
@@ -314,6 +327,33 @@ final class SessionScript
 		else
 			result = completed(number, judgeReply(request));
 		session.end(result);
+	}
+
+	/**
+	 * Returns how a trial session ends: its turn observer may end it after the first turn.
+	 *
+	 * @param request   the trial's request
+	 * @param completed the session's result if every turn ran
+	 * @return the result
+	 */
+	private SessionResult.Completed trial(SessionRequest request, SessionResult.Completed completed)
+	{
+		try
+		{
+			if (!observesTurns || request.turnObserver().isEmpty())
+				return completed;
+			TurnObserver observer = request.turnObserver().get();
+			if (!observer.endAfter(1, completed))
+				return completed;
+			return new SessionResult.Completed(completed.transcript(), completed.responses(), completed.effects(),
+				completed.initialProject(), completed.model(), completed.reasoning(), completed.usage(),
+				completed.windows(), completed.promptSources(), completed.toolCalls(), request.turns().size(), true,
+				observer.settledAssertions());
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**

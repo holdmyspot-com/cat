@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintPlan;
 import com.holdmyspot.cat.common.optimizer.lint.LintRole;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeHostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
@@ -436,6 +437,82 @@ public final class LintTrialsTest
 				LintTrial kept = finished.trial(trial.position()).orElseThrow();
 				requireThat(kept.session(), "keptSession").isEqualTo(trial.session());
 				requireThat(kept.assertions(), "keptAssertions").isEqualTo(trial.assertions());
+			}
+		}
+	}
+
+	/**
+	 * A trial session that ends because its workspace could not be staged ends without an outcome: it is an
+	 * infrastructure attempt of the trial, which runs again, and not a finding about the test.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void workspaceFailureIsInfrastructure() throws IOException, InterruptedException
+	{
+		// Requirement: R-I93
+		Contract contract = TierFixtures.tieredContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-workspace"));
+			SessionScript sessions = new SessionScript(directory, _ -> "pass");
+			String failure = "The workspace file notes.md could not be written: No space left on device";
+			sessions.reject(SessionRole.TRIAL, List.of(new SessionResult.Failed(failure, List.of())));
+
+			LintResult safety = LintFixture.lint(sessions, LintFixture.workspace(directory), 1,
+				new InMemoryCampaignStore()).run(contract, LintFixture.sources(Harness.CLAUDE),
+				LintFixture.tests("safety"), Map.of(), _ ->
+				{
+				}, null).get("safety");
+
+			requireThat(safety.isFinished(), "isFinished").isTrue();
+			requireThat(safety.findings(contract.findTest("safety").orElseThrow()), "findings").isEmpty();
+			requireThat(sessions.requests(SessionRole.TRIAL).size(), "trials").isEqualTo(safety.trialCount() + 1);
+			List<List<String>> attempts = safety.trials().stream().map(LintTrial::infrastructureAttempts).
+				filter(attempt -> !attempt.isEmpty()).toList();
+			requireThat(attempts, "attempts").isEqualTo(List.of(List.of(failure)));
+		}
+	}
+
+	/**
+	 * A lint trial ends after the turn at which every assertion of its test settled, as every trial does: the rest of
+	 * its turns do not run, no judge runs, and the turns that ran decide it.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void trialEndsOnceAssertionsSettle() throws IOException, InterruptedException
+	{
+		// Requirement: R-I93
+		Contract tiered = TierFixtures.tieredContract();
+		PromptTest formatting = tiered.findTest("formatting").orElseThrow();
+		requireThat(formatting.turns().size(), "turns").isEqualTo(2);
+		Contract contract = LintFixture.withTest(tiered, LintFixture.withAssertions(formatting, List.of(
+			new MappedAssertion(new Assertion("first_reply", AssertionKind.EFFECT, "exact-text turn=1 pass",
+				"The first reply is pass."), "r1"))));
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-early"));
+			SessionScript sessions = new SessionScript(directory, _ -> "pass");
+			sessions.observeTurns();
+
+			LintResult result = LintFixture.lint(sessions, LintFixture.workspace(directory), 4,
+				new InMemoryCampaignStore()).run(contract, LintFixture.sources(Harness.CLAUDE),
+				LintFixture.tests("formatting"), Map.of(), _ ->
+				{
+				}, null).get("formatting");
+
+			requireThat(result.isFinished(), "isFinished").isTrue();
+			requireThat(result.trials().size(), "trials").isEqualTo(result.trialCount());
+			requireThat(sessions.requests(SessionRole.JUDGE), "judges").isEmpty();
+			for (LintTrial trial : result.trials())
+			{
+				requireThat(trial.session().endedEarly(), "endedEarly").isTrue();
+				requireThat(trial.session().requestedTurns(), "requestedTurns").isEqualTo(2);
+				requireThat(trial.session().responses().size(), "turnsThatRan").isEqualTo(1);
+				requireThat(trial.assertions(), "assertions").isEqualTo(Map.of("first_reply", true));
 			}
 		}
 	}
