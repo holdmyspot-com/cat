@@ -139,8 +139,9 @@ the higher-level model the high-judgment work listed near the end of this rule. 
 agents runs a delegated task, and before each launch of one, including a launch whose agent a note or handoff already
 names, lazy load `delegation/implementer-agents.md`.
 
-CAT's implementer agents may not edit the governing design or plan, so do not delegate edits to either. Make them
-yourself, and delegate only the work that produces their text, such as a report that proposes it.
+Delegate the drafting of the governing design or plan text to `plan-builder-*`, in the lowest tier that fits, and apply
+the text it returns yourself, because CAT's implementer agents may not edit either document. Put a product-policy
+choice to the user first: the planner records a ruling and does not make one.
 
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
 decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a
@@ -151,17 +152,17 @@ an internal design with no material consequences, yourself, as the paragraph abo
 When another agent delegated the work to you, report the open approach to that agent instead of asking the user or
 choosing.
 
-CAT ships these agent families in each harness, each in the tiers low, medium and high, and `optimize-*` also in
-xhigh. Only `optimize-*` edits files or runs commands; the others read and search, and cannot do either.
+Choose a CAT agent by the task's responsibility, not by which tools the agent has. CAT ships these agent families in
+each harness, each in the tiers low, medium and high, and `implementer-*` also in xhigh. Only `implementer-*` edits
+files or runs commands; the others return text.
 
-- `optimize-*`: implements a delegated work item.
-- `research-*`: researches online.
-- `plan-builder-*`: builds an implementation plan.
-- `plan-review-*`: reviews an implementation plan.
+- `implementer-*`: implements one decided work item.
+- `plan-builder-*`: drafts design or plan text, including decisions, requirements, work items, gates and recorded
+	rulings.
+- `plan-review-*`: checks a plan or a change to one.
 - `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`, `requirements-*`,
-	`security-*`, `testing-*` and `ux-*`: review a change from the viewpoint that the name gives.
-
-A task that edits files or runs commands goes to `optimize-*`.
+	`security-*`, `testing-*` and `ux-*`: check a change from the stakeholder viewpoint that the name gives.
+- `research-*`: researches online.
 
 Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
 task needs, naming the missing tool when you do. Launch each CAT agent with no model or effort setting of your own, so
