@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 
 import java.io.IOException;
 import java.util.List;
@@ -233,4 +234,29 @@ public interface CampaignStore
 	 * @throws IOException              if the check cannot be read or written
 	 */
 	ObjectNode writeAssertionCheck(String campaignId, Sha256 key, ObjectNode record) throws IOException;
+
+	/**
+	 * Reads the lint record that a prompt test of a campaign last passed lint with.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param testId     the prompt test's identifier
+	 * @return the record, or empty if the test has not passed lint in this campaign
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId} or {@code testId} are not a single path segment
+	 * @throws IOException              if the record cannot be read or is malformed
+	 */
+	Optional<LintRecord> readLintRecord(String campaignId, String testId) throws IOException;
+
+	/**
+	 * Stores the lint record that a prompt test of a campaign passed lint with, replacing an earlier one. The record
+	 * stays in the campaign's held-out directory until delivery writes it beside the test's scenario.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param testId     the prompt test's identifier
+	 * @param record     the record
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId} or {@code testId} are not a single path segment
+	 * @throws IOException              if the record cannot be written
+	 */
+	void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException;
 }

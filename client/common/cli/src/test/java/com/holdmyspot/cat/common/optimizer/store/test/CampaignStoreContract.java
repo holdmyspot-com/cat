@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Allocation;
 import com.holdmyspot.cat.common.optimizer.campaign.AllocationRule;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorAttempt;
@@ -278,6 +279,36 @@ public abstract class CampaignStoreContract
 			Sha256 otherKey = Sha256.of("other check".getBytes(UTF_8));
 			requireThat(reopened.readAssertionCheck(id, otherKey), "otherKey").isEqualTo(Optional.empty());
 			requireThat(reopened.readAssertionCheck("other-campaign", key), "otherCampaign").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * A lint record survives reopening under its campaign and test, a later write replaces it, and other tests and
+	 * campaigns hold their own.
+	 *
+	 * @throws IOException if the lint record cannot be read or written
+	 */
+	@Test
+	public void keepsLatestLintRecordPerTest() throws IOException
+	{
+		try (StoreFixture fixture = open())
+		{
+			Campaign campaign = new Builder().confirmed().working(1).build();
+			CampaignStore store = fixture.store();
+			store.replaceSnapshot(campaign);
+			String id = campaign.header().id();
+			LintRecord first = new LintRecord(Map.of("scenario", Sha256.of("first".getBytes(UTF_8)),
+				"test_case_0", Sha256.of("case".getBytes(UTF_8))));
+			LintRecord second = new LintRecord(Map.of("scenario", Sha256.of("second".getBytes(UTF_8))));
+			requireThat(store.readLintRecord(id, "formatting"), "beforeWrite").isEqualTo(Optional.empty());
+
+			store.writeLintRecord(id, "formatting", first);
+			requireThat(fixture.reopen().readLintRecord(id, "formatting"), "reloaded").isEqualTo(Optional.of(first));
+			store.writeLintRecord(id, "formatting", second);
+			requireThat(fixture.reopen().readLintRecord(id, "formatting"), "replaced").isEqualTo(Optional.of(second));
+			requireThat(store.readLintRecord(id, "safety"), "otherTest").isEqualTo(Optional.empty());
+			requireThat(store.readLintRecord("other-campaign", "formatting"), "otherCampaign").
+				isEqualTo(Optional.empty());
 		}
 	}
 

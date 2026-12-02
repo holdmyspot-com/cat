@@ -161,6 +161,20 @@ public abstract class AbstractCampaignStore implements CampaignStore
 	}
 
 	/**
+	 * Verifies that a prompt test's identifier can name a file.
+	 *
+	 * @param testId the prompt test's identifier
+	 * @throws NullPointerException     if {@code testId} is null
+	 * @throws IllegalArgumentException if {@code testId} is blank, {@code .}, {@code ..}, or contains a path
+	 *   separator or a NUL character
+	 */
+	protected static void requireTestId(String testId)
+	{
+		requireThat(testId, "testId").isNotBlank().doesNotContain("/").doesNotContain("\\").
+			doesNotContain("\0").isNotEqualTo(".").isNotEqualTo("..");
+	}
+
+	/**
 	 * Reads a campaign's snapshot.
 	 *
 	 * @param campaignId the campaign's identifier, which {@link #requireCampaignId(String)} accepts

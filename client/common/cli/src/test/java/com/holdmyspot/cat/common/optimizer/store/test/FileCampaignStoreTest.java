@@ -40,6 +40,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.report.CellReport;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
@@ -2804,6 +2805,51 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Files.writeString(file, content, UTF_8);
 
 			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAssertionCheck(ID, key);
+		}
+	}
+
+	/**
+	 * A stored lint record is present only under the campaign's held-out directory, in the format of a
+	 * {@code lint.json}.
+	 *
+	 * @throws IOException if the lint record cannot be written or the campaign directory cannot be read
+	 */
+	@Test
+	public void writesLintRecordOnlyInHeldOut() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-lint-record-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			LintRecord record = new LintRecord(Map.of("scenario", Sha256.of("scenario".getBytes(UTF_8))));
+
+			store.writeLintRecord(ID, "formatting", record);
+
+			Path heldOut = heldOutDirectory(campaigns);
+			Path file = heldOut.resolve("lint").resolve("formatting.json");
+			requireThat(list(campaignDirectory(campaigns)), "campaignEntries").isEqualTo(List.of(heldOut));
+			requireThat(JSON.readTree(file).get("format_version").intValue(), "formatVersion").isEqualTo(1);
+			requireThat(JSON.readTree(file).get("components").get("scenario").stringValue(), "scenario").
+				isEqualTo(record.components().get("scenario").hex());
+		}
+	}
+
+	/**
+	 * A lint record that does not follow the format raises an I/O error that names the file.
+	 *
+	 * @throws IOException if the record cannot be read
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = "(?s).*lint[/\\\\]formatting.json.*")
+	public void rejectsMalformedLintRecord() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-lint-record-"));
+			Path file = heldOutDirectory(campaigns).resolve("lint").resolve("formatting.json");
+			Files.createDirectories(file.getParent());
+			Files.writeString(file, "{\"format_version\": 2, \"components\": {}}", UTF_8);
+
+			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readLintRecord(ID, "formatting");
 		}
 	}
 

@@ -9,12 +9,16 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -73,6 +77,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	private static final String TRIALS = "trials";
 	private static final String VERDICTS = "verdicts";
 	private static final String ASSERTION_CHECKS = "assertion_checks";
+	private static final String LINT_RECORDS = "lint";
 	private static final String JOURNAL = "delivery.json";
 	private static final String RECORD_SUFFIX = ".json";
 	private static final String RECOVERY_SUFFIX = ".recovery.json";
@@ -509,6 +514,49 @@ public final class FileCampaignStore extends AbstractCampaignStore
 			return snapshot;
 		return readAssertionCheck(campaignId, key).orElseThrow(() -> new IOException("The assertion check " + file +
 			" was created by another writer but cannot be found"));
+	}
+
+	@Override
+	public Optional<LintRecord> readLintRecord(String campaignId, String testId) throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireTestId(testId);
+		Path file = lintRecordFile(campaignId, testId);
+		if (Files.notExists(file))
+			return Optional.empty();
+		try
+		{
+			return Optional.of(LintRecordFile.read(json, Files.readAllBytes(file), file.toString()));
+		}
+		catch (ScenarioFormatException e)
+		{
+			throw new IOException("The lint record " + file + " " + MALFORMED + ": " + e.getMessage(), e);
+		}
+	}
+
+	@Override
+	public void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireTestId(testId);
+		requireThat(record, "record").isNotNull();
+		Path file = lintRecordFile(campaignId, testId);
+		StringWriter content = new StringWriter();
+		LintRecordFile.write(json, record, content);
+		AtomicFiles.createDirectories(replacer, file.getParent());
+		AtomicFiles.replace(replacer, file, content.toString().getBytes(UTF_8), afterStep);
+	}
+
+	/**
+	 * Returns the file that holds the lint record of a prompt test.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param testId     the prompt test's identifier
+	 * @return the file
+	 */
+	private Path lintRecordFile(String campaignId, String testId)
+	{
+		return heldOutDirectory(campaigns, campaignId).resolve(LINT_RECORDS).resolve(testId + RECORD_SUFFIX);
 	}
 
 	/**

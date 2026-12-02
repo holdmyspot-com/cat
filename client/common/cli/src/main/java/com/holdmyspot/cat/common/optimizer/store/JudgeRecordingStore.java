@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 
 import java.io.IOException;
 import java.util.List;
@@ -149,5 +150,17 @@ public final class JudgeRecordingStore implements CampaignStore
 	public ObjectNode writeAssertionCheck(String campaignId, Sha256 key, ObjectNode record) throws IOException
 	{
 		return delegate.writeAssertionCheck(campaignId, key, record);
+	}
+
+	@Override
+	public Optional<LintRecord> readLintRecord(String campaignId, String testId) throws IOException
+	{
+		return delegate.readLintRecord(campaignId, testId);
+	}
+
+	@Override
+	public void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException
+	{
+		delegate.writeLintRecord(campaignId, testId, record);
 	}
 }

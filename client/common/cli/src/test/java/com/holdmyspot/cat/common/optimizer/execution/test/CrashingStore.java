@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
 import com.holdmyspot.cat.common.optimizer.store.TrialSession;
@@ -207,6 +208,20 @@ public final class CrashingStore implements CampaignStore
 	{
 		requireAlive();
 		return delegate.writeAssertionCheck(campaignId, key, record);
+	}
+
+	@Override
+	public Optional<LintRecord> readLintRecord(String campaignId, String testId) throws IOException
+	{
+		requireAlive();
+		return delegate.readLintRecord(campaignId, testId);
+	}
+
+	@Override
+	public void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException
+	{
+		requireAlive();
+		delegate.writeLintRecord(campaignId, testId, record);
 	}
 
 	/**
