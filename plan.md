@@ -6641,6 +6641,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I88 | A staged symbolic link to a read-only copy resolves on every platform, however long the copy's path: its text is relative to the link's own directory, so that a moved campaign directory still works, except on Windows when the copy's absolute path is longer than 259 characters, where it is that absolute normalized path, because Windows fails to resolve a relative link to a target path longer than about 320 characters (measured on a hosted runner: resolved up to 285, failed from 326, independent of the link's own length) and resolves an absolute link at any length tried. Not covered: a relative link already in the user's project, copied verbatim, can still exceed the limit under a deep project path, because its text is the user's own and unchanged. | WI-222. |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -13993,6 +13994,29 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-222 — A staged link to a read-only copy at a long path resolves on Windows (bug fix, 2026-12-02)
+
+- **Problem:** Build 46866769364 (v1.0, 71b8d0b2c) failed on windows-x64 in `ClaudeTrialLinkReadTest`: a staged link to
+	an external file's read-only copy "does not exist". On Windows a relative symbolic link whose resolved target path is
+	longer than about 320 characters does not resolve (`toRealPath` and `exists` fail with `NoSuchFileException`), while
+	an absolute link text to the same target resolves at any length tried (to about 450). On a hosted Windows runner,
+	relative links resolved up to target length 285 and failed from 326, independent of the link's own length.
+	`LinkedTree.writeLinks` wrote each staged link to a read-only copy as relative text, and staged copies live at
+	`<project>\.cat\sessions\...\staged\<64 hex>-<64 hex>-copies\external\<absolute path>`, easily over 320 characters, so
+	production was affected, not only the test.
+- **Scope:** `LinkedTree.writeLinks`, the test, this design and plan. Links already in the user's project, copied
+	verbatim, are unchanged; Linux and macOS are unchanged.
+- **Change:** as the design sentence after "and the deny rules still win" defines it. On Windows, when the target path is
+	longer than 259 characters (MAX_PATH), the link text is the absolute normalized target path; otherwise it stays
+	relative.
+- **Verification:** `StagedLongPathLinkTest.linkToExternalFileAtLongPathLeadsToCopy` (copy path over 400 characters)
+	failed on Windows without the fix (run 46874730917) and passes with it. Not verified: Claude Code reading a
+	400-character absolute link on Windows, and a relative link in the user's own project that exceeds the limit.
+- **Tier and dependencies:** `plan-executor-high`. Nothing.
+- **Exit:** the test passes and failed before the fix; Build 46874866812 on the fix branch is green on all 5; no design
+	or plan ID appears in code. Closes R-I88. Status: done 2026-12-02 (commits 84b289e8c and e2427a4aa on v1.0; gate 1
+	passed: uncached clean verify 172 s, Bats 98 ok, 0 not ok; Build 46874866812 on the fix branch green on all 5).
+
 ### WI-221 — A Claude Code trial reads declared links, and the limitation says that links stay links (bug fix, 2026-12-02)
 
 - **Problem:** Gate 4 scenario E7 (Claude Code, release 1.0+b7fc5640b23a9; `docs/handbook.md` linked to
@@ -14583,6 +14607,7 @@ blocks only the part of a work item that it names.
 | WI-219 | Nothing |
 | WI-220 | Nothing |
 | WI-221 | Nothing |
+| WI-222 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
