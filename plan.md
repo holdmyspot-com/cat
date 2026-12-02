@@ -4240,10 +4240,18 @@ subagent's model and reasoning effort come from its agent definition, not from t
 
 | Agent | Claude `model`, `effort` | Codex `model`, `model_reasoning_effort` | Use |
 |---|---|---|---|
-| `executor-xhigh` | `opus`, `high` | `gpt-6.1-sol`, `high` | Correctness depends on subtle reasoning: statistics, interacting policies, concurrency, prompts. |
-| `executor-high` | `sonnet`, `high` | `gpt-6-luna`, `high` | Logic or I/O whose failure and recovery paths must be exact. |
-| `executor-medium` | `sonnet`, `medium` | `gpt-6-luna`, `medium` | Well-specified code against existing APIs. |
-| `executor-low` | `haiku`, `low` | `gpt-6-luna`, `low` | Mechanical code: wiring, rendering, parsing. |
+| `executor-xhigh` | `opus`, `high` | `gpt-6.2-sol`, `high` | The task keeps high-judgment work, or accepting its result would repeat the task's analysis. A security-sensitive or important subject does not select it when the contract settles the decisions that the subject raises. |
+| `executor-high` | `sonnet`, `high` | `gpt-6-luna`, `high` | The contract leaves only internal choices, such as a helper's structure, a type's layout or the arrangement of the tests it lists, which change nothing that a user or a documented interface can observe. |
+| `executor-medium` | `sonnet`, `medium` | `gpt-6-luna`, `medium` | The contract settles every choice, but the agent must find the places that a settled change reaches, such as every caller of a decided interface, or repair failures that its own gate reports. |
+| `executor-low` | `haiku`, `low` | `gpt-6-luna`, `low` | The contract states each edit's location and content: a ready patch, a rename, a changed configuration value or path, or a version bump whose expected value a test reports. |
+
+Choose the tier at each launch from that launch's task contract, as the shipped rule
+`include/common/delegation/executor-agents.md` directs: the lowest tier whose result the task's build, test or diff
+check can accept, given what the contract still leaves to the agent. A tier in a work item's "Tier and dependencies"
+line, or in the assignments below, is the planner's estimate for the whole work item and selects nothing for a
+launch; a task that applies settled text runs on the tier its contract selects. Before integration, a
+`requirements-<tier>` agent one tier below the executor agent reviews its commits, unless the task is purely
+mechanical (`executor-low`), as the delegation rule directs.
 
 Records and assignment rows for work finished before 2026-12-01 name these agents by their former names,
 `optimize-<tier>`, and those for work finished before the rename of 2026-12-02 (D228) name them `plan-executor-<tier>`,
