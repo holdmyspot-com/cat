@@ -53,6 +53,12 @@ public final class RecordingPromptAuthorProtocol implements PromptAuthorProtocol
 		return prompt.report(result);
 	}
 
+	@Override
+	public List<String> problems(SessionResult.Completed result, Set<String> requirements)
+	{
+		return prompt.problems(result, requirements);
+	}
+
 	/**
 	 * Returns the briefs of the prompt author sessions started so far.
 	 *

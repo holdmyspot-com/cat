@@ -144,7 +144,7 @@
 				],
 				"properties": {
 					"requirement": {
-						"description": "The contract's identifier of the requirement that needs the edit.",
+						"description": "The `id` of the requirement in the contract's `requirements` that needs the edit, not the id of a test or an assertion.",
 						"type": "string",
 						"pattern": "\\S"
 					},

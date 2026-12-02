@@ -2785,10 +2785,13 @@ public final class Driver implements AutoCloseable
 	 */
 	private void submit(InFlight.PromptAuthor promptAuthor, SessionResult.Completed completed) throws IOException
 	{
+		List<String> problems = context.promptAuthor().problems(completed, requirementIds());
 		Optional<PromptAuthorReport> report = context.promptAuthor().report(completed);
-		if (report.isEmpty() || !namesContractRequirements(report.get().neededEdits()))
+		if (!problems.isEmpty() || report.isEmpty())
 		{
-			promptAuthorFailed("The prompt author's report of needed edits is malformed");
+			if (problems.isEmpty())
+				problems = List.of("The final response is not a well-formed report");
+			promptAuthorFailed("The prompt author's report is malformed: " + String.join("; ", problems));
 			return;
 		}
 		EditableFiles editableFiles = context.editableFiles();
@@ -2994,22 +2997,16 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether each needed edit names a requirement of the confirmed contract.
+	 * Returns the identifiers of the confirmed contract's requirements.
 	 *
-	 * @param neededEdits the needed edits
-	 * @return {@code true} if every requirement exists
+	 * @return the identifiers
 	 */
-	private boolean namesContractRequirements(List<NeededEdit> neededEdits)
+	private Set<String> requirementIds()
 	{
 		Set<String> requirements = new HashSet<>();
 		for (Requirement requirement : campaign.contract().requirements())
 			requirements.add(requirement.id());
-		for (NeededEdit edit : neededEdits)
-		{
-			if (!requirements.contains(edit.requirement()))
-				return false;
-		}
-		return true;
+		return requirements;
 	}
 
 	/**

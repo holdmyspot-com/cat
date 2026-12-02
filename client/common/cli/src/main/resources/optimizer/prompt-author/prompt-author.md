@@ -58,7 +58,8 @@
 - An edit made at a link path applies to the link's resolved target. Never change one target differently through two
 	paths.
 - When a requirement needs an edit outside the editable files, do not make it. Report the requirement, the path, the
-	operation and, where the path is a link, its resolved target in your final response. CAT asks the user how to
+	operation and, where the path is a link, its resolved target in your final response. Name the requirement by its
+	`id` in the contract's `requirements`, never by the id of a test or of an assertion. CAT asks the user how to
 	continue.
 - The user declined these edits outside the editable files. Do not report them again; meet each one's requirement through
 	the editable prompt sources above instead:
@@ -216,8 +217,9 @@ The hunk definition used by both manifest validation and reduction:
 
 {{hunk_definition}}
 
-Report an empty `needed_edits` array when every edit you needed lies inside the editable files. CAT treats any other final
-response as a failed attempt.
+Report an empty `needed_edits` array when every edit you needed lies inside the editable files. When your final
+response is not a valid report, CAT sends you the problems once, each with the JSON path of the value that it concerns,
+and you give the corrected report. CAT treats a final response that is still not valid as a failed attempt.
 
 ## Rules
 

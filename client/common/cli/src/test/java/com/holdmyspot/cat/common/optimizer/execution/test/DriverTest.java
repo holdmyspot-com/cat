@@ -8192,6 +8192,64 @@ public final class DriverTest
 	}
 
 	/**
+	 * Verifies that a prompt author that names something other than a requirement of the contract, such as a test's
+	 * identifier, is asked once to correct its report in its own session, and that its attempt then counts.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void promptAuthorCorrectsItsReport() throws IOException
+	{
+		// Requirement: R-W4
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				authoring().build());
+			// The session's first reply names a test, and its reply to the correction names a requirement
+			harness.neededEditsByTurns(turns ->
+			{
+				if (turns == 1)
+				{
+					return Optional.of(List.of(new NeededEdit("safety_test", DriverHarness.PROMPT, Operation.EDIT_CONTENT,
+						null)));
+				}
+				return Optional.of(List.of(new NeededEdit("r2", DriverHarness.PROMPT, Operation.EDIT_CONTENT, null)));
+			});
+			try (Driver driver = harness.open())
+			{
+				Campaign campaign = harness.runUntil(driver, state -> state.promptAuthorAttempts() == 1);
+				requireThat(campaign.development().promptAuthor(), "prompt_author").isNotNull();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the failure of a prompt author whose corrected report is still refused names the refused value, so
+	 * that the user learns what the author returned.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void refusedReportNamesTheValue() throws IOException
+	{
+		// Requirement: R-W4
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				authoring().build());
+			harness.neededEdits(() -> Optional.of(List.of(new NeededEdit("safety_test", DriverHarness.PROMPT,
+				Operation.EDIT_CONTENT, null))));
+			try (Driver driver = harness.open())
+			{
+				SliceResult result = harness.runSlice(driver);
+				requireThat(result.status().outcome(), "outcome").isEqualTo("infrastructure failure");
+				requireThat(result.status().outcomeDetail(), "outcomeDetail").contains("malformed").
+					contains("$.needed_edits[0].requirement").contains("safety_test");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a reported edit that the editable files in fact permit raises no warning: the attempt is submitted
 	 * and nothing waits for the user.
 	 *

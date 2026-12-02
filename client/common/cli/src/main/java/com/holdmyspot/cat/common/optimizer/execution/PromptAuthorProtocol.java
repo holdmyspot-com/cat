@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Creates a prompt author session request from the contract and outcomes in a {@link PromptAuthorBrief}, for the
@@ -24,6 +25,19 @@ public interface PromptAuthorProtocol
 	 * @return the report, or empty if its shape or required values are invalid
 	 */
 	Optional<PromptAuthorReport> report(SessionResult.Completed result);
+	/**
+	 * Lists what makes the prompt author's final response an invalid report, so that the session can correct it and the
+	 * user can learn why the attempt failed.
+	 *
+	 * @param result the completed session
+	 * @param requirements the identifiers of the requirements of the confirmed contract, which each needed edit must
+	 *   name
+	 * @return the problems, each starting with the JSON path of the value that it concerns or describing the response
+	 *   as a whole; empty if the response is a valid report
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	List<String> problems(SessionResult.Completed result, Set<String> requirements);
+
 	/**
 	 * Creates the session request for one prompt author attempt.
 	 *

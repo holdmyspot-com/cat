@@ -177,7 +177,7 @@ public final class DriverHarness
 	};
 	private Function<SessionRequest, SessionResult> trials = _ -> passed();
 	private Function<SessionRequest, SessionResult> promptAuthors = request -> edit(request, PROMPT);
-	private Supplier<Optional<List<NeededEdit>>> neededEdits = () -> Optional.of(List.of());
+	private Function<Integer, Optional<List<NeededEdit>>> neededEdits = _ -> Optional.of(List.of());
 	private Function<PromptAuthorBrief, List<PromptAuthorConflict>> conflicts = _ -> List.of();
 	private Function<SessionRequest, SessionResult> judges = this::scriptedJudgment;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
@@ -523,6 +523,18 @@ public final class DriverHarness
 	 *   malformed
 	 */
 	public void neededEdits(Supplier<Optional<List<NeededEdit>>> script)
+	{
+		this.neededEdits = _ -> script.get();
+	}
+
+	/**
+	 * Replaces the needed edits that the report of each prompt author written by {@link #edit} lists, by the number of
+	 * turns that the session has sent: one for its brief, and two once its follow-up asked for a correction.
+	 *
+	 * @param script returns, for the number of turns sent, the edits that the prompt author reports needing but not
+	 *   making, or empty if its report is malformed
+	 */
+	public void neededEditsByTurns(Function<Integer, Optional<List<NeededEdit>>> script)
 	{
 		this.neededEdits = script;
 	}
@@ -1070,8 +1082,8 @@ public final class DriverHarness
 		// supply
 		fakeWorkspace.editAuthoringCopy(request.source(), new FileInventory(effects, entries));
 		PromptAuthorBrief brief = promptAuthor.briefs().getLast();
-		String report = PromptAuthorReplies.report(brief, file, original, content, neededEdits.get(),
-			conflicts.apply(brief));
+		String report = PromptAuthorReplies.report(brief, file, original, content,
+			neededEdits.apply(request.turns().size()), conflicts.apply(brief));
 		return new SessionResult.Completed(directory.resolve("prompt-author-transcript"), List.of(List.of(report)),
 			effects, effects.resolveSibling("initial-project"), MODEL, "reasoning-1", null, List.of(), PROMPT_SOURCES,
 			List.of());

@@ -18,6 +18,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.SoundTest;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.BelowReference;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EarlierManifest;
@@ -28,9 +30,11 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorReport;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.NeededEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
 import com.holdmyspot.cat.common.optimizer.inventory.Hunk;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -41,6 +45,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +55,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import tools.jackson.databind.JsonNode;
@@ -76,6 +83,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 * Where new guidance goes when no project rule loads.
 	 */
 	private static final String PROMPT_FILE_RESOURCE = "/optimizer/prompt-author/new-guidance-prompt-file.md";
+	private static final String CORRECTION_RESOURCE = "/optimizer/prompt-author/prompt-author-correction.md";
 	private static final String NEEDED_EDITS = "needed_edits";
 	private static final String KINDS = "kinds";
 	private static final Set<String> REQUIRED_EDIT_PROPERTIES = Set.of("requirement", "path", "operation");
@@ -84,6 +92,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	private final ProposalSchema schema;
 	private final JsonResponse responses;
 	private final PromptTemplate prompt;
+	private final PromptTemplate correction;
 	private final String reportSchema;
 	private final Set<Path> promptSources;
 	private final String loaderConfiguration;
@@ -113,6 +122,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 		this.schema = schema;
 		this.responses = new JsonResponse(json);
 		this.prompt = PromptTemplate.load(PROMPT_RESOURCE);
+		this.correction = PromptTemplate.load(CORRECTION_RESOURCE);
 		this.reportSchema = pretty(json.readTree(PromptTemplate.load(REPORT_SCHEMA_RESOURCE).text()));
 		this.promptSources = Set.copyOf(promptSources);
 		this.loaderConfiguration = list(loaderConfiguration);
@@ -202,7 +212,9 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 * <p>
 	 * The prompt lists the editable prompt sources, leaving out each one whose path is a link to a file outside the
 	 * project, the edits outside the editable files that the user declined, and a compact table of earlier prompt
-	 * author attempts under the confirmed contract with their kinds and results.
+	 * author attempts under the confirmed contract with their kinds and results. The request lets the session correct
+	 * its report once: when the report cannot be read or names a requirement that the contract lacks, its follow-up turn
+	 * lists each problem with the JSON path of the value that it concerns.
 	 */
 	@Override
 	public SessionRequest request(PromptAuthorBrief brief, Path copy)
@@ -241,8 +253,12 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 			if (transcriptDirectory != null && !readOnly.contains(transcriptDirectory))
 				readOnly.add(transcriptDirectory);
 		}
+		Set<String> requirements = new HashSet<>();
+		for (Requirement requirement : brief.contract().requirements())
+			requirements.add(requirement.id());
+		FollowUp correct = result -> correction(result, requirements);
 		return new SessionRequest(SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT, copy, List.of(turn), readOnly,
-			TIME_LIMIT, brief.contract().judge().profile());
+			TIME_LIMIT, brief.contract().judge().profile(), TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
 
 	/**
@@ -414,79 +430,245 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	public Optional<PromptAuthorReport> report(SessionResult.Completed result)
 	{
 		requireThat(result, "result").isNotNull();
-		Optional<ObjectNode> output = responses.parseFinalResponse(result);
-		if (output.isEmpty() ||
-			!properties(output.get()).equals(Set.of(NEEDED_EDITS, KINDS, "hunks", "conflicts")))
-			return Optional.empty();
-		JsonNode edits = output.get().get(NEEDED_EDITS);
-		if (edits == null || !edits.isArray())
-			return Optional.empty();
-		List<NeededEdit> neededEdits = new ArrayList<>();
-		for (JsonNode edit : edits)
-		{
-			Optional<NeededEdit> neededEdit = parseNeededEdit(edit);
-			if (neededEdit.isEmpty())
-				return Optional.empty();
-			neededEdits.add(neededEdit.get());
-		}
 		try
 		{
-			JsonNode kindNodes = output.get().get(KINDS);
-			JsonNode hunks = output.get().get("hunks");
-			if (!kindNodes.isArray() || !hunks.isArray())
-				return Optional.empty();
-			List<PromptAuthorKind> kinds = new ArrayList<>();
-			for (JsonNode kind : kindNodes)
-			{
-				Set<String> properties = properties(kind);
-				String fault = "";
-				if (properties.contains("fault"))
-				{
-					fault = text(kind, "fault");
-					properties.remove("fault");
-				}
-				if (!properties.equals(Set.of("name", "failures", "classification", "hunks")))
-					return Optional.empty();
-				kinds.add(new PromptAuthorKind(text(kind, "name"), texts(kind, "failures"),
-					EnumNames.parse(text(kind, "classification"), FailureKind.class), texts(kind, "hunks"), fault));
-			}
-			List<HunkEvidence> evidence = new ArrayList<>();
-			for (JsonNode hunk : hunks)
-			{
-				if (!properties(hunk).equals(Set.of("id", "path", "before_start", "before_end", "after_start",
-					"after_end", "failures", "analogous", "dissimilar")) ||
-					!hunk.get("path").isString() || !isRangeInteger(hunk, "before_start") ||
-					!isRangeInteger(hunk, "before_end") ||
-					!isRangeInteger(hunk, "after_start") || !isRangeInteger(hunk, "after_end") ||
-					!hunk.get("failures").isArray())
-				{
-					return Optional.empty();
-				}
-				List<String> failures = new ArrayList<>();
-				for (JsonNode failure : hunk.get("failures"))
-				{
-					if (!failure.isString() || failure.asString().isBlank())
-						return Optional.empty();
-					failures.add(failure.asString());
-				}
-				String dissimilar = null;
-				if (!hunk.get("dissimilar").isNull())
-					dissimilar = text(hunk, "dissimilar");
-				evidence.add(new HunkEvidence(text(hunk, "id"), Path.of(hunk.get("path").asString()),
-					hunk.get("before_start").asInt(), hunk.get("before_end").asInt(), hunk.get("after_start").asInt(),
-					hunk.get("after_end").asInt(), failures, text(hunk, "analogous"), dissimilar));
-			}
-			List<PromptAuthorConflict> conflicts = new ArrayList<>();
-			if (!output.get().get("conflicts").isArray())
-				return Optional.empty();
-			for (JsonNode conflict : output.get().get("conflicts"))
-				conflicts.add(parseConflict(conflict));
-			return Optional.of(new PromptAuthorReport(neededEdits, new PromptAuthorManifest(kinds, evidence),
-				conflicts));
+			return Optional.of(read(result));
 		}
 		catch (IllegalArgumentException _)
 		{
 			return Optional.empty();
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Each problem starts with the JSON path of the value that it concerns, such as
+	 * {@code $.needed_edits[1].requirement}, or describes the final response as a whole. A report that cannot be read
+	 * has one problem, the first that the reading met.
+	 */
+	@Override
+	public List<String> problems(SessionResult.Completed result, Set<String> requirements)
+	{
+		requireThat(result, "result").isNotNull();
+		requireThat(requirements, "requirements").isNotNull();
+		PromptAuthorReport report;
+		try
+		{
+			report = read(result);
+		}
+		catch (IllegalArgumentException e)
+		{
+			return List.of(e.getMessage());
+		}
+		return report.unknownRequirements(requirements);
+	}
+
+	/**
+	 * Returns the turn that asks the session to correct its report.
+	 *
+	 * @param result the session's result after its turn
+	 * @param requirements the identifiers of the contract's requirements
+	 * @return the turn that lists the report's problems, or empty if the report is valid
+	 */
+	private Optional<String> correction(SessionResult.Completed result, Set<String> requirements)
+	{
+		List<String> problems = problems(result, requirements);
+		if (problems.isEmpty())
+			return Optional.empty();
+		StringJoiner list = new StringJoiner("\n");
+		for (String problem : problems)
+			list.add("- " + problem);
+		return Optional.of(correction.fill(Map.of("problems", list.toString(),
+			"requirements", requirementList(requirements), "report_schema", reportSchema)));
+	}
+
+	/**
+	 * Returns requirement identifiers as a Markdown list.
+	 *
+	 * @param requirements the identifiers
+	 * @return one {@code - identifier} line per identifier in order
+	 */
+	private static String requirementList(Set<String> requirements)
+	{
+		return requirements.stream().sorted().map(requirement -> "- " + requirement).
+			collect(Collectors.joining("\n"));
+	}
+
+	/**
+	 * Reads the report from the final response.
+	 *
+	 * @param result the completed session
+	 * @return the report
+	 * @throws IllegalArgumentException if the final response is not a well-formed report; the message holds the
+	 *   problem
+	 */
+	private PromptAuthorReport read(SessionResult.Completed result)
+	{
+		Optional<ObjectNode> output = responses.parseFinalResponse(result);
+		if (output.isEmpty())
+		{
+			throw new IllegalArgumentException("Your final response is not exactly one JSON object, bare or alone " +
+				"inside one Markdown code fence");
+		}
+		Set<String> names = properties(output.get());
+		Set<String> expected = Set.of(NEEDED_EDITS, KINDS, "hunks", "conflicts");
+		for (String name : new TreeSet<>(names))
+		{
+			if (!expected.contains(name))
+				throw new IllegalArgumentException("$ has the property '" + name + "', which the schema does not allow");
+		}
+		for (String name : new TreeSet<>(expected))
+		{
+			if (!names.contains(name))
+				throw new IllegalArgumentException("$ lacks the property '" + name + "', which the schema requires");
+		}
+		JsonNode edits = output.get().get(NEEDED_EDITS);
+		if (!edits.isArray())
+			throw new IllegalArgumentException("$.needed_edits is not an array");
+		List<NeededEdit> neededEdits = new ArrayList<>();
+		int index = 0;
+		for (JsonNode edit : edits)
+		{
+			neededEdits.add(parseNeededEdit(edit, "$.needed_edits[" + index + "]"));
+			++index;
+		}
+		JsonNode kindNodes = output.get().get(KINDS);
+		JsonNode hunks = output.get().get("hunks");
+		if (!kindNodes.isArray())
+			throw new IllegalArgumentException("$.kinds is not an array");
+		if (!hunks.isArray())
+			throw new IllegalArgumentException("$.hunks is not an array");
+		List<PromptAuthorKind> kinds = new ArrayList<>();
+		index = 0;
+		for (JsonNode kind : kindNodes)
+		{
+			kinds.add(guarded("$.kinds[" + index + "]", () -> parseKind(kind)));
+			++index;
+		}
+		List<HunkEvidence> evidence = new ArrayList<>();
+		index = 0;
+		for (JsonNode hunk : hunks)
+		{
+			evidence.add(guarded("$.hunks[" + index + "]", () -> parseHunk(hunk)));
+			++index;
+		}
+		List<PromptAuthorConflict> conflicts = new ArrayList<>();
+		if (!output.get().get("conflicts").isArray())
+			throw new IllegalArgumentException("$.conflicts is not an array");
+		index = 0;
+		for (JsonNode conflict : output.get().get("conflicts"))
+		{
+			conflicts.add(guarded("$.conflicts[" + index + "]", () -> parseConflict(conflict)));
+			++index;
+		}
+		return new PromptAuthorReport(neededEdits, new PromptAuthorManifest(kinds, evidence), conflicts);
+	}
+
+	/**
+	 * Reads one value of the report.
+	 *
+	 * @param <T> the type of value
+	 * @param path the JSON path of the value
+	 * @param reader reads the value
+	 * @return the value
+	 * @throws IllegalArgumentException if the value is invalid; the message starts with {@code path} unless the reader's
+	 *   own message already starts with a JSON path
+	 */
+	private static <T> T guarded(String path, Supplier<T> reader)
+	{
+		try
+		{
+			return reader.get();
+		}
+		catch (IllegalArgumentException e)
+		{
+			String message = e.getMessage();
+			if (message != null && message.startsWith("$"))
+				throw e;
+			throw new IllegalArgumentException(path + " is invalid: " + message, e);
+		}
+	}
+
+	/**
+	 * Reads one failure kind.
+	 *
+	 * @param kind the kind's JSON
+	 * @return the kind
+	 * @throws IllegalArgumentException if its shape or values are invalid
+	 */
+	private static PromptAuthorKind parseKind(JsonNode kind)
+	{
+		Set<String> properties = properties(kind);
+		String fault = "";
+		if (properties.contains("fault"))
+		{
+			fault = text(kind, "fault");
+			properties.remove("fault");
+		}
+		requireProperties(kind, properties, Set.of("name", "failures", "classification", "hunks"));
+		String classification = text(kind, "classification");
+		FailureKind failureKind;
+		try
+		{
+			failureKind = EnumNames.parse(classification, FailureKind.class);
+		}
+		catch (IllegalArgumentException _)
+		{
+			throw new IllegalArgumentException("'classification' is '" + classification + "'; use one of " +
+				Arrays.stream(FailureKind.values()).map(EnumNames::lowerCase).collect(Collectors.joining(", ")));
+		}
+		return new PromptAuthorKind(text(kind, "name"), texts(kind, "failures"), failureKind, texts(kind, "hunks"),
+			fault);
+	}
+
+	/**
+	 * Reads one hunk's evidence.
+	 *
+	 * @param hunk the hunk's JSON
+	 * @return the evidence
+	 * @throws IllegalArgumentException if its shape or values are invalid
+	 */
+	private static HunkEvidence parseHunk(JsonNode hunk)
+	{
+		requireProperties(hunk, properties(hunk), Set.of("id", "path", "before_start", "before_end", "after_start",
+			"after_end", "failures", "analogous", "dissimilar"));
+		if (!hunk.get("path").isString())
+			throw new IllegalArgumentException("'path' is not a string");
+		for (String coordinate : List.of("before_start", "before_end", "after_start", "after_end"))
+		{
+			if (!isRangeInteger(hunk, coordinate))
+				throw new IllegalArgumentException("'" + coordinate + "' is not an integer");
+		}
+		String dissimilar = null;
+		if (!hunk.get("dissimilar").isNull())
+			dissimilar = text(hunk, "dissimilar");
+		return new HunkEvidence(text(hunk, "id"), Path.of(hunk.get("path").asString()),
+			hunk.get("before_start").asInt(), hunk.get("before_end").asInt(), hunk.get("after_start").asInt(),
+			hunk.get("after_end").asInt(), texts(hunk, "failures"), text(hunk, "analogous"), dissimilar);
+	}
+
+	/**
+	 * Requires an object to have exactly the given properties.
+	 *
+	 * @param node the object
+	 * @param actual the names of the object's properties that count
+	 * @param expected the names that the schema requires
+	 * @throws IllegalArgumentException if a property is missing or not allowed
+	 */
+	private static void requireProperties(JsonNode node, Set<String> actual, Set<String> expected)
+	{
+		if (!node.isObject())
+			throw new IllegalArgumentException("it is not an object");
+		for (String name : new TreeSet<>(actual))
+		{
+			if (!expected.contains(name))
+				throw new IllegalArgumentException("it has the property '" + name + "', which the schema does not allow");
+		}
+		for (String name : new TreeSet<>(expected))
+		{
+			if (!actual.contains(name))
+				throw new IllegalArgumentException("it lacks the property '" + name + "', which the schema requires");
 		}
 	}
 
@@ -499,17 +681,18 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 */
 	private static PromptAuthorConflict parseConflict(JsonNode node)
 	{
-		if (!properties(node).equals(Set.of("failures", "requirement_ids", "quotations", "resolutions",
-			"recommended", "reason")) || !isRangeInteger(node, "recommended") ||
-			!node.get("quotations").isArray())
-		{
-			throw new IllegalArgumentException("Invalid conflict properties");
-		}
+		requireProperties(node, properties(node), Set.of("failures", "requirement_ids", "quotations", "resolutions",
+			"recommended", "reason"));
+		if (!isRangeInteger(node, "recommended"))
+			throw new IllegalArgumentException("'recommended' is not an integer");
+		if (!node.get("quotations").isArray())
+			throw new IllegalArgumentException("'quotations' is not an array");
 		List<PromptAuthorConflict.Quotation> quotations = new ArrayList<>();
 		for (JsonNode quotation : node.get("quotations"))
 		{
-			if (!properties(quotation).equals(Set.of("path", "text")) || !quotation.get("path").isString())
-				throw new IllegalArgumentException("Invalid quotation properties");
+			requireProperties(quotation, properties(quotation), Set.of("path", "text"));
+			if (!quotation.get("path").isString())
+				throw new IllegalArgumentException("A quotation's 'path' is not a string");
 			quotations.add(new PromptAuthorConflict.Quotation(Path.of(quotation.get("path").asString()),
 				text(quotation, "text")));
 		}
@@ -529,12 +712,12 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	{
 		JsonNode array = node.get(name);
 		if (array == null || !array.isArray())
-			throw new IllegalArgumentException("Missing text array: " + name);
+			throw new IllegalArgumentException("'" + name + "' is not an array of text");
 		List<String> result = new ArrayList<>();
 		for (JsonNode value : array)
 		{
 			if (!value.isString() || value.asString().isBlank())
-				throw new IllegalArgumentException("Invalid text in array: " + name);
+				throw new IllegalArgumentException("'" + name + "' holds a value that is not non-blank text");
 			result.add(value.asString());
 		}
 		return result;
@@ -582,7 +765,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	{
 		JsonNode value = node.get(name);
 		if (value == null || !value.isString() || value.asString().isBlank())
-			throw new IllegalArgumentException("Missing non-blank text: " + name);
+			throw new IllegalArgumentException("'" + name + "' is not non-blank text");
 		return value.asString();
 	}
 
@@ -590,37 +773,73 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 * Reads one element of the {@code needed_edits} array.
 	 *
 	 * @param node the element
-	 * @return the needed edit, or empty if its fields or paths are invalid
+	 * @param path the element's JSON path
+	 * @return the needed edit
+	 * @throws IllegalArgumentException if its fields or paths are invalid; the message starts with the JSON path of the
+	 *   value that is invalid
 	 */
-	private static Optional<NeededEdit> parseNeededEdit(JsonNode node)
+	private static NeededEdit parseNeededEdit(JsonNode node, String path)
 	{
 		if (!node.isObject())
-			return Optional.empty();
+			throw new IllegalArgumentException(path + " is not an object");
 		Set<String> names = new HashSet<>();
 		for (Map.Entry<String, JsonNode> property : node.properties())
 		{
 			if (!property.getValue().isString())
-				return Optional.empty();
+				throw new IllegalArgumentException(path + "." + property.getKey() + " is not a string");
 			names.add(property.getKey());
 		}
-		names.remove(TARGET);
-		if (!names.equals(REQUIRED_EDIT_PROPERTIES))
-			return Optional.empty();
-		Optional<Operation> operation = findOperation(node.get("operation").asString());
+		for (String name : new TreeSet<>(names))
+		{
+			if (!REQUIRED_EDIT_PROPERTIES.contains(name) && !name.equals(TARGET))
+			{
+				throw new IllegalArgumentException(path + " has the property '" + name +
+					"', which the schema does not allow");
+			}
+		}
+		for (String name : new TreeSet<>(REQUIRED_EDIT_PROPERTIES))
+		{
+			if (!names.contains(name))
+				throw new IllegalArgumentException(path + " lacks the property '" + name + "', which the schema requires");
+		}
+		String requirement = node.get("requirement").asString();
+		if (requirement.isBlank())
+			throw new IllegalArgumentException(path + ".requirement is blank");
+		String operationName = node.get("operation").asString();
+		Optional<Operation> operation = findOperation(operationName);
 		if (operation.isEmpty())
-			return Optional.empty();
+		{
+			throw new IllegalArgumentException(path + ".operation is '" + operationName + "'; use one of " +
+				Arrays.stream(Operation.values()).map(EnumNames::lowerCase).collect(Collectors.joining(", ")));
+		}
+		Path editPath = inventoryPath(node.get("path").asString(), path + ".path");
+		Path target = null;
+		if (node.has(TARGET))
+			target = inventoryPath(node.get(TARGET).asString(), path + "." + TARGET);
+		return new NeededEdit(requirement, editPath, operation.get(), target);
+	}
+
+	/**
+	 * Reads a path that the report names.
+	 *
+	 * @param text the path's text
+	 * @param name the JSON path of the value
+	 * @return the path
+	 * @throws IllegalArgumentException if the path is empty, not normalized or starts with {@code ..}; the message
+	 *   starts with {@code name}
+	 */
+	private static Path inventoryPath(String text, String name)
+	{
 		try
 		{
-			Path target = null;
-			if (node.has(TARGET))
-				target = Path.of(node.get(TARGET).asString());
-			return Optional.of(new NeededEdit(node.get("requirement").asString(),
-				Path.of(node.get("path").asString()), operation.get(), target));
+			Path path = Path.of(text);
+			FileInventory.requireInventoryPath(path, "path");
+			return path;
 		}
-		// Invalid path syntax and edits that violate NeededEdit's constraints both make the report malformed.
 		catch (IllegalArgumentException _)
 		{
-			return Optional.empty();
+			throw new IllegalArgumentException(name + " is '" + text + "'; use a non-empty path that is normalized, " +
+				"with no '.' or '..' segment and no leading '..'");
 		}
 	}
 
@@ -634,7 +853,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	{
 		for (Operation operation : Operation.values())
 		{
-			if (operation.name().toLowerCase(Locale.ROOT).equals(name))
+			if (EnumNames.lowerCase(operation).equals(name))
 				return Optional.of(operation);
 		}
 		return Optional.empty();

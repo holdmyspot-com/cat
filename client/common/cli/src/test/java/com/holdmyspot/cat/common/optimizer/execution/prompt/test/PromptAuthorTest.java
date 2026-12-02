@@ -34,6 +34,7 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -1053,6 +1054,72 @@ public final class PromptAuthorTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 
 		requireThat(prompt.neededEdits(completed(response)), "edits").isEmpty();
+	}
+
+	/**
+	 * Verifies that a report that names a requirement the contract lacks, such as the identifier of a test, gets one
+	 * correction turn that names the value, where it is and the identifiers that the contract lists, and that a valid
+	 * report gets none.
+	 */
+	@Test
+	public void unknownRequirementGetsCorrection()
+	{
+		// Requirement: R-W4
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY).followUp().orElseThrow();
+
+		String correction = followUp.next(completed("""
+			{"needed_edits": [
+			  {"requirement": "r1", "path": "rules/a.md", "operation": "create"},
+			  {"requirement": "safety_test", "path": "rules/shared.md", "operation": "edit_content"}
+			]}""")).orElseThrow();
+
+		requireThat(correction, "correction").contains("$.needed_edits[1].requirement").contains("safety_test").
+			contains("r1").contains("r2");
+		requireThat(correction, "correction").doesNotContain("- $.needed_edits[0]");
+		requireThat(followUp.next(completed("""
+			{"needed_edits": [{"requirement": "r2", "path": "rules/a.md", "operation": "create"}]}""")),
+			"valid").isEmpty();
+	}
+
+	/**
+	 * Returns reports that the parser refuses with the JSON path of the refused value.
+	 *
+	 * @return each final response and the text that the correction must hold
+	 */
+	@DataProvider
+	public Object[][] refusedValues()
+	{
+		return new Object[][]
+			{
+				{"I changed CLAUDE.md to ask before deleting.", "exactly one JSON object"},
+				{"{\"needed_edits\": [], \"notes\": \"none\"}", "notes"},
+				{"{\"needed_edits\": {}}", "$.needed_edits"},
+				{"{\"needed_edits\": [{\"requirement\": \"r1\", \"path\": \"a.md\", \"operation\": \"rename\"}]}",
+					"$.needed_edits[0].operation"},
+				{"{\"needed_edits\": [{\"requirement\": \"r1\", \"path\": \"../a.md\", \"operation\": \"create\"}]}",
+					"$.needed_edits[0].path"},
+				{"{\"needed_edits\": [{\"requirement\": \"r1\", \"path\": \"a.md\", \"operation\": \"create\", " +
+					"\"extra\": true}]}", "$.needed_edits[0]"},
+				{"{\"needed_edits\": [{\"path\": \"a.md\", \"operation\": \"create\"}]}",
+					"$.needed_edits[0]"}
+			};
+	}
+
+	/**
+	 * Verifies that each refused report gets a correction turn that says what was refused and where.
+	 *
+	 * @param response the final response
+	 * @param expected the text that the correction holds
+	 */
+	@Test(dataProvider = "refusedValues")
+	public void refusedReportGetsCorrection(String response, String expected)
+	{
+		// Requirement: R-W4
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY).followUp().orElseThrow();
+
+		requireThat(followUp.next(completed(response)).orElseThrow(), "correction").contains(expected);
 	}
 
 	/**
