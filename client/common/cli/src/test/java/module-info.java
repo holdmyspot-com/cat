@@ -40,6 +40,7 @@ module com.holdmyspot.cat.common.cli.test
 		com.holdmyspot.cat.codex.cli.test;
 	exports com.holdmyspot.cat.common.optimizer.hooks.test to org.testng;
 	exports com.holdmyspot.cat.common.optimizer.inventory.test to org.testng;
+	exports com.holdmyspot.cat.common.optimizer.lint.test to org.testng;
 	exports com.holdmyspot.cat.common.optimizer.port.contract.test to org.testng, com.holdmyspot.cat.claude.cli.test,
 		com.holdmyspot.cat.codex.cli.test;
 	exports com.holdmyspot.cat.common.optimizer.port.test to org.testng;

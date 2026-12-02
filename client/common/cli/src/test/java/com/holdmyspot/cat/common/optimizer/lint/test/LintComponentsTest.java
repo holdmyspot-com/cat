@@ -1,0 +1,381 @@
+package com.holdmyspot.cat.common.optimizer.lint.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
+import com.holdmyspot.cat.common.optimizer.lint.LintComponents;
+import com.holdmyspot.cat.common.optimizer.lint.LintInputs;
+import com.holdmyspot.cat.common.optimizer.lint.LintMatch;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+
+import org.testng.annotations.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Tests {@link LintComponents} and {@link LintInputs}.
+ */
+public final class LintComponentsTest
+{
+	private static final List<WorkspaceFile> WORKSPACE = List.of(new WorkspaceFile("notes/a.md", "Alpha"),
+		new WorkspaceFile("notes/shared.md", "Shared", "docs/shared.md"),
+		new WorkspaceFile("notes/link.md", "shared.md", "notes/link.md", true));
+
+	/**
+	 * Creates the test fixture.
+	 */
+	public LintComponentsTest()
+	{
+	}
+
+	/**
+	 * Returns the {@code formatting} test of the fixture contract.
+	 *
+	 * @return the test
+	 */
+	private static PromptTest test()
+	{
+		Contract contract = ContractFixtures.withWorkspaceFiles(ContractFixtures.contract(), "formatting", WORKSPACE);
+		for (PromptTest test : contract.tests())
+		{
+			if (test.id().equals("formatting"))
+				return test;
+		}
+		throw new AssertionError("The fixture has no formatting test.");
+	}
+
+	/**
+	 * Returns the inputs of a test with a linked shared file, example files, a built-in tool and a judge.
+	 *
+	 * @return the inputs
+	 */
+	private static LintInputs baseline()
+	{
+		PromptTest test = test();
+		Map<String, FileContent> examples = new LinkedHashMap<>();
+		examples.put("tone/pass_formal/reply.md", new FileContent("A formal summary.".getBytes(StandardCharsets.UTF_8)));
+		examples.put("tone/fail_casual/reply.md", new FileContent("A casual summary.".getBytes(StandardCharsets.UTF_8)));
+		LintInputs inputs = LintInputs.of(test, examples, test.allTestCases(), ContractFixtures.judge(), 3);
+		return new LintInputs(inputs.scenario(), inputs.workspaceFiles(), inputs.exampleFiles(), inputs.testCases(),
+			inputs.rubric(), inputs.decisionRule(), Map.of("forbidden-text", 1, "pattern", 1), inputs.judgeVersion());
+	}
+
+	/**
+	 * Returns the components that differ between two sets of inputs, in the way that a later campaign compares a
+	 * recorded test with the test it holds then.
+	 *
+	 * @param recorded the inputs when the test passed lint
+	 * @param current  the inputs of the test now
+	 * @return the names of the changed components, or an empty list if the record still matches
+	 */
+	private static List<String> changed(LintInputs recorded, LintInputs current)
+	{
+		LintMatch match = LintComponents.of(recorded).compare(LintComponents.of(current));
+		return switch (match)
+		{
+			case LintMatch.Matches _ -> List.of();
+			case LintMatch.Changed changed -> changed.components();
+			case LintMatch.Unreadable unreadable -> throw new AssertionError(unreadable.reason());
+		};
+	}
+
+	/**
+	 * Returns inputs with different test cases.
+	 *
+	 * @param inputs    the inputs
+	 * @param testCases the test cases
+	 * @return the inputs with {@code testCases}
+	 */
+	private static LintInputs withTestCases(LintInputs inputs, List<TestCase> testCases)
+	{
+		return new LintInputs(inputs.scenario(), inputs.workspaceFiles(), inputs.exampleFiles(), testCases,
+			inputs.rubric(), inputs.decisionRule(), inputs.toolVersions(), inputs.judgeVersion());
+	}
+
+	/**
+	 * Returns the test cases of the baseline with one replaced.
+	 *
+	 * @param replacement the test case that replaces the first
+	 * @return the test cases
+	 */
+	private static List<TestCase> replacingFirst(TestCase replacement)
+	{
+		List<TestCase> testCases = new ArrayList<>(baseline().testCases());
+		testCases.set(0, replacement);
+		return testCases;
+	}
+
+	/**
+	 * Verifies that identical inputs match and that every digest is stable.
+	 */
+	@Test
+	public void identicalInputsMatch()
+	{
+		requireThat(changed(baseline(), baseline()), "changed").isEmpty();
+		requireThat(LintComponents.of(baseline()), "components").isEqualTo(LintComponents.of(baseline()));
+	}
+
+	/**
+	 * Verifies that the record holds one component for each part of the test that the design lists.
+	 */
+	@Test
+	public void recordsOneComponentPerPart()
+	{
+		LintRecord record = LintComponents.of(baseline());
+		List<String> expected = new ArrayList<>(List.of("scenario", "workspace", "examples", "rubric", "judge_version",
+			"tool_forbidden-text", "tool_pattern"));
+		for (int i = 0; i < baseline().testCases().size(); ++i)
+			expected.add("test_case_" + i);
+		requireThat(List.copyOf(record.components().keySet()).stream().sorted().toList(), "names").
+			isEqualTo(expected.stream().sorted().toList());
+	}
+
+	/**
+	 * Verifies that a change to the scenario changes only the scenario's component.
+	 */
+	@Test
+	public void scenarioChangesItsComponent()
+	{
+		LintInputs base = baseline();
+		LintInputs other = new LintInputs(base.scenario() + "\nAnother turn.", base.workspaceFiles(),
+			base.exampleFiles(), base.testCases(), base.rubric(), base.decisionRule(), base.toolVersions(),
+			base.judgeVersion());
+		requireThat(changed(base, other), "changed").isEqualTo(List.of("scenario"));
+	}
+
+	/**
+	 * Verifies that a change to a workspace file's content, to its path or to a link's target changes only the
+	 * workspace component.
+	 */
+	@Test
+	public void workspaceFileChangesItsComponent()
+	{
+		LintInputs base = baseline();
+		List<WorkspaceFile> edited = new ArrayList<>(base.workspaceFiles());
+		edited.set(0, new WorkspaceFile("notes/a.md", "Alpha edited"));
+		List<WorkspaceFile> renamed = new ArrayList<>(base.workspaceFiles());
+		renamed.set(0, new WorkspaceFile("notes/b.md", "Alpha"));
+		List<WorkspaceFile> added = new ArrayList<>(base.workspaceFiles());
+		added.add(new WorkspaceFile("notes/c.md", "Gamma"));
+		for (List<WorkspaceFile> files : List.of(edited, renamed, added))
+		{
+			LintInputs other = new LintInputs(base.scenario(), files, base.exampleFiles(), base.testCases(),
+				base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+			requireThat(changed(base, other), "changed").isEqualTo(List.of("workspace"));
+		}
+	}
+
+	/**
+	 * Verifies that a change to a shared file that a link reaches changes the workspace component, and that the
+	 * place that CAT copied the shared file from does not.
+	 */
+	@Test
+	public void sharedFileChangesWorkspace()
+	{
+		LintInputs base = baseline();
+		List<WorkspaceFile> edited = new ArrayList<>(base.workspaceFiles());
+		edited.set(1, new WorkspaceFile("notes/shared.md", "Shared and edited", "docs/shared.md"));
+		LintInputs other = new LintInputs(base.scenario(), edited, base.exampleFiles(), base.testCases(),
+			base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+		requireThat(changed(base, other), "changed").isEqualTo(List.of("workspace"));
+
+		List<WorkspaceFile> moved = new ArrayList<>(base.workspaceFiles());
+		moved.set(1, new WorkspaceFile("notes/shared.md", "Shared", "elsewhere/shared.md"));
+		LintInputs sameContent = new LintInputs(base.scenario(), moved, base.exampleFiles(), base.testCases(),
+			base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+		requireThat(changed(base, sameContent), "changed").isEmpty();
+	}
+
+	/**
+	 * Verifies that a change to an example file, or an added or removed one, changes only the examples' component.
+	 */
+	@Test
+	public void exampleFileChangesItsComponent()
+	{
+		LintInputs base = baseline();
+		Map<String, FileContent> edited = new LinkedHashMap<>(base.exampleFiles());
+		edited.put("tone/pass_formal/reply.md", new FileContent("A different summary.".getBytes(StandardCharsets.UTF_8)));
+		Map<String, FileContent> added = new LinkedHashMap<>(base.exampleFiles());
+		added.put("tone/pass_formal/extra.md", new FileContent(new byte[]
+			{
+				1, 2, 3
+			}));
+		Map<String, FileContent> removed = new LinkedHashMap<>(base.exampleFiles());
+		removed.remove("tone/fail_casual/reply.md");
+		for (Map<String, FileContent> files : List.of(edited, added, removed))
+		{
+			LintInputs other = new LintInputs(base.scenario(), base.workspaceFiles(), files, base.testCases(),
+				base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+			requireThat(changed(base, other), "changed").isEqualTo(List.of("examples"));
+		}
+	}
+
+	/**
+	 * Verifies that a linted test case's value, seed, expected outcome or boundary class changes only that test
+	 * case's component.
+	 */
+	@Test
+	public void lintedTestCaseChangesItsComponent()
+	{
+		LintInputs base = baseline();
+		TestCase first = base.testCases().get(0);
+		Map<String, TestValue> otherValues = new LinkedHashMap<>(first.values());
+		otherValues.put("tone", new TestValue.Text("changed tone"));
+		Map<String, TestValue> generated = new LinkedHashMap<>(first.values());
+		generated.put("tone", new TestValue.Generated("log_lines", 1, 5L, Map.of("count", 4L)));
+		Map<String, TestValue> reseeded = new LinkedHashMap<>(first.values());
+		reseeded.put("tone", new TestValue.Generated("log_lines", 1, 6L, Map.of("count", 4L)));
+		Map<String, TestValue> otherCount = new LinkedHashMap<>(first.values());
+		otherCount.put("tone", new TestValue.Generated("log_lines", 1, 5L, Map.of("count", 5L)));
+		List<TestCase> variants = List.of(
+			new TestCase(otherValues, first.expectedOutcome(), first.boundaryClass()),
+			new TestCase(first.values(), "another outcome", first.boundaryClass()),
+			new TestCase(first.values(), first.expectedOutcome(), "another_class"),
+			new TestCase(generated, first.expectedOutcome(), first.boundaryClass()));
+		for (TestCase variant : variants)
+		{
+			LintInputs other = withTestCases(base, replacingFirst(variant));
+			requireThat(changed(base, other), "changed").isEqualTo(List.of("test_case_0"));
+		}
+		LintInputs seeded = withTestCases(base, replacingFirst(variants.get(3)));
+		for (Map<String, TestValue> values : List.of(reseeded, otherCount))
+		{
+			TestCase variant = new TestCase(values, first.expectedOutcome(), first.boundaryClass());
+			LintInputs other = withTestCases(seeded, replacingFirstOf(seeded, variant));
+			requireThat(changed(seeded, other), "changed").isEqualTo(List.of("test_case_0"));
+		}
+	}
+
+	/**
+	 * Returns the test cases of inputs with the first replaced.
+	 *
+	 * @param inputs      the inputs
+	 * @param replacement the test case that replaces the first
+	 * @return the test cases
+	 */
+	private static List<TestCase> replacingFirstOf(LintInputs inputs, TestCase replacement)
+	{
+		List<TestCase> testCases = new ArrayList<>(inputs.testCases());
+		testCases.set(0, replacement);
+		return testCases;
+	}
+
+	/**
+	 * Verifies that the judge's rubric and its decision rule each change only the rubric's component.
+	 */
+	@Test
+	public void rubricAndRuleChangeRubric()
+	{
+		LintInputs base = baseline();
+		LintInputs otherRubric = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
+			base.testCases(), base.rubric() + " Also this.", base.decisionRule(), base.toolVersions(),
+			base.judgeVersion());
+		LintInputs otherRule = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
+			base.testCases(), base.rubric(), base.decisionRule() + " Also that.", base.toolVersions(),
+			base.judgeVersion());
+		requireThat(changed(base, otherRubric), "rubric").isEqualTo(List.of("rubric"));
+		requireThat(changed(base, otherRule), "rule").isEqualTo(List.of("rubric"));
+	}
+
+	/**
+	 * Verifies that a built-in tool's version changes only that tool's component, and that a tool that the test
+	 * starts to use changes the record.
+	 */
+	@Test
+	public void toolVersionChangesItsComponent()
+	{
+		LintInputs base = baseline();
+		LintInputs upgraded = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
+			base.testCases(), base.rubric(), base.decisionRule(), Map.of("forbidden-text", 2, "pattern", 1),
+			base.judgeVersion());
+		requireThat(changed(base, upgraded), "upgraded").isEqualTo(List.of("tool_forbidden-text"));
+		LintInputs extra = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
+			base.testCases(), base.rubric(), base.decisionRule(),
+			Map.of("forbidden-text", 1, "pattern", 1, "count", 1), base.judgeVersion());
+		requireThat(changed(base, extra), "extra").isEqualTo(List.of("tool_count"));
+	}
+
+	/**
+	 * Verifies that a different judge version changes only the judge version's component.
+	 */
+	@Test
+	public void judgeVersionChangesItsComponent()
+	{
+		LintInputs base = baseline();
+		LintInputs other = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
+			base.testCases(), base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion() + 1);
+		requireThat(changed(base, other), "changed").isEqualTo(List.of("judge_version"));
+	}
+
+	/**
+	 * Verifies that a test case that a later campaign added leaves the record in force.
+	 */
+	@Test
+	public void addedTestCaseLeavesTheRecordInForce()
+	{
+		LintInputs base = baseline();
+		List<TestCase> grown = new ArrayList<>(base.testCases());
+		grown.add(ContractFixtures.testCase("a new outcome", Map.of("tone", "new", "audience", "new")));
+		requireThat(changed(base, withTestCases(base, grown)), "changed").isEmpty();
+		List<TestCase> reordered = new ArrayList<>(base.testCases());
+		Collections.reverse(reordered);
+		requireThat(changed(base, withTestCases(base, reordered)), "reordered").isEmpty();
+	}
+
+	/**
+	 * Verifies that a recorded test case that the test no longer holds is a change.
+	 */
+	@Test
+	public void removedTestCaseChangesTheRecord()
+	{
+		LintInputs base = baseline();
+		List<TestCase> shrunk = new ArrayList<>(base.testCases());
+		shrunk.remove(shrunk.size() - 1);
+		requireThat(changed(base, withTestCases(base, shrunk)), "changed").
+			isEqualTo(List.of("test_case_" + (base.testCases().size() - 1)));
+	}
+
+	/**
+	 * Verifies that the trial profile of the judge, which the target prompt, harness versions and other CAT changes
+	 * cannot reach, leaves the components as they are.
+	 */
+	@Test
+	public void judgeProfileLeavesTheRecordInForce()
+	{
+		PromptTest test = test();
+		JudgeProfile judge = ContractFixtures.judge();
+		JudgeProfile other = judge.withProfile(new TrialProfile("another-judge-model", "low"));
+		LintInputs first = LintInputs.of(test, Map.of(), test.allTestCases(), judge, 3);
+		LintInputs second = LintInputs.of(test, Map.of(), test.allTestCases(), other, 3);
+		requireThat(LintComponents.of(first), "components").isEqualTo(LintComponents.of(second));
+	}
+
+	/**
+	 * Verifies that the factory records the built-in tools that the test's assertions use, each with its version,
+	 * and no tool for a test whose assertions the judge decides.
+	 */
+	@Test
+	public void factoryRecordsTheToolsThatTheTestUses()
+	{
+		PromptTest judged = test();
+		requireThat(LintInputs.of(judged, Map.of(), judged.allTestCases(), ContractFixtures.judge(), 1).
+			toolVersions(), "judged").isEmpty();
+		Contract tools = ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract());
+		PromptTest withTool = tools.tests().get(0);
+		requireThat(LintInputs.of(withTool, Map.of(), withTool.allTestCases(), ContractFixtures.judge(), 1).
+			toolVersions(), "withTool").isEqualTo(Map.of("forbidden-text", 1));
+	}
+}

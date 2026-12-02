@@ -65,6 +65,17 @@ public sealed interface BuiltInTool
 	String name();
 
 	/**
+	 * Returns the version of the tool's behavior. A CAT release that changes what the tool decides raises it, which
+	 * makes a prompt test that uses the tool lint again.
+	 *
+	 * @return the version, starting at 1
+	 */
+	default int version()
+	{
+		return 1;
+	}
+
+	/**
 	 * Returns the behavior that a failure of the tool shows.
 	 *
 	 * @return the behavior's name
