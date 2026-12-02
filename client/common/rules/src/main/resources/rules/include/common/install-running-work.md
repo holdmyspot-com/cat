@@ -23,6 +23,12 @@ launcher. When the match is unknown, inspect the documented route before invokin
 route supports that artifact and operation, report the specific prerequisite. Preserve the requested artifact: a release
 update is not a substitute for installing a locally built tree.
 
+Run a command that an exception or route lists as the exact text that the listing gives, as a call of its own, with
+nothing added before, inside or after it: an appended `; echo exit=$?`, a pipe, a redirect, a `cd` or a command
+substitution makes the call a different command that the route does not list, so it runs inside the sandbox and is
+refused there. Read the exit status from the tool's result instead of echoing it. Before you report that a command is
+blocked, check the call for anything besides the listed command.
+
 Check the actual operation that a launcher or outside service supports: a server running outside the sandbox does not
 give its sandboxed children that access, and a session-launch service need not support installation. Follow the route's
 invocation requirements so the installer actually runs in the required context.
