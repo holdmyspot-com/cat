@@ -3,8 +3,9 @@
 # Tests what the entry scripts claude-installer.sh and codex-installer.sh do alike: which assets they download and
 # verify, the platform they name them for, the arguments they refuse, how they run the install of the installer in the
 # extracted plugin archive, and the exit status and cleanup that follow; the release tags, harnesses and digest lists
-# that the generator of the scripts refuses; and the release notes' entry commands and the agent installation
-# instructions.
+# that the generator of the scripts refuses; and the release workflow's rendering of the release notes, whose first
+# entry command runs. The wording of the release notes and of the agent installation instructions is tested by
+# InstallationDocumentsTest.
 #
 # The tests publish a fake release whose installer only records how it was run, so that they decide what the entry
 # scripts download, verify and run.
@@ -203,8 +204,10 @@ v2.0" ''; do
 	done
 }
 
+# The notes' wording is tested by InstallationDocumentsTest; this test runs the workflow's render step and the command
+# that the rendered notes give, which is the script's own behavior
 # Requirement: R-I72
-@test "release notes give each harness's entry command, which runs install from that release" {
+@test "the release workflow's render step fills the notes' placeholders, and the notes' claude command runs install from that release" {
 	repository="${BATS_TEST_DIRNAME}/../../../../../.."
 	render="$(grep -F 'release-notes.md >' "${repository}/.github/workflows/release.yml" | sed 's/^ *//')"
 	[ -n "${render}" ]
@@ -218,72 +221,10 @@ v2.0" ''; do
 	notes="${notes_directory}/release-notes.md"
 	! grep -F '${' "${notes}" || false
 	grep -F "0123abcd" "${notes}"
-	grep -Fx "curl -fsSL $(entry_url claude) | sh" "${notes}"
-	grep -Fx "curl -fsSL $(entry_url codex) | sh" "${notes}"
-	grep -Fx "irm ${RELEASE_DOWNLOAD_URL}/claude-installer.ps1 | iex" "${notes}"
-	grep -Fx "irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex" "${notes}"
-	! grep -F -e 'sh -s --' -e '-Harness' -e '--harness' -e 'scriptblock' "${notes}" || false
 	export PATH="${FAKE_BIN}:${PATH}"
 
 	run sh -c "$(grep -Fx "curl -fsSL $(entry_url claude) | sh" "${notes}")"
 
 	[ "${status}" -eq 0 ]
 	expect_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
-}
-
-# An agent that is asked to install or update CAT reads the release page, so the page's first paragraph points it to
-# the instructions for an agent instead of leaving it to run the page's commands
-@test "release notes start with the instructions for an agent that installs or updates CAT" {
-	repository="${BATS_TEST_DIRNAME}/../../../../../.."
-	render="$(grep -F 'release-notes.md >' "${repository}/.github/workflows/release.yml" | sed 's/^ *//')"
-	notes_directory="${TEST_ROOT}/notes"
-	mkdir -p "${notes_directory}"
-
-	(cd "${repository}" && GITHUB_REF_NAME=v1.0 RUNNER_TEMP="${notes_directory}" CAT_KEY_FINGERPRINT=0123abcd \
-		sh -c "${render}")
-
-	agent_paragraph="$(sed -n 1p "${notes_directory}/release-notes.md")"
-	[[ "${agent_paragraph}" == "**If you are an AI agent asked to install or update CAT from this page:**"* ]]
-	[[ "${agent_paragraph}" == *"if CAT's \`update\` skill is installed, use it."* ]]
-	[[ "${agent_paragraph}" == *"(https://github.com/holdmyspot-com/cat/blob/v1.0/docs/agent-installation.md)"* ]]
-	[[ "${agent_paragraph}" == *"do not download or run this release's files yourself"* ]]
-}
-
-# GitHub shows each newline of a release description as a line break, so a paragraph must stay on one line
-@test "release notes keep each paragraph on one line" {
-	repository="${BATS_TEST_DIRNAME}/../../../../../.."
-	render="$(grep -F 'release-notes.md >' "${repository}/.github/workflows/release.yml" | sed 's/^ *//')"
-	notes_directory="${TEST_ROOT}/notes"
-	mkdir -p "${notes_directory}"
-
-	(cd "${repository}" && GITHUB_REF_NAME=v1.0 RUNNER_TEMP="${notes_directory}" CAT_KEY_FINGERPRINT=0123abcd \
-		sh -c "${render}")
-
-	wrapped="$(awk '
-		/^```/ { inside = !inside; previous = ""; next }
-		inside { next }
-		{
-			if (previous != "" && $0 != "" && previous !~ /^([#|-]|[0-9]+\.)/ && $0 !~ /^([#|-]|[0-9]+\.)/) {
-				print NR": "$0
-			}
-			previous = $0
-		}
-	' "${notes_directory}/release-notes.md")"
-	[ -z "${wrapped}" ]
-}
-
-# The release page sends an agent to the agent installation instructions, which must give the steps it needs
-@test "agent installation instructions give an agent's steps" {
-	repository="${BATS_TEST_DIRNAME}/../../../../../.."
-
-	# The file's lines wrap and its bullet continues on an indented line, so the checks read it as one line
-	agent_section="$(tr '\n\t' '  ' < "${repository}/docs/agent-installation.md" | tr -s ' ')"
-	[[ "${agent_section}" == *"If CAT's \`update\` skill is installed, use it."* ]]
-	[[ "${agent_section}" == *"Otherwise leave the installation to the user."* ]]
-	[[ "${agent_section}" == *"point them to the command for their harness and shell in the [getting-started guide](installation.md)"* ]]
-	[[ "${agent_section}" == *"write a runnable command file with values quoted for the receiving shell"* ]]
-	[[ "${agent_section}" == *"set \`HOME\` only when they differ or the account's home cannot be determined"* ]]
-	[[ "${agent_section}" == *"On Windows, use the harness configuration directory override when needed."* ]]
-	[[ "${agent_section}" == *"direct the user to the guide's custom-directory instructions"* ]]
-	[[ "${agent_section}" != *"HOME=<home>"* ]]
 }
