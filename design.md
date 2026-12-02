@@ -1084,7 +1084,14 @@ decided, in every trial of every purpose (user ruling, 2026-11-16). Every
 trial runs as one invocation of the harness for its whole turn sequence.
 
 A judge or contract author output that does not match its schema is an infrastructure failure, after the contract
-author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A contract author, judge, triage or prompt author
+author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author whose final response cannot be
+read as a report, or whose needed edit names something that is not a requirement of the confirmed contract, gets one
+correction turn in its own session. The turn lists each problem with the JSON path of the value that it concerns, the
+`id` of each requirement of the contract and the report schema, and asks for the complete corrected report. An attempt
+whose corrected response is still invalid contributes no candidate and counts toward the prompt author failure
+allowance, and the failure ("The prompt author's report is malformed: <problems>") names each problem. The prompt
+author's instructions and report schema say to name a requirement by its `id` in `requirements`, never a test or
+assertion id. The checks of the manifest against the copy are unchanged. A contract author, judge, triage or prompt author
 session that reaches its time limit is stopped and is an infrastructure failure whose message names the session and
 the limit; a trial's time limit is behaviour unless the provider produced no output ([§3.2](#32-logical-trials)).
 A triage output that does not match its schema reruns the triage, and a third failure makes the failure blocking
