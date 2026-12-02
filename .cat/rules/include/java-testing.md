@@ -45,6 +45,10 @@ making the production or test design safe under the project's required execution
 
 Do not use `Thread.sleep()` in tests; trigger the required condition directly.
 
+Treat Windows as supporting symbolic links: Developer Mode lets an ordinary account create them, and the local Windows
+machine and GitHub's Windows runners have it enabled. Do not make a symbolic-link test skip on Windows or add a
+link-free fallback for Windows; fix the code or the test so that links work there.
+
 Make every test double model only the collaborator behavior that the test claims to observe. For example, a test that
 checks an outgoing protocol request may supply request and response streams, but it must not invent process-tree,
 shutdown, retry, or ownership behavior merely to make an unrelated production cleanup path run. Use a collaborator

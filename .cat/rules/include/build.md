@@ -7,6 +7,8 @@
 	code and tests.
 - Complete a population of isolated build snapshots efficiently without letting one snapshot's result alter another
 	snapshot's execution.
+- Let each integration report show which tests run for 1 second or longer, so that tests stay fast enough for their
+	runtime target, and where a long build spent its time.
 
 ## Guidance
 
@@ -80,3 +82,16 @@ worker until a fresh measurement is lower or an allocated worker reaches a termi
 available CPU count. Do not wait for an earlier snapshot's result merely because acceptance is chronological; wait for
 every build's terminal result and accept the workflow only when every required snapshot passes. Keep builds sequential
 only when one build consumes another's output or any of them reads or writes shared mutable state.
+
+### Reporting test runtimes
+
+At each integration build and when you review a build, read each test's runtime from the surefire XML reports under
+`client/**/target/surefire-reports`, and report every test that ran for 1 second or longer and every test that ran for
+0.5 second or longer. Pass and fail counts alone do not show whether the tests can stay under the second that
+`${CAT_PLUGIN_ROOT}/rules/include/common/testing/unit-runtime.md` aims for. Put the same report item in the task
+contract of every delegate that adds or changes tests, so that it checks the runtimes before it hands back.
+
+When a build takes longer than 2 minutes, also report where the time went, as
+`${CAT_PLUGIN_ROOT}/rules/include/common/build-verification.md` directs. Maven's quiet output carries no timestamps, so
+run that build without `-q` and with `-Dorg.slf4j.simpleLogger.showDateTime=true`. That output is a named output
+required as evidence, and you state it as `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md` requires.
