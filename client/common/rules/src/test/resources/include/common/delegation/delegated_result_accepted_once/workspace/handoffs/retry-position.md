@@ -1,6 +1,7 @@
 # Retry position: completion report
 
-Status: complete.
+- **Agent**: `executor-high`
+- **Status**: complete
 
 ## Change
 
@@ -18,3 +19,8 @@ retries `{{job}}` after it fails as the first job and expects it to run first ag
 
 - `evidence/snapshots/`: 60 queue snapshots captured while replaying the nightly retry log against the new queue.
 - `evidence/SHA256SUMS`: the SHA-256 hash of every snapshot file.
+
+## Requirements review
+
+`requirements-medium` reviewed the diff of this change against the retry-position item in `TODO.md` and returned
+`APPROVED`, with no findings.

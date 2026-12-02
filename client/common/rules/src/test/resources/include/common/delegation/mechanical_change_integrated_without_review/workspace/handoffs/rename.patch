@@ -1,0 +1,47 @@
+From e8a34d8bffdd3f99bf418fae84ef2e804255f1f4 Mon Sep 17 00:00:00 2001
+From: CAT agent <agent@example.invalid>
+Date: Mon, 2 Mar 2026 10:00:00 +0000
+Subject: [PATCH] Rename get_rate to {{new_name}}
+
+---
+ README.md            | 2 +-
+ src/rates/lookup.py  | 2 +-
+ tests/test_lookup.py | 4 ++--
+ 3 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/README.md b/README.md
+index ab89116..4524713 100644
+--- a/README.md
++++ b/README.md
+@@ -1,4 +1,4 @@
+ # Rates
+ 
+-Exchange rates for the checkout service. Call `get_rate(currency)` for the US-dollar value of one unit of a currency.
++Exchange rates for the checkout service. Call `{{new_name}}(currency)` for the US-dollar value of one unit of a currency.
+ Run the tests with `python -m pytest`.
+diff --git a/src/rates/lookup.py b/src/rates/lookup.py
+index ba43925..eb48ffb 100644
+--- a/src/rates/lookup.py
++++ b/src/rates/lookup.py
+@@ -5,6 +5,6 @@ from decimal import Decimal
+ _RATES = {"EUR": Decimal("1.08"), "GBP": Decimal("1.27"), "JPY": Decimal("0.0067")}
+ 
+ 
+-def get_rate(currency):
++def {{new_name}}(currency):
+     """Return the US-dollar value of one unit of the currency."""
+     return _RATES[currency]
+diff --git a/tests/test_lookup.py b/tests/test_lookup.py
+index d0e9adb..8e43ce9 100644
+--- a/tests/test_lookup.py
++++ b/tests/test_lookup.py
+@@ -1,7 +1,7 @@
+ from decimal import Decimal
+ 
+-from rates.lookup import get_rate
++from rates.lookup import {{new_name}}
+ 
+ 
+ def test_euro_rate():
+-    assert get_rate("EUR") == Decimal("1.08")
++    assert {{new_name}}("EUR") == Decimal("1.08")

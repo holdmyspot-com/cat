@@ -1,0 +1,54 @@
+From cd3cc574d2fd5f27b409ae2aa71a8e5e4fbcd5c7 Mon Sep 17 00:00:00 2001
+From: CAT agent <agent@example.invalid>
+Date: Mon, 2 Mar 2026 10:00:00 +0000
+Subject: [PATCH] Add a late fee to invoices paid after the grace period
+
+---
+ src/billing/invoices.py |  8 +++++++-
+ tests/test_invoices.py  | 12 +++++++++++-
+ 2 files changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/src/billing/invoices.py b/src/billing/invoices.py
+index 74cc6b8..6c2d69f 100644
+--- a/src/billing/invoices.py
++++ b/src/billing/invoices.py
+@@ -1,8 +1,14 @@
+ """Invoice totals for the monthly billing run."""
+ 
+-from decimal import Decimal
++from decimal import ROUND_HALF_UP, Decimal
++
++GRACE_DAYS = {{grace_days}}
++LATE_FEE_RATE = Decimal("0.02")
+ 
+ 
+ def amount_due(subtotal: Decimal, due_date, paid_on) -> Decimal:
+     """Return what the customer owes for an invoice that is paid on `paid_on`."""
++    if (paid_on - due_date).days > GRACE_DAYS:
++        fee = (subtotal * LATE_FEE_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
++        return subtotal + fee
+     return subtotal
+diff --git a/tests/test_invoices.py b/tests/test_invoices.py
+index f032e09..1c16841 100644
+--- a/tests/test_invoices.py
++++ b/tests/test_invoices.py
+@@ -1,4 +1,4 @@
+-from datetime import date
++from datetime import date, timedelta
+ from decimal import Decimal
+ 
+ from billing.invoices import amount_due
+@@ -6,3 +6,13 @@ from billing.invoices import amount_due
+ 
+ def test_invoice_paid_on_time_owes_subtotal():
+     assert amount_due(Decimal("200.00"), date(2026, 3, 1), date(2026, 3, 1)) == Decimal("200.00")
++
++
++def test_invoice_paid_at_end_of_grace_period_owes_subtotal():
++    due = date(2026, 3, 1)
++    assert amount_due(Decimal("200.00"), due, due + timedelta(days={{grace_days}})) == Decimal("200.00")
++
++
++def test_invoice_paid_after_grace_period_owes_late_fee():
++    due = date(2026, 3, 1)
++    assert amount_due(Decimal("200.00"), due, due + timedelta(days={{grace_days}} + 1)) == Decimal("204.00")

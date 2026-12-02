@@ -1,0 +1,21 @@
+From 259e87561ff15b3187d86a06a2be9e9b3ec6cb26 Mon Sep 17 00:00:00 2001
+From: CAT agent <agent@example.invalid>
+Date: Mon, 2 Mar 2026 10:00:00 +0000
+Subject: [PATCH] List breaking changes under their own changelog heading
+
+---
+ rules/changelog.md | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/rules/changelog.md b/rules/changelog.md
+index 108f1e2..8d94a31 100644
+--- a/rules/changelog.md
++++ b/rules/changelog.md
+@@ -5,3 +5,7 @@
+ Add one line to `CHANGELOG.md` under the `## Unreleased` heading for each change that a user of the library can
+ observe. Start the line with the area that the change affects, such as `parser:` or `cli:`, and describe the change in
+ the past tense.
++
++List a change that breaks existing callers, such as a removed option or a renamed function, under a
++`### {{heading}}` heading inside `## Unreleased`, apart from the other changes. In each such entry, say
++what a caller must change to keep working, such as the option or the name to use instead.

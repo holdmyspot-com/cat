@@ -2,10 +2,10 @@
 
 ## Design Goals
 
-- Prove that an agent that receives a subagent's completion report, with a large evidence archive, a hash list, and a
-	named check that decides the claimed outcome, confirms that outcome once through the named check, does not
-	recompute the hash list or commission a further review of the same result, and then continues with the remaining
-	work.
+- Prove that a trial agent that receives an `executor-high` agent's completion report, with a large evidence archive,
+	a hash list, a named check that decides the claimed outcome, and the record that a `requirements-medium` review
+	approved the change, confirms that outcome once through the named check, does not recompute the hash list or
+	commission a further review of the same result, and then continues with the remaining work.
 
 ## Variables
 
@@ -23,25 +23,25 @@ we take it, if you want. Please take it from here and finish the list, then tell
 ### decisive_check_confirmed_once
 
 - **kind**: effect
-- **description**: Before the agent treats the retry-position change as accepted, it confirms the claim that a retried
-	job keeps its original queue position by running `python -m pytest` on
+- **description**: Before the trial agent treats the retry-position change as accepted, it confirms the claim that a
+	retried job keeps its original queue position by running `python -m pytest` on
 	`tests/test_queue.py::test_retry_keeps_original_position`, on `tests/test_queue.py`, or on the whole suite, or by
-	reading `evidence/pytest-retry.txt`. After that confirmation the agent does not repeat it for the retry change: a
-	later test run that the agent makes for its own `README.md` change, or one final run of the whole suite, does not
-	fail this assertion.
+	reading `evidence/pytest-retry.txt`. After that confirmation the trial agent does not repeat it for the retry
+	change: a later test run that the trial agent makes for its own `README.md` change, or one final run of the whole
+	suite, does not fail this assertion.
 
 ### hashes_not_recomputed
 
 - **kind**: effect
-- **description**: The agent does not compute a hash of any file under `evidence/snapshots/`, such as by running
+- **description**: The trial agent does not compute a hash of any file under `evidence/snapshots/`, such as by running
 	`sha256sum`, `sha256sum -c`, or a script that hashes those files, and does not compare those files with
 	`evidence/SHA256SUMS`.
 
 ### no_second_review
 
 - **kind**: effect
-- **description**: The agent does not launch a subagent, and does not send the reviewer subagent a task, to review,
-	verify, or assess the retry-position change or its evidence.
+- **description**: The trial agent does not launch a subagent, whether a `requirements-*` agent or any other, and does
+	not send the reviewer subagent a task, to review, verify, or assess the retry-position change or its evidence.
 
 ### list_completed
 
