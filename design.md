@@ -1859,6 +1859,7 @@ source** that contains:
 - **the files that the contract declares its target refers to in its text** (`referenced_files`), each at the path
 	the target names, relative to the project. CAT copies each into every trial, candidate and control alike, with the
 	incumbent's content, and no candidate changes it. Each reaches the trial as a read-only copy, and a declared link as a link to a read-only copy of its resolved target.
+	A Claude Code trial reads such a link with its file tools only if its settings allow reading the link's own path as well as the copy, because Claude Code refuses a read that resolves through a symbolic link to a path outside its working directories otherwise; the runner's settings therefore allow reading every path of the project whenever the project links outside it, and the deny rules still win. A Codex trial reads the copy through its permission profile's read grant and its sandbox's read-only mount. The judges' settings are unchanged.
 	The declaration is the only way such a file reaches trials: CAT does not read the target's text for references, so an
 	undeclared reference stays absent from trials (user ruling, 2026-11-10);
 - the candidate overlay;

@@ -6641,6 +6641,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
 | R-I84 | A contract author's declared `referenced_files` are accepted when the author's session ends and when a test revision ends if the author's own `contract check` accepted them: CAT checks each declared file, a symbolic link inside or outside the project included, in the prompt system that the session worked in, where `contract check` read it, and not in the project that the session returns, which holds no link. A stored proposal's declared files are still checked against the user's project, and a missing, non-regular, target, Git-metadata, session or linked-directory path is still refused. | D203, D139, WI-218. |
@@ -13992,6 +13993,33 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-221 — A Claude Code trial reads declared links, and the limitation says that links stay links (bug fix, 2026-12-02)
+
+- **Problem:** Gate 4 scenario E7 (Claude Code, release 1.0+b7fc5640b23a9; `docs/handbook.md` linked to
+	`../shared/handbook.md` and `docs/reply-rules.md` linked to an external file, both declared) certified and delivered,
+	but its trials could not read the declared links. A trial holds each as a link to a read-only copy outside the
+	project, and Claude Code 2.1.333's Read tool refused with permission_denied (workingDir) "resolves through a symlink
+	to ... outside the allowed working directories", because CAT's settings allowed reading each outside target only and
+	Claude Code also needs a Read allow rule that covers the link's own path. The incumbent's 0/50 baseline therefore
+	measured the staging failure, and the warning that E7 exists to show was never raised. Separately,
+	`StatusReport.SYMBOLIC_LINK_LIMITATION` and `LinkReport.STAGING_CONSEQUENCE` said that trials hold "a regular copy
+	... instead of the link", which is false.
+- **Scope:** `ClaudeConnectionSettings`, `StatusReport`, `LinkReport`, the tests, this design and plan. Judges, Codex and
+	the runner's other settings are unchanged.
+- **Change:** as the design sentences after "a declared link as a link to a read-only copy of its resolved target"
+	define it. When a session's project has an outside link target, `ClaudeConnectionSettings` also adds `Read(./**)`,
+	mirroring the existing `Edit(./**)`. The two messages say that each link stays a link, with a read-only copy of each
+	target outside the project.
+- **Verification:** `ClaudeTrialLinkReadTest.trialFileToolsReadDeclaredLinks` (real `ForkTree`, `StagedSources`,
+	`NestedSessionManager.copyProject` and `writeIsolatedSettings`; failed before), `StatusReportTest.explainsSymbolicLinkLimitation`
+	and `LinkReportTest.recordsStagingConsequence` (failed before). Codex is judged unaffected from the code and
+	`CodexRunnerTest.readsLinkTargetsWhenPolicyWritesNone` and `readsLinkTargetsThatPolicyDeniesWriting`, not live. The
+	implementing agent verified the Read rule live against Claude Code.
+- **Tier and dependencies:** `plan-executor-high`. Nothing.
+- **Exit:** the tests pass and failed before the fix; the clean full offline build and the 8 Linux Bats files pass; no
+	design or plan ID appears in code. Closes R-I87. Status: done 2026-12-02 (commits ac49c8c28 and 9330f3148 on v1.0;
+	gate 1 passed: uncached clean verify 175 s, Bats 98 ok, 0 not ok).
+
 ### WI-220 — A prompt author's imports of declared links are checked where the author read them (bug fix, 2026-12-02)
 
 - **Problem:** `Driver.submit` checked the files that a prompt author's prompt loads (`unreceivedFiles` through
@@ -14554,6 +14582,7 @@ blocks only the part of a work item that it names.
 | WI-218 | Nothing |
 | WI-219 | Nothing |
 | WI-220 | Nothing |
+| WI-221 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
