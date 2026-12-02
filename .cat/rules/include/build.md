@@ -51,11 +51,13 @@ so that one failure names its cause and no second run is needed only to learn it
 ### Building in a clone while other builds run
 
 When other builds run on the same machine, such as delegates each working in its own clone, build in your own clone
-with its own temporary folder, and keep the Maven build cache on:
+with the clone's session temporary folder, which is git-ignored, and keep the Maven build cache on:
 
 ```bash
-client/mvnw -q -f client/pom.xml -Dcat.session.temp=<clone>/.cat-tmp -Djava.io.tmpdir=<clone>/.cat-tmp verify
+client/mvnw -q -f client/pom.xml -Dcat.session.temp=<clone>/.cat/sessions/<sessionId>/temp -Djava.io.tmpdir=<clone>/.cat/sessions/<sessionId>/temp verify
 ```
+
+`<sessionId>` is the delegating session's ID.
 
 Add `-pl <modules> -am` for a scoped build. Do not add `clean` or `-Dmaven.repo.local`. Disable the cache, for that
 invocation only, only for a need that `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md` names, such as repeating a test to check for a race, and say why when
