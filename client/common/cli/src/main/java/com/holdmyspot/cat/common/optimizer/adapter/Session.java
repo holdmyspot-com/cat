@@ -847,12 +847,8 @@ final class Session implements SessionHandle
 			arguments.addAll(List.of(ExtraPermissions.OPTION, permissions.toString()));
 		arguments.addAll(sessions.readOnlyArguments(request.readOnly()));
 		arguments.addAll(sessions.roleArguments(request.role()));
-		List<Path> heldOut = sessions.heldOutLocations();
-		if (request.part() == Part.DEVELOPMENT)
-		{
-			for (Path path : heldOut)
-				arguments.addAll(List.of("--deny-read", path.toString()));
-		}
+		for (Path path : sessions.deniedReads(request.part()))
+			arguments.addAll(List.of("--deny-read", path.toString()));
 		Path hostProject = settings.hostProject();
 		if (hostProject != null)
 		{

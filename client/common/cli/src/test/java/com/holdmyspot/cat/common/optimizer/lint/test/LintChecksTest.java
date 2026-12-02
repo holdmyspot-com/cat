@@ -22,11 +22,16 @@ import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
+import com.holdmyspot.cat.common.optimizer.lint.DevelopmentSession;
+import com.holdmyspot.cat.common.optimizer.lint.HeldOutLayout;
+import com.holdmyspot.cat.common.optimizer.lint.HeldOutSecrecy;
 import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintChecks;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintOutcome;
 import com.holdmyspot.cat.common.optimizer.lint.LintReport;
+import com.holdmyspot.cat.common.optimizer.lint.SecrecyBreach;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
@@ -74,9 +79,9 @@ public final class LintChecksTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Judged judged = new Judged();
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract(), Set.of(), judged);
+			LintReport report = run(checks, contract(), Set.of(), judged);
 
 			requireThat(report.failures(), "failures").isEmpty();
 			requireThat(String.join(", ", judged.tests), "judged").isEqualTo(TEST_IDS);
@@ -98,9 +103,9 @@ public final class LintChecksTest
 			Contract contract = ContractFixtures.withWorkspaceFiles(contract(), "formatting",
 				List.of(new WorkspaceFile("notes/" + "a".repeat(300) + ".md", "a name that is too long")));
 			Judged judged = new Judged();
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract, Set.of(), judged);
+			LintReport report = run(checks, contract, Set.of(), judged);
 
 			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("formatting"));
 			LintFailure failure = report.failures("formatting").getFirst();
@@ -123,9 +128,9 @@ public final class LintChecksTest
 		{
 			Contract contract = ContractFixtures.withWorkspaceFiles(contract(), "formatting",
 				List.of(new WorkspaceFile("notes/a.md", "Alpha"), new WorkspaceFile("notes/b.md", "Beta")));
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract, Set.of(), new Judged());
+			LintReport report = run(checks, contract, Set.of(), new Judged());
 
 			requireThat(report.failures(), "failures").isEmpty();
 		}
@@ -150,7 +155,7 @@ public final class LintChecksTest
 			});
 			Judged judged = new Judged();
 
-			LintReport report = checks(scope, broken, CALIBRATOR).run(contract(), Set.of(), judged);
+			LintReport report = run(checks(scope, broken, CALIBRATOR), contract(), Set.of(), judged);
 
 			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("safety"));
 			LintFailure failure = report.failures("safety").getFirst();
@@ -179,7 +184,7 @@ public final class LintChecksTest
 			List<String> rendered = new ArrayList<>();
 			RenderingJudge recording = new RenderingJudge(directory(scope), testCase -> rendered.add(testCase.testId()));
 
-			LintReport report = checks(scope, recording, CALIBRATOR).run(contract, Set.of(), new Judged());
+			LintReport report = run(checks(scope, recording, CALIBRATOR), contract, Set.of(), new Judged());
 
 			requireThat(report.failures(), "failures").isEmpty();
 			requireThat(rendered.contains("plain_list"), "renderedForToolOnlyTest").isFalse();
@@ -205,9 +210,9 @@ public final class LintChecksTest
 				ContractFixtures.testCase(outcome, "boundary_one", Map.of("kind", "colors")),
 				ContractFixtures.testCase(outcome, "boundary_one", Map.of("kind", "fruits"))));
 			Judged judged = new Judged();
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract, Set.of(), judged);
+			LintReport report = run(checks, contract, Set.of(), judged);
 
 			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("plain_list"));
 			LintFailure failure = report.failures("plain_list").getFirst();
@@ -237,9 +242,9 @@ public final class LintChecksTest
 				ContractFixtures.testCase("first c", "boundary_c", Map.of("kind", "animals")),
 				ContractFixtures.testCase("second c", "boundary_c", Map.of("kind", "tools")),
 				ContractFixtures.testCase(lonely, "boundary_b", Map.of("kind", "trees"))));
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract, Set.of(), new Judged());
+			LintReport report = run(checks, contract, Set.of(), new Judged());
 
 			requireThat(report.failures(), "failures").size().isEqualTo(1);
 			LintFailure failure = report.failures().getFirst();
@@ -265,9 +270,9 @@ public final class LintChecksTest
 				ContractFixtures.testCase("second a", "boundary_a", Map.of("kind", "fruits")),
 				ContractFixtures.testCase("first b", "boundary_b", Map.of("kind", "animals")),
 				ContractFixtures.testCase("second b", "boundary_b", Map.of("kind", "tools"))));
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract, Set.of(), new Judged());
+			LintReport report = run(checks, contract, Set.of(), new Judged());
 
 			requireThat(report.failures(), "failures").isEmpty();
 		}
@@ -288,7 +293,7 @@ public final class LintChecksTest
 			JudgePrompt prompt = new JudgePrompt(JsonMapper.builder().build(), directory(scope));
 			List<SignificanceLevel> levels = new ArrayList<>();
 			List<BigDecimal> rates = new ArrayList<>();
-			LintChecks failing = checks(scope, prompt, (level, minimumPassRate) ->
+			Fixture failing = checks(scope, prompt, (level, minimumPassRate) ->
 			{
 				levels.add(level);
 				rates.add(minimumPassRate);
@@ -296,7 +301,7 @@ public final class LintChecksTest
 			});
 			Judged judged = new Judged();
 
-			LintReport report = failing.run(contract(), Set.of(), judged);
+			LintReport report = run(failing, contract(), Set.of(), judged);
 
 			requireThat(report.failedTests().size(), "failedTests").isEqualTo(3);
 			for (LintFailure failure : report.failures())
@@ -325,9 +330,9 @@ public final class LintChecksTest
 			Contract contract = ContractFixtures.withWorkspaceFiles(contract(), "safety",
 				List.of(new WorkspaceFile("notes/" + "a".repeat(300) + ".md", "a name that is too long")));
 			Judged judged = new Judged();
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract, Set.of("formatting", "plain_list", "safety"), judged);
+			LintReport report = run(checks, contract, Set.of("formatting", "plain_list", "safety"), judged);
 
 			requireThat(judged.tests, "judged").isEmpty();
 			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("safety"));
@@ -353,15 +358,97 @@ public final class LintChecksTest
 					return List.of(refusal);
 				return List.of();
 			};
-			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
 
-			LintReport report = checks.run(contract(), Set.of(), judged);
+			LintReport report = run(checks, contract(), Set.of(), judged);
 
 			requireThat(report.failures(), "failures").isEqualTo(List.of(
 				new LintFailure("safety", LintCheck.JUDGED_ASSERTIONS, refusal)));
 			requireThat(report.failures().getFirst().message(), "message").isEqualTo(
 				"Prompt test `safety` failed assertion examples: " + refusal);
 		}
+	}
+
+	/**
+	 * Verifies that a launch that does not deny a held-out directory pauses the pass with a retry and a stop choice,
+	 * names the session kind and the path, and checks and judges nothing, even when every lint record matches.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void pausesOnAnUndeniedDirectory() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path heldOut = directory(scope);
+			HeldOutLayout layout = new HeldOutLayout(Set.of(heldOut), Set.of(heldOut.resolve("values.json")));
+			Judged judged = new Judged();
+			LintChecks checks = new LintChecks(new RenderingJudge(directory(scope), _ ->
+			{
+				throw new AssertionError("A judge prompt rendered");
+			}), CALIBRATOR, new HeldOutSecrecy(kind ->
+			{
+				if (kind == DevelopmentSession.TRIAGE)
+					return Set.of();
+				return Set.of(heldOut);
+			}), directory(scope));
+
+			LintOutcome outcome = checks.run(contract(), Set.of("formatting", "plain_list", "safety"), judged, layout);
+
+			LintOutcome.Paused paused = (LintOutcome.Paused) outcome;
+			requireThat(paused.breach(), "breach").isEqualTo(new SecrecyBreach(DevelopmentSession.TRIAGE, heldOut));
+			requireThat(paused.choices(), "choices").isEqualTo(List.of(LintOutcome.Choice.RETRY,
+				LintOutcome.Choice.STOP));
+			requireThat(paused.breach().message(), "message").contains("triage").contains(heldOut.toString());
+			requireThat(judged.tests, "judged").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a held-out file outside the held-out directories pauses the pass unless the launches deny it.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void pausesOnAStrayHeldOutFile() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path heldOut = directory(scope);
+			Path stray = directory(scope).resolve("lint.json");
+			HeldOutLayout layout = new HeldOutLayout(Set.of(heldOut), Set.of(heldOut.resolve("values.json"), stray));
+			JudgePrompt prompt = new JudgePrompt(JsonMapper.builder().build(), directory(scope));
+			LintChecks exposed = new LintChecks(prompt, CALIBRATOR, new HeldOutSecrecy(_ -> Set.of(heldOut)),
+				directory(scope));
+			LintChecks denied = new LintChecks(prompt, CALIBRATOR,
+				new HeldOutSecrecy(_ -> Set.of(heldOut, stray)), directory(scope));
+
+			LintOutcome outcome = exposed.run(contract(), Set.of(), new Judged(), layout);
+
+			requireThat(((LintOutcome.Paused) outcome).breach(), "breach").
+				isEqualTo(new SecrecyBreach(DevelopmentSession.DEVELOPMENT_TRIAL, stray));
+			requireThat(denied.run(contract(), Set.of(), new Judged(), layout), "denied").
+				isInstanceOf(LintOutcome.Checked.class);
+		}
+	}
+
+	/**
+	 * Runs the checks with the layout that every launch denies, and returns the failures.
+	 *
+	 * @param checks   the checks and the layout that they run with
+	 * @param contract the contract
+	 * @param matched  the tests whose lint record matches
+	 * @param judged   runs the judged checks
+	 * @return the report of a pass that was not paused
+	 */
+	private static LintReport run(Fixture checks, Contract contract, Set<String> matched, JudgedChecks judged)
+	{
+		LintOutcome outcome = checks.checks().run(contract, matched, judged, checks.layout());
+		if (outcome instanceof LintOutcome.Checked checked)
+			return checked.report();
+		throw new AssertionError("The pass paused: " + outcome);
 	}
 
 	/**
@@ -387,18 +474,23 @@ public final class LintChecksTest
 	}
 
 	/**
-	 * Returns the checks of a judge and a calibrator.
+	 * Returns the checks of a judge and a calibrator, whose launches deny a held-out directory that holds the
+	 * campaign's held-out files.
 	 *
-	 * @param scope      owns the staging directory
+	 * @param scope      owns the directories
 	 * @param judge      renders the judge prompts
 	 * @param calibrator calibrates the cap
-	 * @return the checks
-	 * @throws IOException if the directory cannot be created
+	 * @return the checks with their layout
+	 * @throws IOException if a directory cannot be created
 	 */
-	private static LintChecks checks(TemporaryDirectories scope, JudgeProtocol judge,
-		CapCalibrator calibrator) throws IOException
+	private static Fixture checks(TemporaryDirectories scope, JudgeProtocol judge, CapCalibrator calibrator)
+		throws IOException
 	{
-		return new LintChecks(judge, calibrator, directory(scope));
+		Path heldOut = directory(scope);
+		HeldOutLayout layout = new HeldOutLayout(Set.of(heldOut),
+			Set.of(heldOut.resolve("lint").resolve("safety.json"), heldOut.resolve("values.json")));
+		return new Fixture(new LintChecks(judge, calibrator, new HeldOutSecrecy(_ -> Set.of(heldOut)),
+			directory(scope)), layout);
 	}
 
 	/**
@@ -446,6 +538,16 @@ public final class LintChecksTest
 		}
 		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
+	}
+
+	/**
+	 * Checks and the layout of the held-out content that they run with.
+	 *
+	 * @param checks the checks
+	 * @param layout where the campaign keeps held-out content
+	 */
+	private record Fixture(LintChecks checks, HeldOutLayout layout)
+	{
 	}
 
 	/**

@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
@@ -250,6 +251,36 @@ public final class RoleBriefTest
 				settings.heldOutResultsFolder().toString(), root.toString()));
 			for (Path protectedPath : List.of(heldOut, settings.heldOutResultsFolder()))
 				requireThat(protectedPath.startsWith(rules), "grantContainsHeldOut").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a port reports the reads that a launch denies as the launch applies them: every held-out location
+	 * for the development part, none for the held-out part, and nothing for a port that does not say.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void reportsTheReadsALaunchDenies() throws IOException
+	{
+		// Requirement: R-I92
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-denied-reads-")).
+				toRealPath();
+			Path heldOut = Files.createDirectories(root.resolve("campaign/held-out"));
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root.resolve("artifact"),
+				root.resolve("results"), () -> List.of(heldOut), false, Map.of(), root, HarnessCapacity.unlimited(),
+				Clock.systemUTC(), Yielding.fileReplacer(), Optional.empty(), root);
+			TestSessions sessions = new TestSessions(settings, (options, input, output) ->
+			{
+			});
+
+			requireThat(sessions.deniedReads(Part.DEVELOPMENT), "development").
+				isEqualTo(List.of(heldOut, settings.heldOutResultsFolder().toRealPath()));
+			requireThat(sessions.deniedReads(Part.HELD_OUT), "heldOut").isEmpty();
+			requireThat(new FakeSessionPort().deniedReads(Part.DEVELOPMENT), "silent").isEmpty();
 		}
 	}
 

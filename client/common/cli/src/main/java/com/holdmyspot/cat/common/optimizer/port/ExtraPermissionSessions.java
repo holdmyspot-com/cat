@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.port;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -144,6 +145,12 @@ public final class ExtraPermissionSessions implements SessionPort
 	public Optional<String> findHeldOutExposure(Path project) throws IOException
 	{
 		return delegate.findHeldOutExposure(project);
+	}
+
+	@Override
+	public List<Path> deniedReads(Part part) throws IOException
+	{
+		return delegate.deniedReads(part);
 	}
 
 	@Override

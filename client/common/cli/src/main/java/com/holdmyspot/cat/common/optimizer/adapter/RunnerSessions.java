@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
@@ -1067,6 +1068,22 @@ public abstract class RunnerSessions implements SessionPort
 	public final List<Path> resultsFolders()
 	{
 		return List.of(settings.resultsFolder(), settings.heldOutResultsFolder());
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * The held-out locations are created for every part, so that they can be denied before any session of the
+	 * development part runs.
+	 */
+	@Override
+	public final List<Path> deniedReads(Part part) throws IOException
+	{
+		requireThat(part, "part").isNotNull();
+		List<Path> heldOut = heldOutLocations();
+		if (part == Part.DEVELOPMENT)
+			return heldOut;
+		return List.of();
 	}
 
 	/**

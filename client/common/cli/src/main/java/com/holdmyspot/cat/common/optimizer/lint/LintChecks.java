@@ -37,9 +37,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Runs the checks of lint that run no trial, for every prompt test of a contract in one pass: staging, assertion
- * preparation and sufficiency, and then the judged checks of the tests that passed them and have no matching lint
- * record. A test that fails a check gets no judged check, and the other tests are still checked.
+ * Runs the checks of lint that run no trial, in one pass: held-out secrecy, and then, for every prompt test of a
+ * contract, staging, assertion preparation and sufficiency, and then the judged checks of the tests that passed
+ * them and have no matching lint record. A test that fails a check gets no judged check, and the other tests are
+ * still checked.
  * <p>
  * No evidence that a check returns names a part of the split, because the contract author reads it.
  * <p>
@@ -49,6 +50,7 @@ public final class LintChecks
 {
 	private final JudgeProtocol judge;
 	private final CapCalibrator calibrator;
+	private final HeldOutSecrecy secrecy;
 	private final Path temporaryDirectory;
 
 	/**
@@ -56,35 +58,45 @@ public final class LintChecks
 	 *
 	 * @param judge              renders the judge prompts
 	 * @param calibrator         calibrates the first certification attempt's cap
+	 * @param secrecy            checks that development sessions cannot read held-out content
 	 * @param temporaryDirectory the existing directory in which a check stages a workspace, which this class empties
 	 *                           again
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public LintChecks(JudgeProtocol judge, CapCalibrator calibrator, Path temporaryDirectory)
+	public LintChecks(JudgeProtocol judge, CapCalibrator calibrator, HeldOutSecrecy secrecy,
+		Path temporaryDirectory)
 	{
 		requireThat(judge, "judge").isNotNull();
 		requireThat(calibrator, "calibrator").isNotNull();
+		requireThat(secrecy, "secrecy").isNotNull();
 		requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
 		this.judge = judge;
 		this.calibrator = calibrator;
+		this.secrecy = secrecy;
 		this.temporaryDirectory = temporaryDirectory;
 	}
 
 	/**
-	 * Checks every prompt test of a contract.
+	 * Checks held-out secrecy and then every prompt test of a contract. A test with a matching lint record still gets
+	 * every check but the judged ones. If a development session could read held-out content, which is CAT's defect and
+	 * no test's, nothing else is checked.
 	 *
 	 * @param contract the contract that the proposal would freeze
 	 * @param matched  the tests whose lint record matches, which get no judged check
 	 * @param judged   runs the judged checks of a test
-	 * @return the failures of every test
+	 * @param layout   where the campaign keeps held-out content
+	 * @return a pause if held-out content is exposed; otherwise the failures of every test
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws UncheckedIOException if a directory cannot be created or removed
 	 */
-	public LintReport run(Contract contract, Set<String> matched, JudgedChecks judged)
+	public LintOutcome run(Contract contract, Set<String> matched, JudgedChecks judged, HeldOutLayout layout)
 	{
 		requireThat(contract, "contract").isNotNull();
 		requireThat(matched, "matched").isNotNull();
 		requireThat(judged, "judged").isNotNull();
+		Optional<SecrecyBreach> breach = secrecy.check(layout);
+		if (breach.isPresent())
+			return new LintOutcome.Paused(breach.get());
 		Optional<String> calibration = calibration(contract);
 		List<LintFailure> failures = new ArrayList<>();
 		try (TemporaryDirectories directories = new TemporaryDirectories())
@@ -108,7 +120,7 @@ public final class LintChecks
 		{
 			throw new UncheckedIOException(e);
 		}
-		return new LintReport(failures);
+		return new LintOutcome.Checked(new LintReport(failures));
 	}
 
 	/**

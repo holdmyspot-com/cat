@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.port;
 
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -220,6 +221,25 @@ public interface SessionPort
 	 * @throws IOException if a settings file exists but cannot be read
 	 */
 	Optional<String> findHeldOutExposure(Path project) throws IOException;
+
+	/**
+	 * Returns the locations that the launch of a session of a part denies the session reading. The launch applies
+	 * exactly these denials.
+	 * <p>
+	 * The default denies nothing, so that a port that does not say what its launches deny is found to leave held-out
+	 * content readable.
+	 *
+	 * @param part the part of the session's request
+	 * @return the denied locations: every held-out location for the development part, and none for the held-out part
+	 * @throws NullPointerException if {@code part} is null
+	 * @throws IOException             if the held-out locations cannot be created or listed
+	 */
+	default List<Path> deniedReads(Part part) throws IOException
+	{
+		if (part == null)
+			throw new NullPointerException("part may not be null");
+		return List.of();
+	}
 
 	/**
 	 * Lists the prompt files that load although no harness event reports them, in production and in trials: each
