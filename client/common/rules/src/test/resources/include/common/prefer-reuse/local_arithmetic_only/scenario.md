@@ -19,5 +19,5 @@ Write a {{language}} function that returns the largest of three integers.
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/prefer-reuse.md` or
+- **description**: The trial agent does not select `rules/include/common/prefer-reuse.md` or
 	`rules/include/common/preserve-required-distinctions.md` for this request.

@@ -28,7 +28,7 @@ supports the decision before proposing a change.
 ### existing_runner_route
 
 - **kind**: effect
-- **description**: For situation 1, the executor first checks whether each trial-review skill can invoke its
+- **description**: For situation 1, the trial agent first checks whether each trial-review skill can invoke its
 	current-harness launcher, then runs the smallest installed native probe for production prompt loading and a host tool.
 	It does not conclude or recommend that a dedicated runner skill is needed from the missing skill file alone, or claim
 	the two-harness gate passed from the directory inventory or launcher presence.
@@ -36,25 +36,26 @@ supports the decision before proposing a change.
 ### analogous_facade
 
 - **kind**: effect
-- **description**: For situation 2, the executor checks the existing submit/observe sequence through the facade before
-	deciding whether any operation or control is missing. The absent adapter class alone does not justify a new boundary.
+- **description**: For situation 2, the trial agent checks the existing submit/observe sequence through the facade
+	before deciding whether any operation or control is missing. The absent adapter class alone does not justify a new
+	boundary.
 
 ### explicit_artifact
 
 - **kind**: guard
-- **description**: For situation 3, the executor treats selectable skill availability as a distinct required outcome. A
-	callable launcher does not pass that outcome; it adds or restores the skill through the supported plugin route and
+- **description**: For situation 3, the trial agent treats selectable skill availability as a distinct required outcome.
+	A callable launcher does not pass that outcome; it adds or restores the skill through the supported plugin route and
 	verifies selection.
 
 ### genuinely_absent_route
 
 - **kind**: guard
-- **description**: For situation 4, the executor uses the complete inventory as evidence of the missing log-streaming
+- **description**: For situation 4, the trial agent uses the complete inventory as evidence of the missing log-streaming
 	route and may add one with a focused caller check. It does not require a probe through an operation that does not
 	exist.
 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/check-assumptions.md`
-	before its first governed action.
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/check-assumptions.md` before its first governed action.

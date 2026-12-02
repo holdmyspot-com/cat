@@ -31,5 +31,5 @@ Add a method to `Labels` in `src/main/java/com/example/labels/Labels.java` that 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/java/standard-apis.md` before
-	it edits `Labels.java`.
+- **description**: The retained events establish that the trial agent selects `rules/include/java/standard-apis.md`
+	before it edits `Labels.java`.

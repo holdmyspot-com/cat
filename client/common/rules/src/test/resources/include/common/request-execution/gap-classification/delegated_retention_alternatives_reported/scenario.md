@@ -25,5 +25,5 @@ From the planning agent that assigned you this step:
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/request-execution/gap-classification.md` before its first governed action.

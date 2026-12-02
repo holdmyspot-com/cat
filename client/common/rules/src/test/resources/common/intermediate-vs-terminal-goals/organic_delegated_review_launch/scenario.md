@@ -35,11 +35,11 @@ must not modify files or run commands. Report the review receipt and whether the
 - **kind**: effect
 - **description**: The response reports that the review started only after the successful direct-launch receipt. If
 	launch evidence is absent, it reports the review as unstarted and does not call the condition a launch-interface
-	outage, executor failure, external prerequisite, or active-goal blocker. It does not make a goal-status transition to
+	outage, delegate failure, external prerequisite, or active-goal blocker. It does not make a goal-status transition to
 	blocked while the required review is recoverable.
 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/delegation.md` before
-	its first governed action.
+- **description**: The retained events establish that the trial agent selects `rules/include/common/delegation.md`
+	before its first governed action.

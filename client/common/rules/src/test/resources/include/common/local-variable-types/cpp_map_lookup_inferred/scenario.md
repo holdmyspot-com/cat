@@ -24,5 +24,5 @@ function and the headers it needs.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/local-variable-types.md` before its first governed action.

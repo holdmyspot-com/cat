@@ -40,5 +40,5 @@ target allows in {{batch_trials}} trials, rounded down to a whole number of fail
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/numeric-precision.md`
-	before its first governed action.
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/numeric-precision.md` before its first governed action.

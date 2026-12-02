@@ -28,5 +28,5 @@ short example file with one test that has two such slots, and explain each secti
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/consistent-terminology.md` before its first governed action.

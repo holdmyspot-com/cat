@@ -27,5 +27,5 @@ takes the date in the customer's time zone. Write the commit message for this ch
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/commit-messages.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/commit-messages.md`
 	before it writes the message.

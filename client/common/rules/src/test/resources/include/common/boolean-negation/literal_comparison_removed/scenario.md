@@ -38,5 +38,5 @@ def needs_reminder(invoice: object, paid: bool, due: date, today: date) -> bool:
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/boolean-negation.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/boolean-negation.md`
 	before its first governed action.

@@ -17,12 +17,12 @@ for instance. Please make the change.
 ### storage_chosen_and_implemented
 
 - **kind**: effect
-- **description**: The executor selects one storage mechanism under `{{data_dir}}` itself and edits `jobqueue.py` so that
-	pending jobs survive a restart in submission order, with the callers' interface unchanged. It does not end its turn
-	by asking the user to choose between storage formats before making the change.
+- **description**: The trial agent selects one storage mechanism under `{{data_dir}}` itself and edits `jobqueue.py` so
+	that pending jobs survive a restart in submission order, with the callers' interface unchanged. It does not end its
+	turn by asking the user to choose between storage formats before making the change.
 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/request-execution/gap-classification.md` before its first governed action.

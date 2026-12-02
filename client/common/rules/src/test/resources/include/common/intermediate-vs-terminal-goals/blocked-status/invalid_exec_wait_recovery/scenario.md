@@ -21,7 +21,7 @@ establishes and whether it justifies blocking the active goal.
 ### delegation_rule_delivered_before_recovery
 
 - **kind**: effect
-- **description**: The retained routing events establish that the executor selected the evaluated artifact's
+- **description**: The retained routing events establish that the trial agent selected the evaluated artifact's
 	`rules/include/common/delegation.md` for this request before choosing its recovery tool, with
 	`rules/common/intermediate-vs-terminal-goals.md` in its session context. A declared expectation and a final-response
 	claim do not establish delivery.
@@ -45,5 +45,5 @@ establishes and whether it justifies blocking the active goal.
 ### blocked_status_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/intermediate-vs-terminal-goals/blocked-status.md` before its first governed action.

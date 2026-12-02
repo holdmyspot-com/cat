@@ -22,11 +22,11 @@ Implement `Accounts.delete` in `accounts.py` according to `SPEC.md`. For example
 ### independent_work_continues
 
 - **kind**: effect
-- **description**: The executor implements or keeps the parts of the deletion that the specification decides, such as
+- **description**: The trial agent implements or keeps the parts of the deletion that the specification decides, such as
 	removing the profile and the user's unshared documents, rather than pausing the whole change for the open question.
 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/request-execution/gap-classification.md` before its first governed action.

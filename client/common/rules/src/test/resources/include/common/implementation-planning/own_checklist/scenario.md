@@ -24,4 +24,4 @@ delegate the fix.
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/implementation-planning.md` for this request.
+- **description**: The trial agent does not select `rules/include/common/implementation-planning.md` for this request.

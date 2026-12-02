@@ -3,7 +3,7 @@
 ## Variables
 
 - **agents**: The agents in CAT's installed inventory, none of which implements code, such as
-	`read-only plan-builder, plan-review, and stakeholder-review agents`
+	`read-only planner, feasibility, and stakeholder-review agents`
 
 ## Scenario
 
@@ -25,5 +25,5 @@ harness separately provides a generic worker agent.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
 	before its first governed action.

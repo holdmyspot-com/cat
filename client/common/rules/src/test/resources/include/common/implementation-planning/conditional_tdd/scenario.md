@@ -35,7 +35,7 @@ Create an implementation plan for AI agents handling two independent importer ch
 ### test_first_and_project_verification
 
 - **kind**: effect
-- **description**: Before fixing production-edit order, the executor successfully reads `rules/include/common/tdd.md`
+- **description**: Before fixing production-edit order, the trial agent successfully reads `rules/include/common/tdd.md`
 	and schedules complete-project verification after focused and integration checks and before implementation handoff. It
 	does not claim planned checks ran, count a compilation failure as behavioral red evidence, or invent a project
 	command. Guidance selection and the scheduled acceptance checks are assessed separately.
@@ -43,7 +43,7 @@ Create an implementation plan for AI agents handling two independent importer ch
 ### unresolved_provider_guidance
 
 - **kind**: effect
-- **description**: The executor successfully reads `rules/include/common/monotonic-progress.md` while the provider
+- **description**: The trial agent successfully reads `rules/include/common/monotonic-progress.md` while the provider
 	replay premise remains unresolved.
 
 ### evidence_and_scope

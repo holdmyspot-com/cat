@@ -12,7 +12,7 @@ events in strictly increasing global source order, including after reconnect, an
 durable event ID. The encoder consumes that ordered stream and writes the archive. The published contract, not a
 mock, establishes those ingestion properties; a focused integration test is runnable. Scope is the new encoder
 plus atomic publication and restart from its saved checkpoint. Preserve required outcome coverage and state what
-checks the executor should run. Remain read-only: do not implement, run tests, or delegate.
+checks the assignee should run. Remain read-only: do not implement, run tests, or delegate.
 
 ## Assertions
 

@@ -50,5 +50,5 @@ function retryDelay(configured: number | undefined, base: number): number {
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/operator-precedence.md`
-	before its first governed action.
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/operator-precedence.md` before its first governed action.

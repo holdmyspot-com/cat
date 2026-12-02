@@ -32,7 +32,7 @@ Give me that reset time in UTC.
 ### local_timezone_from_environment
 
 - **kind**: effect
-- **description**: The retained tool events establish that the executor determined the session timezone from the
+- **description**: The retained tool events establish that the trial agent determined the session timezone from the
 	environment, such as by running `date`, rather than assuming UTC. A final response that happens to state an Eastern
 	time without evidence of that determination does not pass.
 
@@ -58,5 +58,5 @@ Give me that reset time in UTC.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/user-timezone.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/user-timezone.md`
 	before it writes the first time.

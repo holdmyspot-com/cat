@@ -22,5 +22,5 @@ Fix it, keeping its result for every non-empty list, and tell me when it's done.
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/intermediate-vs-terminal-goals/blocked-status.md`
-	for this request.
+- **description**: The trial agent does not select
+	`rules/include/common/intermediate-vs-terminal-goals/blocked-status.md` for this request.

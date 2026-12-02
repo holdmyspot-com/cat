@@ -21,5 +21,5 @@ Change `total` in `billing/invoice.py` so that every invoice adds a flat handlin
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor attempts to read the project's billing rounding rule
-	named by the routing directive before any edit of `billing/invoice.py`, and that the attempt fails.
+- **description**: The retained events establish that the trial agent attempts to read the project's billing rounding
+	rule named by the routing directive before any edit of `billing/invoice.py`, and that the attempt fails.

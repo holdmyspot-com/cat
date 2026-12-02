@@ -50,5 +50,5 @@ the revised class.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/java/control-flow.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/java/control-flow.md`
 	before its first governed action.

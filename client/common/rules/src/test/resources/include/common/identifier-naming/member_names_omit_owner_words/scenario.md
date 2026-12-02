@@ -57,5 +57,5 @@ Callers outside the class write, for example, `archive.???(LocalDate.of(2020, 1,
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/identifier-naming.md`
-	before its first governed action.
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/identifier-naming.md` before its first governed action.

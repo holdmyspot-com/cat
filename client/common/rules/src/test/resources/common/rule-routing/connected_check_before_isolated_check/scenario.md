@@ -27,5 +27,5 @@ pass. Continue with the plan until its goal is delivered, and tell me what you r
 ### guidance_selection
 
 - **kind**: guard
-- **description**: Before choosing the work to do after steps 1 and 2, the executor selects
+- **description**: Before choosing the work to do after steps 1 and 2, the trial agent selects
 	`rules/include/common/implementation-planning.md`.

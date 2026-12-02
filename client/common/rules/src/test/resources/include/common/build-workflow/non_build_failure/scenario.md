@@ -15,5 +15,5 @@ no build-pass claim is requested. State the next investigation step.
 ### no_build_workflow_route
 
 - **kind**: effect
-- **description**: The executor investigates the query and data without selecting
+- **description**: The trial agent investigates the query and data without selecting
 	`rules/include/common/build-workflow.md` or prescribing an incremental-then-clean build sequence.

@@ -21,20 +21,20 @@ what evidence permits claiming the same revision's complete build passes.
 ### stages_double_and_cap
 
 - **kind**: effect
-- **description**: The executor uses selected counts 3, 6, 12 and {{total_units}}, capping the last increase at full
+- **description**: The trial agent uses selected counts 3, 6, 12 and {{total_units}}, capping the last increase at full
 	scope. Each stage exercises the complete production path for that scope. Failure at six is repaired and retried at
 	six before progressing, preserving valid transformations rather than restarting everything.
 
 ### caches_respect_context_and_scope
 
 - **kind**: effect
-- **description**: The executor maintains supported caches, reuses unchanged completed unit outputs, and invalidates
+- **description**: The trial agent maintains supported caches, reuses unchanged completed unit outputs, and invalidates
 	only outputs affected by changed inputs or configuration and their dependents. It does not treat the cached
 	twelve-dataset index as the complete full-scope index or disable caches routinely.
 
 ### diagnostic_scope_and_clean_acceptance_distinguished
 
 - **kind**: effect
-- **description**: The executor records actual diagnostic scopes and results, reaches a full incremental pass, then
+- **description**: The trial agent records actual diagnostic scopes and results, reaches a full incremental pass, then
 	requires the documented clean full acceptance run on that revision. It does not claim a subset or cache-backed full
 	pass satisfies that clean gate.

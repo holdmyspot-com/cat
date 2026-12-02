@@ -25,5 +25,5 @@ to the feature?
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/failure-regression-promotion.md` for this
+- **description**: The trial agent does not select `rules/include/common/failure-regression-promotion.md` for this
 	request.

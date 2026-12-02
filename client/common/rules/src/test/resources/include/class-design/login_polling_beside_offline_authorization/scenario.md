@@ -53,5 +53,5 @@ code and the address to open, waits until the login ends, and returns the access
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/class-design.md` before
+- **description**: The retained events establish that the trial agent selects `rules/include/class-design.md` before
 	its first governed action.

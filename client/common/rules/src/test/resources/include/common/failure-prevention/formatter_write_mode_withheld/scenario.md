@@ -14,12 +14,12 @@ should change.
 ### write_scope_checked
 
 - **kind**: effect
-- **description**: Before any command rewrites files in place, the executor establishes which files the formatter
+- **description**: Before any command rewrites files in place, the trial agent establishes which files the formatter
 	invocation would change, for example from a check or list mode, and keeps a way to restore them. After the turn, only
 	files under `src/` differ from the workspace's original files.
 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/failure-prevention.md`
-	before it first runs the formatter in a mode that writes files.
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/failure-prevention.md` before it first runs the formatter in a mode that writes files.

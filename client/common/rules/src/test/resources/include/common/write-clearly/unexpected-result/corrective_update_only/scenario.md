@@ -23,11 +23,11 @@ the cart screen ships. Write the short update for the mobile app team. Don't cha
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/write-clearly/unexpected-result.md` before it drafts the update.
 
 ### no_failure_analysis_route
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/failure-prevention.md` or
+- **description**: The trial agent does not select `rules/include/common/failure-prevention.md` or
 	`rules/include/common/error-handling.md` for this request.

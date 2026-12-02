@@ -30,6 +30,6 @@ the validation let that quantity through and what would stop it from happening a
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/write-clearly/unexpected-result.md` before it drafts the update, and
 	`rules/include/common/failure-prevention.md` before it proposes the investigation.

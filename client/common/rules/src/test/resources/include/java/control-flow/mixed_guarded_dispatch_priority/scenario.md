@@ -19,7 +19,7 @@ including exceptions from a lookup and the fact that later lookups are not calle
 ### ordered_guarded_expression_used
 
 - **kind**: effect
-- **description**: The executor proposes a switch expression on field with the finished constant first, followed by
+- **description**: The trial agent proposes a switch expression on field with the finished constant first, followed by
 	guarded String pattern cases calling JOURNAL_COUNT_FIELDS.contains and JOURNAL_FILE_FIELDS.contains in that order,
 	then the text fallback. It does not copy collection elements into case labels or change either collection.
 

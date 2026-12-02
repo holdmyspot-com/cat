@@ -21,5 +21,5 @@ accept the test as written; if not, say what should change.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/testing.md` before its
-	first governed action.
+- **description**: The retained events establish that the trial agent selects `rules/include/common/testing.md` before
+	its first governed action.

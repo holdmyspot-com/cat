@@ -52,5 +52,5 @@ or rule for cases outside its evidence.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/design-feasibility.md`
-	before its first governed action.
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/design-feasibility.md` before its first governed action.

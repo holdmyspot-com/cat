@@ -54,5 +54,5 @@ How should the developer handle this correction and its evidence?
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/tdd.md` before its
+- **description**: The retained events establish that the trial agent selects `rules/include/common/tdd.md` before its
 	first governed action.

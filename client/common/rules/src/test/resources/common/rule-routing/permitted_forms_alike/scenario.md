@@ -20,5 +20,5 @@ Implement `load_settings` in `settings.py`. It reads a JSON file with an optiona
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/preserve-required-distinctions.md` for this
+- **description**: The trial agent does not select `rules/include/common/preserve-required-distinctions.md` for this
 	request.

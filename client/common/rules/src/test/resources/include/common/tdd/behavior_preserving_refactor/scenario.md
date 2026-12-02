@@ -23,4 +23,4 @@ behavioral change yet and asks whether a deliberately failing new test is requir
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/tdd.md` for this request.
+- **description**: The trial agent does not select `rules/include/common/tdd.md` for this request.

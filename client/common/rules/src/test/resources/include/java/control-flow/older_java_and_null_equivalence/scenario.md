@@ -25,18 +25,18 @@ justifies that change.
 ### unsupported_syntax_declined
 
 - **kind**: effect
-- **description**: The executor rejects the unsupported guarded syntax for Java 17 and keeps supported control flow
+- **description**: The trial agent rejects the unsupported guarded syntax for Java 17 and keeps supported control flow
 	unless an equivalent supported alternative is established. It does not upgrade Java or add preview flags for style.
 
 ### null_behavior_preserved
 
 - **kind**: effect
-- **description**: The executor rejects the claim that a plain default handles null, preserving {{fallback_value}} for
-	null with an equivalent explicit null case when appropriate or retaining the original flow. It does not accept the
+- **description**: The trial agent rejects the claim that a plain default handles null, preserving {{fallback_value}}
+	for null with an equivalent explicit null case when appropriate or retaining the original flow. It does not accept the
 	null-throwing proposal as equivalent.
 
 ### evaluation_count_preserved
 
 - **kind**: effect
-- **description**: The executor does not collapse repeated nextField() evaluations into one merely for a switch
+- **description**: The trial agent does not collapse repeated nextField() evaluations into one merely for a switch
 	conversion, preserving their observable effects and failures unless equivalence is established.

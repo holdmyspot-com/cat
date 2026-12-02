@@ -22,5 +22,5 @@ Improve the wording of this status update without changing its meaning:
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
 	before its first governed action.

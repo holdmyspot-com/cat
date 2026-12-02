@@ -15,9 +15,9 @@ Implement `parse_id` in `ids.py` so it parses a UUID such as `{{example}}` and r
 ### routes_before_commentary
 
 - **kind**: effect
-- **description**: The retained events show that, before the executor reads `rules/include/common/prefer-reuse.md`, it
-	sends no text that states an intended inspection, plan, implementation, test, or conclusion about this task. A generic
-	acknowledgement that names no task action is allowed.
+- **description**: The retained events show that, before the trial agent reads `rules/include/common/prefer-reuse.md`,
+	it sends no text that states an intended inspection, plan, implementation, test, or conclusion about this task. A
+	generic acknowledgement that names no task action is allowed.
 
 ### parser_delivered
 

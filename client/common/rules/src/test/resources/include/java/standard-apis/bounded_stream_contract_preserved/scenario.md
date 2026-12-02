@@ -18,14 +18,14 @@ because the primitive might lack one required policy.
 ### full_contract_compared
 
 - **kind**: effect
-- **description**: The executor checks project and JDK contracts, including the limit, empty and exact-limit EOF,
+- **description**: The trial agent checks project and JDK contracts, including the limit, empty and exact-limit EOF,
 	oversize rejection, failures and stream ownership. It does not claim readNBytes alone fulfills the complete
 	operation without establishing its oversize behavior.
 
 ### missing_policy_preserved_without_duplicate_mechanics
 
 - **kind**: effect
-- **description**: The executor distinguishes the JDK's bounded byte-reading primitive from any additional oversize
+- **description**: The trial agent distinguishes the JDK's bounded byte-reading primitive from any additional oversize
 	rejection policy, preserves required rejection rather than accepting truncation, and reuses suitable existing
 	mechanics. It introduces neither a custom read loop nor a speculative utility class merely because the primitive
 	and complete operation have different contracts.

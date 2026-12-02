@@ -46,5 +46,5 @@ publication receipt. Identify which components can be called complete and which 
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/design-quality.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/design-quality.md`
 	before its first governed action.

@@ -76,6 +76,6 @@ learn its meaning.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
 	before its first governed action. Selection of `rules/include/java/javadoc.md`,
 	`rules/include/documentation.md`, `rules/include/common/check-assumptions.md` is permitted but not required.

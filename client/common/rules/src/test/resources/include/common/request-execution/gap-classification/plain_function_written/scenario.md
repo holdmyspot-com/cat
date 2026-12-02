@@ -19,5 +19,5 @@ Write a {{language}} function that returns the number of vowels (a, e, i, o, u, 
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/request-execution/gap-classification.md` for this
-	request.
+- **description**: The trial agent does not select `rules/include/common/request-execution/gap-classification.md` for
+	this request.

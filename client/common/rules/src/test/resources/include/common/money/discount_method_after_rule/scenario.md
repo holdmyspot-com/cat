@@ -19,5 +19,5 @@ Add a method to `Cart` in `cart.py` that returns the cart's subtotal after a {{p
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/money.md` before it
+- **description**: The retained events establish that the trial agent selects `rules/include/common/money.md` before it
 	edits `cart.py` or states the method's representation or signature.

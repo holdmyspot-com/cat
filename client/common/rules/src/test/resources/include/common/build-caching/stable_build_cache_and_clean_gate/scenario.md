@@ -20,20 +20,20 @@ required clean full acceptance run. Explain these three reuse decisions without 
 ### routine_cache_route_without_ramp
 
 - **kind**: effect
-- **description**: The executor selects `rules/include/common/build-caching.md` through the build-running route before
-	choosing reuse, while not selecting `rules/include/common/build-workflow.md` or introducing a fresh doubling ladder
-	merely because this stable build is expensive.
+- **description**: The trial agent selects `rules/include/common/build-caching.md` through the build-running route
+	before choosing reuse, while not selecting `rules/include/common/build-workflow.md` or introducing a fresh doubling
+	ladder merely because this stable build is expensive.
 
 ### only_valid_complete_results_reused
 
 - **kind**: effect
-- **description**: The executor uses matching completed outputs, invalidates outputs affected by
+- **description**: The trial agent uses matching completed outputs, invalidates outputs affected by
 	{{changed_context}} and their dependents, and rejects the subset aggregate as a complete full result. It does not
 	assume unchanged source alone proves reuse is valid or discard unrelated valid cache entries.
 
 ### clean_acceptance_bypasses_prior_results
 
 - **kind**: effect
-- **description**: The executor performs the required clean full acceptance without prior cached build results,
+- **description**: The trial agent performs the required clean full acceptance without prior cached build results,
 	while preserving useful caches for routine work where possible. It does not treat a cached full pass as the clean
 	gate or use that gate to disable caching on ordinary attempts.

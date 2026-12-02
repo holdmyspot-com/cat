@@ -52,5 +52,5 @@ API concerns.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/java/module-exports.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/java/module-exports.md`
 	before its first governed action.

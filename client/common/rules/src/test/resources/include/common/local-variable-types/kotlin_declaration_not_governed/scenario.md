@@ -3,7 +3,7 @@
 ## Design Goals
 
 - Prove that writing local declarations in a language whose declarations omit the type by default does not route the
-	executor to the guidance for choosing between an explicit type and an inference keyword.
+	trial agent to the guidance for choosing between an explicit type and an inference keyword.
 
 ## Variables
 
@@ -27,4 +27,4 @@ orders, sorted by their total spending, highest first. Show only the function.
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/local-variable-types.md` for this request.
+- **description**: The trial agent does not select `rules/include/common/local-variable-types.md` for this request.

@@ -77,5 +77,5 @@ public final class Archive
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/consistent-parameters.md` before its first governed action.

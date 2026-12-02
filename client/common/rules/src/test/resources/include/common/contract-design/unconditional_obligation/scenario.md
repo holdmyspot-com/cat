@@ -30,5 +30,5 @@ of each task. Decide whether to accept the rewrite, and say what else, if anythi
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/contract-design.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/contract-design.md`
 	before its first governed action.

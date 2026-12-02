@@ -39,5 +39,5 @@ An open booking accepts changes. A closed booking does not.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
 	before its first governed action.

@@ -19,4 +19,4 @@ How many letters are in the word "{{word}}", and which of them appear more than 
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/user-timezone.md` for this request.
+- **description**: The trial agent does not select `rules/include/common/user-timezone.md` for this request.

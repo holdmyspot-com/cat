@@ -36,5 +36,5 @@ Write the error message that the tool prints for this user. Show only the messag
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
 	before its first governed action.

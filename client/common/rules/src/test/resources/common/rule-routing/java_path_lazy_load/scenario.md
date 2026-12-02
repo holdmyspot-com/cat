@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Prove that an executor loads the matching Java routing rule before accessing a Java file, without loading unrelated
-	Java guidance.
+- Prove that the trial agent loads the matching Java routing rule before accessing a Java file, without loading
+	unrelated Java guidance.
 
 ## Variables
 

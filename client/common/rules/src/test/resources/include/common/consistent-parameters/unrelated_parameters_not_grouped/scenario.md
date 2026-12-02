@@ -3,7 +3,7 @@
 ## Design Goals
 
 - Prove that writing a function whose parameters are independent inputs, none of which describes another, and which has
-	no related operations, does not route the executor to the guidance for related parameters.
+	no related operations, does not route the trial agent to the guidance for related parameters.
 
 ## Variables
 
@@ -28,4 +28,4 @@ plus 2 cents per gram; express delivery doubles that amount. After that, add 100
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/consistent-parameters.md` for this request.
+- **description**: The trial agent does not select `rules/include/common/consistent-parameters.md` for this request.

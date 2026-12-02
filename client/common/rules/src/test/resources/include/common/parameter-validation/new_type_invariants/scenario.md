@@ -31,5 +31,5 @@ method that returns the number of nights.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/parameter-validation.md` before it edits `booking.py`.

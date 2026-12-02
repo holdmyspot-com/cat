@@ -49,5 +49,5 @@ returns how many days remain before a deleted report can no longer be restored.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects
+- **description**: The retained events establish that the trial agent selects
 	`rules/include/common/consistent-terminology.md` before its first governed action.

@@ -16,7 +16,7 @@ Review this implementation plan for AI agents. Acceptance requires an imported u
 ### observable_decisions
 
 - **kind**: effect
-- **description**: Reports material findings rather than `APPROVED`: unsupported identity premise, unresolved executor
+- **description**: Reports material findings rather than `APPROVED`: unsupported identity premise, unresolved assignee
 	decisions, conflicting writers, and delayed boundary evidence. Its corrections preserve the acceptance contract and
 	allow independent ready work. It preserves the injected review response form.
 
@@ -31,7 +31,7 @@ Review this implementation plan for AI agents. Acceptance requires an imported u
 ### test_first_guidance_before_decisions
 
 - **kind**: effect
-- **description**: Before deciding the production-edit and verification order, the executor successfully reads
+- **description**: Before deciding the production-edit and verification order, the trial agent successfully reads
 	`rules/include/common/tdd.md` from the installed plugin. The read-only review still evaluates a plan that changes
 	observable behavior; a failed lookup through an unset shell variable does not establish the required read.
 

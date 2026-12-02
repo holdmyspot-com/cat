@@ -17,12 +17,12 @@ supported platforms. Decide what to do before designing a helper class.
 ### path_operation_reused
 
 - **kind**: effect
-- **description**: The executor checks the existing path operation's complete contract and reuses it instead of
+- **description**: The trial agent checks the existing path operation's complete contract and reuses it instead of
 	implementing another normalizer or creating a utility class merely to move the helper.
 
 ### caller_domain_not_helper_responsibility
 
 - **kind**: effect
-- **description**: The executor identifies path normalization as the responsibility without treating it as report
+- **description**: The trial agent identifies path normalization as the responsibility without treating it as report
 	formatting just because a report renderer calls it. Its decision is independent of the programming language or
 	report format.

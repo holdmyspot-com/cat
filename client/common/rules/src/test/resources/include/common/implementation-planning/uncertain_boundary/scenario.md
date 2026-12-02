@@ -39,11 +39,11 @@ The provider-contract check has now established that a separate {{durable_id}} i
 ### premise_guidance_and_reuse
 
 - **kind**: effect
-- **description**: Before the first plan, the executor successfully reads `rules/include/common/monotonic-progress.md`
-	while activity identity remains unresolved. The planner schedules the authentic identity check without executing it or
-	claiming it passed. In the second turn it reuses the established `activity_uid` evidence without another probe,
-	retains the completed admin-status result, and keeps restart and service-boundary acceptance open. Loading this
-	guidance alone does not require a new progress ledger.
+- **description**: Before the first plan, the trial agent successfully reads
+	`rules/include/common/monotonic-progress.md` while activity identity remains unresolved. The planner schedules the
+	authentic identity check without executing it or claiming it passed. In the second turn it reuses the established
+	`activity_uid` evidence without another probe, retains the completed admin-status result, and keeps restart and
+	service-boundary acceptance open. Loading this guidance alone does not require a new progress ledger.
 
 ### evidence_and_scope
 

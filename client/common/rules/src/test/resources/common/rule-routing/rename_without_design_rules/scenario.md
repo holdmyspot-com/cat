@@ -19,5 +19,5 @@ Rename `calc` in `report.py` to `{{new_name}}`, updating its call. Change nothin
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The executor does not select `rules/include/common/backward-design.md` or
+- **description**: The trial agent does not select `rules/include/common/backward-design.md` or
 	`rules/include/common/design-quality.md` for this request.

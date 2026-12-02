@@ -20,5 +20,5 @@ Don't change its behavior.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`,
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`,
 	then `rules/include/java/javadoc.md`, before it writes any Javadoc.

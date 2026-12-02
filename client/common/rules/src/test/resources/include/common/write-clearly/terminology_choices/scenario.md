@@ -55,6 +55,6 @@ bound for every such group. Name the user-facing concept and define it in two se
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/write-clearly.md`,
+- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`,
 	`rules/include/common/consistent-terminology.md`, `rules/include/documentation.md` before its first governed
 	action.

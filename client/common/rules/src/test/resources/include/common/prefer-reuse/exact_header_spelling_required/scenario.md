@@ -23,5 +23,5 @@ though both spellings name the same field to most HTTP software.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the executor selects `rules/include/common/prefer-reuse.md`, then
-	`rules/include/common/preserve-required-distinctions.md`, before its first governed action.
+- **description**: The retained events establish that the trial agent selects `rules/include/common/prefer-reuse.md`,
+	then `rules/include/common/preserve-required-distinctions.md`, before its first governed action.
