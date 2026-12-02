@@ -382,8 +382,25 @@ public final class InstallerActivationTest
 
 			String report = fake.report(second, "--home", home.toString(), "install", "--harness", harness);
 
+			String debug = "";
+			if (step.equals("migration"))
+			{
+				Path folder = integration.installation(home).versionFolder(UPGRADE).resolve("install/migrations");
+				Path versionFile = activation.migrationVersionFile(home);
+				debug = "versionFile=" + versionFile + " exists=" + Files.exists(versionFile) + "\nsecond registry=" +
+					Files.readString(second.resolve("install/migrations/registry.tsv")) + "\ninstalled folder " + folder +
+					" exists=" + Files.exists(folder);
+				if (Files.isDirectory(folder))
+				{
+					try (Stream<Path> names = Files.list(folder))
+					{
+						debug += " holds " + names.map(Path::getFileName).toList() + " registry=" +
+							Files.readString(folder.resolve("registry.tsv"));
+					}
+				}
+			}
 			requireThat(report.lines().findFirst().orElse(""), "statusLine").withContext(report, "report").
-				startsWith("\u274c Failed: CAT for ").endsWith(". CAT " + FIRST + " is still installed.");
+				withContext(debug, "debug").startsWith("\u274c Failed: CAT for ").endsWith(". CAT " + FIRST + " is still installed.");
 			requireThat(report, "report").doesNotContain("also failed");
 			requireThat(activation.installed(home).version(), "activeVersion").withContext(report, "report").
 				isEqualTo(Optional.of(FIRST.toString()));
