@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
@@ -32,6 +33,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintOutcome;
 import com.holdmyspot.cat.common.optimizer.lint.LintReport;
 import com.holdmyspot.cat.common.optimizer.lint.SecrecyBreach;
+import com.holdmyspot.cat.common.optimizer.lint.ToolAcceptance;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
@@ -189,6 +191,76 @@ public final class LintChecksTest
 			requireThat(report.failures(), "failures").isEmpty();
 			requireThat(rendered.contains("plain_list"), "renderedForToolOnlyTest").isFalse();
 			requireThat(rendered.contains("formatting"), "renderedForJudgedTest").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a built-in tool that rejects a test case's values fails assertion preparation of that test, which
+	 * then gets no judged check while the other tests are still judged.
+	 * <p>
+	 * A prompt test's constructor already refuses a tool that rejects any of its test cases, so the rejection is
+	 * injected through the tool acceptance that the checks use.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsAToolThatRejectsATestCase() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract contract = ContractFixtures.withAssertions(contract(), Map.of("plain_list",
+				List.of(new MappedAssertion(new Assertion("list_file_exists", AssertionKind.EFFECT,
+					"file-exists lists/{{kind}}.txt", "The list is saved."), "r1"))));
+			List<String> accepted = new ArrayList<>();
+			ToolAcceptance rejecting = (tool, textByName) ->
+			{
+				accepted.add(tool.name());
+				if (textByName.get("kind").equals("fruits"))
+					throw new IllegalArgumentException("The path 'lists/fruits.txt' is not allowed.");
+			};
+			Judged judged = new Judged();
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR,
+				rejecting);
+
+			LintReport report = run(checks, contract, Set.of(), judged);
+
+			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("plain_list"));
+			LintFailure failure = report.failures("plain_list").getFirst();
+			requireThat(failure.check(), "check").isEqualTo(LintCheck.ASSERTION_PREPARATION);
+			requireThat(failure.evidence(), "evidence").contains("list_file_exists").contains("Test case").
+				contains("lists/fruits.txt");
+			requireThat(accepted.isEmpty(), "toolsChecked").isFalse();
+			requireThat(String.join(", ", judged.tests), "judged").isEqualTo("formatting, safety");
+		}
+	}
+
+	/**
+	 * Verifies that sufficiency evidence of a test without boundary classes names no class.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsATestWithoutClassesAndOutcomes() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract base = contract();
+			String outcome = outcomeIn(base, Part.HELD_OUT, "single");
+			Contract contract = withTestCases(base, "plain_list", List.of(
+				ContractFixtures.testCase(outcome, Map.of("kind", "colors")),
+				ContractFixtures.testCase(outcome, Map.of("kind", "fruits"))));
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = run(checks, contract, Set.of(), new Judged());
+
+			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("plain_list"));
+			LintFailure failure = report.failures("plain_list").getFirst();
+			requireThat(failure.check(), "check").isEqualTo(LintCheck.SUFFICIENCY);
+			requireThat(failure.evidence(), "evidence").startsWith("The test has too few distinct expected outcomes").
+				doesNotContain("class").doesNotContain("held-out").doesNotContain("development").
+				doesNotContain("part");
 		}
 	}
 
@@ -406,7 +478,8 @@ public final class LintChecksTest
 	}
 
 	/**
-	 * Verifies that a held-out file outside the held-out directories pauses the pass unless the launches deny it.
+	 * Verifies that a held-out file outside the held-out directories pauses the pass, even when every launch denies
+	 * the file.
 	 *
 	 * @throws IOException if a directory cannot be created
 	 */
@@ -429,8 +502,10 @@ public final class LintChecksTest
 
 			requireThat(((LintOutcome.Paused) outcome).breach(), "breach").
 				isEqualTo(new SecrecyBreach(DevelopmentSession.DEVELOPMENT_TRIAL, stray));
-			requireThat(denied.run(contract(), Set.of(), new Judged(), layout), "denied").
-				isInstanceOf(LintOutcome.Checked.class);
+			LintOutcome deniedOutcome = denied.run(contract(), Set.of(), new Judged(), layout);
+
+			requireThat(((LintOutcome.Paused) deniedOutcome).breach(), "deniedBreach").
+				isEqualTo(new SecrecyBreach(DevelopmentSession.DEVELOPMENT_TRIAL, stray));
 		}
 	}
 
@@ -486,11 +561,27 @@ public final class LintChecksTest
 	private static Fixture checks(TemporaryDirectories scope, JudgeProtocol judge, CapCalibrator calibrator)
 		throws IOException
 	{
+		return checks(scope, judge, calibrator, BuiltInTool::validate);
+	}
+
+	/**
+	 * Returns checks that run with a tool acceptance, and the layout that every launch denies.
+	 *
+	 * @param scope      owns the directories that this method creates
+	 * @param judge      renders the judge prompts
+	 * @param calibrator calibrates the cap
+	 * @param acceptance checks that a tool accepts a test case's values
+	 * @return the checks and the layout that they run with
+	 * @throws IOException if a directory cannot be created
+	 */
+	private static Fixture checks(TemporaryDirectories scope, JudgeProtocol judge, CapCalibrator calibrator,
+		ToolAcceptance acceptance) throws IOException
+	{
 		Path heldOut = directory(scope);
 		HeldOutLayout layout = new HeldOutLayout(Set.of(heldOut),
 			Set.of(heldOut.resolve("lint").resolve("safety.json"), heldOut.resolve("values.json")));
 		return new Fixture(new LintChecks(judge, calibrator, new HeldOutSecrecy(_ -> Set.of(heldOut)),
-			directory(scope)), layout);
+			directory(scope), acceptance), layout);
 	}
 
 	/**

@@ -9,7 +9,7 @@ import java.util.Set;
 /**
  * Checks that held-out content stays out of the reach of every session that shapes a candidate: every kind of
  * development session's launch denies reading every held-out directory, and every held-out file lies inside those
- * directories or is itself denied.
+ * directories.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if its {@link LaunchDenials} is.
  */
@@ -50,7 +50,7 @@ public final class HeldOutSecrecy
 			}
 			for (Path file : layout.files().stream().sorted().toList())
 			{
-				if (!covered(denied, file) && !covered(layout.directories(), file))
+				if (!covered(layout.directories(), file))
 					return Optional.of(new SecrecyBreach(kind, file));
 			}
 		}

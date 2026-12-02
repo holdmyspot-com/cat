@@ -52,9 +52,10 @@ public final class LintChecks
 	private final CapCalibrator calibrator;
 	private final HeldOutSecrecy secrecy;
 	private final Path temporaryDirectory;
+	private final ToolAcceptance toolAcceptance;
 
 	/**
-	 * Creates the checks.
+	 * Creates the checks, which ask each built-in tool itself whether it accepts a test case's values.
 	 *
 	 * @param judge              renders the judge prompts
 	 * @param calibrator         calibrates the first certification attempt's cap
@@ -66,14 +67,33 @@ public final class LintChecks
 	public LintChecks(JudgeProtocol judge, CapCalibrator calibrator, HeldOutSecrecy secrecy,
 		Path temporaryDirectory)
 	{
+		this(judge, calibrator, secrecy, temporaryDirectory, BuiltInTool::validate);
+	}
+
+	/**
+	 * Creates the checks.
+	 *
+	 * @param judge              renders the judge prompts
+	 * @param calibrator         calibrates the first certification attempt's cap
+	 * @param secrecy            checks that development sessions cannot read held-out content
+	 * @param temporaryDirectory the existing directory in which a check stages a workspace, which this class empties
+	 *                           again
+	 * @param toolAcceptance     checks that a built-in tool accepts a test case's values
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public LintChecks(JudgeProtocol judge, CapCalibrator calibrator, HeldOutSecrecy secrecy,
+		Path temporaryDirectory, ToolAcceptance toolAcceptance)
+	{
 		requireThat(judge, "judge").isNotNull();
 		requireThat(calibrator, "calibrator").isNotNull();
 		requireThat(secrecy, "secrecy").isNotNull();
 		requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
+		requireThat(toolAcceptance, "toolAcceptance").isNotNull();
 		this.judge = judge;
 		this.calibrator = calibrator;
 		this.secrecy = secrecy;
 		this.temporaryDirectory = temporaryDirectory;
+		this.toolAcceptance = toolAcceptance;
 	}
 
 	/**
@@ -219,7 +239,7 @@ public final class LintChecks
 				try
 				{
 					BuiltInTool tool = assertion.builtInTool().orElseThrow();
-					tool.validate(textByName);
+					toolAcceptance.check(tool, textByName);
 				}
 				catch (IllegalArgumentException e)
 				{
@@ -293,9 +313,18 @@ public final class LintChecks
 			Set<String> named = heldOutClasses;
 			if (named.isEmpty())
 				named = classes;
-			failures.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, "Boundary class " + names(named) +
-				" has too few distinct expected outcomes for the test to reach a verdict. Add test cases of the " +
-				"class whose expected outcomes differ from every other test case's, ignoring case and spacing."));
+			if (named.isEmpty())
+			{
+				failures.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, "The test has too few distinct " +
+					"expected outcomes to reach a verdict. Add test cases whose expected outcomes differ from every " +
+					"other test case's, ignoring case and spacing."));
+			}
+			else
+			{
+				failures.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, "Boundary class " + names(named) +
+					" has too few distinct expected outcomes for the test to reach a verdict. Add test cases of the " +
+					"class whose expected outcomes differ from every other test case's, ignoring case and spacing."));
+			}
 		}
 		for (String boundaryClass : classes)
 		{
