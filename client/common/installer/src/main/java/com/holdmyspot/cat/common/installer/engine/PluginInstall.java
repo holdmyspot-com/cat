@@ -177,7 +177,8 @@ public final class PluginInstall
 	 * @param startupFiles        the shell startup files that the harness's sessions may not change
 	 * @param consented           true if the user allowed the change that {@link HarnessIntegration#consentRequest}
 	 *                            asks about
-	 * @return the recorded entries, and what the user needs to know about the entries that this call removed and added
+	 * @return the recorded entries, whether this call added an entry that the harness's configuration lacked, and what
+	 * 	the user needs to know about the entries that this call removed and added
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code formerLauncherState} is relative
 	 * @throws IOException              if an entry or the record cannot be read or written, or the folder cannot be
@@ -198,11 +199,14 @@ public final class PluginInstall
 		Path record = InstallerState.of(installation.dataDirectory(), integration.harness()).permissions();
 		Path pending = InstallerState.of(installation.dataDirectory(), integration.harness()).pendingPermissions();
 		Map<String, List<String>> added = new LinkedHashMap<>(PermissionRecord.read(pending));
+		// The pending record also holds what an earlier preparation recorded, so this call's own additions decide
+		// whether it changed the configuration
+		Map<String, List<String>> addedByThisCall = new LinkedHashMap<>();
 		Map<String, List<String>> consentedEntries = Map.of();
 		if (consented)
 		{
 			consentedEntries = integration.installConsentedEntries(home, replacer);
-			merge(added, consentedEntries);
+			merge(addedByThisCall, consentedEntries);
 		}
 
 		Map<String, List<String>> maintained = new LinkedHashMap<>(integration.permissions(environment, installer));
@@ -212,11 +216,12 @@ public final class PluginInstall
 		merge(maintained, integration.readOnlyEntries(home, startupFiles));
 		Path stateParent = LinkSafeDeletion.resolveRoot(formerLauncherState.getParent());
 		LinkSafeDeletion.delete(stateParent.resolve(formerLauncherState.getFileName()), stateParent, waiting);
-		merge(added, integration.installPermissions(environment, home, installer, replacer,
+		merge(addedByThisCall, integration.installPermissions(environment, home, installer, replacer,
 			entries -> PermissionRecord.add(record, entries)));
 		for (HarnessInstallation other : others)
-			merge(added, integration.installSandboxEntries(home, other, catLocks, replacer));
-		merge(added, integration.installReadOnlyEntries(home, startupFiles, replacer));
+			merge(addedByThisCall, integration.installSandboxEntries(home, other, catLocks, replacer));
+		merge(addedByThisCall, integration.installReadOnlyEntries(home, startupFiles, replacer));
+		merge(added, addedByThisCall);
 		PermissionRecord.add(record, added);
 		if (!integration.permissionsInstalled(environment, home, installer))
 			throw new IOException("The installed permissions do not match " + installer + "; rerun install to repair them.");
@@ -231,7 +236,8 @@ public final class PluginInstall
 		List<String> notices = integration.describeAdded(home, added);
 		HookTrustSentences trust = integration.refreshHookTrust(home, installer, cli, replacer);
 		notices = Stream.concat(notices.stream(), trust.notices().stream()).toList();
-		return new InstalledEntries(recorded, notices, trust.warnings());
+		boolean changed = addedByThisCall.values().stream().anyMatch(values -> !values.isEmpty());
+		return new InstalledEntries(recorded, changed, notices, trust.warnings());
 	}
 
 	/**
@@ -258,15 +264,18 @@ public final class PluginInstall
 	 * The permission and sandbox entries after an install.
 	 *
 	 * @param recorded every entry that the installer has recorded, by entry key
+	 * @param added    true if the install added an entry that the harness's configuration lacked
 	 * @param notices  the sentences that tell the user what the entries that this install added change beyond CAT
 	 * @param warnings the sentences about what CAT could not do for its hooks
 	 */
-	public record InstalledEntries(Map<String, List<String>> recorded, List<String> notices, List<String> warnings)
+	public record InstalledEntries(Map<String, List<String>> recorded, boolean added, List<String> notices,
+		List<String> warnings)
 	{
 		/**
 		 * Creates the entries.
 		 *
 		 * @param recorded every entry that the installer has recorded, by entry key
+		 * @param added    true if the install added an entry that the harness's configuration lacked
 		 * @param notices  the sentences that tell the user what the entries that this install added change beyond
 		 *                 CAT
 		 * @param warnings the sentences about what CAT could not do for its hooks
@@ -289,9 +298,9 @@ public final class PluginInstall
 		public InstalledEntries withNotice(String notice)
 		{
 			requireThat(notice, "notice").isNotNull();
-			List<String> added = new ArrayList<>(notices);
-			added.add(notice);
-			return new InstalledEntries(recorded, added, warnings);
+			List<String> more = new ArrayList<>(notices);
+			more.add(notice);
+			return new InstalledEntries(recorded, added, more, warnings);
 		}
 
 		/**
@@ -304,9 +313,9 @@ public final class PluginInstall
 		public InstalledEntries withWarning(String warning)
 		{
 			requireThat(warning, "warning").isNotNull();
-			List<String> added = new ArrayList<>(warnings);
-			added.add(warning);
-			return new InstalledEntries(recorded, notices, added);
+			List<String> more = new ArrayList<>(warnings);
+			more.add(warning);
+			return new InstalledEntries(recorded, added, notices, more);
 		}
 
 		/**

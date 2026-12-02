@@ -444,6 +444,48 @@ public final class UpdateEntriesTest
 	}
 
 	/**
+	 * The installer of the active version's folder, run without a release as CAT's update skill runs it, installs the
+	 * latest release, which is the active one, on top of itself: it adds the entry that the configuration lost and
+	 * reports a repair of that version. Run again, it finds nothing to add and reports that CAT is up to date.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void sameVersionInstallRepairsLostEntry() throws IOException, TrustException
+	{
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-entries-same-")), OLDER);
+			Run update = fixture.update(UPDATE);
+			requireThat(update.status, "updateStatus").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			Map<String, List<String>> lost = Map.of(Fixture.NEW_ENTRY, List.of("installer install --harness harness-a"));
+			fixture.installed.loseEntries(fixture.home, lost);
+			List<String> reinstall = List.of("install", "--harness", "harness-a");
+
+			Run repaired = fixture.runInstalledFolder(reinstall);
+
+			requireThat(repaired.status, "status").withContext(repaired.output, "output").
+				withContext(repaired.diagnostics, "diagnostics").isEqualTo(0);
+			JsonNode result = repaired.result();
+			requireThat(result.path("result").stringValue(), "result").withContext(repaired.output, "output").
+				isEqualTo("updated");
+			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
+			requireThat(result.path("previous_version").stringValue(), "previousVersion").
+				isEqualTo(PluginArchive.VERSION);
+			requireThat(fixture.installed.installedEntries(fixture.home).keySet(), "entries").
+				contains(Fixture.NEW_ENTRY);
+
+			Run again = fixture.runInstalledFolder(reinstall);
+
+			requireThat(again.result().path("result").stringValue(), "again").withContext(again.output, "output").
+				isEqualTo("up_to_date");
+		}
+	}
+
+	/**
 	 * An installer outside every version folder installs a named release only when its own build is the active one,
 	 * and otherwise refuses as an extracted plugin archive does.
 	 *
@@ -1007,6 +1049,24 @@ public final class UpdateEntriesTest
 		private Run runOld(String version, List<String> arguments)
 		{
 			return run(versionFolder(version), environment, old, oldTerminal(), installers(), arguments);
+		}
+
+		/**
+		 * Runs the installer of release 1.2's version folder with release 1.2's code, as the user or CAT's update
+		 * skill runs it once that release is active.
+		 *
+		 * @param arguments the command line
+		 * @return the outcome
+		 */
+		private Run runInstalledFolder(List<String> arguments)
+		{
+			Terminal terminal = question ->
+			{
+				askedByInstalled.add(question);
+				return Optional.ofNullable(installedAnswer);
+			};
+			return run(versionFolder(PluginArchive.VERSION), environment, installed, terminal, installers(),
+				arguments);
 		}
 
 		/**

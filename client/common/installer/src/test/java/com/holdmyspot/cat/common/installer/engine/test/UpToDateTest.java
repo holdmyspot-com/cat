@@ -18,7 +18,7 @@ import org.testng.annotations.Test;
 /**
  * An install of the build that the harness already has asks the harness to install nothing, but still brings CAT's
  * permission and sandbox entries in line with the harness configuration, which may have changed since the last
- * install.
+ * install, and reports a repair when it added any.
  */
 public final class UpToDateTest
 {
@@ -30,6 +30,11 @@ public final class UpToDateTest
 	 * The question that the fake integration asks before it changes a shared setting.
 	 */
 	private static final String QUESTION = "May CAT change the shared setting?";
+	/**
+	 * The message of an install that added entries to the configuration of the build that the harness already has.
+	 */
+	private static final String REPAIRED = "CAT was repaired: install added the entries that the harness's " +
+		"configuration lacked.";
 
 	/**
 	 * Creates the tests.
@@ -40,7 +45,8 @@ public final class UpToDateTest
 
 	/**
 	 * Entries that the configuration lacks are added again, name the installer in the active version folder, and are
-	 * recorded, while the harness installs nothing.
+	 * recorded, while the harness installs nothing. The outcome reports a repair of the same version, which tells the
+	 * user to restart the harness, rather than saying that CAT was already up to date.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
@@ -48,6 +54,7 @@ public final class UpToDateTest
 	@Test
 	public void repairsEntries() throws IOException, TrustException
 	{
+		// Requirement: R-I80
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("up-to-date-entries-")),
@@ -59,14 +66,74 @@ public final class UpToDateTest
 			UpdateResult result = fixture.install("v1.1");
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
-				isEqualTo(Result.UP_TO_DATE);
-			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
+				isEqualTo(Result.UPDATED);
+			requireThat(result.version(), "version").isPresent();
+			requireThat(result.previousVersion(), "previousVersion").isEqualTo(result.version());
+			requireThat(result.message(), "message").isEqualTo(REPAIRED);
 			List<String> later = fixture.integration.callsWithSubjects().subList(calls,
 				fixture.integration.calls().size());
 			requireThat(later, "laterCalls").contains("installPermissions " + active.resolve("bin/installer"));
 			requireThat(fixture.integration.calls().subList(calls, fixture.integration.calls().size()),
 				"laterCallNames").doesNotContain("register");
 			requireThat(Files.readString(fixture.permissionRecord()), "record").contains("repaired-entry");
+		}
+	}
+
+	/**
+	 * An install of the active build whose entries the configuration already holds changes nothing and says that CAT
+	 * is up to date.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void reportsUpToDateWhenNothingIsMissing() throws IOException, TrustException
+	{
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("up-to-date-complete-")),
+				new ReleaseCatalog("1.1", NO_MIGRATION));
+			fixture.installActive("1.1");
+			fixture.integration.maintain(Map.of("settings.json", List.of("repaired-entry")));
+			fixture.install("v1.1");
+			Map<String, String> before = Releases.snapshot(fixture.home);
+
+			UpdateResult result = fixture.install("v1.1");
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.UP_TO_DATE);
+			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
+			requireThat(Releases.snapshot(fixture.home), "after").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * An install of the active build says that CAT is up to date when the harness's preparation records the
+	 * installer's permissions on every run, as Codex does for the incoming version's pending rules, and the
+	 * configuration already holds every entry.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void upToDateWhenPreparationRecordsEveryRun() throws IOException, TrustException
+	{
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("up-to-date-prepared-")),
+				new ReleaseCatalog("1.1", NO_MIGRATION));
+			fixture.integration.preparingEveryRun();
+			fixture.installActive("1.1");
+			fixture.integration.maintain(Map.of("settings.json", List.of("repaired-entry")));
+			fixture.install("v1.1");
+
+			UpdateResult result = fixture.install("v1.1");
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.UP_TO_DATE);
+			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
 		}
 	}
 
@@ -118,8 +185,8 @@ public final class UpToDateTest
 			UpdateResult result = fixture.engine().install("v1.1", request(fixture, true));
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
-				isEqualTo(Result.UP_TO_DATE);
-			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
+				isEqualTo(Result.UPDATED);
+			requireThat(result.message(), "message").isEqualTo(REPAIRED);
 			requireThat(result.notices(), "notices").isEqualTo(List.of("CAT changed the shared setting."));
 			requireThat(fixture.integration.calls(), "calls").contains("installConsentedEntries");
 			requireThat(Files.readString(fixture.permissionRecord()), "record").contains("config#selection");

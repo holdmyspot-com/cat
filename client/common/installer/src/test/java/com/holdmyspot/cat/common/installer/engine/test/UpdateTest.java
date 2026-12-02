@@ -308,7 +308,7 @@ public final class UpdateTest
 			UpdateResult repaired = fixture.engine().install("v1.0", fixture.request(image, List.of(other),
 				startupFiles));
 			requireThat(repaired.result(), "repaired").withContext(repaired.message(), "message").
-				isEqualTo(Result.UP_TO_DATE);
+				isEqualTo(Result.UPDATED);
 			requireThat(fixture.status(List.of(other), startupFiles).consistent(), "consistentAfterRepair").isTrue();
 
 			fixture.integration.loseEntries(fixture.home, Map.of("read-only.json#denied",
@@ -339,7 +339,7 @@ public final class UpdateTest
 			requireThat(result.consistent(), "consistent").isFalse();
 			UpdateResult repaired = fixture.install("v1.0", fixture.versionFolder("1.0"));
 			requireThat(repaired.result(), "repaired").withContext(repaired.message(), "message").
-				isEqualTo(Result.UP_TO_DATE);
+				isEqualTo(Result.UPDATED);
 			requireThat(fixture.status().consistent(), "repairedConsistent").isTrue();
 		}
 	}

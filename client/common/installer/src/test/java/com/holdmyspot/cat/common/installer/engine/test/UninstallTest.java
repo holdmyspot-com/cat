@@ -469,8 +469,8 @@ public final class UninstallTest
 			requireThat(uninstaller.uninstall(false).outcome().result(), "stopped").
 				isEqualTo(Result.UNINSTALL_INCOMPLETE);
 			integration.maintain(Map.of("settings.json", List.of("entry")));
-			// The stopped uninstall left the plugin registered, so the install finds it up to date
-			requireThat(engine.install("v1.1", request).result(), "reinstalled").isEqualTo(Result.UP_TO_DATE);
+			// The stopped uninstall left the plugin registered, so the install keeps it and adds the entries again
+			requireThat(engine.install("v1.1", request).result(), "reinstalled").isEqualTo(Result.UPDATED);
 			integration.succeed("unregister");
 			int before = integration.calls().size();
 

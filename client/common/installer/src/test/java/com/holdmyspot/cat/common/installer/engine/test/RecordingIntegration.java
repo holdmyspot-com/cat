@@ -164,6 +164,11 @@ public final class RecordingIntegration implements HarnessIntegration
 	 */
 	private boolean deletesReplaced;
 	/**
+	 * Whether {@code preparePermissions} records and returns every maintained entry on each run, as Codex does when it
+	 * writes the pending rules of the incoming version, instead of only the entries that the configuration lacks.
+	 */
+	private boolean preparesEveryRun;
+	/**
 	 * The number of times that the installer asked the harness to record the approval of CAT's hooks.
 	 */
 	private int hookTrustRefreshes;
@@ -433,6 +438,18 @@ public final class RecordingIntegration implements HarnessIntegration
 	public RecordingIntegration deletingReplaced()
 	{
 		this.deletesReplaced = true;
+		return this;
+	}
+
+	/**
+	 * Makes {@code preparePermissions} record and return every maintained entry on each run, as Codex does when it
+	 * writes the pending rules of the incoming version, even when the configuration already holds them.
+	 *
+	 * @return this integration
+	 */
+	public RecordingIntegration preparingEveryRun()
+	{
+		this.preparesEveryRun = true;
 		return this;
 	}
 
@@ -799,6 +816,12 @@ public final class RecordingIntegration implements HarnessIntegration
 		FileReplacer replacer, PermissionRecorder recorder) throws IOException
 	{
 		record("preparePermissions", installer);
+		if (preparesEveryRun)
+		{
+			recorder.record(Map.copyOf(maintained));
+			add(home, maintained);
+			return Map.copyOf(maintained);
+		}
 		recordAdditions(home, recorder);
 		return add(home, maintained);
 	}

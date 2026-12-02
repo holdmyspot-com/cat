@@ -723,7 +723,8 @@ public final class UpdateEngine
 	 * @param request the harness and the running installer's plugin folder
 	 * @param home    the protected harness home
 	 * @param active  the harness's CAT version, which is consistently installed
-	 * @return the outcome
+	 * @return an update from the active version to itself when the install added an entry that the configuration
+	 * 	lacked or completed an earlier install's permissions, otherwise an outcome that says CAT is up to date
 	 * @throws IOException    if a check cannot read its input, or the data version file is reached through a
 	 *                        symbolic link
 	 * @throws TrustException if the recorded data version is malformed, or the build's migration registry is absent
@@ -751,10 +752,16 @@ public final class UpdateEngine
 		PluginInstall steps = new PluginInstall(integration, session.cli(), session.replacer(), waiting);
 		Optional<Boolean> startupCache = Optional.empty();
 		PluginInstall.InstalledEntries entries;
+		boolean incomplete;
 		try
 		{
-			steps.preparePermissions(policy.command(integration.harness()).orElseThrow().environment(), home,
-				PluginInstall.installer(versionFolder, windows));
+			Map<String, String> environment = policy.command(integration.harness()).orElseThrow().environment();
+			Path installer = PluginInstall.installer(versionFolder, windows);
+			// Preparing the permissions adds those that the configuration lacks before the entries are installed, so
+			// what was missing is read first
+			incomplete = Files.exists(state.pendingPermissions(), NOFOLLOW_LINKS) ||
+				!integration.permissionsInstalled(environment, home, installer);
+			steps.preparePermissions(environment, home, installer);
 			activation.installCompanions(home, versionFolder);
 			migration.apply(versionFolder, migrationFile.getParent(), migrations, windows);
 			// The installer that activated this build could not train its cache and left it to this run
@@ -763,9 +770,8 @@ public final class UpdateEngine
 				startupCache = Optional.of(trainer.train(versionFolder));
 				Files.deleteIfExists(state.pendingTraining());
 			}
-			entries = steps.installEntries(policy.command(integration.harness()).orElseThrow().environment(), home,
-				PluginInstall.installer(versionFolder, windows), installation,
-				request.others(), request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
+			entries = steps.installEntries(environment, home, installer, installation, request.others(),
+				request.catLocks(), request.formerLauncherState(), request.startupFiles(), consented);
 		}
 		catch (IOException e)
 		{
@@ -773,8 +779,18 @@ public final class UpdateEngine
 		}
 		FolderRetention retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
 			active.plugin(), request.image());
-		return withStartupCache(retention.addedTo(entries.addedTo(result(Result.UP_TO_DATE, active.version(), null,
-			"CAT is up to date.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
+		UpdateResult outcome;
+		// An entry that the configuration lacked changes what the harness's next session allows, so the user must hear
+		// about the repair and restart the harness
+		if (incomplete || entries.added())
+		{
+			outcome = result(Result.UPDATED, active.version(), active.version(), "CAT was repaired: install added the " +
+				"entries that the harness's configuration lacked.", List.of());
+		}
+		else
+			outcome = result(Result.UP_TO_DATE, active.version(), null, "CAT is up to date.", List.of());
+		return withStartupCache(retention.addedTo(entries.addedTo(outcome)), startupCache).
+			withExitDeletions(retention.exitDeletions());
 	}
 
 	/**

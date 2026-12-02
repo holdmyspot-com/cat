@@ -98,6 +98,8 @@
 4. Because the command ends with `--json`, the launcher prints one line of JSON. Act on its `result` field:
 	- `installed`: tell the user that the release that `version` names is installed and registered.
 	- `updated`: tell the user that the release that `version` names replaced the one that `previous_version` names.
+		When `previous_version` equals `version`, no other release was installed: tell the user that the install repaired
+		the active release by adding the settings entries that the harness's configuration lacked.
 	- After `installed` or `updated`, in Codex follow the post-install handoff in the session's CAT Environment
 		guidance. In Claude Code, tell the user that the release takes effect once they restart or resume the session.
 	- `up_to_date`: tell the user that the active CAT release, which `version` names, is already the release they asked

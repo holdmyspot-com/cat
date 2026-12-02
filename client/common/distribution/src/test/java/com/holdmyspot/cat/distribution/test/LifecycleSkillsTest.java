@@ -119,6 +119,8 @@ public final class LifecycleSkillsTest
 				doesNotContain("cat-updater.cmd").
 				contains("`<launcher> status --harness <h> --json`").
 				contains("`installed`").contains("`up_to_date`").contains("`refused`").
+				contains("When `previous_version` equals `version`, no other release was installed: tell the user that " +
+					"the install repaired the active release").
 				contains("`refused` with a `consent_command` field").
 				contains("asks whether they allow the change. Only when the user answers yes, run the command that " +
 					"`consent_command` holds, character for character as printed. The harness asks the user to " +

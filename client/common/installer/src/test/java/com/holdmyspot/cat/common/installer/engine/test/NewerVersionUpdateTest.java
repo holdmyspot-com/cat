@@ -298,8 +298,9 @@ public final class NewerVersionUpdateTest
 			UpdateResult completed = engine.install("v1.3",
 				fixture.request(installed, List.of(), List.of(currentStartup)));
 
+			// Replacing the earlier entries added one that the configuration lacked
 			requireThat(completed.result(), "completed").withContext(completed.message(), "message").
-				isEqualTo(Result.UP_TO_DATE);
+				isEqualTo(Result.UPDATED);
 			requireThat(fixture.migrations.runs().stream().skip(runsBefore).map(RecordingMigrations.Run::summary).
 				toList(), "runs").isEqualTo(List.of("split.sh 1.0 1.1", "merge.sh 1.1 1.2"));
 			requireThat(completed.aotCache().isPresent(), "trained").isTrue();
