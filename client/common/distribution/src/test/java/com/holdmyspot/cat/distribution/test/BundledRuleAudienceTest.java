@@ -1200,6 +1200,10 @@ public final class BundledRuleAudienceTest
 					"`requirements-low` for `executor-medium`.").
 				contains("Save the commits' combined diff to a file").
 				contains("Do not give it that agent's report").
+				contains("that agent's worktree root").
+				contains("a reading list of the task contract").
+				contains("whether their tests check what each one requires").
+				contains("whether they change behavior that none of them asks for").
 				contains("- Before a parent integrates an `executor-*` agent's commits for a work item that is not " +
 					"purely mechanical, have a fresh requirements reviewer");
 
