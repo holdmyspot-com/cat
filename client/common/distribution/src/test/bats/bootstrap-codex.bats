@@ -4,9 +4,9 @@
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
 # Codex, and the PowerShell command that it prints for that, that the generated Codex hook launchers give their programs
 # the event that Codex runs them with on this platform and pass the response through, that each command of the hooks'
-# manifest starts its hook, that the PostToolUse command passes on only the events of run-part and read-part, that each
-# POSIX hook launcher gives its program the caller's environment, and that the run-part command of the read-file rule
-# reaches the plugin's run-part. The programs' own behavior is tested in Java.
+# manifest starts its hook, that the PostToolUse command passes on only the events of run-part and read-part, and that each
+# POSIX hook launcher gives its program the caller's environment. The programs' own behavior is tested in Java,
+# including that the read-file rule's run-part command reaches a program from a path with a quote.
 
 bats_require_minimum_version 1.5.0
 
@@ -312,37 +312,6 @@ replace_codex_program()
 
 	[ "${status}" -eq 0 ]
 	[ -z "${output}" ]
-}
-
-@test "the generated Codex read-file rule's run-part command reaches run-part from a path with a quote" {
-	plugin="${TEST_ROOT}/cat-o'brien plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-	project="${TEST_ROOT}/read-file project"
-	mkdir -p "${project}"
-	write_codex_rollout 123e4567-e89b-12d3-a456-426614174000 "${project}"
-
-	run --separate-stderr codex_hook session-start \
-		"{\"cwd\":\"$(json_path "${project}")\",\"session_id\":\"123e4567-e89b-12d3-a456-426614174000\"}" "${plugin}"
-
-	[ "${status}" -eq 0 ]
-	# The agent writes its command in place of <command> in the rule's first code block, which runs run-part
-	block=$(printf '%s\n' "${output}" | jq -r '.hookSpecificOutput.additionalContext' | tr -d '\r' |
-		awk '/^```/ { if (inside) exit; inside = 1; next } inside')
-	block="${block//<command>/Get-Content notes.md}"
-	case "$(current_platform)" in
-		windows-*)
-			printf '@findstr "^"\r\n' > "${plugin}/bin/run-part.cmd"
-			run --separate-stderr powershell_command "${block}" < /dev/null
-			;;
-		*)
-			printf '#!/bin/sh\ncat\n' > "${plugin}/bin/run-part"
-			run --separate-stderr sh -c "${block}" < /dev/null
-			;;
-	esac
-
-	[ "${status}" -eq 0 ]
-	output="${output//$'\r'/}"
-	[ "${output#"${PIPED_MARK}"}" = "Get-Content notes.md" ]
 }
 
 # The caller's variables include the names that the launchers once used for their own working values, and a
