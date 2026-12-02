@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResu
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
+import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
@@ -60,6 +61,8 @@ import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
@@ -1882,6 +1885,119 @@ public final class DeliveryTest
 			}
 			requireThat(read(fixture.resolve(Path.of("rules/main.md"))), "main.md").isEqualTo("main v1\n");
 			requireThat(Files.notExists(fixture.resolve(TESTS)), "testsAreAbsent").isTrue();
+		}
+	}
+
+	/**
+	 * Returns a lint record whose scenario component differs by name.
+	 *
+	 * @param name a name that distinguishes the record
+	 * @return the record
+	 */
+	private static LintRecord lintRecord(String name)
+	{
+		return new LintRecord(Map.of("scenario", Sha256.of(name.getBytes(UTF_8)),
+			"test_case_0", Sha256.of((name + " case").getBytes(UTF_8))));
+	}
+
+	/**
+	 * Delivery writes each prompt test's lint record as {@code lint.json} beside its scenario under every label: a
+	 * certified delivery, an improvement that is not certified, an uncertified candidate that the user accepts and a
+	 * kept incumbent each write the record of a created prompt test and of an edited one, and a prompt test without
+	 * a record gets none.
+	 *
+	 * @throws IOException             if the fixture or delivery fails
+	 * @throws ScenarioFormatException if a written file cannot be read back
+	 */
+	@Test
+	public void everyLabelWritesLintRecords() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-I95
+		// A null label is a kept incumbent
+		List<Outcome> labels = new ArrayList<>(List.of(Outcome.CERTIFIED, Outcome.IMPROVED_NOT_CERTIFIED,
+			Outcome.NOT_CERTIFIED));
+		labels.add(null);
+		for (Outcome label : labels)
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = Fixture.create(template, cleanup).
+					recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+				Overlay candidate = fixture.candidate();
+				Delivery delivery = fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario());
+				LintRecord createdRecord = lintRecord("created");
+				LintRecord editedRecord = lintRecord("edited");
+				DeliveredTest created = promptTest("created_summary", true).withLintRecord(createdRecord);
+				DeliveredTest edited = promptTest("release_notes", false).withLintRecord(editedRecord);
+				DeliveredTest unlinted = promptTest("unlinted_summary", true);
+				DeliveryRequest request = null;
+				Overlay selected = Overlay.of(fixture.fork());
+				HistoryEntry entry = entry(DeliveryLabel.INCUMBENT_KEPT);
+				if (label == Outcome.CERTIFIED)
+				{
+					request = request(candidate, label);
+					selected = candidate;
+					entry = RECORD;
+				}
+				else if (label != null)
+				{
+					request = new DeliveryRequest(new Candidate(2, candidate.identity()), 0, label);
+					selected = candidate;
+					entry = entry(DeliveryLabel.valueOf(label.name()));
+				}
+
+				requireDelivered(delivery.deliver(CAMPAIGN, request, selected, candidate, fixture.promptSources(), entry,
+					List.of(created, edited, unlinted)));
+
+				for (Map.Entry<DeliveredTest, LintRecord> written : Map.of(created, createdRecord,
+					edited, editedRecord).entrySet())
+				{
+					Path file = fixture.resolve(written.getKey().location().directory().resolve(LintRecordFile.NAME));
+					requireThat(LintRecordFile.read(JSON, Files.readAllBytes(file), file.toString()), "record").
+						withContext(label, "label").isEqualTo(written.getValue());
+				}
+				requireThat(Files.notExists(fixture.resolve(unlinted.location().directory().
+					resolve(LintRecordFile.NAME))), "unlintedHasNone").withContext(label, "label").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Delivery replaces a recorded {@code lint.json} with the prompt test's current record and removes one that the
+	 * prompt test no longer has a record for, even when the prompt test's draft is delivered. A recorded file of a
+	 * prompt test that the delivery does not carry stays.
+	 *
+	 * @throws IOException             if the fixture or delivery fails
+	 * @throws ScenarioFormatException if a written file cannot be read back
+	 */
+	@Test
+	public void removesStaleLintRecord() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-I95
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path staleFile = TESTS.resolve("release_notes").resolve(LintRecordFile.NAME);
+			Path replacedFile = TESTS.resolve("replaced_summary").resolve(LintRecordFile.NAME);
+			Path otherFile = TESTS.resolve("other_test").resolve(LintRecordFile.NAME);
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8)).
+				recordFile(staleFile, "stale".getBytes(UTF_8)).
+				recordFile(replacedFile, "old".getBytes(UTF_8)).
+				recordFile(otherFile, "other".getBytes(UTF_8));
+			Overlay candidate = fixture.candidate();
+			LintRecord current = lintRecord("current");
+			DeliveredTest edited = promptTest("release_notes", false);
+			DeliveredTest replaced = promptTest("replaced_summary", false).withLintRecord(current);
+
+			requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
+				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(edited, replaced)));
+
+			requireThat(Files.notExists(fixture.resolve(staleFile)), "staleIsRemoved").isTrue();
+			Path replacement = fixture.resolve(replacedFile);
+			requireThat(LintRecordFile.read(JSON, Files.readAllBytes(replacement), replacement.toString()),
+				"replacement").isEqualTo(current);
+			requireThat(read(fixture.resolve(otherFile)), "other").isEqualTo("other");
 		}
 	}
 

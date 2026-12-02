@@ -96,6 +96,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Hunks;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
@@ -3500,7 +3501,12 @@ public final class Driver implements AutoCloseable
 		CertificationRecord record = null;
 		HistoryEntry entry;
 		Path target = campaign.header().root().relativize(campaign.header().target());
-		List<DeliveredTest> tests = DeliveredTest.of(campaign.contract(), campaign.developmentTestCases(), target);
+		List<DeliveredTest> tests = new ArrayList<>();
+		for (DeliveredTest test : DeliveredTest.of(campaign.contract(), campaign.developmentTestCases(), target))
+		{
+			LintRecord lint = context.store().readLintRecord(campaignId, test.id()).orElse(null);
+			tests.add(test.withLintRecord(lint));
+		}
 		if (!incumbentKept && request.label() == Outcome.CERTIFIED)
 		{
 			record = CertificationRecord.of(campaign, campaign.attempt(request.attempt()), selected.snapshot(),

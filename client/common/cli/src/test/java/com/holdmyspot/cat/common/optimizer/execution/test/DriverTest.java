@@ -138,6 +138,8 @@ import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.OverlayEntry.Write;
 import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
@@ -2946,6 +2948,56 @@ public final class DriverTest
 	}
 
 	/**
+	 * A finished campaign delivers each prompt test's stored lint record as {@code lint.json} beside its scenario, and
+	 * delivers none for a test that has no stored record.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 * @throws ScenarioFormatException if a delivered lint record cannot be read
+	 */
+	@Test
+	public void deliversStoredLintRecords() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-I95
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("lint-delivery"));
+			Path base = Files.createDirectory(root.resolve("base"));
+			Files.writeString(base.resolve(DriverHarness.PROMPT), "fork");
+			FileInventory fork = InventoryScanner.scan(base, Set.of());
+			DriverHarness harness = new DriverHarness(root.resolve("driver"),
+				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).build(),
+				fork, base);
+			List<PromptTest> tests = harness.campaign().contract().tests();
+			requireThat(tests.size(), "tests").isGreaterThan(1);
+			LintRecord stored = new LintRecord(Map.of("scenario", Sha256.of("stored".getBytes(UTF_8))));
+			harness.store().writeLintRecord(DriverHarness.CAMPAIGN, tests.getFirst().id(), stored);
+			DriverContext context = deliveryContext(harness);
+			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				SliceResult result = harness.runSlice(driver);
+				requireThat(result.delivery().result(), "delivery").isInstanceOf(DeliveryResult.Delivered.class);
+			}
+			Campaign campaign = harness.campaign();
+			Map<String, DeliveredTest> delivered = new LinkedHashMap<>();
+			for (DeliveredTest test : DeliveredTest.of(campaign.contract(), campaign.developmentTestCases(),
+				DriverHarness.PROMPT))
+				delivered.put(test.id(), test);
+			for (PromptTest test : tests)
+			{
+				Path file = base.resolve(delivered.get(test.id()).location().directory()).
+					resolve(LintRecordFile.NAME);
+				if (test == tests.getFirst())
+				{
+					requireThat(LintRecordFile.read(JsonMapper.builder().build(), Files.readAllBytes(file),
+						file.toString()), "delivered").isEqualTo(stored);
+				}
+				else
+					requireThat(Files.notExists(file), "unlintedHasNone").withContext(test.id(), "test").isTrue();
+			}
+		}
+	}
+
+	/**
 	 * A candidate that the user explicitly accepted without certification is delivered with a {@code not certified}
 	 * entry, not a certification record: the entry names no attempt, proves nothing, names the incumbent by hash and
 	 * holds the campaign's conditions and the delivered prompt file's hash.
@@ -3042,6 +3094,12 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(root.resolve("driver"),
 				new Builder().confirmed().working(1).lifecycle(lifecycle).outcome(outcome).build(),
 				fork, base);
+			// Lint records that the campaign stored are written only by a delivery
+			for (PromptTest test : harness.campaign().contract().tests())
+			{
+				harness.store().writeLintRecord(DriverHarness.CAMPAIGN, test.id(),
+					new LintRecord(Map.of("scenario", Sha256.of(test.id().getBytes(UTF_8)))));
+			}
 			try (Driver driver = harness.open())
 			{
 				SliceResult result = harness.runSlice(driver);

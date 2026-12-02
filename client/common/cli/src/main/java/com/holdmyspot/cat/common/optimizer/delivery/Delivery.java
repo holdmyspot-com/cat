@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
 import com.holdmyspot.cat.common.optimizer.inventory.PathState;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.inventory.PathState.Directory;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.inventory.TestFiles;
@@ -365,6 +366,9 @@ public final class Delivery
 	 * records there leaves that file alone. Instead, the link becomes a copy that holds the change, and a link to a
 	 * directory becomes a directory of copies of every workspace file below it.
 	 * <p>
+	 * Each test's lint record is written as {@value LintRecordFile#NAME} beside its scenario. A test without one gets
+	 * none, and a forked {@value LintRecordFile#NAME} of a recorded test is removed as stale.
+	 * <p>
 	 * A test that the contract author wrote into the proposal itself has its workspace files and links under
 	 * {@value PromptTestFiles#WORKSPACE}. A test that delivery creates gets a new scenario titled with its identifier. A
 	 * test that edits a recorded scenario keeps that scenario's title and design goals; a recorded scenario that does not
@@ -389,6 +393,19 @@ public final class Delivery
 			StringWriter values = new StringWriter();
 			ValuesFile.write(json, test.testCases(), values);
 			files.put(directory.resolve(ValuesFile.NAME), new FileContent(values.toString().getBytes(UTF_8)));
+
+			Path lintFile = directory.resolve(LintRecordFile.NAME);
+			if (test.lintRecord().isPresent())
+			{
+				StringWriter lint = new StringWriter();
+				LintRecordFile.write(json, test.lintRecord().get(), lint);
+				files.put(lintFile, new FileContent(lint.toString().getBytes(UTF_8)));
+			}
+			else if (!test.location().created() &&
+				selected.fork().entry(lintFile).orElse(null) instanceof RegularFile)
+			{
+				deletedFiles.add(lintFile);
+			}
 
 			Path scenarioPath = directory.resolve(PromptTestFiles.SCENARIO);
 			Path own = directory.resolve(PromptTestFiles.WORKSPACE);
