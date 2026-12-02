@@ -16,6 +16,8 @@
 	relying on text that is out of view.
 - Let each reader find, where they meet the text, the answer to the question they bring there, without facts that serve
 	another reader or place.
+- Give the user one complete answer to a request, after the work that it depends on, so that the user does not read an
+	almost identical answer a second time with one more item added.
 
 ## Guidance
 
@@ -206,6 +208,10 @@ project label that the choice names, such as a scenario, goal, work-item, or dec
 it covers, so the reader can choose without looking the label up. Confirm that the intended reader can paraphrase each
 sentence, identify the required action or decision, and understand every necessary specialized term without opening
 another artifact. Rewrite any sentence that fails that check.
+
+Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
+or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool
+calls. Text between tool calls is limited to short status lines and never holds the answer.
 
 When the draft repeats an exact identifier, path, command, input, or other machine-readable value that determines the
 reported result or next action, copy it from the evidence and compare every repeated occurrence with that evidence
