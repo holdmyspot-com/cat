@@ -14281,7 +14281,9 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	only on the hosted Windows Build.
 - **Tier and dependencies:** `plan-executor-high`. Nothing.
 - **Exit:** the tests pass and fail against a script that extracts first; the clean full offline build and the Linux
-	Bats files pass; no design or plan ID appears in code. Closes R-I75.
+	Bats files pass; no design or plan ID appears in code. Closes R-I75. Status: done 2026-12-01 (commit 4f7627d7c on v1.0; the
+	extract-first check failed as the Verification records; gate 1 and the hosted Windows Build have passed since, latest
+	at d03217374).
 
 ### WI-208 — A failed update says what is still installed and keeps an older installer's notes (user rulings, 2026-12-01)
 
