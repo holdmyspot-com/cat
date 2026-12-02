@@ -333,8 +333,11 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the bundled delegation rule routes an agent choosing which implementer agent runs a delegated task to the
-	 * shipped companion that maps tasks onto CAT's implementer tiers, that every tier the companion names ships in both
-	 * harnesses' plugins, and that the companion names neither harness's models, so its text stays harness-neutral.
+	 * shipped companion that maps tasks onto CAT's implementer tiers before each launch of one, that the delegation
+	 * rule has a parent launch every CAT agent without a model or effort setting and leaves other agents to their own
+	 * rules, that the companion has the parent choose the tier again for each task, that every tier the companion
+	 * names ships in both harnesses' plugins, and that the companion names neither harness's models, so its text
+	 * stays harness-neutral.
 	 *
 	 * @throws IOException if the bundled rules or agent definitions cannot be read, copied or routed
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -352,11 +355,21 @@ public final class BundledRuleAudienceTest
 			String delegation = Files.readString(plugin.resolve("rules/include/common/delegation.md")).
 				replaceAll("\\s+", " ");
 			requireThat(delegation, "delegation").
-				contains("When choosing which of CAT's implementer agents runs a delegated task, lazy load " +
-					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/implementer-agents.md`.");
+				contains("When choosing which of CAT's implementer agents runs a delegated task, and before each " +
+					"launch of one, including a launch whose agent a note or handoff already names, lazy load " +
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/implementer-agents.md`.").
+				contains("Launch each CAT agent with no model or effort setting of your own, so that the model and " +
+					"reasoning effort its definition sets apply").
+				contains("This governs CAT's agents only; the harness's catch-all agent and any other agent are " +
+					"launched under the rules that normally govern them.");
 			requireThat(companion, "companion").isRegularFile();
 			String guidance = Files.readString(companion);
 			requireThat(guidance, "guidance").startsWith("# Delegation: Implementer Agents\n");
+			String flatGuidance = guidance.replaceAll("\\s+", " ");
+			requireThat(flatGuidance, "flatGuidance").
+				contains("launch each with no model or effort setting of your own").
+				contains("A tier used for an earlier task, or recorded in your notes or a handoff, selects nothing: " +
+					"choose again for every task");
 
 			ClassLoader loader = BundledRuleAudienceTest.class.getClassLoader();
 			Pattern model = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");

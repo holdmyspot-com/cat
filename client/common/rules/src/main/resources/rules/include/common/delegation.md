@@ -51,6 +51,10 @@
 - Choose the split and the agent for every piece of delegated work, including work added to a delegate that is running
 	or has returned, from what its contract still leaves open, so that neither the importance of a subject nor a
 	delegate's earlier choice selects the agent.
+<!-- A coordinator launched about ten CAT implementer agents with a model setting of its own, so each "high" agent ran
+     on the costliest model. -->
+- Run each CAT agent that a parent launches on the model and reasoning effort that its definition sets, so that a
+	setting given at launch does not change the cost of the agent that the parent chose.
 <!-- A project review found that a fix's design-level approach should be settled with the user before the fix's
      implementation is delegated, and not left open for the delegate. -->
 - Put a fix's open design-level approach, what it does and how it decides, to the user in a few lines before the fix is
@@ -132,7 +136,8 @@ higher-level model or in a task contract that leaves nothing to decide, then del
 when those edits are too small to outweigh a subagent's fixed cost, whoever settles the choices makes them. Give each
 task to the least costly available agent whose result a build, a test or a check of its diff can accept, and keep with
 the higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's implementer
-agents runs a delegated task, lazy load `delegation/implementer-agents.md`.
+agents runs a delegated task, and before each launch of one, including a launch whose agent a note or handoff already
+names, lazy load `delegation/implementer-agents.md`.
 
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
 decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a
@@ -144,7 +149,11 @@ When another agent delegated the work to you, report the open approach to that a
 choosing.
 
 Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
-task needs, naming the missing tool when you do. Send online research to the CAT agents whose names start with
+task needs, naming the missing tool when you do. Launch each CAT agent with no model or effort setting of your own, so
+that the model and reasoning effort its definition sets apply: a setting given at launch replaces them, and the agent
+then runs at a different cost than the one its name states. When a task needs another model or effort, launch the CAT
+agent whose definition sets it. This governs CAT's agents only; the harness's catch-all agent and any other agent are
+launched under the rules that normally govern them. Send online research to the CAT agents whose names start with
 `research`, in the lowest tier whose answer you can accept.
 Those agents read untrusted content and must not run commands, so Claude's have no shell. Before delegating research that needs a repository's
 source, shallow-clone each repository that the question names, with `git clone --depth 1 --filter=blob:none --branch
