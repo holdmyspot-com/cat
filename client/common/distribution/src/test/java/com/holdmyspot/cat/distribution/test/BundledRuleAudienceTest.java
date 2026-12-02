@@ -396,9 +396,9 @@ public final class BundledRuleAudienceTest
 			Pattern model = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
 			for (String tier : List.of("low", "medium", "high", "xhigh"))
 			{
-				requireThat(guidance, "guidance").contains("`optimize-" + tier + "`");
-				for (String definition : List.of("agents/claude/optimize-" + tier + ".md",
-					"agents/codex/optimize-" + tier + ".toml"))
+				requireThat(guidance, "guidance").contains("`implementer-" + tier + "`");
+				for (String definition : List.of("agents/claude/implementer-" + tier + ".md",
+					"agents/codex/implementer-" + tier + ".toml"))
 				{
 					try (InputStream in = loader.getResourceAsStream(definition))
 					{

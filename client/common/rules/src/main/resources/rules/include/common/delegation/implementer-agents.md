@@ -15,20 +15,20 @@
 
 ## Guidance
 
-CAT ships four implementer agents in each harness's plugin. Their names end in `optimize-low`, `optimize-medium`,
-`optimize-high` and `optimize-xhigh`, in order of increasing cost and capability; each harness's agent definitions set
-the model and reasoning effort behind each name, so launch each with no model or effort setting of your own, as the
-delegation rule directs for every CAT agent. Before each launch, read this task's contract and choose the lowest tier
+CAT ships four implementer agents in each harness's plugin. Their names end in `implementer-low`, `implementer-medium`,
+`implementer-high` and `implementer-xhigh`, in order of increasing cost and capability; each harness's agent
+definitions set the model and reasoning effort behind each name, so launch each with no model or effort setting of your
+own, as the delegation rule directs for every CAT agent. Before each launch, read this task's contract and choose the lowest tier
 that fits what it still leaves to the agent. A tier used for an earlier task, or recorded in your notes or a handoff,
 selects nothing: choose again for every task, however similar it looks to the last. The tiers:
 
-- `optimize-low`: the contract states each edit's location and content, for example a ready patch to apply, a rename,
+- `implementer-low`: the contract states each edit's location and content, for example a ready patch to apply, a rename,
 	a changed configuration value or path, or a version bump whose expected value a test reports.
-- `optimize-medium`: the contract settles every choice, but the agent must find the places that a settled change
+- `implementer-medium`: the contract settles every choice, but the agent must find the places that a settled change
 	reaches, such as every caller of a decided interface, or repair failures that its own gate reports.
-- `optimize-high`: the contract leaves only internal choices to the agent, such as a helper's structure, a type's
+- `implementer-high`: the contract leaves only internal choices to the agent, such as a helper's structure, a type's
 	layout or the arrangement of the tests it lists, which change nothing a user or a documented interface can observe.
-- `optimize-xhigh`: the task keeps high-judgment work, or accepting its result would repeat the task's analysis, and
+- `implementer-xhigh`: the task keeps high-judgment work, or accepting its result would repeat the task's analysis, and
 	the parent delegates it rather than doing it itself. A security-sensitive or important subject does not select
 	this tier when the contract settles the decisions that the subject raises.
 

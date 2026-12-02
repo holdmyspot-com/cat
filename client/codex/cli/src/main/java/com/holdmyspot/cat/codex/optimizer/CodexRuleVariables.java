@@ -46,7 +46,7 @@ public final class CodexRuleVariables
 	 */
 	private static String strongestImplementer(Path pluginRoot) throws IOException
 	{
-		String name = "optimize-xhigh";
+		String name = "implementer-xhigh";
 		CodexAgentDefinition.load(pluginRoot, name);
 		return name;
 	}

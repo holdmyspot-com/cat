@@ -60,7 +60,7 @@ public final class ClaudeProfileInventoryTest
 	}
 
 	/**
-	 * Returns the contract over an inventory whose artifact holds an {@code optimize-xhigh} definition.
+	 * Returns the contract over an inventory whose artifact holds an {@code implementer-xhigh} definition.
 	 *
 	 * @param artifact the artifact
 	 * @return the contract
@@ -69,9 +69,9 @@ public final class ClaudeProfileInventoryTest
 	private static ProfileInventoryContract contract(Path artifact) throws IOException
 	{
 		writeAgent(artifact, "model: opus\neffort: high\n");
-		writeAgent(artifact, "optimize-low", "model: haiku\neffort: low\n");
-		writeAgent(artifact, "optimize-medium", "model: sonnet\neffort: medium\n");
-		writeAgent(artifact, "optimize-high", "model: sonnet\neffort: high\n");
+		writeAgent(artifact, "implementer-low", "model: haiku\neffort: low\n");
+		writeAgent(artifact, "implementer-medium", "model: sonnet\neffort: medium\n");
+		writeAgent(artifact, "implementer-high", "model: sonnet\neffort: high\n");
 		ClaudeProfileInventory port = new ClaudeProfileInventory(artifact);
 		return new ProfileInventoryContract(new ProfileInventoryContract.Subject()
 		{
@@ -116,7 +116,7 @@ public final class ClaudeProfileInventoryTest
 	}
 
 	/**
-	 * Writes the {@code optimize-xhigh} agent definition into an artifact.
+	 * Writes the {@code implementer-xhigh} agent definition into an artifact.
 	 *
 	 * @param artifact the artifact
 	 * @param fields the frontmatter lines that follow the agent's name
@@ -124,7 +124,7 @@ public final class ClaudeProfileInventoryTest
 	 */
 	private static void writeAgent(Path artifact, String fields) throws IOException
 	{
-		writeAgent(artifact, "optimize-xhigh", fields);
+		writeAgent(artifact, "implementer-xhigh", fields);
 	}
 
 	/**
@@ -429,7 +429,7 @@ public final class ClaudeProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile is the one that the artifact's {@code optimize-xhigh} definition binds.
+	 * Verifies that the role profile is the one that the artifact's {@code implementer-xhigh} definition binds.
 	 *
 	 * @throws IOException if the artifact cannot be written
 	 */
@@ -460,9 +460,9 @@ public final class ClaudeProfileInventoryTest
 		{
 			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
 			writeAgent(artifact, "model: opus\neffort: high\n");
-			writeAgent(artifact, "optimize-low", "model: haiku\neffort: low\n");
-			writeAgent(artifact, "optimize-medium", "model: haiku\neffort: low\n");
-			writeAgent(artifact, "optimize-high", "model: opus\neffort: high\n");
+			writeAgent(artifact, "implementer-low", "model: haiku\neffort: low\n");
+			writeAgent(artifact, "implementer-medium", "model: haiku\neffort: low\n");
+			writeAgent(artifact, "implementer-high", "model: opus\neffort: high\n");
 
 			requireThat(new ClaudeProfileInventory(artifact).candidateJudgeProfiles(), "candidates").
 				isEqualTo(List.of(new TrialProfile("haiku", "low")));
@@ -485,7 +485,7 @@ public final class ClaudeProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that a missing {@code optimize-xhigh} definition is reported rather than replaced by a default.
+	 * Verifies that a missing {@code implementer-xhigh} definition is reported rather than replaced by a default.
 	 *
 	 * @throws IOException if the artifact cannot be created
 	 */
@@ -502,7 +502,7 @@ public final class ClaudeProfileInventoryTest
 			}
 			catch (IOException e)
 			{
-				requireThat(e.getMessage(), "message").contains("optimize-xhigh");
+				requireThat(e.getMessage(), "message").contains("implementer-xhigh");
 				return;
 			}
 			throw new AssertionError("A missing role agent must be reported");

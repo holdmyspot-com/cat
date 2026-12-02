@@ -100,7 +100,7 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Writes the {@code optimize-xhigh} agent definition into an artifact.
+	 * Writes the {@code implementer-xhigh} agent definition into an artifact.
 	 *
 	 * @param artifact the artifact
 	 * @param fields the lines that select the model and effort
@@ -108,7 +108,7 @@ public final class CodexProfileInventoryTest
 	 */
 	private static void writeAgent(Path artifact, String fields) throws IOException
 	{
-		writeAgent(artifact, "optimize-xhigh", fields);
+		writeAgent(artifact, "implementer-xhigh", fields);
 	}
 
 	/**
@@ -127,7 +127,7 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Returns the contract over an inventory whose artifact holds an {@code optimize-xhigh} definition.
+	 * Returns the contract over an inventory whose artifact holds an {@code implementer-xhigh} definition.
 	 *
 	 * @param artifact the artifact
 	 * @return the contract
@@ -136,9 +136,9 @@ public final class CodexProfileInventoryTest
 	private static ProfileInventoryContract contract(Path artifact) throws IOException
 	{
 		writeAgent(artifact, "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
-		writeAgent(artifact, "optimize-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
-		writeAgent(artifact, "optimize-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"medium\"\n");
-		writeAgent(artifact, "optimize-high", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\n");
+		writeAgent(artifact, "implementer-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
+		writeAgent(artifact, "implementer-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"medium\"\n");
+		writeAgent(artifact, "implementer-high", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\n");
 		CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
 			launcher(recorded(), new CopyOnWriteArrayList<>()));
 		return new ProfileInventoryContract(new ProfileInventoryContract.Subject()
@@ -548,7 +548,7 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile is the one that the artifact's {@code optimize-xhigh} definition binds.
+	 * Verifies that the role profile is the one that the artifact's {@code implementer-xhigh} definition binds.
 	 *
 	 * @throws IOException if the artifact cannot be written
 	 */
@@ -579,9 +579,9 @@ public final class CodexProfileInventoryTest
 		{
 			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
 			writeAgent(artifact, "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
-			writeAgent(artifact, "optimize-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
-			writeAgent(artifact, "optimize-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
-			writeAgent(artifact, "optimize-high", "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
+			writeAgent(artifact, "implementer-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
+			writeAgent(artifact, "implementer-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
+			writeAgent(artifact, "implementer-high", "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
 
 			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
 				candidateJudgeProfiles(), "candidates").isEqualTo(List.of(new TrialProfile("gpt-6-luna", "low")));
@@ -671,7 +671,7 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile is refused, naming the agent file and its model, when the {@code optimize-xhigh}
+	 * Verifies that the role profile is refused, naming the agent file and its model, when the {@code implementer-xhigh}
 	 * definition binds a model earlier than version 6.
 	 *
 	 * @throws IOException if the artifact cannot be written
@@ -692,7 +692,7 @@ public final class CodexProfileInventoryTest
 			}
 			catch (IOException e)
 			{
-				requireThat(e.getMessage(), "message").contains("optimize-xhigh.toml").contains("gpt-5.6-luna");
+				requireThat(e.getMessage(), "message").contains("implementer-xhigh.toml").contains("gpt-5.6-luna");
 				return;
 			}
 			throw new AssertionError("A role profile of an earlier version must be refused");

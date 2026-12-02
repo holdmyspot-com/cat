@@ -1,9 +1,9 @@
-name = "cat-optimize-high"
-nickname_candidates = ["optimize-high"]
+name = "cat-implementer-high"
+nickname_candidates = ["implementer-high"]
 description = "High-tier CAT work-item implementer."
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
 developer_instructions = '''
 Implementer tier: high.
-<!-- cat:include ../common/optimize.md -->
+<!-- cat:include ../common/implementer.md -->
 '''

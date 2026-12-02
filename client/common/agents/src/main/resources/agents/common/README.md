@@ -8,5 +8,5 @@ Stakeholder bodies review a declared change and report evidence-based findings o
 produces an implementation plan, while the plan-review body assesses a declared plan. These bodies instruct agents not to
 edit files. Codex reviewers inherit their parent session's permissions.
 
-The optimize body implements one delegated work item. It writes only within the delegation's write allowlist and
+The implementer body implements one delegated work item. It writes only within the delegation's write allowlist and
 worktree, and its wrappers grant write tools for that purpose.
