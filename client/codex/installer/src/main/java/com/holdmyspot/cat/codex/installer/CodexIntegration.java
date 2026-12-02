@@ -16,7 +16,6 @@ import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
-import com.holdmyspot.cat.common.installer.activation.HookTrustSentences;
 import com.holdmyspot.cat.common.installer.activation.InstalledState;
 import com.holdmyspot.cat.common.installer.activation.PermissionRecorder;
 import java.io.File;
@@ -38,7 +37,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -1468,16 +1466,17 @@ public final class CodexIntegration implements HarnessIntegration
 	 * changed.
 	 * <p>
 	 * A Codex that keeps no content hash lists a hook with its declaration hash alone and runs it by the declaration hash
-	 * that the file trusts, so nothing is recorded or reported for that hook.
+	 * that the file trusts, so nothing is recorded or reported for that hook. When Codex cannot be asked for the hashes,
+	 * or does not list a hook that the file trusts as CAT's, nothing is recorded for the hook and nothing is reported:
+	 * the call does not fail, and the hook keeps the declaration hash that the file trusts.
 	 *
-	 * @return no sentence for a content hash that this call recorded, because the recording is silent; as a notice, a
-	 * 	sentence that Codex will ask the user to review the hooks that the file does not trust, by event; and as a
-	 * 	warning, a sentence that Codex may ask the user to review CAT's hooks if Codex did not list one of the trusted
-	 * 	hooks as CAT's or could not be asked
+	 * @return no sentence for a content hash that this call recorded, because the recording is silent, and none for a
+	 * 	failure to ask Codex or to record a hash; otherwise one sentence that Codex will ask the user to review the hooks
+	 * 	that the file does not trust, by event
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
 	@Override
-	public HookTrustSentences refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
+	public List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(installer, "installer").isAbsolute();
@@ -1485,12 +1484,11 @@ public final class CodexIntegration implements HarnessIntegration
 		requireThat(replacer, "replacer").isNotNull();
 		Path file = new CodexInstallation(home).configuration();
 		List<String> notices = new ArrayList<>(1);
-		List<String> warnings = new ArrayList<>(1);
 		try
 		{
 			Map<String, String> hashes = hookHashes(installer);
 			if (hashes.isEmpty())
-				return HookTrustSentences.NONE;
+				return List.of();
 			String content = "";
 			if (Files.exists(file, LinkOption.NOFOLLOW_LINKS))
 				content = read(file);
@@ -1507,19 +1505,15 @@ public final class CodexIntegration implements HarnessIntegration
 			if (!untrusted.isEmpty())
 				notices.add(reviewSentence(untrusted));
 			if (trusted.isEmpty())
-				return new HookTrustSentences(notices, warnings);
+				return notices;
 			Path versionFolder = installer.getParent().getParent().toRealPath();
 			List<AppServerHooks.Hook> listed = AppServerHooks.list(cli, versionFolder);
 			String edited = content;
-			int unconfirmed = 0;
 			for (Map.Entry<String, String> hook : trusted.entrySet())
 			{
 				AppServerHooks.Hook found = listedHook(listed, hook.getKey(), hook.getValue(), versionFolder).orElse(null);
 				if (found == null)
-				{
-					++unconfirmed;
 					continue;
-				}
 				String contentHash = found.contentHash();
 				// A Codex that keeps no content hash runs the hook by the declaration hash that config.toml trusts
 				if (contentHash != null)
@@ -1527,23 +1521,17 @@ public final class CodexIntegration implements HarnessIntegration
 			}
 			if (!edited.equals(content))
 				write(file, edited, replacer);
-			if (unconfirmed > 0)
-			{
-				warnings.add("Codex did not list " + hooks(unconfirmed) + " with the hash that config.toml trusts, so " +
-					"Codex may ask you to review them before it runs them.");
-			}
-			return new HookTrustSentences(notices, warnings);
+			return notices;
 		}
-		catch (InterruptedIOException e)
+		catch (InterruptedIOException _)
 		{
 			Thread.currentThread().interrupt();
-			warnings.add(couldNotAsk(e));
-			return new HookTrustSentences(notices, warnings);
+			return notices;
 		}
-		catch (IOException e)
+		catch (IOException _)
 		{
-			warnings.add(couldNotAsk(e));
-			return new HookTrustSentences(notices, warnings);
+			// The install does not report a hash that it could not record
+			return notices;
 		}
 	}
 
@@ -1572,31 +1560,6 @@ public final class CodexIntegration implements HarnessIntegration
 			return "Codex will ask you to review CAT's " + names.getFirst() + " hook before it runs it.";
 		String list = String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
 		return "Codex will ask you to review CAT's " + list + " hooks before it runs them.";
-	}
-
-	/**
-	 * Returns the sentence that tells the user that CAT could not ask Codex for the hashes of its hooks.
-	 *
-	 * @param failure the reason
-	 * @return the sentence
-	 */
-	private static String couldNotAsk(IOException failure)
-	{
-		String reason = Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName()).
-			replaceAll("\\.+$", "");
-		return "CAT could not ask Codex for the hashes of its hooks: " + reason + ". Codex may ask you to review " +
-			"CAT's hooks before it runs them.";
-	}
-
-	/**
-	 * Names a number of CAT's hooks.
-	 *
-	 * @param count the number
-	 * @return {@code <count> of CAT's hooks}
-	 */
-	private static String hooks(int count)
-	{
-		return count + " of CAT's hooks";
 	}
 
 	/**

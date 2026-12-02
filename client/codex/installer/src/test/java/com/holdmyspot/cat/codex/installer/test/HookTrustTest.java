@@ -715,8 +715,8 @@ public final class HookTrustTest
 	/**
 	 * Install records Codex's content hash only for a hook of CAT's plugin, in the version folder being installed,
 	 * whose declaration hash is the one that CAT trusted. It leaves another plugin's hook, a project hook, a hook of
-	 * another version folder and a hook whose declaration changed as they are, and says that Codex may ask the user
-	 * to review CAT's hooks.
+	 * another version folder and a hook whose declaration changed as they are, and reports nothing about it: the install
+	 * result holds no warning and no sentence that Codex may ask the user to review CAT's hooks.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -753,12 +753,13 @@ public final class HookTrustTest
 				() -> AppServerProgram.listing(listed));
 
 			requireThat(Files.readString(configuration), "configuration").isEqualTo(original);
-			requireThat(entries.warnings().toString(), "warnings").contains("Codex may ask you to review");
+			requireNoHookReviewWarning(entries);
 		}
 	}
 
 	/**
-	 * An install succeeds when Codex cannot list its hooks, and says that Codex may ask the user to review CAT's hooks.
+	 * An install succeeds when Codex cannot list its hooks, and its result holds no warning and no sentence that Codex
+	 * may ask the user to review CAT's hooks.
 	 *
 	 * @param name      the case's name
 	 * @param appServer starts the process of Codex's app-server
@@ -779,7 +780,7 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(configuration), name).contains(SESSION_START_HASH).
 				doesNotContain("trusted_content_hash");
-			requireThat(entries.warnings().toString(), "warnings").contains("Codex may ask you to review");
+			requireNoHookReviewWarning(entries);
 		}
 	}
 
@@ -820,13 +821,13 @@ public final class HookTrustTest
 
 	/**
 	 * When the Codex program that install recorded is npm's launcher and Codex's app-server exits before it answers,
-	 * install still succeeds, and its message gives the app-server's failure as it does for a native Codex, without
-	 * calling the launcher a cause.
+	 * install still succeeds, and its result holds no warning and no sentence that Codex may ask the user to review
+	 * CAT's hooks, as for a native Codex.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
 	@Test
-	public void reportsAppServerFailureOfNpmCodexAsIs() throws IOException
+	public void succeedsWhenNpmCodexAppServerExits() throws IOException
 	{
 		// Requirement: R-I62, R-I68
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -860,9 +861,7 @@ public final class HookTrustTest
 
 			requireThat(Files.readString(configuration), "configuration").contains(SESSION_START_HASH).
 				doesNotContain("trusted_content_hash");
-			requireThat(entries.warnings().toString(), "warnings").contains("CAT could not ask Codex").
-				contains("Codex's app-server exited before it answered").contains("Codex may ask you to review").
-				doesNotContain("Node.js");
+			requireNoHookReviewWarning(entries);
 		}
 	}
 
@@ -1120,6 +1119,19 @@ public final class HookTrustTest
 			requireThat(added.keySet().stream().filter(key -> key.startsWith("config.toml#hooks.state.")).count(),
 				"recordedHooks").isEqualTo(3L);
 		}
+	}
+
+	/**
+	 * Requires that an install's result holds no warning and no sentence that Codex may ask the user to review CAT's
+	 * hooks, whether or not Codex answered.
+	 *
+	 * @param entries the installed entries
+	 */
+	private static void requireNoHookReviewWarning(PluginInstall.InstalledEntries entries)
+	{
+		requireThat(entries.warnings(), "warnings").isEmpty();
+		requireThat(String.join(" ", entries.notices()), "notices").doesNotContain("may ask you to review").
+			doesNotContain("could not ask Codex");
 	}
 
 	/**

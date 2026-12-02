@@ -267,8 +267,9 @@ repair that carried trust forward, the installer starts `codex app-server` with 
 asks it with `hooks/list` for the hashes of the hooks it finds, and closes it. For each hook that Codex lists from
 CAT's plugin in the installed version folder, under the key of a trusted hook and with its hash, it records the content
 hash that Codex lists. It does not start Codex when no hook is trusted, changes no other hook's state and no other part
-of `config.toml`, and replaces the file atomically. When Codex cannot be started, does not answer within a minute or
-refuses, the install still succeeds and its result says that Codex may ask you to review CAT's hooks.
+of `config.toml`, and replaces the file atomically. When Codex cannot be started, does not answer within a minute,
+refuses, or does not list a trusted hook, the install still succeeds and its result says nothing about it; Codex may
+then ask you to review CAT's hooks again.
 
 Uninstalling CAT removes the hashes that CAT wrote, each with the content hash in its table, and the tables that held
 nothing else. It keeps a hash that you recorded yourself, because CAT did not write it, and a hash that you changed

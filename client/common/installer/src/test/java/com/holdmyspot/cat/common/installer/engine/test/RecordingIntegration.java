@@ -10,7 +10,6 @@ import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.EntryEffect;
 import com.holdmyspot.cat.common.installer.activation.EntryGroup;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
-import com.holdmyspot.cat.common.installer.activation.HookTrustSentences;
 import com.holdmyspot.cat.common.installer.activation.PermissionRecorder;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
@@ -177,11 +176,6 @@ public final class RecordingIntegration implements HarnessIntegration
 	 * review CAT's hooks, or empty when the harness runs them without a review.
 	 */
 	private Optional<String> hookTrustNotice = Optional.empty();
-	/**
-	 * The sentence that {@code refreshHookTrust} returns as a warning, standing for a harness that could not be asked
-	 * for the hashes of CAT's hooks, or empty when it could.
-	 */
-	private Optional<String> hookTrustWarning = Optional.empty();
 
 	/**
 	 * Creates an integration of {@code harness-a} whose calls all succeed.
@@ -982,28 +976,14 @@ public final class RecordingIntegration implements HarnessIntegration
 	}
 
 	/**
-	 * Makes {@link #refreshHookTrust} return a warning, standing for a harness that may ask the user to review CAT's
-	 * hooks because it could not be asked for their hashes.
-	 *
-	 * @param warning the sentence
-	 * @return this integration
-	 */
-	public RecordingIntegration warningOnHookTrust(String warning)
-	{
-		this.hookTrustWarning = Optional.of(warning);
-		return this;
-	}
-
-	/**
-	 * Counts the call and returns the notice that {@link #noticeOnHookTrust} set and the warning that
-	 * {@link #warningOnHookTrust} set, or no sentence, standing for a harness that runs plugin hooks without a
-	 * review.
+	 * Counts the call and returns the notice that {@link #noticeOnHookTrust} set, or no sentence, standing for a harness
+	 * that runs plugin hooks without a review.
 	 */
 	@Override
-	public HookTrustSentences refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
+	public List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer)
 	{
 		++hookTrustRefreshes;
-		return new HookTrustSentences(hookTrustNotice.stream().toList(), hookTrustWarning.stream().toList());
+		return hookTrustNotice.stream().toList();
 	}
 
 	/**

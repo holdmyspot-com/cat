@@ -9,7 +9,6 @@ import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
-import com.holdmyspot.cat.common.installer.activation.HookTrustSentences;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import java.io.IOException;
@@ -234,10 +233,10 @@ public final class PluginInstall
 		Map<String, List<String>> recorded = PermissionRecord.read(record);
 		Files.deleteIfExists(InstallerState.of(installation.dataDirectory(), integration.harness()).pendingPermissions());
 		List<String> notices = integration.describeAdded(home, added);
-		HookTrustSentences trust = integration.refreshHookTrust(home, installer, cli, replacer);
-		notices = Stream.concat(notices.stream(), trust.notices().stream()).toList();
+		List<String> reviews = integration.refreshHookTrust(home, installer, cli, replacer);
+		notices = Stream.concat(notices.stream(), reviews.stream()).toList();
 		boolean changed = addedByThisCall.values().stream().anyMatch(values -> !values.isEmpty());
-		return new InstalledEntries(recorded, changed, notices, trust.warnings());
+		return new InstalledEntries(recorded, changed, notices, List.of());
 	}
 
 	/**
@@ -266,7 +265,7 @@ public final class PluginInstall
 	 * @param recorded every entry that the installer has recorded, by entry key
 	 * @param added    true if the install added an entry that the harness's configuration lacked
 	 * @param notices  the sentences that tell the user what the entries that this install added change beyond CAT
-	 * @param warnings the sentences about what CAT could not do for its hooks
+	 * @param warnings the sentences about a problem that the install leaves for the user to know about
 	 */
 	public record InstalledEntries(Map<String, List<String>> recorded, boolean added, List<String> notices,
 		List<String> warnings)
@@ -278,7 +277,7 @@ public final class PluginInstall
 		 * @param added    true if the install added an entry that the harness's configuration lacked
 		 * @param notices  the sentences that tell the user what the entries that this install added change beyond
 		 *                 CAT
-		 * @param warnings the sentences about what CAT could not do for its hooks
+		 * @param warnings the sentences about a problem that the install leaves for the user to know about
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public InstalledEntries

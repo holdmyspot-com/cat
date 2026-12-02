@@ -476,20 +476,20 @@ public interface HarnessIntegration
 	 * plugin's hooks before it runs them, and tells the user which hooks the harness will ask about. The harness's
 	 * approval of a hook is the user's, so this adds none: a hook that the user has not approved stays for the harness
 	 * to ask about. Install, update and repair call it after the permission and sandbox entries. A harness that is not
-	 * reachable leaves the install successful: the sentences then tell the user that the harness may ask for the review.
+	 * reachable leaves the install successful and says nothing about the review that it may ask for.
 	 *
 	 * @param home      the absolute, normalized harness home from the trust policy
 	 * @param installer the installer launcher in the version folder
 	 * @param cli       runs the harness program
 	 * @param replacer  replaces each configuration file that this call writes, retrying while Windows refuses the
 	 *                  replacement
-	 * @return the sentences that tell the user that the harness will or may ask for a review: the expected prompts are
-	 * 	notices and a failure to ask or to record is a warning, which the installer reports apart; no sentence for a
-	 * 	harness that runs plugin hooks without a review, and when every hook keeps the approval that the user gave
+	 * @return the sentences that tell the user that the harness will ask for a review of hooks that hold no approval,
+	 * 	which the installer reports as notices; no sentence for a harness that runs plugin hooks without a review, when
+	 * 	every hook keeps the approval that the user gave, and when the harness could not be asked
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home} or {@code installer} are relative
 	 */
-	HookTrustSentences refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer);
+	List<String> refreshHookTrust(Path home, Path installer, HarnessCli cli, FileReplacer replacer);
 
 	/**
 	 * Groups the entries that install recorded by what they let the harness do, for the installer's report to a

@@ -142,41 +142,31 @@ public final class HumanReportTest
 	/**
 	 * A passing install that has a warning keeps its status line as it is, and puts the warning in a block of its own
 	 * below the status line, so that nobody reads the status line as the warning.
-	 *
-	 * @throws IOException    if the fixture cannot be created
-	 * @throws TrustException if the release's policy is invalid
 	 */
 	@Test
-	public void warningStandsBelowStatusLine() throws IOException, TrustException
+	public void warningStandsBelowStatusLine()
 	{
 		// Requirement: R-I70
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup.add(testDirectory("human-report-warning-")));
-			RecordingIntegration integration = new RecordingIntegration().
-				warningOnHookTrust("Product harness-a may ask you to review CAT's hooks.").
-				describing("settings.json", "CAT allowed its installer to run.").
-				maintain(Map.of("settings.json", List.of("entry")));
+		ObjectNode result = result(Result.INSTALLED, "CAT 1.2 was installed.");
+		result.put("version", "1.2");
+		result.putArray("notices").add("CAT allowed its installer to run.");
+		result.putArray("warnings").add("The operation log could not be written.");
 
-			Run run = fixture.run(integration, "install", "--harness", "harness-a");
+		String report = HumanReport.render(result, Optional.of("Product harness-a"), null);
 
-			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
-			requireThat(run.output, "output").contains(lines(
-				"\u2705 Installed: CAT for Product harness-a, 1.2",
-				"",
-				"CAT allowed its installer to run.",
-				"")).contains(lines(
-				"",
-				"\u26a0\ufe0f Product harness-a may ask you to review CAT's hooks.",
-				"",
-				"Next: restart Product harness-a.") + System.lineSeparator()).doesNotContain("\u2705 Installed: CAT for " +
-				"Product harness-a, 1.2 Product harness-a may ask");
-		}
+		requireThat(report, "report").isEqualTo(lines(
+			"\u2705 Installed: CAT for Product harness-a, 1.2",
+			"",
+			"CAT allowed its installer to run.",
+			"",
+			"\u26a0\ufe0f The operation log could not be written.",
+			"",
+			"Next: restart Product harness-a."));
 	}
 
 	/**
 	 * The prompt that the harness will show for CAT's hooks is expected behaviour, so a passing install reports it as a
-	 * plain line and not as a warning, while a failure to ask the harness stays a warning.
+	 * plain line and not as a warning.
 	 *
 	 * @throws IOException    if the fixture cannot be created
 	 * @throws TrustException if the release's policy is invalid
