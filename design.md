@@ -1915,7 +1915,7 @@ The proposal lists every file of the incumbent's base source. CAT refuses, namin
 	([§4.5](#45-symbolic-link-warning)). Three such failures end the slice as a paused infrastructure failure, which
 	offers no `decide` choice, so that text is the user's way forward (end-to-end finding, 2026-11-16: in the E7 `link`
 	run the prompt author's `@docs/handbook.md` import was refused three times, although each test supplied that file
-	in its workspace, and the pause named no route).
+	in its workspace, and the pause named no route). CAT reads the files that the prompt author's prompt system loads in the author's project as the session left it with the symbolic links that it started with, never in the project that the session returns, which holds no symbolic link, so an import of a declared referenced file that is a link, inside the project or outside it, is a file that trials receive. A project file outside the draft that a check of a contract author's draft reads is still read in the project that the session returns.
 
 **How the comparison confines a Codex optimizer's hook (user ruling, 2026-11-28; D195).** The Codex prompt optimizer
 runs outside its session's sandbox, so it runs each hook of the comparison under `codex sandbox`, Codex's own command

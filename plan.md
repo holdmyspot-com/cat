@@ -6641,6 +6641,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
 | R-I84 | A contract author's declared `referenced_files` are accepted when the author's session ends and when a test revision ends if the author's own `contract check` accepted them: CAT checks each declared file, a symbolic link inside or outside the project included, in the prompt system that the session worked in, where `contract check` read it, and not in the project that the session returns, which holds no link. A stored proposal's declared files are still checked against the user's project, and a missing, non-regular, target, Git-metadata, session or linked-directory path is still refused. | D203, D139, WI-218. |
 | R-I83 | CAT's implementer agents are `plan-executor-low`, `plan-executor-medium`, `plan-executor-high` and `plan-executor-xhigh`: Claude `cat:claude:plan-executor-<tier>`, Codex `cat-plan-executor-<tier>`, with the shared body `plan-executor.md` and the rule `plan-executor-agents.md`; no shipped file names `optimize-<tier>`, `optimize.md` or `implementer-agents.md`, and recorded harness logs in test resources keep `optimize-*`. The optimizer's role profile is the binding of `plan-executor-xhigh`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as the agent name `plan-executor-xhigh`. The delegation rule chooses a CAT agent by the task's responsibility, lists every family, sends drafting of design or plan text to `plan-builder-*` (whose body drafts rulings, requirements, work items, gates and implementation plans as proposed text with its location, and the parent applies it), and has a parent stop a delegate after integrating its commits. The project rule for builds says that a build in a clone uses `<clone>/.cat/sessions/<sessionId>/temp`. | D223, WI-217. |
@@ -13991,6 +13992,36 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-220 — A prompt author's imports of declared links are checked where the author read them (bug fix, 2026-12-02)
+
+- **Problem:** `Driver.submit` checked the files that a prompt author's prompt loads (`unreceivedFiles` through
+	`SessionPort.loadedSources`) in the session's returned project. `ResultsCopy` builds that project without any
+	symbolic link, while the authoring copy holds the links. Every import of a declared referenced file that is a link,
+	inside the project or outside it, was refused as a file that does not exist. Gate 4 scenario E7 (Claude Code,
+	release 1.0+bed9c55fe5ea1; `docs/handbook.md` linked to `../shared/handbook.md` and `docs/reply-rules.md` linked to
+	an external file, both declared) paused at candidate 0 with "The prompt author session failed 3 times. Last
+	failure: The prompt author attempt loads files that its trials do not receive: AGENTS.md refers to
+	docs/reply-rules.md, which does not exist. AGENTS.md refers to docs/handbook.md, which does not exist."
+- **Scope:** the check of loaded files in `Driver.submit`, a new `WorkspacePort.linkedPromptAuthorEffects(copy,
+	effects)` with its real and fake workspaces, the tests, this design and plan. The check of a stored proposal and
+	the contract author's checks (WI-218) are unchanged.
+- **Change:** as the last sentences of the design bullet on a candidate whose prompt system loads a project file that its
+	trials do not receive define it. `linkedPromptAuthorEffects` returns the effects unchanged when the copy holds no
+	link. Otherwise it returns a view directory `<copy>-linked` that holds the effects' regular files and each link of
+	the copy that the effects do not replace, with its target text kept; deleting the copy removes it. `Driver.submit`
+	checks the loaded files there.
+- **Verification:** `ClaudeSessionsContractTest.promptAuthorImportsDeclaredLinks` (through
+	`DriverPromptAuthorLinksContract.acceptsImportsOfDeclaredLinks`), `ClaudeSessionsTest.readsLinkedImportsOfPromptAuthorProject`,
+	`WorkspaceContract.linksPromptAuthorEffectsLikeTheCopy` and `WorkspaceContract.keepsEffectsOfCopyWithoutLinks`, on
+	the real and the fake workspace.
+- **Known limit:** `ProposalCheck.DraftAssembly` still reads the returned project for a project file outside the
+	draft (`readScenario`, `linkedTargets`, the check that a directory name is free), so a workspace link whose target is
+	itself a link would be missing there. E7 shows no case of it.
+- **Tier and dependencies:** `plan-executor-high`. Nothing.
+- **Exit:** the tests pass and failed before the fix; the clean full offline build and the 8 Linux Bats files pass; no
+	design or plan ID appears in code. Closes R-I86. Status: done 2026-12-02 (commit 1a4c1ec5f on v1.0; gate 1 passed:
+	uncached clean verify 174 s, Bats 98 ok, 0 not ok).
+
 ### WI-219 — A prompt author's invalid report is corrected once and the failure names the problems (bug fix, 2026-12-02)
 
 - **Problem:** In three gate-4 rounds (the latest E5, Claude, release 1.0+bfef36055f682) a campaign paused with "The
@@ -14522,6 +14553,7 @@ blocks only the part of a work item that it names.
 | WI-217 | Nothing |
 | WI-218 | Nothing |
 | WI-219 | Nothing |
+| WI-220 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
