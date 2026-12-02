@@ -1864,7 +1864,7 @@ A declared referenced file must be a regular file of the project after its links
 file or a file that the campaign optimizes, and must not lie in Git metadata, in CAT's session files, or below a
 symbolic link to a directory. `contract check` refuses a missing, non-regular, target, Git-metadata, session or
 linked-directory path with the file's JSON path, and confirmation is blocked for a declared file that the campaign may
-edit, that the fork does not hold, or whose links form a cycle.
+edit, that the fork does not hold, or whose links form a cycle. The check of an author's declared files, when the author's session ends and when a test revision ends, reads them in the prompt system that the session worked in, the place where the author's own `contract check` read them with every link in place, and never in the project that the session returns, which holds no symbolic link; a stored proposal's declared files are checked against the user's project.
 
 A trial's workspace is its candidate's base source plus its test case's workspace files: the prompt test's `workspace/`
 directory, whose symbolic links that lead outside it reach the trial as copies of their targets and whose other links

@@ -6641,6 +6641,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I66 | Superseded by R-I69 (D209): the copy of the installer that runs an update keeps its runtime and asks itself. As set by WI-201: An installer asks the harness for the approval of CAT's hooks only while its own version folder exists; where a registration deleted it, the installer of the installed version asks, and the update reports no failure to ask. | D206, WI-201. |
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
+| R-I84 | A contract author's declared `referenced_files` are accepted when the author's session ends and when a test revision ends if the author's own `contract check` accepted them: CAT checks each declared file, a symbolic link inside or outside the project included, in the prompt system that the session worked in, where `contract check` read it, and not in the project that the session returns, which holds no link. A stored proposal's declared files are still checked against the user's project, and a missing, non-regular, target, Git-metadata, session or linked-directory path is still refused. | D203, D139, WI-218. |
 | R-I83 | CAT's implementer agents are `plan-executor-low`, `plan-executor-medium`, `plan-executor-high` and `plan-executor-xhigh`: Claude `cat:claude:plan-executor-<tier>`, Codex `cat-plan-executor-<tier>`, with the shared body `plan-executor.md` and the rule `plan-executor-agents.md`; no shipped file names `optimize-<tier>`, `optimize.md` or `implementer-agents.md`, and recorded harness logs in test resources keep `optimize-*`. The optimizer's role profile is the binding of `plan-executor-xhigh`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as the agent name `plan-executor-xhigh`. The delegation rule chooses a CAT agent by the task's responsibility, lists every family, sends drafting of design or plan text to `plan-builder-*` (whose body drafts rulings, requirements, work items, gates and implementation plans as proposed text with its location, and the parent applies it), and has a parent stop a delegate after integrating its commits. The project rule for builds says that a build in a clone uses `<clone>/.cat/sessions/<sessionId>/temp`. | D223, WI-217. |
 | R-I82 | The CAT plugin that a runner installs into a nested session's home stays readable and executable but not writable to the session's commands, in both harnesses: the policy that the runner reports for the session denies writes to the plugin folder and trusts its tree, and Claude Code's settings for the session list the plugins folder in `denyWrite`. | D219, WI-214 (kept from WI-163). |
 | R-I81 | No settings entry or rules file that install writes lets a Claude Code or Codex session run the installer's `uninstall`, on any platform. Install, update and repair remove the uninstall entries that an earlier install recorded and keep the user's own entries. Codex's installer accepts and rewrites an earlier rules file or pending rules file that holds the uninstall rule. The `uninstall` skill runs no command. It asks about the plugin data, then gives the exact `<launcher> uninstall --harness <h>` command, with `--delete-data` only after an explicit yes and without `--json`, to run in a terminal after the user ends every session of the harness. | D221, WI-216. |
@@ -13989,6 +13990,26 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-218 — A contract author's referenced links are checked where the author read them (bug fix, 2026-12-02)
+
+- **Problem:** CAT validated a contract author's declared `referenced_files`, when the author's session ended and when
+	a test revision ended, in the session's returned project. `ResultsCopy` builds that project without any symbolic
+	link, so every referenced file that is a link, inside the project or outside it, was refused with "is not a file of
+	the project, or is a symbolic link to something other than an existing file", although the author's own `contract
+	check`, run in the staged prompt system with its links in place, accepted it. Gate 4 scenario E7 (Claude Code,
+	release 1.0+bfef36055f682) hit it.
+- **Scope:** the validation of declared referenced files at the end of an author's session and at the end of a test
+	revision, `ContractCheckTest` and `TestRevisionTest`, this design and plan. The stored proposal's check, which reads
+	the user's project, and `contract check` itself are unchanged.
+- **Change:** as the last sentence of the design paragraph "A declared referenced file must be a regular file of the
+	project after its links resolve" defines it (D203, D139).
+- **Verification:** `ContractCheckTest.acceptsReferencedLinksAfterAuthorCheck` and
+	`TestRevisionTest.keepsLinkedReferencedFiles`.
+- **Tier and dependencies:** `plan-executor-medium`. Nothing.
+- **Exit:** the tests pass and failed before the fix; the clean full offline build and the 8 Linux Bats files pass; no
+	design or plan ID appears in code. Closes R-I84. Status: done 2026-12-02 (commit b26bb1883 on v1.0; gate 1 passed:
+	uncached clean verify 371 s, Bats 98 ok, 0 not ok).
+
 ### WI-217 — Plan-executor agents, and delegation by responsibility (user rulings, 2026-12-01)
 
 - **Problem:** CAT's implementer agents were named `optimize-<tier>`, which reads as the prompt optimizer's agents. The
@@ -14478,6 +14499,7 @@ blocks only the part of a work item that it names.
 | WI-215 | Nothing |
 | WI-216 | Nothing |
 | WI-217 | Nothing |
+| WI-218 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
