@@ -398,7 +398,7 @@ public record ParentPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> 
 			RealPaths.resolveAll(protectedSources)))
 		{
 			throw new PolicyRefusal("the session's sandbox lets its commands write " + source + ", so they could " +
-				"change what CAT reads there", fix);
+				"change what CAT reads there", fix, source);
 		}
 	}
 }

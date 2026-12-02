@@ -107,4 +107,19 @@ public interface ParentPolicySource
 	{
 		return Optional.empty();
 	}
+
+	/**
+	 * Returns a refusal with the fix that this session's harness gives for the path that it refuses, such as a folder
+	 * whose writes CAT's install denies in the harness's settings, which the user restores by installing CAT again.
+	 * By default, the refusal is returned unchanged.
+	 *
+	 * @param refusal the refusal
+	 * @return the refusal, with the harness's fix when it has one for that path
+	 * @throws NullPointerException if {@code refusal} is null
+	 * @throws IOException          if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	default PolicyRefusal explain(PolicyRefusal refusal) throws IOException
+	{
+		return refusal;
+	}
 }

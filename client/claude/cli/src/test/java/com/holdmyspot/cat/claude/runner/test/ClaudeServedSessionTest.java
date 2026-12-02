@@ -72,8 +72,9 @@ public final class ClaudeServedSessionTest
 		{
 			fixture.transcript(fixture.command(fixture.server.toString()));
 
-			RequestServer.Session session = ClaudeServedSession.sessions(fixture.environment(), fixture.home, "user",
-				HarnessProcesses.system(), Fixture.ancestors(), JSON).find();
+			RequestServer.Session session = ClaudeServedSession.sessions(fixture.environment(),
+				fixture.server.getParent().getParent(), fixture.home, "user", HarnessProcesses.system(),
+				Fixture.ancestors(), JSON).find();
 
 			requireThat(session.transcript(), "transcript").isEqualTo(fixture.configuration.
 				resolve("projects/-project").resolve(SESSION_ID + ".jsonl"));

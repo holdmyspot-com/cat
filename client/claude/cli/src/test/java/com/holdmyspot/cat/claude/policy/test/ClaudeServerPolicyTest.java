@@ -81,16 +81,16 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 				Path transcript = Files.write(fixture.root.resolve(recording), recorded(recording));
 
 				Optional<String> failure = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-					transcript).sandboxFailure();
+					transcript, Optional.empty()).sandboxFailure();
 
 				requireThat(failure.orElseThrow(), "failure").withContext(recording, "recording").
 					contains("failed to initialize").contains("rest of that session").contains("new session");
 			}
 			Path started = Files.write(fixture.root.resolve("started.jsonl"), recorded("sandbox-started.jsonl"));
-			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session, started).
+			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session, started, Optional.empty()).
 				sandboxFailure(), "started").isEmpty();
 			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-				fixture.root.resolve("missing.jsonl")).sandboxFailure(), "missing").isEmpty();
+				fixture.root.resolve("missing.jsonl"), Optional.empty()).sandboxFailure(), "missing").isEmpty();
 		}
 	}
 
@@ -109,11 +109,11 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 		{
 			Path transcript = fixture.root.resolve("transcript.jsonl");
 			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(Platform.LINUX_X64), fixture::session,
-				transcript).sandboxAbsence(), "linux").contains("sandbox.enabled").contains("new session").
+				transcript, Optional.empty()).sandboxAbsence(), "linux").contains("sandbox.enabled").contains("new session").
 				contains("held-out");
 			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(Platform.WINDOWS_X64), fixture::session,
-				transcript).sandboxAbsence(), "windows").contains("Claude Code has no sandbox on native Windows").
-				contains("WSL2").contains("Codex");
+				transcript, Optional.empty()).sandboxAbsence(), "windows").
+				contains("Claude Code has no sandbox on native Windows").contains("WSL2").contains("Codex");
 		}
 	}
 
@@ -149,7 +149,7 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true, "network": {"allowedDomains": ["api.example.com"]}}}""");
 			ParentPolicySource source = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-				fixture.root.resolve("transcript.jsonl"));
+				fixture.root.resolve("transcript.jsonl"), Optional.empty());
 
 			ParentPolicy first = source.read(Optional.empty());
 			requireThat(source.harnessName(), "harnessName").isEqualTo(ClaudePolicyReader.HARNESS_NAME);
@@ -215,7 +215,7 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			ParentPolicySource source = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-				fixture.root.resolve("transcript.jsonl"));
+				fixture.root.resolve("transcript.jsonl"), Optional.empty());
 
 			requireThat(source.permissionEntries(writes, hosts), "entries").isEqualTo(expected);
 		}
@@ -238,7 +238,7 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 				{"sandbox": {"enabled": true,
 				 "network": {"allowedDomains": ["gateway.example:2455", "db.example.com:5432"]}}}""");
 			ParentPolicySource source = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-				fixture.root.resolve("transcript.jsonl"));
+				fixture.root.resolve("transcript.jsonl"), Optional.empty());
 			source.read(Optional.empty());
 
 			requireThat(source.permissionEntries(List.of(), Set.of("gateway.example")), "entries").isEqualTo(
@@ -270,7 +270,7 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 			this.folder = Files.createDirectory(fixture.root.resolve("outside"));
 			allowWrites(List.of());
 			this.source = ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-				fixture.root.resolve("transcript.jsonl"));
+				fixture.root.resolve("transcript.jsonl"), Optional.empty());
 		}
 
 		@Override

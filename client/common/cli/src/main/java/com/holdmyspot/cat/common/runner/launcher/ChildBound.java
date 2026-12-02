@@ -180,7 +180,7 @@ public final class ChildBound
 		}
 		catch (PolicyRefusal e)
 		{
-			throw new SessionRefusedException(e.messageFor(parent.harnessName()), e);
+			throw refused(e);
 		}
 		return intersect(policies);
 	}
@@ -248,7 +248,7 @@ public final class ChildBound
 		}
 		catch (PolicyRefusal e)
 		{
-			throw new SessionRefusedException(e.messageFor(parent.harnessName()), e);
+			throw refused(e);
 		}
 		catch (MissingPermissionsException e)
 		{
@@ -340,7 +340,7 @@ public final class ChildBound
 		}
 		catch (PolicyRefusal e)
 		{
-			throw new SessionRefusedException(e.messageFor(parent.harnessName()), e);
+			throw refused(e);
 		}
 		catch (IOException e)
 		{
@@ -368,6 +368,28 @@ public final class ChildBound
 		{
 			throw new SessionRefusedException(unreadablePolicy(parent.harnessName(), e), e);
 		}
+	}
+
+	/**
+	 * Returns the exception that tells the user why the parent's policy refuses a child and how to fix it, with the
+	 * fix that the parent's harness gives for the refused path. When the refused path cannot be resolved, the refusal
+	 * keeps its own fix.
+	 *
+	 * @param refusal the refusal
+	 * @return the exception
+	 */
+	private SessionRefusedException refused(PolicyRefusal refusal)
+	{
+		PolicyRefusal explained;
+		try
+		{
+			explained = parent.explain(refusal);
+		}
+		catch (IOException _)
+		{
+			explained = refusal;
+		}
+		return new SessionRefusedException(explained.messageFor(parent.harnessName()), refusal);
 	}
 
 	/**

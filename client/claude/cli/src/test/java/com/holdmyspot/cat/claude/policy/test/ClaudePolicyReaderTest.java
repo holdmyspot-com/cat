@@ -691,7 +691,7 @@ public final class ClaudePolicyReaderTest
 				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["%s"]}}}""";
 			fixture.userSettings(settings.formatted(json(startupOnly)));
 			ChildBound bound = new ChildBound(ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
-				fixture.root.resolve("transcript.jsonl")));
+				fixture.root.resolve("transcript.jsonl"), Optional.empty()));
 			requireThat(bound.parentPolicy(Optional.empty()).mayWrite(startupOnly), "startup").isTrue();
 			fixture.userSettings(settings.formatted(json(currentOnly)));
 

@@ -56,14 +56,16 @@ public final class ClaudeServedSession
 	 * Returns the finder of the Claude Code session that runs this process.
 	 *
 	 * @param environment the process's environment
+	 * @param plugin      the absolute version folder of the process's CAT plugin
 	 * @return the finder
-	 * @throws NullPointerException if {@code environment} is null
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static RequestServer.SessionFinder sessions(Map<String, String> environment)
+	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path plugin)
 	{
 		requireThat(environment, "environment").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
 		String userName = System.getProperty("user.name", "");
-		return () -> sessions(environment, Platform.current().homeDirectory(environment), userName,
+		return () -> sessions(environment, plugin, Platform.current().homeDirectory(environment), userName,
 			HarnessProcesses.system(), HarnessProcesses.ancestorsOf(ProcessHandle.current()),
 			JsonMapper.builder().build()).find();
 	}
@@ -73,6 +75,7 @@ public final class ClaudeServedSession
 	 * whose policy {@link ClaudePolicyReader} reads, and whose harness process is the session's Claude Code process.
 	 *
 	 * @param environment the command's environment
+	 * @param plugin      the absolute version folder of the command's CAT plugin, whose installer a refusal names
 	 * @param userHome    the user's absolute home folder
 	 * @param userName    the user's login name
 	 * @param processes   describes the session's Claude Code process
@@ -81,10 +84,11 @@ public final class ClaudeServedSession
 	 * @return the finder
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path userHome,
+	public static RequestServer.SessionFinder sessions(Map<String, String> environment, Path plugin, Path userHome,
 		String userName, HarnessProcesses processes, List<ProcessDescription> ancestors, JsonMapper json)
 	{
 		requireThat(environment, "environment").isNotNull();
+		requireThat(plugin, "plugin").isNotNull();
 		requireThat(userHome, "userHome").isNotNull();
 		requireThat(userName, "userName").isNotNull();
 		requireThat(processes, "processes").isNotNull();
@@ -97,7 +101,8 @@ public final class ClaudeServedSession
 			ClaudeCommandSession found = ClaudeCommandSession.find(copy, userHome, userName, chain, json);
 			ProcessIdentity harness = RequestServer.harnessIdentity(found.session().processId(), chain);
 			ParentPolicySource policy = ClaudeRequestServerCli.policySource(new ClaudePolicyReader(processes,
-				Platform.current()), found::session, found.transcript());
+				Platform.current()), found::session, found.transcript(),
+				ClaudeRequestServerCli.codexFolderDenials(copy, userHome, plugin));
 			return new RequestServer.Session(policy, found.transcript(), found.session().projectDirectory(),
 				Optional.empty(), harness);
 		};

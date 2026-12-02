@@ -4,15 +4,18 @@ import static com.holdmyspot.cat.claude.ClaudePluginInfo.HARNESS_ID;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.claude.ClaudePathCheck;
+import com.holdmyspot.cat.claude.layout.ClaudeInstallation;
 import com.holdmyspot.cat.claude.policy.ClaudeCommandSession;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReader;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
+import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.MainJvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionHarness;
+import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WriteProbeCommand;
@@ -28,6 +31,7 @@ import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
+import com.holdmyspot.cat.common.runner.policy.RequiredWriteDenials;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -57,6 +61,14 @@ public final class ClaudeRequestServerCli
 	 * How often the server checks for requests and for the end of its session.
 	 */
 	private static final Duration POLL = Duration.ofMillis(100);
+	/**
+	 * The variable that names Claude Code's configuration folder.
+	 */
+	private static final String CLAUDE_HOME_VARIABLE = "CLAUDE_CONFIG_DIR";
+	/**
+	 * The variable that names Codex's home folder.
+	 */
+	private static final String CODEX_HOME_VARIABLE = "CODEX_HOME";
 
 	/**
 	 * Returns the Claude Code session that the server serves.
@@ -101,7 +113,7 @@ public final class ClaudeRequestServerCli
 				refusal(Platform.current(), environment), plugin,
 				ClaudeRunnerCli.installedCopies(environment),
 				() -> ClaudeServedSession.sandboxed(RequestServer.program(plugin), environment),
-				ClaudeServedSession.sessions(environment),
+				ClaudeServedSession.sessions(environment, plugin),
 				() -> ToolScope.forSession(environment, SessionHarness.installed(), scope.waiting()),
 				RequestServer.LoginServices.system(environment),
 				variables -> starter(scope, plugin, environment, variables),
@@ -241,16 +253,72 @@ public final class ClaudeRequestServerCli
 	 * @param reader     reads the session's settings
 	 * @param sessions   returns the session
 	 * @param transcript the session's transcript, in which Claude Code reports that its sandbox failed to start
+	 * @param denials    the folders of Codex's CAT installation whose writes CAT's install denies in Claude Code's
+	 *                   settings, and how the user adds the denials again, or empty when the session's environment
+	 *                   names no usable Codex home
 	 * @return the source
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static ParentPolicySource policySource(ClaudePolicyReader reader, SessionSource sessions,
-		Path transcript)
+		Path transcript, Optional<RequiredWriteDenials> denials)
 	{
 		requireThat(reader, "reader").isNotNull();
 		requireThat(sessions, "sessions").isNotNull();
 		requireThat(transcript, "transcript").isNotNull();
-		return new SessionPolicy(reader, sessions, transcript);
+		requireThat(denials, "denials").isNotNull();
+		return new SessionPolicy(reader, sessions, transcript, denials);
+	}
+
+	/**
+	 * Returns the folders of Codex's CAT installation whose writes CAT's install denies in Claude Code's settings,
+	 * and the fix that tells the user why CAT requires the denials and how to add them again: by installing CAT on
+	 * top of the installed version, from the session through CAT's update skill or from a terminal with the
+	 * installer of the session's plugin. The terminal command sets {@code CLAUDE_CONFIG_DIR} and {@code CODEX_HOME}
+	 * when the session's environment sets them, so that it repairs the settings that the session reads and denies the
+	 * folders that the session's Codex runners use.
+	 *
+	 * @param environment the session's environment
+	 * @param userHome    the user's absolute home folder
+	 * @param plugin      the absolute version folder of the session's CAT plugin
+	 * @return the denials, or empty when {@code CODEX_HOME} or {@code CLAUDE_CONFIG_DIR} names no usable folder, so
+	 * 	that the session can start no Codex session
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code userHome} or {@code plugin} are relative
+	 */
+	public static Optional<RequiredWriteDenials> codexFolderDenials(Map<String, String> environment, Path userHome,
+		Path plugin)
+	{
+		requireThat(environment, "environment").isNotNull();
+		requireThat(userHome, "userHome").isAbsolute();
+		requireThat(plugin, "plugin").isAbsolute();
+		CodexInstallation codex;
+		ClaudeInstallation claude;
+		try
+		{
+			codex = CodexInstallation.fromEnvironment(environment, userHome);
+			claude = ClaudeInstallation.fromEnvironment(environment, userHome);
+		}
+		catch (IllegalArgumentException _)
+		{
+			return Optional.empty();
+		}
+		List<String> words = new ArrayList<>();
+		if (!environment.getOrDefault(CLAUDE_HOME_VARIABLE, "").isEmpty())
+			words.add(CLAUDE_HOME_VARIABLE + "=" + ShellQuoting.posix(claude.home().toString()));
+		if (!environment.getOrDefault(CODEX_HOME_VARIABLE, "").isEmpty())
+			words.add(CODEX_HOME_VARIABLE + "=" + ShellQuoting.posix(codex.home().toString()));
+		words.add(ShellQuoting.posix(plugin.resolve("bin/installer").toString()));
+		words.add("install --harness claude");
+		List<Path> folders = List.of(codex.marketplaceRoot(), codex.versionFolders(), codex.dataDirectory());
+		String fix = "CAT requires this session's sandbox to deny writes to Codex's CAT folders: " +
+			folders.get(0) + ", " + folders.get(1) + " and " + folders.get(2) + ". Otherwise a command that this " +
+			"session runs, including one that the model writes, could change the CAT plugin or data that Codex " +
+			"uses, and CAT trusts that plugin and runs it outside this sandbox when this session asks for a Codex " +
+			"session. CAT's install adds these denials to Claude Code's settings and keeps the paths that you let the " +
+			"sandbox write. To add them back, install CAT on top of the installed version: ask Claude to " +
+			"update CAT, which runs CAT's update skill, or run `" + String.join(" ", words) + "` in a terminal. " +
+			"Then start a new session";
+		return Optional.of(new RequiredWriteDenials(folders, fix));
 	}
 
 	/**
@@ -263,6 +331,7 @@ public final class ClaudeRequestServerCli
 		private final ClaudePolicyReader reader;
 		private final SessionSource sessions;
 		private final Path transcript;
+		private final Optional<RequiredWriteDenials> denials;
 		/**
 		 * The first successful reading, or {@code null} before it.
 		 */
@@ -274,12 +343,31 @@ public final class ClaudeRequestServerCli
 		 * @param reader     reads the session's settings
 		 * @param sessions   returns the session
 		 * @param transcript the session's transcript
+		 * @param denials    the folders of Codex's CAT installation whose writes CAT's install denies, and how the
+		 *                   user adds the denials again, or empty when the session's environment names no usable Codex
+		 *                   home
 		 */
-		SessionPolicy(ClaudePolicyReader reader, SessionSource sessions, Path transcript)
+		SessionPolicy(ClaudePolicyReader reader, SessionSource sessions, Path transcript,
+			Optional<RequiredWriteDenials> denials)
 		{
 			this.reader = reader;
 			this.sessions = sessions;
 			this.transcript = transcript;
+			this.denials = denials;
+		}
+
+		/**
+		 * {@inheritDoc}
+		 * <p>
+		 * A refused path in Codex's CAT folders gets the fix that adds the denials that CAT's install wrote again.
+		 */
+		@Override
+		public PolicyRefusal explain(PolicyRefusal refusal) throws IOException
+		{
+			requireThat(refusal, "refusal").isNotNull();
+			if (denials.isEmpty())
+				return refusal;
+			return denials.get().explain(refusal);
 		}
 
 		@Override
