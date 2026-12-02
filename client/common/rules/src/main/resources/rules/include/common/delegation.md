@@ -212,6 +212,9 @@ depended on changed. When you copy evidence out of a delegate's clone, copy only
 Before you conclude that a delegate or a background run produced no result, read its evidence directory and then the
 agent's own transcript, and only then report the result as missing.
 
+After you integrate a delegate's commits, stop that delegate through the harness's stop operation. A delegate that
+reported its result and stays open looks active to the user and can refuse a later report.
+
 When a high-judgment reviewer prepares a task for a mechanical executor, require its returned plan amendment to make
 the task decision-free: exact API/schema and failure semantics, factory and registration points, static-analysis-safe
 test names or one explicit narrow exception, literal verification commands and expected results, predecessor snapshot,
