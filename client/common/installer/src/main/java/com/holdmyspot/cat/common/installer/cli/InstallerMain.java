@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.installer.cli.internal.DetachedProcessStarter;
 import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessHarnessCli;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessTerminal;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.release.EntryCommand;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import java.nio.file.Path;
@@ -46,7 +47,7 @@ public final class InstallerMain
 		}
 		catch (Exception | ServiceConfigurationError failure)
 		{
-			String message = "The installer could not start: " + failure.getMessage();
+			String message = "The installer could not start: " + FailureText.describe(failure);
 			System.err.println(message);
 			System.out.println(JsonMapper.builder().build().writeValueAsString(Map.of("result", "refused",
 				"harness", "unknown", "version", "", "message", message, "paths", List.of(),

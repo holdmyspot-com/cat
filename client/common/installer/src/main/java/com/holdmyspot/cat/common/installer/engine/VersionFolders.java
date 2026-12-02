@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
@@ -281,7 +282,7 @@ final class VersionFolders
 			return failure.getMessage() + " still holds files that are in use, perhaps by a running CAT session";
 		if (failure instanceof FileSystemException system && system.getReason() != null)
 			return system.getFile() + ": " + system.getReason();
-		return failure.getMessage();
+		return FailureText.describe(failure);
 	}
 
 	/**

@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_16LE;
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
@@ -88,7 +89,7 @@ public final class ExitDeletion
 				}
 				catch (IOException e)
 				{
-					stderr.println("CAT could not delete " + folder + " (" + e.getMessage() + "); delete it yourself.");
+					stderr.println("CAT could not delete " + folder + " (" + FailureText.describe(e) + "); delete it yourself.");
 				}
 			}
 			return;
@@ -108,7 +109,7 @@ public final class ExitDeletion
 		catch (IOException e)
 		{
 			stderr.println("CAT could not start " + command.getFirst() + " to delete " + folders + " (" +
-				e.getMessage() + "); delete them yourself.");
+				FailureText.describe(e) + "); delete them yourself.");
 		}
 	}
 

@@ -239,6 +239,33 @@ public final class EngineTest
 	}
 
 	/**
+	 * When the release host's name cannot be resolved, the JDK client's failure has no message, yet the install
+	 * reports that the download failed, says what failed, and keeps the active version.
+	 *
+	 * @throws IOException    if fixture I/O fails
+	 * @throws TrustException if policy construction fails
+	 */
+	@Test
+	public void reportsDownloadFailureWithoutMessage() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("engine-unresolved-")),
+				new ReleaseCatalog("1.0", NO_MIGRATION).add("1.1", NO_MIGRATION));
+			fixture.installActive("1.0");
+			fixture.catalog.loseHostName();
+
+			UpdateResult result = fixture.install("v1.1");
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.DOWNLOAD_FAILED);
+			requireThat(result.message(), "message").contains("UnresolvedAddressException");
+			requireThat(fixture.provider.installed(fixture.home).version(), "installed").
+				isEqualTo(Optional.of(Releases.pluginVersion("1.0")));
+		}
+	}
+
+	/**
 	 * A data migration version file that a symbolic-link ancestor redirects is refused before the harness installs
 	 * anything, and nothing is written where the link points.
 	 *

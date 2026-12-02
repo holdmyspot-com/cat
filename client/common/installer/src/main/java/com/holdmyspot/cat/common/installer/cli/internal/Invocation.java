@@ -38,6 +38,7 @@ import com.holdmyspot.cat.common.installer.engine.ProcessMigrationRunner;
 import com.holdmyspot.cat.common.installer.engine.ReleaseConnection;
 import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
 import com.holdmyspot.cat.common.installer.engine.StagedInstall;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
@@ -314,7 +315,7 @@ public final class Invocation
 	{
 		String harness = selectedHarness(arguments);
 		String operation = arguments.operation().name().toLowerCase(Locale.ROOT);
-		String message = "The installer could not complete " + operation + ": " + cause.getMessage();
+		String message = "The installer could not complete " + operation + ": " + FailureText.describe(cause);
 		List<Path> journals = List.of();
 		if (resolvedData != null)
 			journals = List.of(resolvedData.resolve("state/uninstall.json")).stream().filter(Files::exists).toList();
@@ -570,7 +571,7 @@ public final class Invocation
 		}
 		catch (IOException e)
 		{
-			refusal = e.getMessage();
+			refusal = FailureText.describe(e);
 		}
 		return Optional.of(failure(Result.REFUSED, harness, "The user's home folder is wrong: " + refusal +
 			". CAT takes it from " + platform.homeVariable() + " in the environment, as the runtime does; set it to " +
@@ -726,7 +727,7 @@ public final class Invocation
 			catch (IOException e)
 			{
 				status = print(failure(Result.FAILED, arguments.harness(), "The copy of CAT's installer that runs the " +
-					"install could not be started, so CAT changed nothing: " + e.getMessage(), List.of(launcher)).
+					"install could not be started, so CAT changed nothing: " + FailureText.describe(e), List.of(launcher)).
 					withWarnings(warnings), arguments, locations);
 			}
 		}
@@ -734,7 +735,7 @@ public final class Invocation
 		{
 			// The copy printed the result, so the warning follows it
 			String warning = "The copy of CAT's installer that ran the install could not be deleted, so the next " +
-				"install deletes it: " + e.getMessage();
+				"install deletes it: " + FailureText.describe(e);
 			if (describesToPerson)
 				warning = HumanReport.warning(warning);
 			stderr.println(warning);
@@ -793,7 +794,7 @@ public final class Invocation
 		}
 		catch (IOException e)
 		{
-			reason = "It could not run: " + e.getMessage();
+			reason = "It could not run: " + FailureText.describe(e);
 		}
 		if (install.restorable())
 		{
@@ -1709,7 +1710,7 @@ public final class Invocation
 		}
 		catch (IOException e)
 		{
-			stderr.println("Could not append installer diagnostic: " + e.getMessage());
+			stderr.println("Could not append installer diagnostic: " + FailureText.describe(e));
 		}
 	}
 
@@ -1863,7 +1864,7 @@ public final class Invocation
 			catch (Exception e)
 			{
 				failure = e;
-				return failure(Result.FAILED, arguments.harness(), "The install stopped: " + e.getMessage(),
+				return failure(Result.FAILED, arguments.harness(), "The install stopped: " + FailureText.describe(e),
 					List.of());
 			}
 		}
@@ -1887,7 +1888,7 @@ public final class Invocation
 				case IOException e -> throw e;
 				case TrustException e -> throw e;
 				case RuntimeException e -> throw e;
-				default -> throw new IOException(failure.getMessage(), failure);
+				default -> throw new IOException(FailureText.describe(failure), failure);
 			}
 			if (printed == null)
 				return Invocation.this.print(result, arguments, null);

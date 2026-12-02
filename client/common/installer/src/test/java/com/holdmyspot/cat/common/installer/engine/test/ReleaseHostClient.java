@@ -19,6 +19,7 @@ import java.net.http.HttpResponse.BodySubscriber;
 import java.net.http.HttpResponse.PushPromiseHandler;
 import java.net.http.HttpResponse.ResponseInfo;
 import java.nio.ByteBuffer;
+import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,8 @@ import javax.net.ssl.SSLSession;
  * {@code <releases>/latest} redirects to {@code <releases>/tag/<tag>} of the latest release, where {@code <releases>}
  * is the parent of the download directory. A location that the host has no file for answers HTTP 404. After
  * {@link #goOffline()}, every request fails with the {@link ConnectException} that the JDK client reports when the
- * network is unreachable.
+ * network is unreachable. After {@link #loseHostName()}, every request fails as the JDK client fails when the host's
+ * name cannot be resolved.
  * <p>
  * The host's files outlive every source that sends requests through this client, so closing a source leaves the client
  * able to serve the next one, as the network serves the source that the next installer command opens. Requests may
@@ -62,6 +64,7 @@ public final class ReleaseHostClient extends HttpClient
 	 */
 	private volatile URI latestPage;
 	private volatile boolean offline;
+	private volatile boolean unresolved;
 
 	/**
 	 * Creates a client of a release host that has no files.
@@ -105,6 +108,17 @@ public final class ReleaseHostClient extends HttpClient
 	}
 
 	/**
+	 * Makes every later request fail as the JDK client fails when the host's name cannot be resolved, as it cannot
+	 * without a DNS server: with a {@link ConnectException} that has no message, caused by another
+	 * {@code ConnectException} without a message, which an {@link UnresolvedAddressException} without a message caused.
+	 * OpenJDK 27.0.1.1's {@code HttpClient.send} threw this chain for {@code https://nonexistent-host.invalid/x}.
+	 */
+	public void loseHostName()
+	{
+		unresolved = true;
+	}
+
+	/**
 	 * Opens CAT's release source at a location, sending its requests through this client.
 	 *
 	 * @param releaseBaseUrl the release base URL that the source requests below
@@ -121,6 +135,14 @@ public final class ReleaseHostClient extends HttpClient
 	{
 		if (offline)
 			throw new ConnectException("The network is unreachable: " + request.uri());
+		if (unresolved)
+		{
+			ConnectException connecting = new ConnectException();
+			connecting.initCause(new UnresolvedAddressException());
+			ConnectException sending = new ConnectException();
+			sending.initCause(connecting);
+			throw sending;
+		}
 		URI location = request.uri();
 		int status;
 		Map<String, List<String>> headers;

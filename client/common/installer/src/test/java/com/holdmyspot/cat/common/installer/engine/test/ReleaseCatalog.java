@@ -109,6 +109,14 @@ final class ReleaseCatalog
 	}
 
 	/**
+	 * Makes every later request fail as the JDK client fails when the host's name cannot be resolved.
+	 */
+	void loseHostName()
+	{
+		host.loseHostName();
+	}
+
+	/**
 	 * Returns CAT's release source of the host that publishes the catalog.
 	 *
 	 * @return the source

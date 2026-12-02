@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCli;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -101,7 +102,7 @@ public final class ProcessHarnessCli implements HarnessCli
 		}
 		catch (IOException e)
 		{
-			throw new ProgramStartException(e.getMessage(), e);
+			throw new ProgramStartException(FailureText.describe(e), e);
 		}
 		try (Process process = started)
 		{
@@ -158,7 +159,7 @@ public final class ProcessHarnessCli implements HarnessCli
 		}
 		catch (IOException e)
 		{
-			throw new ProgramStartException(e.getMessage(), e);
+			throw new ProgramStartException(FailureText.describe(e), e);
 		}
 	}
 

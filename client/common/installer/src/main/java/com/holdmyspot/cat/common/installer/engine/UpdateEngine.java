@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.installer.activation.InstalledState;
 import com.holdmyspot.cat.common.installer.activation.PluginActivation;
 import com.holdmyspot.cat.common.installer.engine.ReleaseCache.SignedRelease;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.trust.ReleaseApproval;
 import com.holdmyspot.cat.common.installer.trust.ReleaseAsset;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
@@ -419,11 +420,11 @@ public final class UpdateEngine
 		catch (AccessDeniedException e)
 		{
 			return failed.apply(result(Result.NOT_WRITABLE, null, null, "The installation is not writable: " +
-				e.getMessage(), List.of()));
+				FailureText.describe(e), List.of()));
 		}
 		catch (TrustException | IOException | IllegalArgumentException e)
 		{
-			return failed.apply(result(Result.REFUSED, null, null, e.getMessage(), List.of()));
+			return failed.apply(result(Result.REFUSED, null, null, FailureText.describe(e), List.of()));
 		}
 		catch (InterruptedException _)
 		{
@@ -471,7 +472,7 @@ public final class UpdateEngine
 				}
 				catch (IOException e)
 				{
-					return result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of());
+					return result(Result.DOWNLOAD_FAILED, active.version(), null, FailureText.describe(e), List.of());
 				}
 				Path tree = extract(download, extractRoot, selected.asset());
 				StagedRelease.validate(tree, selected.plugin(), activation.pluginManifest(), platform);
@@ -525,7 +526,7 @@ public final class UpdateEngine
 			}
 			catch (IOException e)
 			{
-				return result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of());
+				return result(Result.DOWNLOAD_FAILED, active.version(), null, FailureText.describe(e), List.of());
 			}
 			Path tree = extract(download, extractRoot, selected.asset());
 			StagedRelease.validate(tree, selected.plugin(), activation.pluginManifest(), platform);
@@ -576,7 +577,7 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
-			return new Decided(result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of()));
+			return new Decided(result(Result.DOWNLOAD_FAILED, active.version(), null, FailureText.describe(e), List.of()));
 		}
 		VerifiedManifest verified = obtained.release().verified();
 		ReleaseVersion release = verified.manifest().version();
@@ -629,7 +630,7 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
-			return result(Result.DOWNLOAD_FAILED, null, null, e.getMessage(), List.of());
+			return result(Result.DOWNLOAD_FAILED, null, null, FailureText.describe(e), List.of());
 		}
 		VerifiedManifest verified = signed.verified();
 		ReleaseApproval.approveUpdate(verified, policy, release);
@@ -648,7 +649,7 @@ public final class UpdateEngine
 			}
 			catch (IOException e)
 			{
-				return result(Result.DOWNLOAD_FAILED, null, null, e.getMessage(), List.of());
+				return result(Result.DOWNLOAD_FAILED, null, null, FailureText.describe(e), List.of());
 			}
 			Path tree = extract(download, extractRoot, asset);
 			StagedRelease.validate(tree, plugin, other.pluginManifest(), platform);
@@ -821,7 +822,7 @@ public final class UpdateEngine
 		else
 		{
 			outcome = Result.FAILED;
-			detail = "Installing CAT " + plugin + " stopped: " + failure.getMessage() +
+			detail = "Installing CAT " + plugin + " stopped: " + FailureText.describe(failure) +
 				"; run install again to complete it. Restart the harness to load prepared permissions.";
 			paths = List.of(versionFolder);
 		}
@@ -896,7 +897,7 @@ public final class UpdateEngine
 				return new UpdateResult(Result.FAILED, activation.harness(), Optional.of(active.version()),
 					Optional.of(active.version()), "Installing CAT " + plugin + " stopped before it changed anything, " +
 					"because what restores CAT " + active.version() + " if the update fails could not be saved: " +
-					e.getMessage(), List.of(state.rollback()), active.consistent(), keyIds());
+					FailureText.describe(e), List.of(state.rollback()), active.consistent(), keyIds());
 			}
 		}
 		Optional<Boolean> startupCache;
@@ -1029,7 +1030,7 @@ public final class UpdateEngine
 		}
 		catch (IOException | RuntimeException e)
 		{
-			return restoreFailed(snapshot, failure, e.getMessage(), plugin, active);
+			return restoreFailed(snapshot, failure, FailureText.describe(e), plugin, active);
 		}
 		String restoredSentence = "CAT " + active.version() + " was restored as it was before the update";
 		UpdateResult outcome;
@@ -1044,8 +1045,9 @@ public final class UpdateEngine
 		else
 		{
 			outcome = new UpdateResult(Result.FAILED, activation.harness(), Optional.of(active.version()),
-				Optional.of(active.version()), "Installing CAT " + plugin + " stopped: " + clause(failure.getMessage()) +
-				"; " + restoredSentence + ".", List.of(), active.consistent(), keyIds());
+				Optional.of(active.version()), "Installing CAT " + plugin + " stopped: " +
+				clause(FailureText.describe(failure)) + "; " + restoredSentence + ".", List.of(), active.consistent(),
+				keyIds());
 		}
 		try
 		{
@@ -1054,7 +1056,7 @@ public final class UpdateEngine
 		catch (IOException e)
 		{
 			return outcome.withWarning("What restored CAT " + active.version() + " could not be deleted from " +
-				snapshot.directory() + ": " + e.getMessage());
+				snapshot.directory() + ": " + FailureText.describe(e));
 		}
 		return outcome;
 	}
@@ -1083,7 +1085,7 @@ public final class UpdateEngine
 			selected = Optional.empty();
 		}
 		return new UpdateResult(Result.FAILED, activation.harness(), selected, Optional.of(active.version()),
-			"Installing CAT " + plugin + " stopped: " + clause(failure.getMessage()) + "; restoring CAT " +
+			"Installing CAT " + plugin + " stopped: " + clause(FailureText.describe(failure)) + "; restoring CAT " +
 				active.version() + " also failed: " + clause(restoreFailure) + ". What restores it is kept in " +
 				snapshot.directory() + ".", List.of(snapshot.directory()), false, keyIds());
 	}
@@ -1121,7 +1123,7 @@ public final class UpdateEngine
 		catch (IOException e)
 		{
 			return entries.withWarning("What would have restored the earlier version could not be deleted from " +
-				snapshot.directory() + ": " + e.getMessage());
+				snapshot.directory() + ": " + FailureText.describe(e));
 		}
 	}
 
@@ -1188,7 +1190,7 @@ public final class UpdateEngine
 			{
 				e.addSuppressed(discardFailure);
 			}
-			return Optional.of("The release could not be kept for reuse: " + e.getMessage());
+			return Optional.of("The release could not be kept for reuse: " + FailureText.describe(e));
 		}
 	}
 
@@ -1232,7 +1234,7 @@ public final class UpdateEngine
 			String version = ReleaseVersion.parse(tag.substring(1)).toString();
 			Optional<SignedRelease> kept = cache.release(version, policy);
 			if (kept.isPresent())
-				return new ObtainedRelease(kept.get(), Optional.of(String.valueOf(e.getMessage())));
+				return new ObtainedRelease(kept.get(), Optional.of(FailureText.describe(e)));
 			throw e;
 		}
 		return new ObtainedRelease(SignedRelease.verify(manifest, signature, policy), Optional.empty());
@@ -1311,7 +1313,7 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
-			return Optional.of(result(Result.DOWNLOAD_FAILED, active.version(), null, e.getMessage(), List.of()));
+			return Optional.of(result(Result.DOWNLOAD_FAILED, active.version(), null, FailureText.describe(e), List.of()));
 		}
 		Path tree = extract(activeDownload, extractRoot, asset);
 		List<String> changes = StagedRelease.migrationsAfter(tree, older, activeRelease);
@@ -1370,7 +1372,7 @@ public final class UpdateEngine
 				completed.previousVersion(), completed.message(), List.of(download, extractRoot), completed.consistent(),
 				completed.keyIds(), completed.aotCache(), completed.exitDeletions(), completed.notices(),
 				completed.warnings(), completed.command()).
-				withWarning("Temporary cleanup failed: " + cleanupFailure.getMessage());
+				withWarning("Temporary cleanup failed: " + FailureText.describe(cleanupFailure));
 		}
 		return completed;
 	}
@@ -1409,7 +1411,7 @@ public final class UpdateEngine
 		}
 		catch (IOException e)
 		{
-			return outcome.withWarning("The operation log could not be written: " + e.getMessage());
+			return outcome.withWarning("The operation log could not be written: " + FailureText.describe(e));
 		}
 	}
 
@@ -1696,7 +1698,7 @@ public final class UpdateEngine
 		catch (IOException e)
 		{
 			return result.withWarning("What would have restored the earlier version could not be deleted from " +
-				snapshot.directory() + ": " + e.getMessage());
+				snapshot.directory() + ": " + FailureText.describe(e));
 		}
 	}
 

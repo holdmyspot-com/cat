@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.PluginActivation;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.installer.trust.TrustedKey;
 import java.io.IOException;
@@ -401,7 +402,7 @@ public final class Uninstaller
 	{
 		if (failure instanceof DirectoryNotEmptyException)
 			return failure.getMessage() + " still holds files that are in use, perhaps by a running CAT session";
-		return failure.getMessage();
+		return FailureText.describe(failure);
 	}
 
 	/**
