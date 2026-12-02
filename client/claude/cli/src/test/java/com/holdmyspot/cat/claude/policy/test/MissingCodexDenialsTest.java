@@ -6,6 +6,8 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -50,7 +52,7 @@ public final class MissingCodexDenialsTest
 				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["%s"]}}}""".formatted(json(fixture.home)));
 			Path plugin = fixture.root.resolve("claude-plugin");
 
-			String message = refusal(fixture, Map.of(), plugin, version);
+			String message = refusal(fixture, Map.of(), plugin, version, Platform.LINUX_X64);
 
 			requireThat(message, "message").
 				contains("the session's sandbox lets its commands write " + version.toRealPath()).
@@ -60,7 +62,8 @@ public final class MissingCodexDenialsTest
 				contains("CAT trusts that plugin and runs it outside this sandbox").
 				contains("keeps the paths that you let the sandbox write").
 				contains("ask Claude to update CAT").
-				contains("`" + plugin.resolve("bin/installer") + " install --harness claude`").
+				contains("`" + ShellQuoting.posix(plugin.resolve("bin/installer").toString()) +
+					" install --harness claude`").
 				endsWith("Then start a new session.").
 				doesNotContain("Remove " + fixture.home);
 		}
@@ -87,10 +90,43 @@ public final class MissingCodexDenialsTest
 				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["%s"]}}}""".formatted(json(fixture.root)));
 			Path plugin = fixture.root.resolve("claude-plugin");
 
-			String message = refusal(fixture, environment, plugin, version);
+			String message = refusal(fixture, environment, plugin, version, Platform.LINUX_X64);
 
-			requireThat(message, "message").contains("`CLAUDE_CONFIG_DIR=" + fixture.configuration + " CODEX_HOME='" +
-				codexHome + "' " + plugin.resolve("bin/installer") + " install --harness claude`");
+			requireThat(message, "message").contains("`CLAUDE_CONFIG_DIR=" +
+				ShellQuoting.posix(fixture.configuration.toString()) + " CODEX_HOME=" +
+				ShellQuoting.posix(codexHome.toString()) + " " +
+				ShellQuoting.posix(plugin.resolve("bin/installer").toString()) + " install --harness claude`");
+		}
+	}
+
+	/**
+	 * Verifies that on Windows, where the user pastes the command into PowerShell, the command sets each variable as
+	 * {@code $env:NAME = 'value';} and runs the plugin's {@code installer.ps1} launcher through {@code &}, because
+	 * PowerShell reads neither a {@code NAME=value} prefix nor a quoted path at the start of a command as a program to
+	 * run, and the plugin holds no launcher without an extension on Windows.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void commandIsPowerShellOnWindows() throws IOException
+	{
+		// Requirement: R-I80
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			Path codexHome = fixture.root.resolve("codex home");
+			Map<String, String> environment = Map.of("CODEX_HOME", codexHome.toString(), "CLAUDE_CONFIG_DIR",
+				fixture.configuration.toString());
+			CodexInstallation codex = CodexInstallation.fromEnvironment(environment, fixture.home);
+			Path version = Files.createDirectories(codex.versionFolders().resolve("1.0+b1345051c3811"));
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["%s"]}}}""".formatted(json(fixture.root)));
+			Path plugin = fixture.root.resolve("claude-plugin");
+
+			String message = refusal(fixture, environment, plugin, version, Platform.WINDOWS_X64);
+
+			requireThat(message, "message").contains("`$env:CLAUDE_CONFIG_DIR = '" + fixture.configuration +
+				"'; $env:CODEX_HOME = '" + codexHome + "'; & '" + plugin.resolve("bin/installer.ps1") +
+				"' install --harness claude`");
 		}
 	}
 
@@ -110,7 +146,8 @@ public final class MissingCodexDenialsTest
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["%s"]}}}""".formatted(json(fixture.home)));
 
-			String message = refusal(fixture, Map.of(), fixture.root.resolve("claude-plugin"), tools);
+			String message = refusal(fixture, Map.of(), fixture.root.resolve("claude-plugin"), tools,
+				Platform.LINUX_X64);
 
 			requireThat(message, "message").
 				endsWith("Remove " + tools + " from the paths that the session's sandbox lets its commands write, " +
@@ -126,14 +163,15 @@ public final class MissingCodexDenialsTest
 	 * @param environment the session's environment
 	 * @param plugin      the version folder of the session's CAT plugin
 	 * @param source      the path that CAT trusts
+	 * @param platform    the platform that runs the session
 	 * @return the message
 	 */
 	private static String refusal(ClaudeSessionFixture fixture, Map<String, String> environment, Path plugin,
-		Path source)
+		Path source, Platform platform)
 	{
 		ChildBound bound = new ChildBound(ClaudeRequestServerCli.policySource(fixture.reader(), fixture::session,
 			fixture.root.resolve("transcript.jsonl"), ClaudeRequestServerCli.codexFolderDenials(environment,
-				fixture.home, plugin)));
+				fixture.home, plugin, platform)));
 		SessionRefusedException refused = expectThrows(SessionRefusedException.class, () ->
 			bound.parentPolicy(Optional.empty(), policies ->
 			{
