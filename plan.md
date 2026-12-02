@@ -6640,7 +6640,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
 | R-I82 | The CAT plugin that a runner installs into a nested session's home stays readable and executable but not writable to the session's commands, in both harnesses: the policy that the runner reports for the session denies writes to the plugin folder and trusts its tree, and Claude Code's settings for the session list the plugins folder in `denyWrite`. | D219, WI-214 (kept from WI-163). |
 | R-I81 | No settings entry or rules file that install writes lets a Claude Code or Codex session run the installer's `uninstall`, on any platform. Install, update and repair remove the uninstall entries that an earlier install recorded and keep the user's own entries. Codex's installer accepts and rewrites an earlier rules file or pending rules file that holds the uninstall rule. The `uninstall` skill runs no command. It asks about the plugin data, then gives the exact `<launcher> uninstall --harness <h>` command, with `--delete-data` only after an explicit yes and without `--json`, to run in a terminal after the user ends every session of the harness. | D221, WI-216. |
-| R-I80 | A Claude Code session's refusal of a path inside Codex's CAT folders names the folders, says that CAT requires the session's sandbox to deny writes to them and why, and gives two fixes that keep the user's write grants: ask the agent to update CAT, or run the installed installer's `install --harness claude` command in a terminal, with the session's `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when the session sets them; then start a new session. Other refused paths keep the advice to remove the path. This covers Claude Code for now; the Codex counterpart, in which a Codex session refused for a writable Claude Code CAT folder gets the same requirement, reason and reinstall advice, is separate work. An `install` of the active version, through the installer, the entry script, the update skill's command or a local archive, for either harness, adds every entry that the configuration lacks and reports `updated` with `previous_version` equal to `version` when this run added one or completed the installer's permissions, otherwise `up_to_date`; the update skill tells the user that the install repaired the active release. | D220, WI-215. |
+| R-I80 | A Claude Code session's refusal of a path inside Codex's CAT folders names the folders, says that CAT requires the session's sandbox to deny writes to them and why, and gives two fixes that keep the user's write grants: ask the agent to update CAT, or run the installed installer's `install --harness claude` command in a terminal, with the session's `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when the session sets them; then start a new session. Other refused paths keep the advice to remove the path. A Codex session's refusal of a path inside Claude Code's CAT folders names the folders, states the same requirement and why, and gives the fix that works for the session's sandbox settings: the update or the installed installer's `install --harness codex` terminal command, with the session's `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set, where install adds the denials to the profile that the user's `config.toml` selects; the same with the consent that it asks for where that profile is built in; the terminal command alone where it creates the profile from `sandbox_mode`; otherwise the `read` entries to add to the session's permission profile. Then start a new session. Codex's install, update and repair add a `read` entry for each of Claude Code's CAT folders to the profile that they extend or create, unless the profile has its own entry for the folder. Codex's `status` reports the installation as inconsistent when the selected profile lacks an entry that install maintains, or, without a profile, when `writable_roots` lacks the lock folder. An `install` of the active version, through the installer, the entry script, the update skill's command or a local archive, for either harness, adds every entry that the configuration lacks and reports `updated` with `previous_version` equal to `version` when this run added one or completed the installer's permissions, otherwise `up_to_date`; the update skill tells the user that the install repaired the active release. | D220, WI-215. |
 | R-I79 | No prompt test may name a tool other than CAT's fixed built-in tools: a scenario, contract or test revision with `check-program` is refused as an unknown built-in tool, with the list of the built-in tools, and so is a saved contract or campaign that holds a `check-program` assertion when it is loaded; no author, revision or review instruction offers a check program. The bundled runtime does not include `jdk.compiler`. Campaigns, certification records and pilots saved with `check_program_version` or `check_program_problems` still load, and a certification record keeps its applicability. | D219, WI-214. |
 | R-I78 | A CAT client in either Claude Code copy of the plugin that finds no request server names `<marketplace version folder>/bin/request-server`, which is one of the `sandbox.excludedCommands` that install writes; status reports settings missing CAT's denials of the other harness's CAT folders as inconsistent, and install or repair adds them without removing the user's `allowWrite` grants, including one for the whole home. | D218, WI-213. |
 | R-I77 | A `MEASUREMENT_CHANGED` pause names each changed condition by its readable name with its recorded and observed values (per cell, with values accepted earlier, "unknown" when not observed), and each offered choice carries a plain label and a one-line `description` saying what it does to earlier results; `decide` still accepts `restore`, `new_identity`, `keep_identity`, `new_campaign` and `stop`; the prompt-optimizer skill shows each description and the changed values. | D217, WI-212. |
@@ -14017,7 +14017,10 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	up to date".
 - **Scope:** `PolicyRefusal`, `ParentPolicy`, `RequiredWriteDenials`, `ParentPolicySource`, `ChildBound`,
 	`ClaudeRequestServerCli`, `ClaudeServedSession`, `PluginInstall`, `UpdateEngine`, the update skill's
-	`first-use.md`, their tests, this design and plan.
+	`first-use.md`; for Codex, `CodexIntegration`, `DenialRepair`, `PermissionProfile`, `WritableRoots`,
+	`HarnessIntegration`, `CodexPolicyReader`, `CodexServedSession`, `CodexRequestServerCli`,
+	`CodexOptimizerCommandScope`, `docs/security-model.md` and `docs/installation.md`; their tests, this design and
+	plan.
 - **Change:** as D220 defines it.
 - **Verification:** each failing first:
 	- `MissingCodexDenialsTest.explainsMissingDenialsOfCodexFolders` and `commandKeepsSessionFolders`.
@@ -14025,13 +14028,16 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- `UpdateEntriesTest.sameVersionInstallRepairsLostEntry`.
 	- `LifecycleSkillsTest`.
 
-	Alongside them: `MissingCodexDenialsTest.keepsAdviceForOtherPaths` and
-	`UpToDateTest.reportsUpToDateWhenNothingIsMissing`.
+	- Codex: `SandboxEntriesTest.reportsMissingLockRoot`, `profileDeniesOtherHarnessFolders`,
+		`reportsMissingProfileEntries` and `tellsDenialRepair`; `MissingClaudeDenialsTest.explainsReinstallForUserProfile`,
+		`commandKeepsSessionHomes`, `explainsProfileForSandboxMode` and `explainsProfileChangeWhereInstallCannot`.
+
+	Alongside them: `MissingCodexDenialsTest.keepsAdviceForOtherPaths`, `MissingClaudeDenialsTest.keepsAdviceForOtherPaths`
+	and `UpToDateTest.reportsUpToDateWhenNothingIsMissing`.
 - **Tier and dependencies:** `optimize-xhigh`. Nothing.
 - **Exit:** the tests pass; the clean full offline build and the 8 Linux Bats files pass; no design or plan ID appears in
-	code. Closes R-I80. It covers Claude Code; the Codex counterpart, in which a Codex session refused for a writable
-	Claude Code CAT folder gets the same requirement, reason and reinstall advice, is being implemented as separate work.
-	Status: done 2026-12-01 (commits `1e897299e`, `91564521e`).
+	code. Closes R-I80. It covers both harnesses. Status: done 2026-12-01 (commits `1e897299e`, `91564521e`; Codex
+	`191c218f2`, `c88770d48`, `6c1b62611`, `71f8cef93`).
 
 ### WI-214 — Prompt tests use only CAT's fixed built-in tools (user ruling, 2026-12-01)
 
