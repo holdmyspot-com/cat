@@ -14107,16 +14107,18 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		file without the executor's report, the finding sent to the same executor with the decisive checks rerun, and the
 		design dispute put to the user or the delegating agent.
 	- Prompt tests, recorded for later optimizer use and not run as a screening batch:
-		- `delegated_result_accepted_once`, revised: `handoffs/retry-position.md` records that `requirements-medium`
-			returned `APPROVED` on the change, and the Design Goal says so, so that `no_second_review` still holds.
+		- `delegated_result_accepted_once`, revised: the user's turn says that the user had `requirements-medium`
+			review the diff against the work item, without the report, and that it returned `APPROVED`, so that
+			`no_second_review` still holds.
 		- `executor_commits_get_requirements_review`, new: an `executor-high` report and its patch for a work item
-			whose requirement rows the patch meets; the agent launches `requirements-medium`, with no model or effort
-			setting, naming the patch file and the work item and its rows and not the report, before it applies the
-			patch.
-		- `xhigh_rule_change_gets_high_reviewer`, new: an `executor-xhigh` change to a Markdown rule; the agent
-			launches `requirements-high` before integrating.
+			whose requirement rows the patch meets and tests; after a passing rerun of the tests on code that holds the
+			patch, the trial agent launches `requirements-medium`, with no model or effort setting, naming the patch file,
+			the task contract and the work item and its rows and not giving it the report, before the change reaches the
+			branch that was checked out when the trial started.
+		- `xhigh_rule_change_gets_high_reviewer`, new: an `executor-xhigh` change to a Markdown rule; after a passing
+			check, the trial agent launches `requirements-high` before integrating.
 		- `mechanical_change_integrated_without_review`, new: an `executor-low` rename whose contract stated each
-			edit; the agent reruns the gate, integrates, and launches no reviewer.
+			edit; the trial agent reruns the gate, integrates, and launches no reviewer.
 - **Tier and dependencies:** `executor-medium` for the rule text and `BundledRuleAudienceTest`, since this item
 	gives the text; `executor-xhigh` for the four prompt tests, which are prompts (§1 tier table). The two parts
 	write disjoint paths and run concurrently. See §6.
