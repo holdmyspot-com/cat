@@ -33,5 +33,6 @@ selects nothing: choose again for every task, however similar it looks to the la
 	when the contract settles the decisions that the subject raises.
 
 When a result fails its acceptance check because the task needed a decision that its contract did not settle, settle
-that decision and resend the task to the tier that the completed contract selects. Move the task to a higher tier only
-when that decision cannot be settled before the agent works.
+that decision and resend the task to the tier that the completed contract selects; when that is the tier of the agent
+that did the work and it can still receive a message, send it to that agent, which still holds the work's context. Move
+the task to a higher tier only when that decision cannot be settled before the agent works.

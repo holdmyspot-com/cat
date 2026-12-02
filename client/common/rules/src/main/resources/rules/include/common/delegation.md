@@ -77,6 +77,15 @@
 	claimed outcome that the acceptance condition decides through the check that decides it, and reuse that decision
 	until an input it depended on changes, so acceptance time goes to the claims that decide it rather than to evidence
 	that decides nothing or to repeated checks of the same result.
+<!-- A user ruling (2026-12-02): a parent accepted an executor agent's commits from its report and a rerun of its gate
+     without reading the diff. A passing gate shows that the tests pass, not that they cover the work item's
+     requirements, and a reviewer that has not read the executor agent's report is not anchored on its account of the
+     change. -->
+- Before a parent integrates an `executor-*` agent's commits for a work item that is not purely mechanical, have a
+	fresh requirements reviewer, one tier below the executor agent, check them against the work item and the
+	requirements, decisions and design that it cites. Commits whose tests pass but that miss or change a requirement are
+	then fixed by the executor agent that wrote them before integration, and a dispute with the design itself reaches
+	the user.
 - Leave a delegate's command logs, outputs and results retrievable after a failure, an interruption or a lost report,
 	so that a result is not called missing, and a long delegated run redone, only because its report did not arrive.
 - Keep a brief and a delegate's setup from running unintended commands, committing under another identity or taking
@@ -108,16 +117,17 @@ Without a measured fixed cost, aim for about five minutes of a subagent's work, 
 its subtasks would spend more time on that fixed cost than on their own work. Size a subtask by its deliverable work: a
 production change with its own gate, or an investigation that resolves a named decision. Delegate a subtask whose only
 output is an assessment, inventory, or review, including a further review of a result that its delegate or the parent
-already checked, only when its result resolves a named decision that selects or changes implementation work. When
-choosing which work to delegate next while executing a plan, lazy load `implementation-planning.md`. Each subtask is one
+already checked, only when its result resolves a named decision that selects or changes implementation work, or when it
+is the requirements review of an `executor-*` agent's commits that the acceptance guidance below requires. When choosing
+which work to delegate next while executing a plan, lazy load `implementation-planning.md`. Each subtask is one
 verification-closed behavior cluster: one coherent observable outcome whose production changes and focused tests end in
 its own exact gate. Paths that overlap do not make independently testable lifecycle, schema, or quality changes one
 cluster. A piece that cannot be split further without losing its own exact gate stays one subtask, however long it
-takes. Launch the subtasks that the conflict graph below shows as independent concurrently. When the subtasks are
-parts of one list of work items, lazy load `./shard-coverage.md` to check that every item was done exactly once and
-succeeded. A subtask that consumes another subtask's output waits for that output, and subtasks whose write sets overlap
-run in sequence through one exclusive writer or stay with the higher authority. Do not delegate work when accepting it
-would require the parent to rederive its decisions or review work as broadly as implementing it directly.
+takes. Launch the subtasks that the conflict graph below shows as independent concurrently. When the subtasks are parts
+of one list of work items, lazy load `./shard-coverage.md` to check that every item was done exactly once and succeeded.
+A subtask that consumes another subtask's output waits for that output, and subtasks whose write sets overlap run in
+sequence through one exclusive writer or stay with the higher authority. Do not delegate work when accepting it would
+require the parent to rederive its decisions or review work as broadly as implementing it directly.
 
 After a cybersecurity stop, if permissible work is eligible for delegation, use the documented direct subagent launch
 operation, if available, to ask a planning subagent for a breakdown of that work. While the stop is unresolved, include
@@ -212,17 +222,37 @@ allowlist as authority and the verification commands only as observation: compil
 closure does not authorize the delegate to repair it. A diagnostic whose owning path is outside the allowlist is an
 out-of-scope dependency to report, not work to absorb.
 
-When a delegate reports completion, accept or reject its result once, at that point. For each claimed outcome that the
-acceptance condition decides, rerun or inspect the decisive check that the report names, and compare its result with
-the claim; do not search the delegate's other evidence for it. When the report names no decisive check for such an
-outcome, run the check that the acceptance condition specifies. Reject the result when a decisive check fails or
-contradicts the claim. Do not check the integrity or provenance of the returned files, for example by recomputing
-payload hashes, re-validating archive contents, or comparing source identities, unless the task names tampering,
-corruption in transit, or a stale input as a risk; that check then decides the outcome the risk threatens. Reuse an
-accepted result afterwards: a later review, integration, or status report does not check it again unless an input it
-depended on changed. When you copy evidence out of a delegate's clone, copy only the files that those checks read.
-Before you conclude that a delegate or a background run produced no result, read its evidence directory and then the
-agent's own transcript, and only then report the result as missing.
+When a delegate reports completion, accept or reject its result once, at that point; for an `executor-*` agent's
+commits, that decision includes the requirements review below. For each claimed outcome that the acceptance condition
+decides, rerun or inspect the decisive check that the report names, and compare its result with the claim; do not search
+the delegate's other evidence for it. When the report names no decisive check for such an outcome, run the check that
+the acceptance condition specifies. Reject the result when a decisive check fails or contradicts the claim. Do not check
+the integrity or provenance of the returned files, for example by recomputing payload hashes, re-validating archive
+contents, or comparing source identities, unless the task names tampering, corruption in transit, or a stale input as a
+risk; that check then decides the outcome the risk threatens. Reuse an accepted result afterwards: a later review,
+integration, or status report does not check it again unless an input it depended on changed. When you copy evidence out
+of a delegate's clone, copy only the files that those checks read. Before you conclude that a delegate or a background
+run produced no result, read its evidence directory and then the agent's own transcript, and only then report the result
+as missing.
+
+After the decisive checks of an `executor-*` agent's commits pass, and before you integrate them, have a
+`requirements-*` agent review them, unless the work item is purely mechanical: its contract states each edit's location
+and content, as an `executor-low` task's does. Launch the reviewer one tier below the executor agent that made the
+commits: `requirements-high` for `executor-xhigh`, `requirements-medium` for `executor-high` and `requirements-low` for
+`executor-medium`. Save the commits' combined diff to a file, because a reviewer may have no shell to run the
+version-control tool, and give the reviewer that file, that agent's worktree root, and a reading list of the task
+contract and of the work item, requirements, decisions and design sections that it cites. Do not give it that agent's
+report, so that its review does not start from its account of the change. Ask it whether the commits implement each of
+those, whether their tests check what each one requires, and whether they change behavior that none of them asks for.
+Decide each finding yourself, from the evidence it cites. Send each finding that you accept to the same executor agent,
+which still holds the work's context, as a fix within its contract and allowlist; when that agent can no longer receive
+a message, launch a new one of the same tier with the same contract, its commits and the finding. When a finding shows
+that the task needed a decision that its contract did not settle, settle that decision first, then send the fix to the
+same executor agent unless the completed contract selects another tier; in that case launch that tier with the completed
+contract, the commits and the finding. Rerun the decisive checks on the fix before you integrate it. A finding that
+disputes the design itself, rather than how the commits follow it, is a design question: put it to the user, or, when
+another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss a finding that
+the governing passages do not support, and state why when you report the result.
 
 After you integrate a delegate's commits, stop that delegate through the harness's stop operation. A delegate that
 reported its result and stays open looks active to the user and can refuse a later report.
