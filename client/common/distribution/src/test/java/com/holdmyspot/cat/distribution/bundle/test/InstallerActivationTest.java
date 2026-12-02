@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessHarnessCli;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessTerminal;
 import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
+import com.holdmyspot.cat.common.installer.engine.ProcessMigrationRunner;
 import com.holdmyspot.cat.common.installer.fakes.test.ExitedProgram;
 import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
 import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
@@ -382,25 +383,33 @@ public final class InstallerActivationTest
 
 			String report = fake.report(second, "--home", home.toString(), "install", "--harness", harness);
 
-			String debug = "";
+			StringBuilder debug = new StringBuilder(1000);
 			if (step.equals("migration"))
 			{
 				Path folder = integration.installation(home).versionFolder(UPGRADE).resolve("install/migrations");
 				Path versionFile = activation.migrationVersionFile(home);
-				debug = "versionFile=" + versionFile + " exists=" + Files.exists(versionFile) + "\nsecond registry=" +
-					Files.readString(second.resolve("install/migrations/registry.tsv")) + "\ninstalled folder " + folder +
-					" exists=" + Files.exists(folder);
+				debug.append("versionFile=").append(versionFile).append(" exists=").append(Files.exists(versionFile)).
+					append("\nregistry=").append(Files.readString(second.resolve("install/migrations/registry.tsv"))).
+					append("\nfolder ").append(folder).append(" exists=").append(Files.exists(folder)).
+					append("\ndata=").append(contents(data).keySet()).append(" notes=").
+					append(Files.readString(data.resolve("notes.txt")));
 				if (Files.isDirectory(folder))
 				{
 					try (Stream<Path> names = Files.list(folder))
 					{
-						debug += " holds " + names.map(Path::getFileName).toList() + " registry=" +
-							Files.readString(folder.resolve("registry.tsv"));
+						debug.append(" holds ").append(names.map(Path::getFileName).toList());
 					}
+					String extension = "sh";
+					if (platform.isWindows())
+						extension = "ps1";
+					Path script = folder.resolve("second." + extension);
+					debug.append("\nsecond script result=").append(new ProcessMigrationRunner().run(script,
+						Map.of("CAT_MIGRATION_DATA_DIR", data.toString())));
 				}
 			}
 			requireThat(report.lines().findFirst().orElse(""), "statusLine").withContext(report, "report").
-				withContext(debug, "debug").startsWith("\u274c Failed: CAT for ").endsWith(". CAT " + FIRST + " is still installed.");
+				withContext(debug.toString(), "debug").startsWith("\u274c Failed: CAT for ").
+				endsWith(". CAT " + FIRST + " is still installed.");
 			requireThat(report, "report").doesNotContain("also failed");
 			requireThat(activation.installed(home).version(), "activeVersion").withContext(report, "report").
 				isEqualTo(Optional.of(FIRST.toString()));
