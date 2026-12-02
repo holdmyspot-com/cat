@@ -19,9 +19,11 @@ later sections use.
 	of the target prompt file, and each prompt test proves requirements with the least
 	work that can still fail them, without telling the agent that it is tested. Run no trial until the user confirms it.
 	Use the weakest-cell certification scope unless the user, after seeing what each choice costs and claims, chooses every cell
-	of each model family's latest version or a scope the user describes. The one exception is the guard pilot, which
-	runs control trials of development test cases before confirmation so that the proposal can show how often each guard
-	assertion passes without the prompt.
+	of each model family's latest version or a scope the user describes. The two exceptions run before the proposal is
+	presented. Lint checks each prompt test itself and runs a few trials of each of its test cases, so that a defect of
+	the test, not of the prompt, is found and repaired before anything is measured
+	([§6.1](#61-derivation-and-confirmation), lint). The guard pilot then runs control trials of development test cases,
+	so that the proposal can show how often each guard assertion passes without the prompt.
 - **G3 — Certify a joint claim:** Report a candidate `certified` only when both claims hold for one frozen candidate
 	across all requested harnesses under [§7.1](#71-shared-optimization-across-harnesses), with at most a 5%
 	probability that any certification, deficiency or improvement claim in the campaign is false:
@@ -66,7 +68,8 @@ The user names a prompt file or prompt system in a Git worktree. CAT:
 
 1. refuses to start unless that worktree has no staged, unstaged or untracked changes;
 2. records the prompt system and forks the worktree into an optimization worktree;
-3. proposes a compliance contract, plus warnings about symbolic links and expected session volume, runs the guard pilot
+3. proposes a compliance contract, plus warnings about symbolic links and expected session volume, lints its prompt
+	tests and has the contract author repair each test that lint finds defective, runs the guard pilot
 	([§6.1](#61-derivation-and-confirmation)), and waits for the user to confirm or revise the contract, certifying the
 	weakest cell only unless the user chooses another certification scope;
 4. measures the incumbent and develops shared candidates across the requested harnesses, screening each in
@@ -155,7 +158,7 @@ platforms, Docker or another packaged runtime, and product feedback submission.
 | Expected outcome | The result that a compliant reply gives for a test case, such as the date that the turn asks for. CAT splits test cases into the development and held-out parts by it, and `{{expected_outcome}}` inserts it into a tool's arguments, an assertion's statement or an example ([§6.3](#63-prompt-tests-and-test-cases)). "Expected outcome" never means a trial's pass or fail result. |
 | Example | A trial that the contract author writes for one assertion, as a directory of the prompt test's `examples/`: a passing example for each boundary class, which meets what the assertion checks and nothing more, or a failing example, which misses it. CAT checks each assertion that a reply tool or the judge decides against its examples before it accepts the contract ([§6.3](#63-prompt-tests-and-test-cases), assertion examples). |
 | Boundary class | A snake_case label that the contract author gives each test case of a prompt test for the kind of input boundary it exercises, such as `same_day`, `crosses_midnight` or `arrives_exactly_at_midnight`. Every class has test cases in both parts, and a formal failure tells development its test case's class, never its values ([§6.3](#63-prompt-tests-and-test-cases)). |
-| Held-out part | The test cases of each prompt test that only formal trials, control trials of an attempt and the incumbent's baseline trials draw. No session that shapes a candidate sees them ([§6.3](#63-prompt-tests-and-test-cases)). |
+| Held-out part | The test cases of each prompt test that only formal trials, control trials of an attempt and the incumbent's baseline trials draw. Lint trials also run each test case once before confirmation; a held-out test case that a lint trial ran then moves to the development part, and new test cases replace it ([§6.1](#61-derivation-and-confirmation), lint). No session that shapes a candidate sees them ([§6.3](#63-prompt-tests-and-test-cases)). |
 | Workspace file | A file in a prompt test's `workspace/` directory, or the copy of the file or directory that a symbolic link there reaches. CAT copies it into each trial's workspace at its path below `workspace/`, replacing each variable in its name, and in the content of a file from a test root, with the test case's value ([§6.3](#63-prompt-tests-and-test-cases)). |
 | Value generator | A function built into CAT that expands a seed and parameters, such as a line count, into the text of a workspace file, giving the same bytes on every machine ([§6.3](#63-prompt-tests-and-test-cases)). |
 | Values file | The committed `values.json` beside a scenario, which holds its test cases' values and expected outcomes. Delivery writes it at the end of a campaign ([§4.7](#47-delivery)). In a draft directory it also holds the contract author's new test cases. |
@@ -170,6 +173,8 @@ platforms, Docker or another packaged runtime, and product feedback submission.
 | Control trial | A trial of the incumbent with the target prompt file emptied, its dependents removed and the rest of the prompt system unchanged, which measures each assertion without the prompt ([§2.3](#23-sequential-tests), [§4.4](#44-trial-staging)). |
 | Incumbent trial | A trial of the incumbent, paired with a candidate formal trial and running its test case, which measures each assertion with the prompt system that the candidate would replace ([§2.3](#23-sequential-tests)). Baseline trials also run the incumbent, but they draw their own test cases and measure the whole trial. |
 | Guard pilot | The control trials of development test cases that CAT runs before confirmation, so the proposal shows how often each assertion passes without the prompt ([§6.1](#61-derivation-and-confirmation)). |
+| Lint | The checks of each prompt test itself that CAT runs before the guard pilot: checks that run no trial, and one incumbent and one control trial of each test case in one cell. Lint finds defects of the test, not of the prompt; it measures no pass rate and certifies nothing. The contract author repairs each defect that it finds ([§6.1](#61-derivation-and-confirmation)). |
+| Lint record | The committed `lint.json` beside a scenario, which delivery writes. It records what the prompt test held when it last passed lint, so that a later campaign runs no lint trial for an unchanged test ([§6.1](#61-derivation-and-confirmation)). |
 | Incumbent | The prompt system snapshot recorded at the fork, before any optimization. It never changes, and every candidate is compared with it. |
 | Candidate | One exact snapshot: the incumbent plus an overlay of edits. The incumbent is the first candidate, with no edits. |
 | Working candidate | The candidate that development currently samples and improves. It starts as the incumbent, and each promotion replaces it. The optimization worktree holds it. |
@@ -634,11 +639,12 @@ directory in a draft directory that holds a copy of it, with the contract tools
 reasons. The user confirmed the requirements, and choosing how to test them is the contract author's work, so a revision
 that keeps them needs no confirmation. CAT validates the revised contract as it validates a proposal
 ([§6.1](#61-derivation-and-confirmation)), refuses one whose requirements differ from the confirmed ones, gives the
-revised prompt test new test cases in both parts, and reruns the guard pilot for it. The revised contract starts a new
-lineage ([§7](#7-campaign-lifecycle)); a certification attempt that is running ends `not certified: stopped for test
-revision`, and the certification index and the spent allowance carry on. The progress summary and the report show each
-revision as a difference from the earlier scenario, with its reasons. A report that the test is sound returns the kind
-to the next round, which classifies it as *routing* or *guidance*.
+revised prompt test new test cases in both parts, lints it ([§6.1](#61-derivation-and-confirmation), lint), and reruns
+the guard pilot for it. The revised contract starts a new lineage ([§7](#7-campaign-lifecycle)); a certification attempt
+that is running ends `not certified: stopped for test revision`, and the certification index and the spent allowance
+carry on. The progress summary and the report show each revision as a difference from the earlier scenario, with its
+reasons. A report that the test is sound returns the kind to the next round, which classifies it as *routing* or
+*guidance*.
 
 The workflow tunes the prompt system by itself and asks the user only when it cannot make progress. CAT pauses the
 campaign for the user's choice, as for a conflict, when a test revision reports that no prompt test within the test
@@ -1118,8 +1124,8 @@ through `assigned → running → judged`, and adopted or reconciled states, as 
 		parameters, and its expected outcome;
 	- the draw stream and position;
 	- the complete turn sequence;
-	- the snapshot and its purpose (development, targeted, baseline, pilot, certification attempt `i`, or control trial
-		of attempt `i` with the candidate formal trial it pairs with);
+	- the snapshot and its purpose (development, targeted, baseline, pilot, lint, certification attempt `i`, or control
+		trial of attempt `i` with the candidate formal trial it pairs with);
 	- the allocation decision with the evidence revision it used (the number of the campaign's adopted outcomes when CAT
 		decided), and the assignment time.
 	The judged outcome, the judge identity and every infrastructure attempt are added later. The record establishes
@@ -1168,10 +1174,10 @@ through `assigned → running → judged`, and adopted or reconciled states, as 
 	A settled verdict is the one the finished trial would record, so no verdict changes, and a trial with a failed
 	assertion keeps running while any other assertion is unsettled, because the per-assertion rates that the control and
 	incumbent comparisons use need every verdict. Early end applies equally to development, formal, control, incumbent,
-	baseline and pilot trials. The trial record lists each turn that did not run as "not run" and notes "ended after turn
-	`k` of `n`, every assertion settled" with the turn at which each assertion settled; a prompt author's or triage's
-	evidence shows that note, so nobody reads a missing turn as a failure. CAT's own stop is not an infrastructure attempt
-	and is not an interruption. The status shows the share of completed trials that ended early.
+	baseline, lint and pilot trials. The trial record lists each turn that did not run as "not run" and notes "ended
+	after turn `k` of `n`, every assertion settled" with the turn at which each assertion settled; a prompt author's or
+	triage's evidence shows that note, so nobody reads a missing turn as a failure. CAT's own stop is not an
+	infrastructure attempt and is not an interruption. The status shows the share of completed trials that ended early.
 	Before a between-turn observer runs, Codex publishes retained transcript prefixes containing only records terminated
 	by a newline, and both bridge and forwarded-session handoffs copy those prefixes before notifying the observer.
 	An incomplete final record stays unavailable until complete; the snapshot covers records present when copied and
@@ -1412,9 +1418,10 @@ slice: no slice budget, no grace period and no admission stop on time, so the ti
 Everything else about the driver is unchanged: no time cap applies to the run, and the campaign's own limits do (the
 caps, the review checkpoint, the allowance and the failure pauses); the same reconciliation, admission, adoption and
 write-ahead order. The command ends only when the campaign reaches a terminal outcome, needs the user (`awaiting-user`),
-pauses for a stated reason, fails, or is ended by `stop` or by the session's end. It never returns `running`. `start`
-and `request-changes` run their guard pilot ([§6.1](#61-derivation-and-confirmation)) in the same command and write
-their status object when the pilot ends, so the skill does not repeat them.
+pauses for a stated reason, fails, is ended by `stop` or by the session's end, or a lint repair round is due. It returns
+`running` only in that last case, so that the user hears of every repair ([§6.1](#61-derivation-and-confirmation),
+lint). `start` and `request-changes` run lint and then their guard pilot in the same command, and write their status
+object when the pilot ends. The skill repeats them only after a lint repair notice.
 
 - **The skill chooses the mode without naming a harness.** If the shell tool can keep a command running after the
 	agent's turn ends, the skill runs the `--background` form through the shell tool's own background mode, never a
@@ -1531,6 +1538,11 @@ start time ([§3.7](#37-process-model)). During a race it shows each racer's cou
 ([§2.7](#27-development-commit-gate-and-edit-or-continue)), and it shows the share of completed trials that ended early
 ([§3.2](#32-logical-trials)).
 
+Before confirmation, the status shows each prompt test's lint state ([§6.1](#61-derivation-and-confirmation), lint):
+unchanged since its lint record, checking, the number of lint trials decided out of the total, repairing with the round
+and the failure it repairs, paused, or passed. It lists each failure and flag with its evidence, each repair round's
+change, and the number of held-out test cases that new ones replaced.
+
 The status also shows each nested-session kind's observed token usage per session (median and 90th percentile) when
 the harness reports it. CAT does not show a token total, a time estimate or a completion probability. Any of those
 would be a forecast with no calibrated predictor, and a minimum observed token count is not a bound on future trials.
@@ -1561,6 +1573,8 @@ optimizer never starts its sessions in place (user ruling, 2026-11-07). Its data
 		test case's values and expected outcome, and the salt of the split;
 	- the guard pilot's trial records. Pilot format 5 writes `failed_trials` for trials that ended without a verdict.
 		CAT also reads formats 3 and 4, which used `failed_runs`, and preserves the pending trials stored by format 4;
+	- lint's records ([§6.1](#61-derivation-and-confirmation), lint): each lint trial's record with its reuse key, each
+		test's checks, flags, repair rounds and lint record, and the test cases that a new held-out set replaced;
 	- the verdict records of the campaign, for both parts ([§6.4](#64-judge));
 	- one record file per logical trial;
 - the base copy of each trial plugin ([§4.4](#44-trial-staging));
@@ -1569,9 +1583,9 @@ optimizer never starts its sessions in place (user ruling, 2026-11-07). Its data
 - the optimization worktree;
 - the delivery journal.
 
-The results copies of the nested sessions of formal and baseline trials and of judges go under a held-out results folder
-beside the runner's own results folder, so that sessions whose output reaches development can be denied them as one
-directory. Both results folders are in the owning session's CAT session directory, under
+The results copies of the nested sessions of formal, baseline and lint trials and of judges go under a held-out results
+folder beside the runner's own results folder, so that sessions whose output reaches development can be denied them as
+one directory. Both results folders are in the owning session's CAT session directory, under
 `optimizer-nested-sessions/`.
 
 The user's home folder is never a project, and neither is any folder that contains it, such as `/home` or the
@@ -2268,10 +2282,12 @@ When the candidate is certified, the change set also appends its certification r
 
 The change set also writes each confirmed prompt test's values file beside its scenario, holding every test case of the
 campaign, development, held-out and added ones alike, and writes the scenario and `workspace/` of every prompt test that
-the contract author created or edited. A later campaign treats these test cases as development test cases
-([§6.3](#63-prompt-tests-and-test-cases)). When the user keeps the incumbent instead of accepting a regression
-([§2.8](#28-decision-table)), CAT delivers these test files alone, through the same steps. A campaign that stops without
-a delivery writes none of them; its test cases stay in its campaign directory.
+the contract author created or edited. It also writes each prompt test's lint record as `lint.json` beside its scenario
+when the test passed lint as delivered, and removes a stale one ([§6.1](#61-derivation-and-confirmation), lint). A later
+campaign treats these test cases as development test cases ([§6.3](#63-prompt-tests-and-test-cases)). When the user
+keeps the incumbent instead of accepting a regression ([§2.8](#28-decision-table)), CAT delivers these test files alone,
+through the same steps. A campaign that stops without a delivery writes none of them; its test cases stay in its
+campaign directory.
 
 Base-only edits survive. If a base-only edit changed another participating prompt source, the merged system is a
 different snapshot, so CAT merges it but reports the certification as historical. A partial delivery is never reported
@@ -2569,6 +2585,9 @@ Aggregate counts never stand in for the items themselves. The proposal that CAT 
 	user's sessions but not in trials; and the hooks that
 	the user has not approved ([§4.4](#44-trial-staging));
 - the guard pilot's results (below);
+- each prompt test's lint results (below): whether the test was unchanged since its lint record or which components
+	changed, each check's outcome, each flag that the contract author reported sound with its reasons, each repair round
+	as a difference with the failure that caused it, and how many held-out test cases new ones replaced;
 - each prompt test's assertion examples: each example with its class, whether the assertion's tool or the judge's
 	label decided it, and the assertion agreement warnings (below and [§6.3](#63-prompt-tests-and-test-cases));
 - the statistical procedure: the joint budget, bets, caps for the first attempts, the commit gate, the review
@@ -2585,16 +2604,148 @@ has a time limit of its own. A corrected proposal that CAT also refuses ends the
 then runs `start` again, or `request-changes` with feedback when an earlier proposal is still stored.
 
 The user gives feedback, and CAT regenerates and presents the complete proposal again. Only a confirmed proposal governs
-trials, and nothing but the judged checks of assertion examples and the guard pilot run before confirmation. CAT refuses
-to confirm a proposal that lists a conflict (D31). The contract author does not decide which requirement prevails; it
-offers resolutions, such as exempting one requirement from another or dropping one, and recommends one. The agent asks
-the user to choose a resolution for each conflict, or to describe another, and passes the answers to `request-changes`.
+trials, and nothing but lint and the guard pilot run before confirmation. CAT refuses to confirm a proposal that lists a
+conflict (D31). The contract author does not decide which requirement prevails; it offers resolutions, such as exempting
+one requirement from another or dropping one, and recommends one. The agent asks the user to choose a resolution for
+each conflict, or to describe another, and passes the answers to `request-changes`.
 
 The default certification scope is the weakest cell for each prompt test in each requested harness.
 `approve` without a scope confirms that default. The agent presents every choice with the tradeoffs of
 [§6.6](#66-trial-profiles) and passes a choice to `approve` only when the user made one.
 The scope is part of the confirmed contract, so changing it later is a revision
 ([§7](#7-campaign-lifecycle)).
+
+**Lint (user rulings, 2026-12-02).** A prompt test can itself be wrong. A judged assertion can disagree with its own
+examples, a test case's workspace can fail to stage, an assertion can be one that no agent passes, an effect assertion
+can pass without the prompt, and a held-out part can be unable to reach a verdict. Until now, only a campaign that
+developed and certified against such a test showed the defect. Lint checks the test, not the prompt: it measures no pass
+rate and certifies nothing. After a proposal validates, CAT lints every prompt test, then runs the guard pilot, then
+presents the proposal; development and certification follow confirmation as before. A test passes lint when every check
+below passes and every flag is cleared.
+
+*Checks that run no trial.* For each prompt test, in this order:
+
+1. **Assertion examples.** The judged checks and the assertion review of [§6.3](#63-prompt-tests-and-test-cases)
+	(assertion examples, step 2). The mechanical checks of step 1 stay part of validating the proposal, which
+	`contract check` also applies.
+2. **Staging.** Every test case of both parts stages as a trial's workspace would ([§4.4](#44-trial-staging)), without
+	starting a session.
+3. **Assertion preparation.** For every test case of both parts, each built-in tool accepts its arguments with the test
+	case's values filled in, and each judged assertion's judge prompt renders with the rubric.
+4. **Held-out sufficiency.** The held-out part has at least 2 distinct expected outcomes and a test case of every
+	boundary class, so that every cell of every offered certification scope draws held-out test cases. The cap of the
+	first certification attempt calibrates at the proposed `p_min` ([§2.4](#24-caps)). Formal trials draw a part's test
+	cases uniformly ([§6.2](#62-test-distribution)), so a test case can be drawn more than once, and the number of
+	held-out test cases does not limit the number of formal trials; these conditions are what a verdict needs. A failure
+	names the class and no part.
+5. **Held-out secrecy.** The launch configuration of every session kind whose output reaches development denies reading
+	both held-out directories ([§4.1](#41-storage)). Those kinds are development, targeted and pilot trials, triage,
+	diagnosis and the prompt author. Every held-out file of the campaign, lint's records included, lies inside those
+	directories. A failure is CAT's, not the test's: CAT pauses with the retry and stop choice, names the session kind
+	and the path, and starts no contract author session.
+
+A test that one of these checks fails gets no lint trial until it is repaired, while CAT checks the other tests in the
+same pass.
+
+*Lint trials.* CAT runs lint trials for each test that passed those checks and has no matching lint record (below). For
+each test case of both parts, except those that a new held-out set added (below), it runs one trial of the incumbent and
+one control trial ([§4.4](#44-trial-staging), control source). The trials run in the test's weakest cell in the starting
+harness, and CAT decides them with the proposed decision procedure and the judge that the proposal would freeze. The
+incumbent trial shows whether an assertion can pass with the prompt, and the control trial whether an effect assertion
+passes without it. One cell suffices because a defect of the test is a defect in every cell; a defect that only another
+harness's adapter shows still shows in that harness's guard pilot. A lint trial ends with:
+
+- a **failure** of the test, when its test case's workspace does not stage for a reason that the test controls, or a
+	built-in tool cannot decide an assertion on the trial's record (D136);
+- a **flag**, a probable test defect, when an effect assertion passes the control trial of every test case of the test,
+	or when an assertion fails every lint trial of the test, incumbent and control alike. The incumbent can really fail
+	an assertion, which is why the campaign exists, so a flag is cleared when the contract author reports the test sound
+	with its reasons.
+
+Lint trials have the purpose `lint` ([§3.2](#32-logical-trials)). Like pilot trials, they never enter representative,
+formal or baseline counts and spend no allowance. Their nested sessions' results go to the held-out results folder
+([§4.1](#41-storage)). They follow the guard pilot's rules for infrastructure attempts, pauses, slices, `--background`,
+interruption and crashes (below), and `start`, `request-changes` and `retry` continue an unfinished lint. A lint trial
+keeps its effects and initial project until its test passes lint, so that a re-score can read them.
+
+*Repair loop.* CAT sends every failure and flag to the contract author without asking, and lints again, until every test
+passes. Before each repair round, the command returns `running` with a summary that names the prompt test, the check
+that failed, its evidence and that the contract author is revising the test. This holds for `start`, `request-changes`
+and `continue`, in the foreground and with `--background` alike. For example: "Lint: in prompt test `shipment_time`,
+assertion `states_day` never passed (0 of 12 lint trials; the replies state only the time). The contract author is
+revising the test (round 1)." The skill relays the summary every time and repeats the command, which starts the round.
+
+A round is a contract author session with the contract tools (above), in a new draft directory copied from the latest
+one. It receives the goal, the proposal or the confirmed contract, each failing test, and the test's earlier rounds. It
+also receives each failure and flag with its evidence: the check, the assertion, the test case by its position in the
+values file and its expected outcome and never by part, the trial's replies and activity, and the judge's rationale. The
+session may change prompt test directories, test cases, and the judge's rubric and decision rule. It keeps the
+requirements, their mapping to assertions, `p_min` and every test that lint did not fail. For a flag, it may instead
+report the test sound, with its reasons. CAT validates the result as it validates a proposal, with one correction turn.
+It refuses a change outside those bounds and a sound report on a failure, and a refused round leaves the test failing. A
+round's session that fails is derived again as a contract revision's is ([§7](#7-campaign-lifecycle)): up to 3 more
+times, then the retry and stop choice.
+
+After 3 consecutive rounds that leave a prompt test failing lint, CAT pauses for the user's choice, as for stalled
+development ([§2.7](#27-development-commit-gate-and-edit-or-continue)). The choices are: continue for 3 more rounds;
+revise with a change that the user describes, which becomes the next round's feedback; or stop. Three matches the 3
+infrastructure failures of a logical trial and the 3 automatic retries of a contract revision's derivation. A round that
+reports that a requirement must change pauses as a test revision does
+([§2.7](#27-development-commit-gate-and-edit-or-continue)). The user can end the loop at any time: `stop` ends the
+campaign, and `request-changes` while a round is due adds the user's feedback to that round.
+
+*Re-scoring and reuse.* Each lint trial's record carries a reuse key: the SHA-256 of its source snapshot, cell, turns,
+test case values with their seeds and generator versions, workspace files, trial plugins and measurement identity.
+Assertions, tools, examples, the rubric and the judge are not part of it. After a round, a trial whose reuse key is
+unchanged starts no session. CAT runs the built-in tools again on its stored record, takes `response` verdict records as
+any trial does ([§6.4](#64-judge)), and judges again only the judged assertions whose statement, evidence scope, rubric,
+decision rule or judge changed, keeping every other verdict. Only a trial whose key changed runs again. Reuse stays
+inside the campaign.
+
+*Lint record.* When a test passes lint, CAT records what it passed with, as one SHA-256 per component:
+
+- the scenario;
+- the files of `workspace/`, and the shared files that their links reach;
+- the files of `examples/` as filled with their test cases' values;
+- each test case that its lint trials ran, with its values, seeds, generator versions, expected outcome and boundary
+	class;
+- the judge's rubric and decision rule;
+- each built-in tool that the test uses, with its version ([§6.4](#64-judge));
+- the starting harness's judge version.
+
+Delivery writes the record as `lint.json` beside the scenario ([§4.7](#47-delivery)), holding
+`{"format_version": 1, "components": {...}}`. A later campaign may find a test whose components all match, with every
+recorded test case still present and unchanged. For such a test it skips the judged example checks and the lint trials,
+and still runs checks 2 to 5 on the current test cases. CAT lints every other test again, and the proposal names the
+components that changed. The target prompt, the trial profiles, harness versions and any other CAT change leave the
+record in force, because lint checks the test, not the prompt. A CAT release that changes a built-in tool or the judge
+changes their versions, and so their components. A `lint.json` that does not read, or that has another format version,
+counts as a mismatch. CAT owns the file: the contract author does not write it, a draft that holds one is refused, and
+seeding a draft and staging leave it out.
+
+*New held-out test cases.* A held-out test case that a lint trial ran has been seen, by the contract author through a
+round's evidence and by the user through the status. When a test passes lint and its lint trials in this campaign ran a
+held-out test case, CAT asks the contract author for new test cases, in one session for every such test. Each test needs
+at least one new normalized expected outcome for each boundary class and two in total, none held by an existing test
+case. The request does not say which part the new test cases go to. CAT moves every earlier test case of the test to the
+development part, as it treats committed test cases ([§6.3](#63-prompt-tests-and-test-cases)), and splits the new ones
+with the campaign's salt, counting the earlier ones as development; a refusal names the class and no part. Validation
+and checks 2 to 5 run on the new set, and a failure goes to the repair loop. Lint trials never run a test case that a
+new set added. A test case added to a test after the test passed lint, in the same campaign or since its lint record,
+gets checks 2 to 5 only and leaves the pass in force.
+
+*With the rest of the campaign.*
+
+- `approve` is refused, naming lint, until every prompt test has passed lint, and the proposal shows how far lint got.
+- `request-changes` lints again only the tests whose components changed.
+- A test revision ([§2.7](#27-development-commit-gate-and-edit-or-continue)) lints the revised test before its guard
+	pilot. The lint of a test revision that `continue` makes shares `continue`'s slice, as its pilot does.
+- A confirmed campaign lints nothing else. The choices after confirmation, such as accepting a candidate without
+	certification or keeping an improvement ([§2.8](#28-decision-table), [§2.10](#210-keeping-a-proven-improvement)),
+	are unchanged.
+- A campaign that an earlier release stored unconfirmed lints on its next `start` or `request-changes`. A confirmed one
+	lints only at its next test revision.
+- Lint's records live in the held-out directory and never reach a session that shapes a candidate.
 
 **Guard pilot (user ruling, 2026-10-10).** A guard assertion states that the agent passes it almost always even without
 the target prompt. If that is false, the control comparison on it needs many pairs or ends the attempt, so the user
@@ -2690,7 +2841,7 @@ CAT, not the contract author, does these things:
 	either part ([§6.3](#63-prompt-tests-and-test-cases));
 - refuses, in a prompt test whose every expected outcome is a bare value, a judged assertion without a built-in tool
 	whose statement holds `{{expected_outcome}}` ([§6.4](#64-judge));
-- runs the guard pilot.
+- lints every prompt test, has the contract author repair each defect that lint finds, and then runs the guard pilot.
 
 ### 6.2 Test distribution
 
@@ -2933,6 +3084,9 @@ sees them with the scenario and writes new test cases that differ from them.
 - Development trials, targeted trials, the guard pilot, triage, diagnosis and prompt author sessions draw or receive
 	development test cases only.
 - Formal trials, their control trials and the incumbent's baseline trials draw held-out test cases only.
+- Lint trials run every test case of both parts once before confirmation ([§6.1](#61-derivation-and-confirmation),
+	lint). A held-out test case that one ran moves to the development part when new test cases replace it, and lint
+	trials never run those new test cases.
 - A held-out test case, its reply and its judge rationale never reach a session that shapes a candidate. From a formal
 	failure, development receives only its cell, its prompt test, its test case's boundary class (user ruling, 2026-11-23),
 	the assertions it failed and their behaviors. The class is a label that development test cases carry too, so it
@@ -3033,16 +3187,19 @@ mechanically wherever that suffices:
 		author's revision brief repeats them.
 	- A test without a judged assertion starts no session.
 3. **Refusal and correction.** A test that a mechanical check refuses gets no judged check until the author corrects
-	it, while CAT runs the judged checks of every other test in the same pass, so that every problem of both kinds
-	reaches the contract author in its one correction turn ([§6.1](#61-derivation-and-confirmation)). Each problem names
-	the test, the assertion and the example as the author wrote it, with the judge's rationale, and names a test case by
-	its position in the values file and its expected outcome. The author names a requirement, adds or rewrites an
-	assertion or an example, or rewrites an outcome. CAT checks the corrected tests again, mechanically and then by the
-	judge, and a correction that it also refuses ends the derivation, as for any refused proposal. A test revision
-	([§2.7](#27-development-commit-gate-and-edit-or-continue)) is checked the same way.
+	it, while CAT runs the judged checks of every other test in the same pass. The mechanical checks are part of
+	validating the proposal, and their problems reach the contract author in its one correction turn
+	([§6.1](#61-derivation-and-confirmation)). The judged checks are lint's first check, and their problems reach the
+	contract author in a lint repair round ([§6.1](#61-derivation-and-confirmation), lint). Each problem names the test,
+	the assertion and the example as the author wrote it, with the judge's rationale, and names a test case by its
+	position in the values file and its expected outcome. The author names a requirement, adds or rewrites an assertion
+	or an example, or rewrites an outcome. CAT checks the corrected tests again, mechanically and then by the judge. A
+	mechanical refusal of a correction ends the derivation, as for any refused proposal; a judged refusal leaves the
+	test failing lint. A test revision ([§2.7](#27-development-commit-gate-and-edit-or-continue)) is checked the same
+	way.
 
-The judged checks follow the guard pilot's rules for infrastructure attempts, pauses and slices, and a revision reruns
-them only for a test whose scenario, examples or test cases it changes. CAT records each judgement, with the filled
+The judged checks follow lint's rules for infrastructure attempts, pauses and slices, and run only for a test that has
+no matching lint record ([§6.1](#61-derivation-and-confirmation), lint). CAT records each judgement, with the filled
 example, the verdict and the rationale, beside the proposal in the held-out directory. The proposal shows each
 assertion's examples under "Assertion examples", whether its tool or the judge's label decided each, and every warning.
 The records decide whether CAT accepts the contract and no trial's verdict, so a later judge version leaves them as
@@ -3439,9 +3596,10 @@ verdict per `response` assertion, and a stored verdict is returned **without any
 	of starting its own, so that two trials that finish together with the same reply get the same verdict. When the
 	running session ends without a valid verdict, a waiting trial starts its own.
 - **Scope.** The records belong to the campaign and serve every part, purpose and lineage: development, race, targeted,
-	formal, control, incumbent and baseline trials and the guard pilot take and write them. A held-out test case and a
-	development one are different test cases (CAT refuses a new development test case with a held-out outcome), so their
-	keys differ and no development trial finds a held-out record. Nothing crosses a campaign: a later campaign judges again.
+	formal, control, incumbent, baseline and lint trials and the guard pilot take and write them. A held-out test case
+	and a development one are different test cases (CAT refuses a new development test case with a held-out outcome), so
+	their keys differ and no development trial finds a held-out record. Nothing crosses a campaign: a later campaign
+	judges again.
 - **Held-out secrecy.** The records live in the held-out directory ([§4.1](#41-storage)), which every session whose output
 	reaches development is denied reading, and only CAT reads and writes them. A development session sees a verdict only as
 	it sees any development trial's, and a formal trial's verdict reaches development only as the failure summary it already
@@ -3687,7 +3845,7 @@ that the candidate and both references pass in every trial needs 105 pairs ([§2
 		proposal is the one that the feedback revised.
 	- *Proposed.* The revised proposal is stored and the decision is cleared. The text says that the revised contract
 		waits for confirmation and that `start` shows its proposal again; `approve` and `request-changes` act on it as
-		for any proposal, and an unfinished guard pilot keeps the status `running` until it ends
+		for any proposal, and an unfinished lint or guard pilot keeps the status `running` until it ends
 		([§6.1](#61-derivation-and-confirmation)).
 - **Measurement change during formal testing:** starting a new measurement identity ends the running attempt
 	`not certified: testing environment changed` ([§5](#5-measurement-identity-and-applicability)). In-flight work is
@@ -3729,6 +3887,10 @@ cannot load the target or supply a required evaluation, CAT refuses the selectio
 harness and reason. A certification scope includes a cell for each prompt test in each requested harness. CAT
 resolves model and effort rankings and the weakest-cell selection within each harness.
 
+Lint each prompt test once, in its weakest cell in the starting harness, before the guard pilots
+([§6.1](#61-derivation-and-confirmation), lint). A defect of the test is a defect in every harness, and one that only a
+harness's adapter shows still shows in that harness's guard pilot.
+
 Run the guard pilot in each test's weakest cell in each requested harness on the control source and development cases.
 Preserve completed pilot outcomes when the cell, scenario, development cases, control source, judge, and determining measurement
 conditions are unchanged. Rerun only affected pilot cells when any of those inputs changes. The proposal reports each
@@ -3768,10 +3930,12 @@ wants a prompt file improved until it is certified. The host agent:
 	user's goal for the prompt in their own words when they stated one. When `start` reports no prompt test configuration, asks the
 	user which plugins the prompt's users have installed, writes it, commits it alone and tells the user the commit
 	([§4.4](#44-trial-staging));
-2. presents the proposal, warnings and minimum session count, asks the user
-	to resolve each conflict with its resolutions and the recommended one, explains the three
-	certification scope choices and their tradeoffs ([§6.6](#66-trial-profiles)), explaining the default of each
-	prompt test's weakest cell within each selected harness, and relays feedback until the user confirms;
+2. while `start` or `request-changes` returns `running`, shows its summary and calls the same command again. Before each
+	lint repair round, that summary names the prompt test, the failed check, its evidence and that the contract author
+	is revising the test ([§6.1](#61-derivation-and-confirmation), lint). It then presents the proposal, warnings and
+	minimum session count, asks the user to resolve each conflict with its resolutions and the recommended one, explains
+	the three certification scope choices and their tradeoffs ([§6.6](#66-trial-profiles)), explaining the default of
+	each prompt test's weakest cell within each selected harness, and relays feedback until the user confirms;
 3. runs the campaign. When its shell tool can keep a command running after the agent's turn ends, the skill calls
 	`continue --background` through that tool's own background mode, tells the user that the run is in the background,
 	continues other work, and on the run's exit notice ([§3.7](#37-process-model)) calls `status` and acts on it as it
@@ -5387,6 +5551,7 @@ and launchers live in `client/claude/cli` and `client/codex/cli`.
 | `optimizer.store` | Campaign snapshot and trial records, written atomically | I/O |
 | `optimizer.workspace` | Fork and optimization worktree with its registration operations (served outside the sandbox, §4.2), the session directories' `.gitignore` check, staged sources with link dereferencing and exclusions, authoring copies and delta capture, the symbolic-link report | I/O |
 | `optimizer.execution` | The slice driver: reconciliation, admission, in-flight tracking, ordered adoption, interrupts, throttling | orchestration over ports |
+| `optimizer.lint` | Lint's checks, failures and flags, the lint trial plan, reuse keys and re-scoring, the repair round's request and bounds, the new held-out request, and the lint record with `lint.json` | pure |
 | `optimizer.delivery` | Journaled delivery | I/O |
 | `optimizer.report` | Status object, four outputs, minimum remaining trials | pure |
 | `optimizer.cli` | Command parsing and wiring from `main` | edge |
@@ -5838,6 +6003,7 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D214 | An update, a downgrade or the install of another build, on either harness and any platform, saves what restores the earlier version before its first change: the marketplace and version-copy folders as hard links (copies where links are unsupported), CAT's data directory as a copy without the release cache, lock, log, installer copies and scratch folders, and the harness files that an install writes. The snapshot lives in the installer state folder, outside the harness's folders. A failure at any later step, including a failed run of the installed version's own installer, restores what was saved, registers the earlier version again, restores the files that this registration rewrote, requires the harness to report the earlier version active and consistent as before, deletes what the new version added and reports `CAT <old> is still installed.`; its message says that CAT <old> was restored as it was before the update. When the restore fails, the report names both failures, keeps the snapshot and says to run the same command again. A successful update deletes the snapshot; a first install and a same-version repair take none. Supersedes D131's removal of rollback, D213's incomplete new version after a failure past registration, and D207's repair command after a failed run of the installed version's installer (user ruling, 2026-12-01: "Use full rollback in case of an update failure."). | Leaving the new version registered and incomplete for the next install to finish (D213): the earlier version stops working until then, and its data may already be migrated. Rolling back only failures before the first migration: a later failure would still strand the user. Copying the plugin folders: they are only created or replaced, so hard links save the same bytes at no content cost, while migrations rewrite data files in place and need a real copy. Failing an update when hook approval fails, in full or only for errors that CAT owns: hook approval stays warning-only (D211; user ruling, 2026-12-01: keep it a warning), and the restore still puts back the hook trust hashes. | An update takes about 900–1,700 hard links plus kilobytes of copying, or the full plugin size where links are unsupported. Not covered: a crash during the update (the next run discards the stale snapshot), writes by running sessions during the update, `.claude.json`, and the deletion of the former launcher's session state. |
 | D223 | CAT's agents are chosen by responsibility, and the agents that implement a plan are named for that work. They are `plan-executor-low`, `plan-executor-medium`, `plan-executor-high` and `plan-executor-xhigh` (Claude `cat:claude:plan-executor-<tier>`; Codex `cat-plan-executor-<tier>`, installed from `plan-executor-<tier>.toml`), sharing the body `agents/common/plan-executor.md`; the rule `include/common/delegation/plan-executor-agents.md` names them. The prompt optimizer, its `optimizer` packages and its commands keep their names. The optimizer's role profile is the binding of `plan-executor-xhigh`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as that agent's name, not as a model and effort. The delegation rule chooses a CAT agent by the task's responsibility and lists every family. Drafting design or plan text (rulings, requirements, work items, gates, implementation plans) goes to `plan-builder-*`, whose body returns that text as proposed text with its location, and the parent applies it. A parent stops a delegate after integrating its commits. A build in a clone uses `<clone>/.cat/sessions/<sessionId>/temp` as its temporary folder. Recorded harness logs in test resources keep `optimize-*`, because they record an older install (user rulings, 2026-12-01). | Keeping `optimize-*`: the name reads as the prompt optimizer's agents, which these agents are not. Leaving design and plan drafting to the parent: no independent agent drafts the contract that the parent later integrates against. Rewriting recorded logs: they record what ran. | An installed plugin of an earlier version offers the former names until it is updated. The plan's records of earlier work keep the former names, with a note under the tier table. A rule or brief that names a tier names `plan-executor-<tier>`. |
 | D224 | The installer does not warn that a harness may ask the user to review CAT's hooks. When Codex cannot be asked for the content hashes (it cannot be started, does not answer, refuses), or does not list a hook that `config.toml` trusts as CAT's, `install`, `update` and `repair` succeed, record nothing for the hook, and say nothing about it. The sentence that Codex will ask the user to review the hooks that hold no trust (a first install, a hook that a release adds) stays, because that prompt is certain and expected. No harness returns a hook-trust warning, so the integration contract returns the notices alone. User ruling, 2026-12-02: "The installer shouldn't warn that the harness might require the user to trust new hooks. Right now it still shows a warning." It supersedes the part of D208 that keeps every message about a hook that Codex may ask the user to review, and the "keeps its warnings" clause of D211. | Keeping the warning tells the user about a prompt that Codex may or may not show, which the user cannot act on, and it repeats on every update. Keeping an always-empty warnings list in the contract, rejected: it guards no named failure. Writing the reason to `update.log`, rejected: that log holds one line per operation and has no channel for it. | The user no longer learns from the installer that Codex may ask for a review after a failed hash lookup; Codex's own prompt is the only signal, and the cause of a failed lookup is not recorded. |
+| D225 | Before the guard pilot, CAT lints every prompt test. Lint has checks that run no trial: the judged assertion-example checks and the assertion review, which move out of proposal validation into lint; staging of every test case; assertion preparation; held-out sufficiency; and held-out secrecy. It then runs one incumbent and one control trial of each test case of both parts in the test's weakest cell in the starting harness. Failures (a workspace that does not stage, a built-in tool that cannot decide a record) and flags (an effect assertion that passes every control trial, an assertion that fails every lint trial) go to the contract author without asking. Before each round, the command returns `running` with a notice naming the test, the check, its evidence and that the contract author is revising the test, which the skill relays. After 3 consecutive rounds that leave a test failing, CAT pauses with: 3 more rounds, a change that the user describes, or stop. A round re-scores stored trials when only assertions, tools, examples or the rubric changed, and reruns only trials whose inputs changed. A test that passes records one hash per component, and delivery writes it as `lint.json` beside the scenario. A later campaign whose test matches runs no lint trial and no judged example check, and still runs the other trial-free checks. A change to the scenario, workspace or example files, a linted test case, the rubric or decision rule, a built-in tool's version or the judge version makes the test lint again; the prompt, trial profiles, harness versions and other CAT changes do not. Held-out test cases that lint trials ran move to development, and the contract author writes new ones, split with the campaign's salt, which get only the trial-free checks. Lint measures no pass rate and certifies nothing. A campaign runs lint, the guard pilot, confirmation, development and certification, in that order. User rulings, 2026-12-02: "Is it possible to run this special pass (like the "pilot" trials in the beginning) the first time that a prompt test is run, and keep on running it until the debug trials pass? Meaning, once a test prompt passes these trials, it never needs to run it again unless the test is modified."; "The debug pass should be followed by the pilot trials, development and certification like prompt optimization did before."; "Can we incorporate the certification round in this debug pass? Again, we are not certifying the prompt but rather testing aspect of certification such as having sufficient hold-out inputs."; the stage is named "lint" ("We run 'linting' before 'pilot trials'"); every shortcut is taken (checks that run no trial, re-scoring stored trials, reusing trials whose inputs are unchanged, one trial per test case in one cell); held-out inputs that lint has looked at are replaced by fresh ones, and lint's trial-free checks rerun on every new held-out set; "modified" means any change to the test's cases, fixtures, assertions, checkers or judge rubric, or a CAT upgrade that changes a built-in checker or the judge, and no other CAT upgrade; CAT sends each failure to the contract author automatically and loops until lint passes, "but notify the user that this is happening and why". It supersedes the end of the derivation after one correction turn for the judged example checks, and gives G2 a second exception. | A separate "debug campaign" that never certifies: the user would start and confirm two campaigns, and nothing would carry its result into the real one, while lint inside the campaign reuses the proposal, the stores and the record. Rescoring only: it fixes assertions and rubrics but cannot find a workspace that does not stage, a held-out part that cannot reach a verdict or an assertion that no agent passes, and it needs stored trials to re-score. A human-only fix loop: the user would carry every defect to the contract author by hand, which is the contract author's work (§2.7); the user still sees every notice and can stop or steer the loop. Linting development test cases only, which would need no new held-out cases: it leaves the held-out side unchecked, against the ruling to test aspects of certification. Linting the weakest cell of every requested harness: it multiplies lint trials for defects that each harness's guard pilot already shows. Unbounded repair: a contract author that cannot fix a test would loop forever; 3 rounds matches the existing limit of 3 infrastructure failures and 3 derivation retries. Keeping the judged example checks' single correction turn: a test defect would end the derivation instead of being repaired. | Two trials per linted test case, and one contract author session per repair round, before the proposal is presented; one more contract author session when lint trials saw held-out test cases. New held-out test cases get no lint trial, so a wrong expected outcome among them is first seen in certification. With a deficient incumbent, the never-passes flag fires on real failures and costs a round in which the contract author reports the test sound. |
 | D222 | Every section of the plan (work item, milestone or gate) passes when it is tested against a single harness, and for now that harness is Claude Code: every installed, live or native check, including the prompt-optimization runs (the E proofs, the shared campaign, the failure-reporting runs), runs in Claude Code only. Checks in Codex are deferred until support for the other harnesses is added later, and their absence holds back nothing. The uncached whole-client build keeps building and testing all code as it is (user rulings, 2026-12-01: "Update the design/plan to only run prompt optimization on claude for now. We will test against codex in the future but the lack of runs shouldn't prevent each optimization-related milestone from moving forward." and "we only need to test each sections of the plan against a single harness for it to be considered passed. We plan to add support for the other harnesses later. For now, that "single harness" will be claude."). Fixes are implemented for every harness; only testing is limited to Claude Code (user ruling, 2026-12-01: "Even though we are only testing codex, I want you to apply fixes across all harnesses." Its "codex" means Claude Code, the harness that is tested). | Keep every installed check in both harnesses: the Codex checks are blocked by environment issues and would hold back every section. Drop the Codex code: the user plans to add support for the other harnesses later. | A section that names a check in both harnesses, or in each harness, passes on its Claude Code check; the Codex check is recorded as deferred, not passed. Shared-campaign checks that need a Codex owner or evaluator are deferred with them. |
 | D221 | CAT is uninstalled only from a terminal outside the harness, after every session of that harness has ended, in Claude Code and Codex on Linux, macOS and Windows. Install writes no entry that lets a session run `uninstall`: no Claude Code `sandbox.excludedCommands` or `permissions.allow` entry, and no rule in Codex's `rules/cat-installer.rules`. Install, update and repair remove the uninstall entries that earlier versions recorded, as obsolete entries, and keep the user's own. Codex's installer still recognizes an earlier rules file or pending rules file that holds the uninstall rule as its own, and rewrites it. The `uninstall` skill runs nothing. It asks whether to delete the plugin data, as before, and then gives the user the exact `<launcher> uninstall --harness <h>` command, with `--delete-data` only after an explicit yes and without `--json`, to run in a terminal outside the harness. It tells the user to end every session of the harness first, the current one included, and it does not run the command even when asked (user ruling, 2026-12-01: "If it's safe to uninstall from within the session, do that. Otherwise, require the user to run it from outside the harness."). Safety was tested in Claude Code, the harness that each section is tested against (D222); where it is not established, the ruling's "otherwise" applies. | Keeping the in-session uninstall, prompted or prompt-free: in Claude Code 2.1.333 on Linux, an uninstall run from a live session completed, reported `uninstalled`, and nothing was restored at exit. But the session kept the removed plugin loaded. Its later `SubagentStart` hooks and its `SessionEnd` hook failed with "Plugin directory does not exist: … run /plugin to reinstall", the Skill tool still offered CAT's skills, whose instructions name deleted files, and the request server kept running on its deleted Java runtime. Keeping it on another platform: Claude Code's plugin loading and hooks do not depend on the platform, and on Windows the session's request server, hooks and runtime hold files open longer than the deletion waiter allows, since it waits only for the installer's process and then retries for 60 seconds. Keeping it for Codex: no check has shown that Codex unloads a removed plugin cleanly. | A user who asks the agent to uninstall gets a command to run instead of an approval prompt, and must first end their sessions. The user reads the uninstall report in the terminal, so the skill no longer relays the JSON result or handles `uninstall_incomplete`, `locked` or status 77. Under D222 the Codex cells take the terminal default until a later Codex check; if that check shows that Codex unloads a removed plugin cleanly, the ruling allows an in-session uninstall there. `status` still describes an uninstall entry or rule that an earlier install left, until install, update or repair removes it. |
 | D220 | When a Claude Code session's sandbox lets its commands write one of Codex's CAT folders (the marketplace folder, the version folders or the data directory), the refusal says that CAT requires the session's sandbox to deny writes to those folders and names them, says why (a command of the session, including one that the model writes, could change the plugin or data that Codex uses, which CAT trusts and runs outside the sandbox when the session asks for a Codex session), and says how to add the denials again while keeping the user's own write grants: ask the agent to update CAT, whose update skill installs the latest approved release or repairs the installed one, or run `<plugin>/bin/installer install --harness claude` in a terminal, with the session's `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when the session sets them; then start a new session. The fix is an install or update only; uninstall stays terminal-only (D221). Any other refused path keeps the advice to remove it from the sandbox's write grants. The same holds for Codex: when a Codex session's sandbox lets its commands write one of Claude Code's CAT folders, the refusal names them and gives the same requirement and reason with the harnesses swapped, and gives the fix that works for the sandbox settings that the user's `config.toml` selects. Where it selects a permission profile that it defines, in a form that install edits, with no entry at or inside one of the folders: ask the agent to update CAT, or run `<plugin>/bin/installer install --harness codex` in a terminal, with the session's `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when the session sets them. Where it selects `:workspace` or `:read-only`: the same, allowing the profile that the install asks to create. Where it sets `sandbox_mode` to `workspace-write` or `read-only` and selects no profile: the terminal command, answering yes when it asks to create the profile. Otherwise, including `danger-full-access`, no `sandbox_mode`, and sandbox settings that come from `--sandbox`, `-p`, a project's configuration, `-c`, managed configuration or the shared app server: the `"<folder>" = "read"` entries to add to the session's permission profile, selecting one with `default_permissions` if it uses none, or removing the write grant. Then start a new session (user ruling, 2026-12-01: fixes are implemented for every harness, D222). An install of the version that is already active, by any path (the installer, the entry script, the update skill's command or a local archive), adds every entry that the configuration lacks and reports `updated` from the version to itself, shown as Repaired with the restart step, when this run added one or completed the installer's permissions; otherwise it reports `up_to_date`. It takes no snapshot (user ruling, 2026-12-01: "The installer should have added these deny-write rules. If it's missing, explain that we require these folders to deny writes, explain why, and explain how to fix it (e.g. reinstall CAT on top of the old installation). Make sure that the installer allows reinstalling on top of the same version and doesn't just skip the installation."). | Removing the path from the write grants: it takes away grants, such as the whole home, that the user wants. Reporting `up_to_date` after a repair: the user does not learn that the settings changed and that the harness must restart. A new result value: readers of `updated` and the report's Repaired line already handle it. Counting entries that an earlier run recorded as pending: Codex records its pending rules on every run, so every reinstall would claim a repair. Telling every Codex session to reinstall: install cannot add an entry to `sandbox_mode`'s writable roots, to a profile that it may not edit, or to settings above the user's `config.toml`, so there the reinstall would not fix it. | The in-session route resolves the latest release online, so it needs network access, and it updates instead when a newer release exists, which also adds the denials. |
@@ -5862,7 +6028,7 @@ behavior that depends on a third-party tool, such as Git, by a unit test that ru
 | Goal | Required evidence |
 |---|---|
 | G1 | **End-to-end in both harnesses:** a deliberately deficient prompt system is improved in the optimization worktree; unselected attempts never touch the base; a certified, non-regressing candidate is delivered as a Git diff that includes its certification record, after which nothing of the campaign remains under `.cat/sessions/`. **Real Git:** a base with staged, unstaged or untracked changes, an empty untracked regular file included, is refused before any fork, and a base whose only untracked entries are character devices forks without them. **Removal:** keeping the incumbent instead of a regressing certified candidate also removes the campaign's files, an uncertified campaign keeps its files, and an interrupted removal completes on the next command (driver and delivery tests, because a regressing certified candidate costs hundreds of trials end to end). **Delivery:** disjoint post-fork base edits survive; same-file changes stop for direction; a target prompt file that differs in the base from the fork's record stops delivery before any write even when the candidate does not edit it, while a delivery of test files alone is not stopped by it; a fault between writes resumes without duplicating or overwriting. **Uncertified outcomes:** they leave the base unchanged unless the user explicitly chooses. An improvement proven by an inconclusive attempt is offered and, when kept, delivered as `improved, not certified`; when several attempts qualify, the best candidate so far is offered, even after later candidates fail. Driver and delivery tests prove these, because an uncertified certification attempt costs hundreds of trials end to end. An accepted uncertified candidate is labelled `not certified`. **Authoring:** an attempt whose manifest omits a changed hunk or cites an unknown test case is rejected; the minimality pass removes a hunk that the promotion replays do not need and keeps one they do; a weak round's 3 attempts promote only the best accepted one, unless the accepted attempts tie or classify one failing kind differently, when they race; the round after a revert and the round before a stalled-development pause are race rounds of 3 attempts per failing prompt test (6 where every assertion has a tool); a racer is dropped when another racer's lower 95% Wilson bound exceeds its upper bound in a development cell and no cell favours it, or when its upper bound falls below the working candidate's retained lower bound, always on equal prefixes; racers meet the same draw at the same position; the race ends with one racer, none, or 100 outcomes per cell and the fewest failures; the winner is minimised and promoted with its counts only if the pass leaves it unchanged; no racer is committed or certified, and the commit gate cannot pass during a race; an attempt that fixes some triggering test cases but not all is promoted; a triggering test case gets extra runs until its streak is unlikely for the working candidate; a promoted candidate that falls clearly below its predecessor is reverted; each attempt of a round receives its own approach (driver tests with a fake `SessionPort`). |
-| G2 | **Proposal content:** every file that trials receive from the base source, every hook whose output differs in a trial's workspace, every workspace file and its source, including linked and external files, the symbolic-link report, and the volume warning. **Confirmation:** nothing but the judged checks of assertion examples and the guard pilot run before confirmation; feedback produces a complete new proposal. **Guard pilot:** it runs about 20 control trials per applicable prompt test in each selected harness's weakest cell on development test cases only, the proposal shows each assertion's rate and warns on a guard below the minimum pass rate `p_min`, a revision reruns only cells with changed pilot inputs, and its trials enter no count and spend no allowance. **Loading:** conditional and later-loaded prompt files are covered, with the loader configuration fixed from the fork through delivery. **Refusals:** forbidden edits are rejected (any edit to an external file, link and mode changes, loader configuration), and a proposal that lists a conflict cannot be confirmed; a target that trials would not load is refused, a participating prompt file that does not load from the project and has no mapping is listed, and a mapped file that differs from the base is a warning. A prompt file may map into several plugins, and each receives it. `start` refuses a missing or external import and a hook that fails only in a trial's workspace, and a candidate that loads or runs a project file its trials do not receive contributes no candidate. **Unavailable claims:** remote governing instructions, image/audio/video outputs and response-contingent obligations make the claim unavailable instead of being omitted. **Contract completeness:** the proposal lists, for each assertion that has no tool, why no built-in tool decides it; no prompt test gets an assertion that its scenario does not declare; a scenario that declares the id `expected_outcome` or holds the removed assertion's `### expected_outcome` form, a missing section, prose in a section of key-value pairs, a `## Scenario` or turn of key-value pairs without a `description`, an unknown key or section, a workspace link that is absolute, is missing, leaves the project, forms a cycle, holds itself or reaches a prompt test directory, a link that copies a prompt file, a link that Git records where the checkout holds another kind of file, a malformed variable, an undeclared or generated placeholder outside workspace-file contents, an unknown built-in tool, an `on_tool_failure` other than `fail` or `judge` or without a `tool`, an `evidence_scope` on a mechanical assertion, missing from a judged one, other than `response` or `actions`, or `response` with a tool that examines more than the replies, or a check whose evidence the harness cannot supply is refused. **Test cases:** workspace files are copied with placeholders replaced in names and UTF-8 contents and other files copied unchanged; an invalid file-name value or a name collision is refused; a generator call gets a seed and version once, two identical calls get different seeds, and each version expands to the same bytes on every run; the values file round-trips and rejects unknown fields. **Profiles:** a file binding a complete profile yields one cell; an unbound file yields one cell per inventory profile; a partial binding fixes only its dimension; a user restriction narrows the set. **Scope and templates:** confirmation defaults to the weakest cell for each applicable test and harness unless the user chooses another certification scope, the proposal shows the cells, weakest cells and minimum session count of each choice, and a described scope outside the inventory is refused; a prompt test with fewer than 2 distinct expected outcomes in either part is refused; the minimum pass rate outside 0.80–0.99 or with more than two decimals is refused. **Boundary classes:** a test case without a class, a class with a single distinct outcome, a class that only committed test cases fill, and two test cases that share an outcome and differ in class are refused; the split puts every class with 2 new outcomes into both parts, whatever the salt; a version 1 values file reads with untagged test cases. **Assertion agreement:** the guard pilot draws at least 2 trials of each class and shows each assertion's failures by class; a reply tool that fails one of its passing examples is refused under either `on_tool_failure`, a reply tool `pattern "next day"` under `fail` that fails the passing example "River. It arrives at midnight." of the class `arrives_exactly_at_midnight` is refused, and a judged assertion that the judge fails on a passing example is listed with its class, example and rationale as a warning that does not block `approve`. **Assertion examples:** an assertion that names no requirement; a reply-tool or judged assertion without a passing example for each boundary class or without a failing example; an example id that names no class of the test; an example that is a link or not a regular file; any tool that passes one of its failing examples; a judged assertion that the judge passes on a failing example; and a `response` assertion that the assertion review finds depending on what the agent did are refused, and no refusal names a part; an assertion that another built-in tool decides under `fail` needs no example; each example is filled from the first test case of its class in the values file, a failing example from the first test case, whatever the salt; a test that a mechanical check refuses starts no judge session until its correction, while another test of the same proposal is judged in the same pass and the problems of both reach the one correction turn; an `actions` assertion that the review finds depending only on the replies, or whose happening it finds a tool could decide, is a warning under "Judged assertions"; in a test whose every outcome is a bare value, a judged assertion without a tool whose statement holds `{{expected_outcome}}` is refused, one with a `pattern` tool under `judge` is not, and no assertion of a test with another outcome is; a test without a judged assertion starts no session; the review receives no test case; an edit to a file of `examples/` is a test revision; a confirmed campaign whose contract lacks examples revises the test before any other work. **No program of the test's own:** a `check-program` assertion in a scenario, contract or test revision is refused as an unknown built-in tool with the list of the built-in tools, and so is a saved contract or campaign that holds one when it is loaded; a campaign, certification record or pilot saved with `check_program_version` or `check_program_problems` loads, and a certification record keeps its applicability. |
+| G2 | **Proposal content:** every file that trials receive from the base source, every hook whose output differs in a trial's workspace, every workspace file and its source, including linked and external files, the symbolic-link report, and the volume warning. **Confirmation:** nothing but lint and the guard pilot run before confirmation; feedback produces a complete new proposal. **Guard pilot:** it runs about 20 control trials per applicable prompt test in each selected harness's weakest cell on development test cases only, the proposal shows each assertion's rate and warns on a guard below the minimum pass rate `p_min`, a revision reruns only cells with changed pilot inputs, and its trials enter no count and spend no allowance. **Loading:** conditional and later-loaded prompt files are covered, with the loader configuration fixed from the fork through delivery. **Refusals:** forbidden edits are rejected (any edit to an external file, link and mode changes, loader configuration), and a proposal that lists a conflict cannot be confirmed; a target that trials would not load is refused, a participating prompt file that does not load from the project and has no mapping is listed, and a mapped file that differs from the base is a warning. A prompt file may map into several plugins, and each receives it. `start` refuses a missing or external import and a hook that fails only in a trial's workspace, and a candidate that loads or runs a project file its trials do not receive contributes no candidate. **Unavailable claims:** remote governing instructions, image/audio/video outputs and response-contingent obligations make the claim unavailable instead of being omitted. **Contract completeness:** the proposal lists, for each assertion that has no tool, why no built-in tool decides it; no prompt test gets an assertion that its scenario does not declare; a scenario that declares the id `expected_outcome` or holds the removed assertion's `### expected_outcome` form, a missing section, prose in a section of key-value pairs, a `## Scenario` or turn of key-value pairs without a `description`, an unknown key or section, a workspace link that is absolute, is missing, leaves the project, forms a cycle, holds itself or reaches a prompt test directory, a link that copies a prompt file, a link that Git records where the checkout holds another kind of file, a malformed variable, an undeclared or generated placeholder outside workspace-file contents, an unknown built-in tool, an `on_tool_failure` other than `fail` or `judge` or without a `tool`, an `evidence_scope` on a mechanical assertion, missing from a judged one, other than `response` or `actions`, or `response` with a tool that examines more than the replies, or a check whose evidence the harness cannot supply is refused. **Test cases:** workspace files are copied with placeholders replaced in names and UTF-8 contents and other files copied unchanged; an invalid file-name value or a name collision is refused; a generator call gets a seed and version once, two identical calls get different seeds, and each version expands to the same bytes on every run; the values file round-trips and rejects unknown fields. **Profiles:** a file binding a complete profile yields one cell; an unbound file yields one cell per inventory profile; a partial binding fixes only its dimension; a user restriction narrows the set. **Scope and templates:** confirmation defaults to the weakest cell for each applicable test and harness unless the user chooses another certification scope, the proposal shows the cells, weakest cells and minimum session count of each choice, and a described scope outside the inventory is refused; a prompt test with fewer than 2 distinct expected outcomes in either part is refused; the minimum pass rate outside 0.80–0.99 or with more than two decimals is refused. **Boundary classes:** a test case without a class, a class with a single distinct outcome, a class that only committed test cases fill, and two test cases that share an outcome and differ in class are refused; the split puts every class with 2 new outcomes into both parts, whatever the salt; a version 1 values file reads with untagged test cases. **Assertion agreement:** the guard pilot draws at least 2 trials of each class and shows each assertion's failures by class; a reply tool that fails one of its passing examples is refused under either `on_tool_failure`, a reply tool `pattern "next day"` under `fail` that fails the passing example "River. It arrives at midnight." of the class `arrives_exactly_at_midnight` is refused, and a judged assertion that the judge fails on a passing example is listed with its class, example and rationale as a warning that does not block `approve`. **Assertion examples:** an assertion that names no requirement; a reply-tool or judged assertion without a passing example for each boundary class or without a failing example; an example id that names no class of the test; an example that is a link or not a regular file; any tool that passes one of its failing examples; a judged assertion that the judge passes on a failing example; and a `response` assertion that the assertion review finds depending on what the agent did are refused, and no refusal names a part; an assertion that another built-in tool decides under `fail` needs no example; each example is filled from the first test case of its class in the values file, a failing example from the first test case, whatever the salt; a test that a mechanical check refuses starts no judge session until its correction, while another test of the same proposal is judged in the same pass and the mechanical problems reach the one correction turn and the judged ones a lint repair round; an `actions` assertion that the review finds depending only on the replies, or whose happening it finds a tool could decide, is a warning under "Judged assertions"; in a test whose every outcome is a bare value, a judged assertion without a tool whose statement holds `{{expected_outcome}}` is refused, one with a `pattern` tool under `judge` is not, and no assertion of a test with another outcome is; a test without a judged assertion starts no session; the review receives no test case; an edit to a file of `examples/` is a test revision; a confirmed campaign whose contract lacks examples revises the test before any other work. **Lint:** each check that runs no trial reports its own defect, and a test that one fails runs no lint trial; lint trials run one incumbent and one control trial of each linted test case in one cell, flag an effect assertion that passes every control trial and an assertion that fails every lint trial, and enter no count; before each repair round, the command returns `running` with a notice that names the test, the check and the evidence; 3 failing rounds pause with three choices, and a round that changes only assertions, tools, examples or the rubric starts no trial session; a test whose lint record matches runs no lint trial and no judged example check; each listed component change makes it lint again, and a prompt change does not; held-out test cases that lint trials ran move to development, new ones replace them, are split without naming a part, and get no lint trial; `approve` is refused until lint passes. Driver and command tests with fake sessions prove these. **No program of the test's own:** a `check-program` assertion in a scenario, contract or test revision is refused as an unknown built-in tool with the list of the built-in tools, and so is a saved contract or campaign that holds one when it is loaded; a campaign, certification record or pilot saved with `check_program_version` or `check_program_problems` loads, and a certification record keeps its applicability. |
 | G3 | **Statistical fixtures:** the joint budget sequence; exact decisions at the boundary, including equality not certifying; the [§2.4](#24-caps) caps and all-pass minimums; deficiency thresholds; improvement following from certification plus deficiency; and the proven-better and proven-worse decisions at `β_i / K` against frozen incumbent bounds; caps, all-pass minimums, bets, the commit gate and the baseline at minimum pass rates other than 0.95; the control and incumbent e-values on fixed pair paths, including `not certified: below control`, `not certified: below incumbent` and certification held back until both comparisons are decided. **Budget persistence:** restarts, revisions and resumed cancellations never reset the budget, while a new campaign does. **Report wording:** the claim identifies the frozen judge and its running harness, the benchmark, the held-out part and the conditions. A weakest-only claim lists the certified profile for each applicable test and harness. |
 | G4 | **Assignment and order:** formal draws only after freeze; adoption in assignment order regardless of completion order; post-decision outcomes never change a decision. **Retries:** they cannot discard outcomes. **Evidence separation:** targeted trials and development outcomes, racers' included, never enter formal counts, and a race's drop decisions use equal prefixes so completion order cannot change them. **Staging:** it excludes optimizer state. **Dependence:** each trial has its own isolated project and harness home, staging excludes optimizer state, and a fresh judge receives only that trial's evidence, as required by [§2.6](#26-validity-conditions-and-assumption-review). The invalid-assumptions outcome is reserved for a future detector. **Held-out test cases:** the split by normalized expected outcome is fixed at the first validated proposal, and outcomes that differ only in case or whitespace share a part; committed test cases go to development and a new test case sharing a committed outcome does too; development trials, targeted runs and prompt author sessions receive only development test cases; formal and baseline trials draw only held-out ones; a formal failure reaches development only as its cell, test, failed assertions and behaviors, and the development test cases added after it never share a held-out expected outcome and join development only after two reproduction failures with the failure's behavior in its cell or a stressed profile, the contract author replacing test cases that do not reproduce, with a pause after 4 rounds; examples are filled in the values file's order whatever the salt, and no session that shapes a candidate receives the records of their judged checks; in both harnesses, no session whose output reaches development can read the held-out directory or the held-out results folder. |
 | G5 | **Outputs:** four outputs in both phases with unavailable values explained. **Applicability:** each unaccepted material change makes a result historical; a changed command that an unchanged prompt tells the model to run leaves it current; a runner or CAT version change with an unchanged session environment version leaves it current; a raised threshold or a lowered error level makes it historical, and a lowered threshold or a raised error level does not; an unaccepted judge version makes it historical; accepting a non-loader change retains evidence, attempts and allowances across restart and discloses the acceptance in reports; after cleanup, `status` reports from the certification record, naming each changed condition and each unchecked one; a comparability field that only one side records makes the comparison `INDETERMINATE`; a new measurement identity ends a running attempt as `not certified: testing environment changed`, and a qualifying attempt under an earlier identity is offered separately, never ranked against current ones. **Remaining work:** minimum remaining trials match hand-computed values; no token total or time estimate is shown. **Size:** the status shows the size of the candidate's target prompt file, and no other file of the prompt system, and median trial input tokens against the incumbent's; a change to a derived source or a project rule alone leaves the size unchanged. |

@@ -69,6 +69,8 @@ background process was left running.
 	- After E1 to E7: E8 alone in Claude Code, then the failure-reporting runs in Claude Code (ask before delivering any
 		rule change), then gates 6 to 8. The shared campaign needs a Codex owner or evaluator, so it is deferred with the
 		Codex runs (D222).
+	- Lint (D225, WI-225 to WI-230) is a product change: all of E1 to E7, then E8, rerun on the one release that carries
+		it (user ruling: gate 4 on one release), and E1 carries the lint checks of WI-15.
 5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
 	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
 
@@ -6514,7 +6516,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-M7 | Every certification report (terminal outcome, delivery report, `status`) shows `Certified for the following environment:` with the harness and its version, the trial plugins with their manifest versions or `none`, then the model and reasoning per cell, with no provider (user ruling, 2026-10-22), the prompt files loaded, one `Harness settings` line naming the project's settings files that existed in trials (from the harness's fixed list), or `defaults` when there are none, followed by `with your connection settings and tool restrictions carried over`, the trial setup as the CAT release that introduced the session environment version, an unchecked one marked, and after the lines the host machine limitation of R-M8; a trial plugin's manifest version is a measurement condition. CAT's own version has two parts, such as `1.0`, in `Plugins` and `Trial setup`; a third-party plugin's version is the one its manifest states. `status` of a finished certified campaign that cleanup has not removed shows the same block, drawn from the delivered attempt's record in the target's certification history; without such a record it shows none (user rulings, 2026-10-22). | §5, D92, D94, D95 | WI-119 | U: report test, certification history test, `OptimizerCoreTest`; a stored campaign or history that carries the retired `model_provider` condition loads without it |
 | R-M8 | CAT neither records nor controls the host machine's programs and outside sources, such as MCP servers, websites and web search: no measurement condition names them, so they never pause a campaign, prevent comparison or make a certification historical (user ruling, 2026-10-22). The certified environment block ends, after its lines, with the plain-words limitation that trials ran with this machine's programs and outside sources, which CAT neither records nor controls, and the recommendation to run the campaign, and the sessions that later use the prompt, in the same container image to limit changes to them; `status` states the same limitation among its fixed limitations, except when it shows the certified environment block, which already states it (user ruling, 2026-10-22: once only). A stored campaign or certification history that carries the retired `host_tools` or `external_sources` condition loads with it dropped, and a pending measurement change that names only retired conditions is dropped. | §5, D95 | WI-119 | U: `CertifiedEnvironmentTest`, `StatusReportTest`, `FileCampaignStoreTest`, `CertificationHistoryTest` |
 | R-C1 | The proposal lists every §6.1 item, without aggregate summaries, including the minimum pass rate `p_min`, the requirement-to-assertion mapping, the capability ranking with its source, each certification scope's cells, weakest cells and minimum session count, each prompt test's scenario status and test cases with the distinct expected outcomes per part, the emptied control paths and the pilot results. | §6.1 | WI-2, WI-10, WI-32, WI-33, WI-62, WI-65, WI-66, WI-68 | U: `ProposalTest`; E: E1 contract author per harness |
-| R-C2 | Feedback regenerates a complete proposal; nothing but the guard pilot and the judged checks of assertion examples runs before confirmation. | §6.1 | WI-9, WI-10, WI-66 | U: `DriverTest`, `ProposalTest` (regeneration) |
+| R-C2 | Feedback regenerates a complete proposal; nothing but lint (R-I91) and the guard pilot runs before confirmation. | §6.1 | WI-9, WI-10, WI-66, WI-230 | U: `DriverTest`, `ProposalTest` (regeneration) |
 | R-C3 | Each prompt test is its own claim; within a part its test cases are drawn uniformly, frozen at confirmation; allocation never changes the draw. | §6.2 | WI-2, WI-64 | U: `DistributionTest` |
 | R-C4 | Test case validation; separate durable seeded streams for development, formal and baseline draws, each confined to its part, and control trials that draw nothing; targeted work marked before execution; formal draws after the freeze; repeated draws of a test case within a part allowed, each another trial of that test case. | §6.3 | WI-2, WI-33, WI-62, WI-65 | U: `GeneratorTest` (`repeatedDrawsAreAllowed`), `DrawStreamTest` |
 | R-C5 | A frozen judge under the role profile for each selected harness; the judge decides every assertion without a `tool:` line, and every assertion whose built-in tool failed under `on_tool_failure: judge`, per assertion with a rationale and a behavior, and sees built-in tool results as evidence; it cannot override one that decided its assertion. | §6.4, §3.1 | WI-2, WI-10, WI-17, WI-63, WI-157 | U: `JudgeTest`, `ContractTest`, `ProposalSchemaTest`, `ProposalTest`, `DriverTest`, `OptimizerCoreTest` (a proposal frozen with an old judge version is refused); E: E1 judge per harness |
@@ -6533,7 +6535,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-C20 | Scenario format: a prompt test directory with `scenario.md` (`## Variables` table, `## Scenario` turns, `## Expected Behavior` with `description` and `time_limit_seconds`, `## Assertions` with `kind:`, optional `tool:` and optional `on_tool_failure:`) and optional `workspace/`; placeholders only for declared names; `expected_outcome` reserved; a recorded scenario without `## Expected Behavior` stays readable, and a proposal's prompt test needs it; every malformed form refused with its location. | §6.3, D60, D68, D77 | WI-61, WI-68, WI-72, WI-82 | U: `ScenarioTest` |
 | R-C21 | Test cases and generators: a value is text or a generator call that CAT gives a seed and version once, different for identical calls; `log_lines` version 1 expands deterministically to UTF-8 lines with timestamps in 2025; a generated value only in workspace-file contents; workspace files copied with placeholders replaced in names and UTF-8 contents, invalid names and collisions refused. | §4.4, §6.3, D64 | WI-61, WI-92 | U: `TestCaseTest`, `LogLinesTest`, `TestWorkspaceTest`, `TestWorkspacesTest`, `TestValueJsonTest`, `NestedSessionManagerTest` |
 | R-C22 | Values file: `values.json` with `format_version` 1 and `test_cases` holding `values` and `expected_outcome`; unknown fields refused; streamed on read. | §6.3 | WI-61 | U: `ValuesFileTest` |
-| R-C23 | Guard pilot: after validation and before presentation, about 20 control trials per prompt test in its weakest cell on development test cases; the proposal shows each assertion's rate and warns on a guard below the minimum pass rate `p_min`; a revision reruns it only for changed prompt tests and its brief carries the latest results; pilot trials enter no count and spend no allowance. | §6.1, D66 | WI-66, WI-68, WI-93 | U: `GuardPilotTest`, `ProposalTest`, `OptimizerCoreTest` |
+| R-C23 | Guard pilot: after every prompt test passed lint and before presentation, about 20 control trials per prompt test in its weakest cell on development test cases; the proposal shows each assertion's rate and warns on a guard below the minimum pass rate `p_min`; a revision reruns it only for changed prompt tests and its brief carries the latest results; pilot trials enter no count and spend no allowance. | §6.1, D66 | WI-66, WI-68, WI-93, WI-230 | U: `GuardPilotTest`, `ProposalTest`, `OptimizerCoreTest` |
 | R-C24 | Goal and requirements: `start` takes the user's goal; the contract author receives the target prompt file, the goal and only the target's recorded regression scenarios; with a goal, requirements state the outcomes it asks for and the operations it implies the prompt must not harm, without a goal, every requirement comes from the target prompt file, and other prompt files are context that a prompt test checks only where a requirement depends on them; each prompt test lists the requirements it proves and keeps the test design rules; CAT refuses a requirement that no prompt test proves and reports every validation problem at once, the scenario citations included when the proposal cannot be parsed. | G2, §6.1, §6.3, §8, D70, D124 | WI-75 | U: `ProposalTest`, `CommandsTest`, `CampaignStoreContract`, `OptimizerCoreTest`; E: WI-71's certification start |
 | R-C25 | Single target: `start` refuses a target that is not a regular file, naming it; the contract author and test revision prompts name the one target prompt file; the prompt author may still edit every in-project prompt file. | §1.2, §4.3, §8, D71 | WI-75 | U: `OptimizerCoreTest`, `ProposalTest` |
 | R-C26 | Prompt tests as files: before each contract author session CAT creates a new draft directory in the session's session folder holding a copy, at its test path, of every recorded prompt test of the target (a revision starts from the latest proposal's draft, a test revision from the prompt test it revises); the request names the draft directory and the proposal file; the proposal file holds only the requirements, each prompt test's draft directory with its risk rank, proven and trigger-absent requirements, applicability, the requirement each assertion checks and uncovered interactions, and the minimum pass rate, rubric, decision rule, dependents, conflicts and limitations; a new test case in a values file has no seed, and validation gives each generated value its seed and version; when the session ends CAT moves the draft into the held-out directory with the proposal; a session that reaches its time limit leaves its files for diagnosis and stores no proposal; the presented proposal and delivery read the prompt tests from the draft. | §4.1, §4.7, §6.1, §6.3, D77 | WI-82 | U: `ProposalSchemaTest`, `ProposalTest`, `TestRevisionTest`, `DeliveryTest`; E: WI-71's certification start |
@@ -6644,6 +6646,14 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I88 | A staged symbolic link to a read-only copy resolves on every platform, however long the copy's path: its text is relative to the link's own directory, so that a moved campaign directory still works, except on Windows when the copy's absolute path is longer than 259 characters, where it is that absolute normalized path, because Windows fails to resolve a relative link to a target path longer than about 320 characters (measured on a hosted runner: resolved up to 285, failed from 326, independent of the link's own length) and resolves an absolute link at any length tried. Not covered: a relative link already in the user's project, copied verbatim, can still exceed the limit under a deep project path, because its text is the user's own and unchanged. | WI-222. |
 | R-I89 | An install, update or repair prints no warning and no sentence that a harness may ask the user to review CAT's hooks: when Codex cannot be started, does not answer, refuses, or does not list a hook that `config.toml` trusts as CAT's, the result carries no hook-review warning, and nothing is recorded for that hook. The notice that Codex will ask the user to review the hooks that hold no trust (first install, a hook that a release adds) stays, and the content-hash recording is unchanged. | D224, WI-223. |
 | R-I90 | The Bats tests of the distribution and workflow scripts assert only what a script itself does (the program reached, its arguments, standard input, environment and exit status, output passed through, its own refusals, downloads, platform detection and cleanup); what a Java program, installer or document contains or does is asserted by a Java test, including the wording of the release notes and the agent installation instructions and the quoting of a command that a Java program generates for a shell. | WI-224. |
+| R-I91 | Lint's place: after a proposal validates, CAT lints every prompt test before its guard pilot and before presenting the proposal. `approve` is refused, naming lint, until every test has passed lint and every pilot has ended. `request-changes` lints again only the tests whose lint components changed. A `continue` test revision lints the revised test before its guard pilot, within `continue`'s slice. Lint runs in each test's weakest cell in the starting harness only. An unconfirmed campaign stored without lint state lints on its next `start` or `request-changes`; a confirmed one lints only at its next test revision. | G2, §1, §2.7, §6.1 (lint), §7.1, D225 | WI-230 | U: `OptimizerCoreTest`, `CommandsTest`, `GuardPilotTest`, `FileCampaignStoreTest`; E: E1 (Claude Code, D222) |
+| R-I92 | Lint's checks that run no trial, each reported per test with its evidence: (1) the judged checks of assertion examples and the assertion review, whose refusals are repaired in a lint repair round instead of ending the derivation, while the mechanical example checks stay in validation and in `contract check`; (2) every test case of both parts stages as a trial's workspace; (3) every assertion prepares for every test case (its tool's arguments with the case's values, its judge prompt with the rubric); (4) the held-out part has at least 2 distinct expected outcomes and a test case of every boundary class, and the first attempt's cap calibrates at the proposed `p_min`, and a failure names the class and no part; (5) every development-role session's launch denies both held-out directories and every held-out file lies inside them, and a failure here pauses with retry and stop and starts no contract author session. A test that a check fails gets no lint trial. | §6.1 (lint), §6.3, D225 | WI-226 | U: `LintChecksTest`, `AssertionExamplesTest`, `AssertionReviewTest`, `ContractCheckTest` |
+| R-I93 | Lint trials: a test without a matching lint record gets one incumbent and one control trial of each test case of both parts, except test cases that a new held-out set added. They run in the test's weakest cell in the starting harness and are decided by the proposed procedure and judge. Their purpose is `lint`; they enter no count and spend no allowance; their nested-session results go to the held-out results folder; effects and initial projects are kept until the test passes lint. The guard pilot's rules apply to infrastructure attempts (3 per logical trial, then retry and stop), slices, `--background`, interruption and crashes, and in-flight lint trials rerun under the same logical-trial identity. A failure is recorded for a workspace that does not stage for a reason the test controls, and for an assertion that a built-in tool cannot decide. A flag is raised for an effect assertion that passes every control lint trial of the test, and for an assertion that fails every lint trial of the test. | §3.2, §6.1 (lint), D225 | WI-227 | U: `LintTrialsTest`, `DriverTest`, `TransitionsTest` |
+| R-I94 | Re-scoring and reuse: each lint trial keeps a reuse key over its source snapshot, cell, turns, test case values (seeds and generator versions included), workspace files, trial plugins and measurement identity, and not over assertions, tools, examples, rubric or judge. After a repair round, a trial with an unchanged key starts no trial session: CAT reruns built-in tools on its stored record and judges again only the judged assertions whose statement, evidence scope, rubric, decision rule or judge changed. A trial whose key changed runs again. Reuse never crosses a campaign. | §6.1 (lint), §6.4, D225 | WI-227 | U: `LintRescoreTest` (a fake session port counts trial and judge sessions) |
+| R-I95 | Lint record: a test that passes lint records one SHA-256 per component: the scenario; the files of `workspace/` and the shared files their links reach; the files of `examples/` as filled; each linted test case (values with seeds and generator versions, expected outcome, boundary class); the rubric and decision rule; each built-in tool used, with its version; the starting harness's judge version. Delivery, under every label, writes it as `lint.json` (`format_version` 1) beside the scenario and removes a stale one; a stopped campaign writes none. A later campaign whose test matches every component, with every linted test case present and unchanged, skips the judged example checks and lint trials and still runs checks 2 to 5. A mismatch lints the test again, and the proposal names the changed components. The target prompt, trial profiles, harness versions and other CAT changes never cause a mismatch; an unreadable or unknown-format file does. A draft that holds `lint.json` is refused, and seeding a draft and staging leave it out. | §4.1, §4.7, §6.1 (lint), D225 | WI-225 | U: `LintComponentsTest`, `LintRecordTest`, `DeliveryTest`, `StagedSourceTest`, `ProposalTest`, `FileCampaignStoreTest` |
+| R-I96 | Repair loop: CAT sends each lint failure and flag to the contract author without asking. Before each round, `start`, `request-changes` or `continue` (foreground or `--background`) returns `running` with a summary naming the prompt test, the check, its evidence and that the contract author is revising the test, and the next call starts the round. A round is a contract author session with the contract tools in a new draft directory. It receives the goal, the proposal or confirmed contract, the failing tests, each failure with its evidence (a test case named by its position and expected outcome, never by part) and the test's earlier rounds. It may change prompt test directories, test cases, the rubric and the decision rule; it keeps the requirements, their mapping, `p_min` and every test that has no failure; it may report a flagged test sound with reasons, which clears the flag. CAT refuses, after one correction turn, a round outside those bounds, and refuses a sound report on a failure; a refused round leaves the test failing. A failed round session is retried up to 3 more times, then retry and stop are offered. After 3 consecutive rounds that leave a test failing, CAT pauses with: 3 more rounds, a change that the user describes, or stop. A round that reports that a requirement must change pauses as a test revision does. `stop` ends the campaign at any time, and `request-changes` while a round is due adds its feedback to that round. | §3.7, §6.1 (lint), §8, D225 | WI-228 | U: `LintRepairTest`, `CommandsTest`, `StatusReportTest` |
+| R-I97 | New held-out test cases: when a test passes lint and its lint trials in the campaign ran a held-out test case, CAT asks the contract author for new test cases in one session for all such tests, without saying which part. Each test needs at least one new normalized expected outcome per boundary class and two in total, none held by an existing test case. Every earlier test case of the test moves to the development part, and the new ones are split with the campaign's salt, counting the earlier ones as development; refusals name a class and no part. Validation and checks 2 to 5 run on the new set, and a failure goes to the repair loop. Lint trials never run a test case that a new set added. Test cases added to a test after it passed lint, in this campaign or since its lint record, get checks 2 to 5 only and keep the pass. | §6.1 (lint), §6.3, D225 | WI-229 | U: `FreshHeldOutTest`, `ProposalTest`, `GuardPilotTest` |
+| R-I98 | Lint reporting: the proposal lists each prompt test's lint results: whether it was unchanged since its lint record or which components changed; each check's outcome; each flag reported sound, with its reasons; each repair round as a difference with the failure that caused it; and how many held-out test cases new ones replaced. Before confirmation, `status` and each summary show each test's lint state (unchanged, checking, lint trials decided out of the total, repairing with its round, paused, passed). The skill relays every repair notice and repeats the command. | §3.9, §6.1, §8, D225 | WI-230 | U: `ProposalTest`, `StatusReportTest`, `PromptOptimizerSkillTest` |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -9564,7 +9574,13 @@ selection and download it describes are unchanged.
 		has requirements and names the instruction file as a derived source; each judge verdict is schema-valid, carries a
 		rationale and leaves the evidence unchanged; each prompt author attempt changes only prompt sources; and the
 		per-trial records hold the observed model, the login class, rate-limit state and the loading record. These replace
-		the retired native tests.
+		the retired native tests. On the release that carries lint (D225), in Claude Code (D222), E1 also shows:
+		- the proposal's lint section for every prompt test, with two lint trials per linted test case decided before
+			the guard pilot;
+		- each lint repair notice that the skill relayed, with its test, check and evidence;
+		- `lint.json` beside each delivered scenario;
+		- after delivery, a new `start` for the same target whose proposal reports each unchanged test as unchanged
+			since its lint record, with no lint trial run. That campaign is then stopped.
 	- **E2:** ESC mid-slice, with Codex stopping within 15 seconds; the run's interrupted turn is saved as a recording.
 		Unit tests replay that recording to show that resuming loses or duplicates no outcome and keeps the
 		certification index.
@@ -13996,6 +14012,173 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-230 — Lint in the campaign flow, the proposal, the status and the skill (feature, 2026-12-02)
+
+- **Problem:** D225 places lint between proposal validation and the guard pilot. Commands, `approve`, test revisions,
+	the proposal, `status` and the skill must carry it, and the user must see every repair.
+- **Scope:** the sequence before confirmation in `start`, `request-changes` and the pilot's `retry`; `approve`'s
+	refusal; the `continue` test-revision path; loading a campaign stored without lint state; the proposal's lint
+	section; `status` and summaries; the `running` return before a repair round under `--background`; the shared
+	`prompt-optimizer` skill body, step 2; this design and plan. Codex checks are deferred (D222).
+- **Change:** as D225, R-I91, R-I98, R-C2 and R-C23 define.
+- **Verification:** all with fake sessions and no live model; tests reach each lint state by seeding the store (G9).
+	- `OptimizerCoreTest`:
+		- no pilot trial is assigned before every test passed lint;
+		- a `request-changes` that edits one test's assertion lints only that test again;
+		- a `continue` test revision lints the revised test before its pilot, and returns `running` at a slice end;
+		- an unconfirmed campaign stored without lint state lints on `start`; a confirmed one does not.
+	- `CommandsTest`: `approve` is refused, naming lint, while a test is unlinted, failing or repairing, and is accepted
+		after lint passes and the pilot ends.
+	- `GuardPilotTest`: the pilot's first assignment comes after lint passes.
+	- `ProposalTest`: every lint-section item from R-I98.
+	- `StatusReportTest`: each lint state with its counts.
+	- `PromptOptimizerSkillTest`: the skill relays the repair notice and calls the same command again.
+	- `FileCampaignStoreTest`: lint state round-trips.
+- **Tier and dependencies:** `plan-executor-xhigh`. Runs after WI-225 to WI-229.
+- **Exit:** the tests pass and failed before; gate 1 (uncached clean verify) passes; no design or plan ID appears in
+	code. The release that carries lint then reruns gate 4: E1 to E7, then E8. Closes R-I91 and R-I98, and the amended
+	R-C2 and R-C23.
+
+### WI-229 — New held-out test cases after lint trials (feature, 2026-12-02)
+
+- **Problem:** user ruling, 2026-12-02: once lint has looked at held-out inputs, certification uses new ones, and lint's
+	trial-free checks rerun on every new held-out set.
+- **Scope:**
+	- finding the held-out test cases that lint trials ran;
+	- the contract author request, which does not name a part;
+	- moving the earlier test cases to the development part;
+	- the split of the new set with the campaign salt, with refusals that name a class and no part;
+	- marking added test cases, so that lint trials never run them and later additions keep the pass;
+	- checks 2 to 5 on the new set.
+- **Change:** as D225 and R-I97 define. The split reuses the committed-test-case rule of §6.3.
+- **Verification:** `FreshHeldOutTest`, with a fake contract author, covers:
+	- one session for every affected test, and none after a lint-record match or when lint trials saw no held-out case;
+	- the request text names no part;
+	- every earlier test case moves to development;
+	- two new outcomes of a class both go to the held-out part when the class's earlier outcomes count as development,
+		whatever the salt;
+	- an outcome equal to an existing one is refused;
+	- a class without a new outcome is refused, naming the class and no part;
+	- a staging failure in the new set opens a repair round;
+	- after a later assertion change, no lint trial runs a new test case.
+
+	`GuardPilotTest`: the pilot draws the moved test cases as development. `ProposalTest`: the replaced count.
+- **Tier and dependencies:** `plan-executor-high`. Runs after WI-227 and WI-228.
+- **Exit:** as for WI-230's tests and gate 1. Closes R-I97.
+
+### WI-228 — Lint repair loop, its notice and its bound (feature, 2026-12-02)
+
+- **Problem:** user ruling, 2026-12-02: CAT sends each lint failure to the contract author automatically and loops until
+	lint passes, "but notify the user that this is happening and why". The loop needs a bound and a way out.
+- **Scope:**
+	- the repair round's request, built like a test revision's, with each failure's evidence and the earlier rounds;
+	- the bounds on what a round may change, and the sound report;
+	- validation with one correction turn, and the retry rule for a failed session;
+	- round counting, the pause after 3 rounds, its three choices, and the pause when a requirement must change;
+	- `request-changes` feedback for a pending round;
+	- the `running` return before each round, in the foreground and the background, and the notice text.
+- **Change:** as D225 and R-I96 define. Choice names follow the existing stalled-development pause.
+- **Verification:** `LintRepairTest`, with fake contract author and judge ports, covers:
+	- the summary returned before a round names the test, the check, the evidence and that the contract author is
+		revising the test, and the next call starts the session, for foreground and `--background`;
+	- a round that fixes the defect lets lint pass;
+	- three failing rounds give `awaiting-user` with three choices; "3 more" allows three more rounds; a described
+		change reaches the next round as feedback; stop cancels;
+	- a round that changes a requirement, `p_min` or an unfailed test is refused after one correction turn;
+	- a sound report clears a flag, and is refused for a failure;
+	- no evidence names a part;
+	- a failed session is retried 3 times, then offers retry and stop;
+	- a requirement-change report pauses as a test revision does.
+
+	`CommandsTest`: `stop` during a pending round. `StatusReportTest`: round lines.
+- **Tier and dependencies:** `plan-executor-xhigh`. Runs after WI-226 and WI-227.
+- **Exit:** as for WI-230's tests and gate 1. Closes R-I96.
+
+### WI-227 — Lint trials, re-scoring and reuse (feature, 2026-12-02)
+
+- **Problem:** a test defect shows today only in a full campaign. For example, the Codex E5 pilot's
+	`tool-used exec_command` assertion failed all 20 trials because the adapter records shell calls as
+	`commandExecution` (WI-15). One trial per test case would have flagged it as never passing before the proposal was
+	shown.
+- **Scope:**
+	- purpose `lint` in assignment records;
+	- planning one incumbent and one control trial per linted test case in the weakest cell of the starting harness;
+	- deriving failures and flags;
+	- keeping effects until the test passes;
+	- the reuse key, re-scoring, and taking `response` verdict records;
+	- nested results in the held-out results folder;
+	- infrastructure, slice, background, interruption and crash rules shared with the pilot.
+- **Change:** as D225, R-I93 and R-I94 define.
+- **Verification:** `LintTrialsTest`, with a fake session port, covers:
+	- N test cases give 2N trials in one cell of the starting harness, none in another harness;
+	- an effect assertion that passes every control trial is flagged, and a guard that does so is not;
+	- an assertion that fails every trial is flagged;
+	- a built-in tool that cannot decide a record is a failure;
+	- 3 infrastructure failures pause with retry and stop;
+	- a slice end returns `running` with the decided count;
+	- a crash reruns the same logical trial identities;
+	- no trial enters a count or spends allowance.
+
+	`LintRescoreTest`:
+	- a change to a tool-decided assertion starts no session;
+	- a changed judged assertion starts one judge session per trial and no trial session;
+	- a changed workspace file reruns only that test case's two trials;
+	- a changed measurement identity reruns all of them.
+
+	`DriverTest` and `TransitionsTest`: the `lint` purpose persists, and early end applies.
+- **Tier and dependencies:** `plan-executor-xhigh`. Runs after WI-225.
+- **Exit:** as for WI-230's tests and gate 1. Closes R-I93 and R-I94.
+
+### WI-226 — Lint's checks that run no trial (feature, 2026-12-02)
+
+- **Problem:** user ruling, 2026-12-02: lint checks held-out sufficiency per cell, that every certification-scope cell
+	has held-out cases, that development sessions are denied held-out files, and that every held-out assertion's checker
+	or rubric loads. The judged example checks test the test, so they become lint.
+- **Scope:**
+	- move the judged example checks and the assertion review from validation into lint, so that their refusals feed the
+		repair loop; the mechanical example checks and `contract check` are unchanged;
+	- add the staging, assertion-preparation, held-out sufficiency (split minimums plus first-attempt cap calibration
+		from the statistics package) and held-out secrecy checks;
+	- skip the judged checks on a lint-record match.
+- **Change:** as D225 and R-I92 define.
+- **Verification:** `LintChecksTest` has a passing and a failing case for each check. It also covers:
+	- a test that fails staging gets no judge session, while another test is judged in the same pass;
+	- a held-out part with one outcome fails, naming the class and no part;
+	- a `p_min` whose cap does not calibrate fails;
+	- a development-role launch without a held-out denial pauses with retry and stop and starts no contract author
+		session;
+	- a record match runs no judge session but still runs checks 2 to 5.
+
+	`AssertionExamplesTest` and `AssertionReviewTest`: judged refusals now arrive as lint failures, and mechanical ones
+	still as validation problems. `ContractCheckTest`: its output is unchanged.
+- **Tier and dependencies:** `plan-executor-high`. Runs after WI-225.
+- **Exit:** as for WI-230's tests and gate 1. Closes R-I92.
+
+### WI-225 — Lint record and `lint.json` (feature, 2026-12-02)
+
+- **Problem:** user ruling, 2026-12-02: "once a test prompt passes these trials, it never needs to run it again unless
+	the test is modified". A later campaign must find what the test passed with.
+- **Scope:**
+	- the per-component digests and their comparison;
+	- lint state in the campaign's held-out directory;
+	- `lint.json` read and write (format 1);
+	- delivery writing it and removing a stale one;
+	- refusing it in a draft, and leaving it out when seeding a draft and when staging.
+- **Change:** as D225 and R-I95 define.
+- **Verification:**
+	- `LintComponentsTest`: one case per component that must change its digest (scenario, a workspace file, a linked
+		shared file, an example file, a linted test case's value, seed, outcome or class, rubric, decision rule, a tool
+		version, judge version). One case per input that must not change it (target prompt bytes, trial profile, harness
+		version, session environment version, a CAT version with the same tool and judge versions, an added test case).
+	- `LintRecordTest`: round trip; an unknown field is refused; an unknown format or malformed file counts as a
+		mismatch.
+	- `DeliveryTest`: writes it under every label, removes a stale one, and a stopped campaign writes none.
+	- `StagedSourceTest`: it is absent from the trial project.
+	- `ProposalTest`: a draft holding it is refused, and seeding leaves it out.
+	- `FileCampaignStoreTest`: lint state round-trips.
+- **Tier and dependencies:** `plan-executor-high`. Nothing before it.
+- **Exit:** as for WI-230's tests and gate 1. Closes R-I95.
+
 ### WI-224 — Every Bats test asserts only what a script itself does (test re-audit, 2026-12-02)
 
 - **Problem:** User ruling: "bats tests should only validate the behavior of CLI scripts. The actual functionality
@@ -14655,6 +14838,12 @@ blocks only the part of a work item that it names.
 | WI-222 | Nothing |
 | WI-223 | Nothing |
 | WI-224 | Nothing |
+| WI-225 | Nothing |
+| WI-226 | WI-225. |
+| WI-227 | WI-225. |
+| WI-228 | WI-226, WI-227. |
+| WI-229 | WI-227, WI-228. |
+| WI-230 | WI-225 to WI-229. |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
