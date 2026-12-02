@@ -144,8 +144,9 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * A campaign whose prompt system has symbolic links says that trials hold regular copies, that a file named only in
-	 * prompt text is absent, and how to give trials such a file.
+	 * A campaign whose prompt system has symbolic links says that trials hold each link as a link, with a read-only
+	 * copy of each target outside the project, that a file named only in prompt text is absent, and how to give trials
+	 * such a file.
 	 */
 	@Test
 	public void explainsSymbolicLinkLimitation()
@@ -158,7 +159,8 @@ public final class StatusReportTest
 		String limitations = String.join("\n", report.limitations());
 
 		requireThat(report.limitations().size(), "size").isEqualTo(without.limitations().size() + 1);
-		requireThat(limitations, "limitations").contains("regular copy of each symbolic link's target").
+		requireThat(limitations, "limitations").contains("each symbolic link as a link, with a read-only copy of " +
+			"each target outside the project").
 			contains("A file that a prompt names in its text without a loader loading it is absent from trials").
 			contains("declares it as a referenced file");
 		requireThat(String.join("\n", without.limitations()), "withoutLinks").doesNotContain("symbolic link");

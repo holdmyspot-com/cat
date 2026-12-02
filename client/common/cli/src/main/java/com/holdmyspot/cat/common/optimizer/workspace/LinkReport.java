@@ -30,8 +30,9 @@ public final class LinkReport
 	 * The consequence of staging that the proposal shows for every link and that every result records as a
 	 * limitation.
 	 */
-	public static final String STAGING_CONSEQUENCE = "Trials see a regular copy at each link path, so a prompt or " +
-		"tool that inspects link metadata or resolved paths may behave differently in trials than in production.";
+	public static final String STAGING_CONSEQUENCE = "Trials hold each link as a link, and a link that leads " +
+		"outside the project leads to a read-only copy of its target, so a prompt or tool that inspects a resolved " +
+		"path sees the copy's path, and a write to the target fails in trials.";
 	private final List<Entry> entries;
 
 	/**

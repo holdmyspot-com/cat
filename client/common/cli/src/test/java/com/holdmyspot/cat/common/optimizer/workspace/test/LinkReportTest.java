@@ -272,7 +272,7 @@ public final class LinkReportTest
 
 	/**
 	 * Verifies that an inventory without links yields an empty report, and that the staging consequence that every
-	 * result records names the replacement of links by copies.
+	 * result records says that trials hold each link as a link to a read-only copy of a target outside the project.
 	 */
 	@Test
 	public void recordsStagingConsequence()
@@ -283,8 +283,8 @@ public final class LinkReportTest
 		LinkReport report = LinkReport.of(inventory, new EditableFiles(Set.of(), Set.of(), inventory));
 
 		requireThat(report.entries(), "entries").isEmpty();
-		requireThat(LinkReport.STAGING_CONSEQUENCE, "consequence").contains("regular copy").contains("link metadata").
-			contains("resolved paths");
+		requireThat(LinkReport.STAGING_CONSEQUENCE, "consequence").contains("each link as a link").
+			contains("read-only copy of its target").contains("resolved path").doesNotContain("regular copy");
 	}
 
 	/**
