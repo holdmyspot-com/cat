@@ -187,6 +187,9 @@ project-owned callable tool must enforce a workflow requirement, lazy load `../i
 A rename or move of a prompt file whose only effect is its new path, with every reference updated so that the same text
 loads under the same conditions, does not load it; verify only that no reference names the old path.
 
+Before saving a memory, or when a user's ruling, correction, preference, convention or a lesson would change how agents
+work from now on, lazy load `../include/common/persistent-guidance-placement.md`.
+
 Before writing a time or date in a response, report, or other text for the user, or in a file, command, data format,
 log, identifier, or commit message, including a timestamp that a tool, log, API, or command returned, lazy load
 `../include/common/user-timezone.md`.

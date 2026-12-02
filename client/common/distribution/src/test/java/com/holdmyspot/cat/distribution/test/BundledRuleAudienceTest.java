@@ -76,6 +76,27 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the bundled rule routing sends an agent that is about to save a memory to the rule that places persistent
+	 * guidance in project rules, and that the rule names no harness.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void memoryRouteLoadsPlacementRule() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			requireThat(Files.readString(plugin.resolve("rules/common/rule-routing.md")), "routing").
+				contains("Before saving a memory").contains("include/common/persistent-guidance-placement.md");
+			requireThat(Files.readString(plugin.resolve("rules/include/common/persistent-guidance-placement.md")),
+				"rule").contains("the project's rules").doesNotContain("Claude").doesNotContain("Codex");
+		}
+	}
+
+	/**
 	 * Verifies a subagent of either harness receives the request-execution and goal guidance that governs how work is
 	 * done, checked and reported, but not the guidance on talking with the user: reusing earlier answers, answering
 	 * about content shown in the conversation and continuing an active goal. The main agent receives all of it.

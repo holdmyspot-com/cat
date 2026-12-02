@@ -35,14 +35,11 @@ for one harness, designing common or harness-specific modules, or deciding wheth
 When deciding whether guidance that a confirmed failure involves is user-owned, treat the plugin source in this
 repository as user-owned guidance, because its user is that plugin's developer.
 
-Before saving a memory or recording a lesson, decide whom it serves. This covers every persistent change to how agents
-work: a user ruling, correction or preference, a lesson, or a convention, including what the harness's memory
-instructions call feedback. When it helps people who install CAT and work in their own projects, add it to CAT's shipped
-rules under `client/common/rules`, or to a harness's rules when only that harness is affected. Otherwise, when it helps
-developers working on this project's own source, build, release, or tests, add it as a project rule under `.cat/rules/`.
-A memory is specific to one user's harness profile, so other developers, other machines, and other agents never receive
-it. Save a memory only for a fact about this user that no rule can carry, such as their timezone or an account detail,
-or for temporary state, such as a pointer or a date.
+Before saving a memory or recording a lesson, lazy load
+`${CAT_PLUGIN_ROOT}/rules/include/common/persistent-guidance-placement.md`, then decide whom the guidance serves. When
+it helps people who install CAT and work in their own projects, add it to CAT's shipped rules under
+`client/common/rules`, or to a harness's rules when only that harness is affected. Otherwise, when it helps developers
+working on this project's own source, build, release, or tests, add it as a project rule under `.cat/rules/`.
 
 When creating or revising a Git commit message, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/commit-messages.md`.
 
