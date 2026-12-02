@@ -78,7 +78,7 @@ public final class Proposal
 	 * The fewest distinct expected outcomes that each part of a test needs, so that development and held-out trials
 	 * each vary the test's content.
 	 */
-	static final int MINIMUM_OUTCOMES = 2;
+	public static final int MINIMUM_OUTCOMES = 2;
 	private final DerivedProposal derived;
 	private final Contract contract;
 	private final ProposalSchema schema;

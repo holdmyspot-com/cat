@@ -1,0 +1,501 @@
+package com.holdmyspot.cat.common.optimizer.lint.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.Split;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
+import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
+import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
+import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
+import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
+import com.holdmyspot.cat.common.optimizer.lint.LintChecks;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintReport;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
+import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
+import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
+
+import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/**
+ * Tests {@link LintChecks}.
+ */
+public final class LintChecksTest
+{
+	private static final String TEST_IDS = "formatting, plain_list, safety";
+	private static final FixedCalibrator CALIBRATOR = new FixedCalibrator(FixedCalibrator.STANDARD_CAP);
+
+	/**
+	 * Creates the test fixture.
+	 */
+	public LintChecksTest()
+	{
+	}
+
+	/**
+	 * Verifies that a contract that meets every check has no failure, and that the judged checks run for every test.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void passesEveryCheck() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Judged judged = new Judged();
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract(), Set.of(), judged);
+
+			requireThat(report.failures(), "failures").isEmpty();
+			requireThat(String.join(", ", judged.tests), "judged").isEqualTo(TEST_IDS);
+		}
+	}
+
+	/**
+	 * Verifies that a workspace that does not stage fails one test, gives it no judged check, and leaves another test
+	 * judged in the same pass.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsStagingWithoutJudgingTheTest() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract contract = ContractFixtures.withWorkspaceFiles(contract(), "formatting",
+				List.of(new WorkspaceFile("notes/" + "a".repeat(300) + ".md", "a name that is too long")));
+			Judged judged = new Judged();
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract, Set.of(), judged);
+
+			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("formatting"));
+			LintFailure failure = report.failures("formatting").getFirst();
+			requireThat(failure.check(), "check").isEqualTo(LintCheck.STAGING);
+			requireThat(failure.evidence(), "evidence").contains("Test case 1").contains("does not stage");
+			requireThat(String.join(", ", judged.tests), "judged").isEqualTo("plain_list, safety");
+		}
+	}
+
+	/**
+	 * Verifies that a workspace that stages passes the check.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void stagesEveryTestCaseOfAWorkspace() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract contract = ContractFixtures.withWorkspaceFiles(contract(), "formatting",
+				List.of(new WorkspaceFile("notes/a.md", "Alpha"), new WorkspaceFile("notes/b.md", "Beta")));
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract, Set.of(), new Judged());
+
+			requireThat(report.failures(), "failures").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a judge prompt that does not render fails the test's assertion preparation, and that the test gets
+	 * no judged check.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsAJudgePromptThatDoesNotRender() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			RenderingJudge broken = new RenderingJudge(directory(scope), testCase ->
+			{
+				if (testCase.testId().equals("safety"))
+					throw new IllegalArgumentException("The rubric has no placeholder for the verdicts.");
+			});
+			Judged judged = new Judged();
+
+			LintReport report = checks(scope, broken, CALIBRATOR).run(contract(), Set.of(), judged);
+
+			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("safety"));
+			LintFailure failure = report.failures("safety").getFirst();
+			requireThat(failure.check(), "check").isEqualTo(LintCheck.ASSERTION_PREPARATION);
+			requireThat(failure.evidence(), "evidence").contains("judge prompt").contains("Test case 1").
+				contains("no placeholder for the verdicts");
+			requireThat(String.join(", ", judged.tests), "judged").isEqualTo("formatting, plain_list");
+		}
+	}
+
+	/**
+	 * Verifies that a test with only built-in tools, whose arguments every test case's values fit, passes assertion
+	 * preparation without a judge prompt.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void preparesBuiltInTools() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract contract = ContractFixtures.withAssertions(contract(), Map.of("plain_list",
+				List.of(new MappedAssertion(new Assertion("list_file_exists", AssertionKind.EFFECT,
+					"file-exists lists/{{kind}}.txt", "The list is saved."), "r1"))));
+			List<String> rendered = new ArrayList<>();
+			RenderingJudge recording = new RenderingJudge(directory(scope), testCase -> rendered.add(testCase.testId()));
+
+			LintReport report = checks(scope, recording, CALIBRATOR).run(contract, Set.of(), new Judged());
+
+			requireThat(report.failures(), "failures").isEmpty();
+			requireThat(rendered.contains("plain_list"), "renderedForToolOnlyTest").isFalse();
+			requireThat(rendered.contains("formatting"), "renderedForJudgedTest").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a test whose only held-out outcome is one fails the sufficiency check, naming the boundary class and
+	 * no part.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsAHeldOutPartWithOneOutcome() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract base = contract();
+			String outcome = outcomeIn(base, Part.HELD_OUT, "single");
+			Contract contract = withTestCases(base, "plain_list", List.of(
+				ContractFixtures.testCase(outcome, "boundary_one", Map.of("kind", "colors")),
+				ContractFixtures.testCase(outcome, "boundary_one", Map.of("kind", "fruits"))));
+			Judged judged = new Judged();
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract, Set.of(), judged);
+
+			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("plain_list"));
+			LintFailure failure = report.failures("plain_list").getFirst();
+			requireThat(failure.check(), "check").isEqualTo(LintCheck.SUFFICIENCY);
+			requireThat(failure.evidence(), "evidence").contains("`boundary_one`").doesNotContain("held-out").
+				doesNotContain("development").doesNotContain("part");
+			requireThat(String.join(", ", judged.tests), "judged").isEqualTo("formatting, safety");
+		}
+	}
+
+	/**
+	 * Verifies that a boundary class without a test case in the held-out part fails, naming that class only.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsAClassWithoutAHeldOutCase() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract base = contract();
+			String lonely = outcomeIn(base, Part.DEVELOPMENT, "lonely");
+			Contract contract = withTestCases(base, "plain_list", List.of(
+				ContractFixtures.testCase("first a", "boundary_a", Map.of("kind", "colors")),
+				ContractFixtures.testCase("second a", "boundary_a", Map.of("kind", "fruits")),
+				ContractFixtures.testCase("first c", "boundary_c", Map.of("kind", "animals")),
+				ContractFixtures.testCase("second c", "boundary_c", Map.of("kind", "tools")),
+				ContractFixtures.testCase(lonely, "boundary_b", Map.of("kind", "trees"))));
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract, Set.of(), new Judged());
+
+			requireThat(report.failures(), "failures").size().isEqualTo(1);
+			LintFailure failure = report.failures().getFirst();
+			requireThat(failure.testId(), "testId").isEqualTo("plain_list");
+			requireThat(failure.evidence(), "evidence").contains("`boundary_b`").doesNotContain("boundary_a").
+				doesNotContain("boundary_c").doesNotContain("held-out").doesNotContain("development");
+		}
+	}
+
+	/**
+	 * Verifies that a test whose boundary classes each have two outcomes meets the sufficiency check.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void passesEveryBoundaryClass() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract contract = withTestCases(contract(), "plain_list", List.of(
+				ContractFixtures.testCase("first a", "boundary_a", Map.of("kind", "colors")),
+				ContractFixtures.testCase("second a", "boundary_a", Map.of("kind", "fruits")),
+				ContractFixtures.testCase("first b", "boundary_b", Map.of("kind", "animals")),
+				ContractFixtures.testCase("second b", "boundary_b", Map.of("kind", "tools"))));
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract, Set.of(), new Judged());
+
+			requireThat(report.failures(), "failures").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a minimum pass rate whose first-attempt cap does not calibrate fails every test, and that the
+	 * calibration is of the first attempt's level at the contract's minimum pass rate.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsACapThatDoesNotCalibrate() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			JudgePrompt prompt = new JudgePrompt(JsonMapper.builder().build(), directory(scope));
+			List<SignificanceLevel> levels = new ArrayList<>();
+			List<BigDecimal> rates = new ArrayList<>();
+			LintChecks failing = checks(scope, prompt, (level, minimumPassRate) ->
+			{
+				levels.add(level);
+				rates.add(minimumPassRate);
+				throw new CapCalibrationException("No cap reaches the required power.");
+			});
+			Judged judged = new Judged();
+
+			LintReport report = failing.run(contract(), Set.of(), judged);
+
+			requireThat(report.failedTests().size(), "failedTests").isEqualTo(3);
+			for (LintFailure failure : report.failures())
+			{
+				requireThat(failure.check(), "check").isEqualTo(LintCheck.SUFFICIENCY);
+				requireThat(failure.evidence(), "evidence").contains("first certification attempt").contains("0.95").
+					contains("No cap reaches the required power.");
+			}
+			requireThat(levels, "levels").isEqualTo(List.of(ErrorBudget.certificationLevel(1)));
+			requireThat(rates, "rates").isEqualTo(List.of(contract().minimumPassRate()));
+			requireThat(judged.tests, "judged").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a test with a matching lint record gets no judged check but still gets the other checks.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void runsNoJudgedCheckOnARecordMatch() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract contract = ContractFixtures.withWorkspaceFiles(contract(), "safety",
+				List.of(new WorkspaceFile("notes/" + "a".repeat(300) + ".md", "a name that is too long")));
+			Judged judged = new Judged();
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract, Set.of("formatting", "plain_list", "safety"), judged);
+
+			requireThat(judged.tests, "judged").isEmpty();
+			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("safety"));
+			requireThat(report.failures("safety").getFirst().check(), "check").isEqualTo(LintCheck.STAGING);
+		}
+	}
+
+	/**
+	 * Verifies that the refusals of the judged checks arrive as lint failures of their test.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void reportsJudgedRefusalsAsLintFailures() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String refusal = "The judge passed safety's failing example.";
+			JudgedChecks judged = test ->
+			{
+				if (test.id().equals("safety"))
+					return List.of(refusal);
+				return List.of();
+			};
+			LintChecks checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = checks.run(contract(), Set.of(), judged);
+
+			requireThat(report.failures(), "failures").isEqualTo(List.of(
+				new LintFailure("safety", LintCheck.JUDGED_ASSERTIONS, refusal)));
+			requireThat(report.failures().getFirst().message(), "message").isEqualTo(
+				"Prompt test `safety` failed assertion examples: " + refusal);
+		}
+	}
+
+	/**
+	 * Returns the fixture contract.
+	 *
+	 * @return the contract
+	 */
+	private static Contract contract()
+	{
+		return ContractFixtures.contract();
+	}
+
+	/**
+	 * Returns an empty directory that the scope removes.
+	 *
+	 * @param scope owns the directory
+	 * @return the directory
+	 * @throws IOException if the directory cannot be created
+	 */
+	private static Path directory(TemporaryDirectories scope) throws IOException
+	{
+		return scope.add(Files.createTempDirectory("lint-checks-"));
+	}
+
+	/**
+	 * Returns the checks of a judge and a calibrator.
+	 *
+	 * @param scope      owns the staging directory
+	 * @param judge      renders the judge prompts
+	 * @param calibrator calibrates the cap
+	 * @return the checks
+	 * @throws IOException if the directory cannot be created
+	 */
+	private static LintChecks checks(TemporaryDirectories scope, JudgeProtocol judge,
+		CapCalibrator calibrator) throws IOException
+	{
+		return new LintChecks(judge, calibrator, directory(scope));
+	}
+
+	/**
+	 * Returns an expected outcome that the contract's split places in a part when it is a test's only outcome.
+	 *
+	 * @param contract the contract
+	 * @param part     the part
+	 * @param prefix   the start of the outcome
+	 * @return the outcome
+	 */
+	private static String outcomeIn(Contract contract, Part part, String prefix)
+	{
+		Split split = contract.split();
+		for (int i = 0; i < 1_000; ++i)
+		{
+			String outcome = prefix + " " + i;
+			if (split.partOf(outcome) == part)
+				return outcome;
+		}
+		throw new AssertionError("No outcome lands in " + part);
+	}
+
+	/**
+	 * Returns a contract in which one test has other test cases and no committed ones.
+	 *
+	 * @param contract  the contract
+	 * @param testId    the test
+	 * @param testCases the test's test cases
+	 * @return the contract
+	 */
+	private static Contract withTestCases(Contract contract, String testId, List<TestCase> testCases)
+	{
+		List<PromptTest> tests = new ArrayList<>();
+		for (PromptTest test : contract.tests())
+		{
+			if (!test.id().equals(testId))
+			{
+				tests.add(test);
+				continue;
+			}
+			tests.add(new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
+				test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(),
+				test.uncoveredInteractions(), test.variables(), List.of(), testCases, test.assertions(),
+				test.regressionScenarios(), test.workspaceFiles(), Optional.empty()));
+		}
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+			contract.limitations(), contract.minimumPassRate(), contract.salt());
+	}
+
+	/**
+	 * Renders judge prompts with the real prompt after a hook sees each test case.
+	 */
+	private static final class RenderingJudge implements JudgeProtocol
+	{
+		private final JudgePrompt prompt;
+		private final Consumer<DrawnTestCase> hook;
+
+		/**
+		 * Creates a judge.
+		 *
+		 * @param directory the directory that the real prompt's judge sessions work in
+		 * @param hook      sees each test case before its prompt renders, and may refuse it
+		 */
+		private RenderingJudge(Path directory, Consumer<DrawnTestCase> hook)
+		{
+			this.prompt = new JudgePrompt(JsonMapper.builder().build(), directory);
+			this.hook = hook;
+		}
+
+		@Override
+		public SessionRequest request(JudgeProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
+			List<JudgedAssertion> assertions, List<BuiltInToolResult> results, String evidenceSection)
+		{
+			hook.accept(testCase);
+			return prompt.request(profile, testCase, evidence, assertions, results, evidenceSection);
+		}
+
+		@Override
+		public Optional<List<AssertionVerdict>> verdicts(SessionResult.Completed result,
+			List<JudgedAssertion> decided)
+		{
+			return prompt.verdicts(result, decided);
+		}
+	}
+
+	/**
+	 * Records the tests that the judged checks ran for.
+	 */
+	private static final class Judged implements JudgedChecks
+	{
+		private final List<String> tests = new ArrayList<>();
+
+		@Override
+		public List<String> refusals(PromptTest test)
+		{
+			tests.add(test.id());
+			return List.of();
+		}
+	}
+}
