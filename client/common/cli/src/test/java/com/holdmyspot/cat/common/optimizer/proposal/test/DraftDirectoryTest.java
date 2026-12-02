@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.ExamplesFile;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
@@ -178,6 +179,34 @@ public final class DraftDirectoryTest
 			RecordedTrial noSummary = render(files, "summary_given/fail_no_summary", staged, scope);
 			requireThat(noSummary.initialProject(), "noSummary.initialProject()").isEqualTo(staged);
 			requireEmptyDirectory(noSummary.effects(), "noSummary.effects()");
+		}
+	}
+
+	/**
+	 * Verifies that seeding a draft from a delivered prompt test leaves out its {@value LintRecordFile#NAME}, which only
+	 * CAT writes, and copies the rest of the prompt test unchanged.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void seedingLeavesOutTheLintRecord() throws IOException
+	{
+		// Requirement: R-I95
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path project = project(scope);
+			write(project.resolve(LONG_DOCUMENT).resolve(LintRecordFile.NAME), "{}");
+			Path draft = scope.add(Files.createTempDirectory("draft-"));
+
+			DraftDirectory.seed(JSON, scenarios(project), draft);
+
+			requireThat(files(draft), "files").isEqualTo(List.of(
+				".cat/tests/notes/long_document/scenario.md",
+				".cat/tests/notes/long_document/values.json",
+				".cat/tests/notes/long_document/workspace/doc.md",
+				".cat/tests/notes/long_document/workspace/shared.md -> ../../shared/shared.md",
+				".cat/tests/notes/old_case/scenario.md",
+				".cat/tests/notes/shared/shared.md"));
 		}
 	}
 

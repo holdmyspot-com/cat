@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
 
 import java.io.IOException;
@@ -222,7 +223,7 @@ public final class DraftDirectory
 	 * {@link #testDirectories(RegressionScenarios)} returns it, with the files and directories of a test root that its
 	 * links reach. A checkout drops an empty directory, so seeding recreates each example directory that a prompt
 	 * test's {@value ExamplesFile#NAME} lists and leaves the file out: in a draft, the empty directories are their own
-	 * record.
+	 * record. Seeding also leaves out each test's {@value LintRecordFile#NAME}, which only CAT writes.
 	 *
 	 * @param json      the JSON mapper that reads a prompt test's {@value ExamplesFile#NAME}
 	 * @param scenarios the recorded scenarios of the target
@@ -301,7 +302,7 @@ public final class DraftDirectory
 	 * Copies one prompt test into a draft directory: its directory and the files and directories of a test root that the
 	 * links of its {@value PromptTestFiles#WORKSPACE} directory reach. A link that is refused, or whose target
 	 * {@code source} does not hold, adds nothing: checking the draft directory reports it. The copy leaves out the
-	 * {@value ExamplesFile#NAME} that CAT owns.
+	 * {@value ExamplesFile#NAME} and {@value LintRecordFile#NAME} that CAT owns.
 	 *
 	 * @param source        the directory that holds the prompt test at its path, such as the project or another
 	 *                      draft directory
@@ -347,8 +348,10 @@ public final class DraftDirectory
 		Path test = source.resolve(testDirectory);
 		Path examples = test.resolve(PromptTestFiles.EXAMPLES);
 		Path examplesFile = test.resolve(ExamplesFile.NAME);
+		Path lintFile = test.resolve(LintRecordFile.NAME);
 		copyTree(test, draft.resolve(testDirectory),
-			path -> path.equals(examplesFile) || !includeExamples && path.startsWith(examples));
+			path -> path.equals(examplesFile) || path.equals(lintFile) ||
+				!includeExamples && path.startsWith(examples));
 		for (Path shared : linkedTargets(source, testDirectory))
 			copyEntry(source.resolve(shared), draft.resolve(shared));
 	}

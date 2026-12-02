@@ -35,6 +35,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.UnifiedDiff;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import java.io.BufferedReader;
@@ -928,9 +929,13 @@ public final class ProposalCheck
 		for (Path tree : drafted)
 			paths.addAll(files(draft, tree));
 
+		// CAT owns the lint record, which seeding leaves out of the draft, so it is no change of the test
+		Path lintFile = directory.resolve(LintRecordFile.NAME);
 		List<FileDelta> deltas = new ArrayList<>();
 		for (Path path : paths)
 		{
+			if (path.equals(lintFile))
+				continue;
 			FileContent old = content(before.get(path));
 			FileContent current = content(draft.resolve(path));
 			if (old == null && current == null)
@@ -1277,6 +1282,13 @@ public final class ProposalCheck
 			{
 				problems.add(display(scenarioFile) + ": the file is missing. Each prompt test's directory in the " +
 					"draft directory holds its " + PromptTestFiles.SCENARIO + ".");
+				return null;
+			}
+			Path lintFile = testDirectory.resolve(LintRecordFile.NAME);
+			if (Files.exists(lintFile, LinkOption.NOFOLLOW_LINKS))
+			{
+				problems.add(display(lintFile) + ": CAT writes this file when it delivers a prompt test that passed " +
+					"lint, and the contract author does not write it. Delete it from the draft directory.");
 				return null;
 			}
 			PromptTestFiles files;

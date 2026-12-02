@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.execution.TrialSelection;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
@@ -859,6 +860,35 @@ public final class StagedSourceTest
 				project.base()));
 
 			requireThat(Files.exists(source.resolve(configuration)), "configuration").isFalse();
+			requireThat(source.resolve(target), "target").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that a staged source leaves out a prompt test's lint record along with the rest of the prompt test's
+	 * directory, so that no trial can read what lint recorded.
+	 *
+	 * @throws IOException if the fixture cannot be created or staged
+	 */
+	// Requirement: R-I95
+	@Test
+	public void leavesOutLintRecord() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			LinkedProject project = ProjectFixtures.linkedProject(cleanup.add(Files.createTempDirectory("cat-staged-")));
+			WorkspacePort port = new Workspace(project.tree(), project.campaign(), project.campaign().resolve("worktree"),
+				PlainWorktreeLinks.INSTANCE);
+			Path target = Path.of("prompt.md");
+			Contract contract = ContractFixtures.contract();
+			Path directory = PromptTestLocations.of(contract, target).get("formatting").directory();
+			Path lint = directory.resolve(LintRecordFile.NAME);
+			Overlay overlay = Overlay.of(project.tree().inventory()).write(lint, content("{}"), READ_WRITE);
+
+			Path source = port.stage(overlay, PromptTestLocations.excluded(contract, target, project.base()));
+
+			requireThat(Files.exists(source.resolve(lint)), "lintRecord").isFalse();
+			requireThat(Files.exists(source.resolve(directory)), "testDirectory").isFalse();
 			requireThat(source.resolve(target), "target").isRegularFile();
 		}
 	}

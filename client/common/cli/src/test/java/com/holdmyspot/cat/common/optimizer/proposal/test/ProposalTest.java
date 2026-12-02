@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
@@ -52,6 +53,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -3702,6 +3704,74 @@ public final class ProposalTest
 		requireThat(inputs.judge().profile(), "judge").isEqualTo(judge.profile("rules", "decision").profile());
 		for (PromptTest test : inputs.tests())
 			requireThat(inputs.requirements().keySet().containsAll(test.requirementIds()), "requirements").isTrue();
+	}
+
+	/**
+	 * Verifies that a draft that holds a {@code lint.json}, which only CAT writes, is refused, naming the file, while
+	 * the other tests of the draft are still checked.
+	 *
+	 * @throws IOException if the authored draft cannot be read or written
+	 */
+	@Test
+	public void refusesADraftThatHoldsALintRecord() throws IOException
+	{
+		// Requirement: R-I95
+		SessionResult.Completed result = session(fixture("derivation.json"));
+		Path draft = result.effects().resolve(DraftDirectory.name(result.initialProject()));
+		Files.writeString(draft.resolve(".cat/tests/CLAUDE/formatting").resolve(LintRecordFile.NAME), "{}", UTF_8);
+
+		ProposalCheck.Assessment assessed = inspectExamples(result, true);
+
+		requireThat(assessed.proposal().isEmpty(), "refused").isTrue();
+		requireThat(String.join("\n", assessed.problems()), "problems").contains("formatting/lint.json").
+			contains("CAT writes this file").doesNotContain("plain_list").doesNotContain("safety");
+		requireThat(assessed.examples().stream().map(example -> example.check().testId()).distinct().toList(),
+			"reviewableTests").isEqualTo(List.of("plain_list", "safety"));
+	}
+
+	/**
+	 * Verifies that a recorded test's {@code lint.json}, which seeding leaves out of the draft, is not a difference
+	 * between the draft and the project: an unchanged test is recorded and an edited one's diff does not list the file.
+	 *
+	 * @throws IOException if a file cannot be written
+	 */
+	@Test
+	public void lintRecordIsNoDraftChange() throws IOException
+	{
+		// Requirement: R-I95
+		Path project = directories.add(Files.createTempDirectory("lint-changes-project-"));
+		Path draft = directories.add(Files.createTempDirectory("lint-changes-draft-"));
+		Path directory = Path.of(".cat/tests/CLAUDE/formatting");
+		String scenario = "# formatting\n";
+		for (Path root : List.of(project, draft))
+		{
+			Files.createDirectories(root.resolve(directory));
+			Files.writeString(root.resolve(directory).resolve("scenario.md"), scenario, UTF_8);
+		}
+		Files.writeString(project.resolve(directory).resolve(LintRecordFile.NAME), "{}", UTF_8);
+		Contract fixtureContract = ContractFixtures.contract();
+		PromptTest first = fixtureContract.tests().getFirst();
+		PromptTest drafted = new PromptTest(first.id(), first.riskRank(), first.requirementIds(), first.absentTriggers(),
+			first.applicability(), first.turns(), first.timeLimit(), first.expectedBehaviour(),
+			first.uncoveredInteractions(), first.variables(), first.committedTestCases(), first.testCases(),
+			first.assertions(), first.regressionScenarios(), first.workspaceFiles(),
+			Optional.of(new PromptTest.Draft(directory, scenario)));
+		List<PromptTest> tests = new ArrayList<>(fixtureContract.tests());
+		tests.set(0, drafted);
+		Contract contract = new Contract(fixtureContract.requirements(), tests, fixtureContract.profiles(),
+			fixtureContract.judge(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
+			fixtureContract.salt());
+		ProposalCheck check = new ProposalCheck(json, schema, judge, Path.of("CLAUDE.md"), true,
+			List.of(new ProposalCheck.RecordedTest(PortablePaths.text(directory.resolve("scenario.md")), directory,
+				List.of())));
+
+		DraftChange unchanged = check.changes(contract, draft, project).get(first.id());
+
+		requireThat(unchanged.kind(), "unchanged").isEqualTo(DraftChange.Kind.RECORDED);
+		Files.writeString(draft.resolve(directory).resolve("scenario.md"), scenario + "A new line.\n", UTF_8);
+		DraftChange edited = check.changes(contract, draft, project).get(first.id());
+		requireThat(edited.kind(), "edited").isEqualTo(DraftChange.Kind.EDITED);
+		requireThat(edited.diff(), "diff").contains("A new line.").doesNotContain(LintRecordFile.NAME);
 	}
 
 	/**
