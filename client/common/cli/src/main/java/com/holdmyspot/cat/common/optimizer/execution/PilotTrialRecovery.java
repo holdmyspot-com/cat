@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 
 import java.util.List;
@@ -38,6 +39,17 @@ public record PilotTrialRecovery(Optional<UUID> requestId, TurnObserver.Progress
 			requireThat(reason, "reason").isNotBlank();
 		if (requestId.isEmpty() && (progress.completedTurn() != 0 || progress.endedEarly() || discard.isPresent()))
 			throw new IllegalArgumentException("Observer progress and discard intent require an original launch ID");
+	}
+
+	/**
+	 * Indicates whether the trial has no unsettled launch and has spent its infrastructure allowance, so that it runs
+	 * again only after the user chooses to retry.
+	 *
+	 * @return {@code true} if the trial is exhausted
+	 */
+	public boolean isExhausted()
+	{
+		return requestId.isEmpty() && infrastructureAttempts.size() >= Campaign.INFRASTRUCTURE_FAILURE_LIMIT;
 	}
 
 	/**

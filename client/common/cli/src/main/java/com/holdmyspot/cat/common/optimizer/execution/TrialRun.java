@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
@@ -123,6 +125,29 @@ public final class TrialRun
 			throw new IOException("The broker has not confirmed discard of " + noun + " launch " + requestId +
 				". Run the command again.");
 		}
+	}
+
+	/**
+	 * Describes a trial that spent its infrastructure allowance and every failure in that allowance.
+	 *
+	 * @param trial    names the trial, such as {@code Pilot trial 1 of `safety`}
+	 * @param attempts why the attempts ended
+	 * @return why the run paused
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static String exhaustionReason(String trial, List<String> attempts)
+	{
+		requireThat(trial, "trial").isNotNull();
+		requireThat(attempts, "attempts").isNotNull();
+		StringBuilder reason = new StringBuilder(128).append(trial).append(" ended without an outcome ").
+			append(attempts.size()).append(" times:");
+		for (int i = 0; i < attempts.size(); ++i)
+		{
+			if (i > 0)
+				reason.append(';');
+			reason.append(" (").append(i + 1).append(") ").append(attempts.get(i));
+		}
+		return reason.toString();
 	}
 
 	private final Object checkpointLock = new Object();
@@ -749,7 +774,8 @@ public final class TrialRun
 		}
 		catch (UndecidableToolException e)
 		{
-			batch.failed(trial.position(), "The built-in tools could not be decided: " + Driver.describe(e));
+			batch.failed(trial.position(), completed, "The built-in tools could not be decided: " +
+				Driver.describe(e));
 			return;
 		}
 		catch (IOException e)
@@ -792,7 +818,8 @@ public final class TrialRun
 				for (int i = 0; i < assertions.size(); ++i)
 					byId.put(assertions.get(i).assertion().id(), keys.get(i));
 			}
-			Map<String, VerdictRecord> kept = batch.keptVerdicts(trial.position(), testCase, assertions);
+			Map<String, VerdictRecord> kept = batch.keptVerdicts(trial.position(), testCase, completed,
+				assertions);
 			List<JudgedAssertion> unkept = new ArrayList<>();
 			for (JudgedAssertion assertion : assertions)
 			{

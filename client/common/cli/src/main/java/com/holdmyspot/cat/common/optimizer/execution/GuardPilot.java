@@ -698,7 +698,7 @@ public final class GuardPilot
 		reset.replaceAll((_, pilot) ->
 		{
 			Map<Integer, PilotTrialRecovery> recovery = new LinkedHashMap<>(pilot.pendingTrials());
-			boolean resetPositions = recovery.values().removeIf(GuardPilot::exhausted);
+			boolean resetPositions = recovery.values().removeIf(PilotTrialRecovery::isExhausted);
 			if (!pilot.paused() && !resetPositions)
 				return pilot;
 			return new PilotResult(pilot.testId(), pilot.definition(), pilot.cellId(), pilot.control(), pilot.seed(),
@@ -717,21 +717,9 @@ public final class GuardPilot
 	{
 		if (pilot.paused())
 			return pilot.stopReason();
-		return pilot.pendingTrials().entrySet().stream().filter(entry -> exhausted(entry.getValue())).
+		return pilot.pendingTrials().entrySet().stream().filter(entry -> entry.getValue().isExhausted()).
 			min(Map.Entry.comparingByKey()).map(entry -> exhaustionReason(pilot.key(), entry.getKey(),
 				entry.getValue().infrastructureAttempts())).orElse(null);
-	}
-
-	/**
-	 * Tests whether a draw has no unsettled launch and has spent its current budget.
-	 *
-	 * @param trial the draw's saved recovery state
-	 * @return whether the draw requires an explicit retry
-	 */
-	private static boolean exhausted(PilotTrialRecovery trial)
-	{
-		return trial.requestId().isEmpty() &&
-			trial.infrastructureAttempts().size() >= Campaign.INFRASTRUCTURE_FAILURE_LIMIT;
 	}
 
 	/**
@@ -744,15 +732,7 @@ public final class GuardPilot
 	 */
 	private static String exhaustionReason(String test, int position, List<String> attempts)
 	{
-		StringBuilder reason = new StringBuilder(128).append("Pilot trial ").append(position + 1).
-			append(" of `").append(test).append("` ended without an outcome ").append(attempts.size()).append(" times:");
-		for (int i = 0; i < attempts.size(); ++i)
-		{
-			if (i > 0)
-				reason.append(';');
-			reason.append(" (").append(i + 1).append(") ").append(attempts.get(i));
-		}
-		return reason.toString();
+		return TrialRun.exhaustionReason("Pilot trial " + (position + 1) + " of `" + test + "`", attempts);
 	}
 
 	/**
@@ -987,7 +967,7 @@ public final class GuardPilot
 
 		@Override
 		public Map<String, VerdictRecord> keptVerdicts(int position, DrawnTestCase testCase,
-			List<JudgedAssertion> assertions)
+			SessionResult.Completed trial, List<JudgedAssertion> assertions)
 		{
 			// A pilot trial that is decided again ran a new session, so no earlier verdict applies to it
 			return Map.of();
@@ -1012,7 +992,8 @@ public final class GuardPilot
 		}
 
 		@Override
-		protected void recordFailure(int position, String reason)
+		protected void recordFailure(int position, SessionResult.Completed trial, String reason,
+			List<String> infrastructureAttempts)
 		{
 			failedTrials.add(reason);
 		}

@@ -182,11 +182,12 @@ public abstract class TrialBatch
 	 *
 	 * @param position   the trial's position
 	 * @param testCase   the trial's test case
+	 * @param trial      the record of the session that is decided
 	 * @param assertions the trial's judged assertions of one evidence scope
 	 * @return the kept verdict of each of {@code assertions} that has one, by assertion identifier
 	 */
 	public abstract Map<String, VerdictRecord> keptVerdicts(int position, DrawnTestCase testCase,
-		List<JudgedAssertion> assertions);
+		SessionResult.Completed trial, List<JudgedAssertion> assertions);
 
 	/**
 	 * Indicates whether a trial was decided.
@@ -223,14 +224,16 @@ public abstract class TrialBatch
 	 * Records a trial that ended without a decision because its record cannot decide a built-in tool.
 	 *
 	 * @param position the trial's position
+	 * @param trial    the record of the trial's session
 	 * @param reason   why the trial ended without a decision
 	 */
-	public final void failed(int position, String reason)
+	public final void failed(int position, SessionResult.Completed trial, String reason)
 	{
 		synchronized (stateLock)
 		{
+			List<String> attempts = recovery(position).infrastructureAttempts();
 			recovery.remove(position);
-			recordFailure(position, reason);
+			recordFailure(position, trial, reason, attempts);
 			++finished;
 		}
 	}
@@ -238,10 +241,13 @@ public abstract class TrialBatch
 	/**
 	 * Keeps a trial that ended without a decision. The caller holds {@link #stateLock}.
 	 *
-	 * @param position the trial's position
-	 * @param reason   why the trial ended without a decision
+	 * @param position               the trial's position
+	 * @param trial                  the record of the trial's session
+	 * @param reason                 why the trial ended without a decision
+	 * @param infrastructureAttempts why the trial's earlier attempts ended without an outcome
 	 */
-	protected abstract void recordFailure(int position, String reason);
+	protected abstract void recordFailure(int position, SessionResult.Completed trial, String reason,
+		List<String> infrastructureAttempts);
 
 	/**
 	 * Records a trial attempt that ended without an outcome.
