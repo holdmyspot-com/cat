@@ -11,6 +11,7 @@ paths:
 
 - Keep the project rules, bundled rule sources, and harness-specific source directories distinct so every reader gets
 	guidance that is available in its own repository and runtime context.
+- Verify a changed rule or skill with the evidence that a change of its kind can supply.
 
 ## Guidance
 
@@ -24,3 +25,10 @@ evidence in source-only tests or records rather than comments.
 
 When deciding whether guidance belongs in a bundled rule or the project rules, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/common/rule-coverage/plugin-rule-placement.md`.
+
+A change to rule or skill text needs neither a certification nor the user's approval of the change. Verify it with the
+build, the routing and audience tests, a check that its route reaches the text, and at most one or two runs whose
+transcripts you read; a pass count from so few runs proves nothing, so do not report one. Until the prompt optimizer is
+complete, do not run baseline-versus-candidate screening batches: they cost about 25 minutes a round, give results that
+are not significant at 10 to 20 runs, and are ruined by infrastructure faults. Write a scenario for later optimizer use
+when the change calls for one. A certification campaign that the plan requires still runs.
