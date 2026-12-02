@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
@@ -47,6 +48,11 @@ final class LinkedTree
 {
 	private static final String EXTERNAL = "external";
 	private static final String PROJECT = "project";
+	/**
+	 * The length of the longest target path that a relative link is written with on Windows. Windows resolves a
+	 * relative link whose target path is much longer, from about 320 characters, to nothing.
+	 */
+	private static final int MAXIMUM_RELATIVE_TARGET_LENGTH = 259;
 	private final FileInventory inventory;
 	private final Path project;
 	private final Path copies;
@@ -404,7 +410,14 @@ final class LinkedTree
 		{
 			Path link = directory.resolve(root.relativize(entry.getKey()));
 			Files.createDirectories(link.getParent());
-			Files.createSymbolicLink(link, entry.getKey().getParent().relativize(entry.getValue()));
+			Path target = entry.getValue();
+			Path text = entry.getKey().getParent().relativize(target);
+			if (Platform.current().isWindows() && target.toString().length() > MAXIMUM_RELATIVE_TARGET_LENGTH)
+			{
+				// Windows resolves an absolute link to a path of any length that it allows, unlike a relative one
+				text = target.toAbsolutePath().normalize();
+			}
+			Files.createSymbolicLink(link, text);
 		}
 	}
 }
