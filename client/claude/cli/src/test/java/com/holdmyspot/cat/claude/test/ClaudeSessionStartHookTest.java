@@ -50,7 +50,7 @@ public final class ClaudeSessionStartHookTest
 		SessionDirectory.SESSION_ID_DIRECTIVE + "/temp`.\n";
 
 	/**
-	 * Verifies delegation variables use the installed strongest implementer and follow changes to its model.
+	 * Verifies delegation variables name the installed strongest implementer agent, whatever model it runs.
 	 */
 	@Test
 	public void derivesDelegationTierFromAgent() throws IOException
@@ -83,10 +83,8 @@ public final class ClaudeSessionStartHookTest
 				String rules = Files.readString(referencedFile(context(result)));
 
 				requireThat(result.error(), "error").isEmpty();
-				requireThat(rules, "rules").contains("An owned finding is not an escalation to " +
-					model + " at " + effort + " effort.").contains(
-					"`${CAT_RULE_STRONGEST_IMPLEMENTER}` stands for " + model + " at " + effort +
-						" effort.");
+				requireThat(rules, "rules").contains("An owned finding is not an escalation to optimize-xhigh.").
+					contains("`${CAT_RULE_STRONGEST_IMPLEMENTER}` stands for optimize-xhigh.");
 			}
 		}
 	}

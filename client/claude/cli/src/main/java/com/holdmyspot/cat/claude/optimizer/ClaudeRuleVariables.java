@@ -38,15 +38,14 @@ public final class ClaudeRuleVariables
 	}
 
 	/**
-	 * Reads the strongest implementer's model and effort from the installation's agent definition.
+	 * Returns the name of the strongest implementer agent, after confirming that the installation defines it.
 	 *
 	 * @param pluginRoot the installed plugin directory
-	 * @return the model and effort for portable delegation guidance
+	 * @return the agent's name for portable delegation guidance
 	 * @throws IOException if the agent definition is absent or malformed
 	 */
 	private static String strongestImplementer(Path pluginRoot) throws IOException
 	{
-		ClaudeAgentDefinition agent = ClaudeAgentDefinition.load(pluginRoot, "optimize-xhigh");
-		return agent.model() + " at " + agent.effort() + " effort";
+		return ClaudeAgentDefinition.load(pluginRoot, "optimize-xhigh").name();
 	}
 }

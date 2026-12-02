@@ -86,10 +86,8 @@ public final class CodexSessionStartHookTest
 				String rules = sessionRules(result);
 
 				requireThat(result.error(), "error").isEmpty();
-				requireThat(rules, "rules").contains("An owned finding is not an escalation to " +
-					model + " at " + effort + " reasoning.").contains(
-					"`${CAT_RULE_STRONGEST_IMPLEMENTER}` stands for " + model + " at " + effort +
-						" reasoning.");
+				requireThat(rules, "rules").contains("An owned finding is not an escalation to optimize-xhigh.").
+					contains("`${CAT_RULE_STRONGEST_IMPLEMENTER}` stands for optimize-xhigh.");
 			}
 		}
 	}

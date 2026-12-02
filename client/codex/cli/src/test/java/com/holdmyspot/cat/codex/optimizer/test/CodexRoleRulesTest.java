@@ -105,11 +105,11 @@ public final class CodexRoleRulesTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-role-rules-"));
 			Path artifact = PackagedRuleArtifact.write(root.resolve("artifact"), RULES, AGENTS, "codex");
-			CodexAgentDefinition agent = CodexAgentDefinition.load(artifact, "optimize-xhigh");
+			CodexAgentDefinition.load(artifact, "optimize-xhigh");
 
 			String brief = deliver(jvm, root, artifact, SessionRole.PROMPT_AUTHOR);
 
-			requireThat(brief, "brief").contains("`" + agent.model() + " at " + agent.effort() + " reasoning`");
+			requireThat(brief, "brief").contains("`optimize-xhigh`");
 		}
 	}
 

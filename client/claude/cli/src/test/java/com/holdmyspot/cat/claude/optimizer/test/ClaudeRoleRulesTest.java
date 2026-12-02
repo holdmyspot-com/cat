@@ -109,7 +109,7 @@ public final class ClaudeRoleRulesTest
 
 			String brief = deliver(jvm, root, artifact, SessionRole.PROMPT_AUTHOR);
 
-			requireThat(brief, "brief").contains("`" + agent.model() + " at " + agent.effort() + " effort`");
+			requireThat(brief, "brief").contains("`" + agent.name() + "`");
 		}
 	}
 
