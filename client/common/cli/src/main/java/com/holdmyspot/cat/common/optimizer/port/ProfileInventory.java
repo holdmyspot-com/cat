@@ -21,12 +21,12 @@ public interface ProfileInventory
 	/**
 	 * The installed agent definition whose binding supplies the role profile: CAT's highest implementer tier.
 	 */
-	String ROLE_AGENT = "implementer-xhigh";
+	String ROLE_AGENT = "plan-executor-xhigh";
 	/**
 	 * The installed agent definitions of CAT's cheaper implementer tiers, cheapest first. The profiles that they bind
 	 * are the candidates for a prompt test's development judge.
 	 */
-	List<String> CANDIDATE_AGENTS = List.of("implementer-low", "implementer-medium", "implementer-high");
+	List<String> CANDIDATE_AGENTS = List.of("plan-executor-low", "plan-executor-medium", "plan-executor-high");
 
 	/**
 	 * Returns the harness's profile inventory: every model that it offers the user, each with every reasoning effort
@@ -76,7 +76,7 @@ public interface ProfileInventory
 
 	/**
 	 * Returns the harness's role profile, which the contract author, judge and prompt author sessions run under: the
-	 * profile that the installed definition of CAT's highest implementer tier, {@code implementer-xhigh}, binds.
+	 * profile that the installed definition of CAT's highest implementer tier, {@code plan-executor-xhigh}, binds.
 	 *
 	 * @return the role profile
 	 * @throws IOException if the installed agent definition is missing or binds no profile

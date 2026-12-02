@@ -371,21 +371,21 @@ public final class BundledRuleAudienceTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
-			Path companion = plugin.resolve("rules/include/common/delegation/implementer-agents.md");
+			Path companion = plugin.resolve("rules/include/common/delegation/plan-executor-agents.md");
 
 			String delegation = Files.readString(plugin.resolve("rules/include/common/delegation.md")).
 				replaceAll("\\s+", " ");
 			requireThat(delegation, "delegation").
-				contains("When choosing which of CAT's implementer agents runs a delegated task, and before each " +
+				contains("When choosing which of CAT's plan-executor agents runs a delegated task, and before each " +
 					"launch of one, including a launch whose agent a note or handoff already names, lazy load " +
-					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/implementer-agents.md`.").
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/plan-executor-agents.md`.").
 				contains("Launch each CAT agent with no model or effort setting of your own, so that the model and " +
 					"reasoning effort its definition sets apply").
 				contains("This governs CAT's agents only; the harness's catch-all agent and any other agent are " +
 					"launched under the rules that normally govern them.");
 			requireThat(companion, "companion").isRegularFile();
 			String guidance = Files.readString(companion);
-			requireThat(guidance, "guidance").startsWith("# Delegation: Implementer Agents\n");
+			requireThat(guidance, "guidance").startsWith("# Delegation: Plan-Executor Agents\n");
 			String flatGuidance = guidance.replaceAll("\\s+", " ");
 			requireThat(flatGuidance, "flatGuidance").
 				contains("launch each with no model or effort setting of your own").
@@ -397,8 +397,8 @@ public final class BundledRuleAudienceTest
 			for (String tier : List.of("low", "medium", "high", "xhigh"))
 			{
 				requireThat(guidance, "guidance").contains("`implementer-" + tier + "`");
-				for (String definition : List.of("agents/claude/implementer-" + tier + ".md",
-					"agents/codex/implementer-" + tier + ".toml"))
+				for (String definition : List.of("agents/claude/plan-executor-" + tier + ".md",
+					"agents/codex/plan-executor-" + tier + ".toml"))
 				{
 					try (InputStream in = loader.getResourceAsStream(definition))
 					{

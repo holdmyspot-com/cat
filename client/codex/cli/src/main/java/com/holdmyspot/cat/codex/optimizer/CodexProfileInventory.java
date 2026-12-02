@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * reasoning plus automatic task delegation, which changes what the agent does rather than how deeply it reasons, so
  * a model's highest effort is the one below it. A binding is the
  * top-level {@code model} and {@code model_reasoning_effort} of a custom agent's {@code .toml} file below an
- * {@code agents} directory. The role profile is the binding of the artifact's {@code implementer-xhigh} agent
+ * {@code agents} directory. The role profile is the binding of the artifact's {@code plan-executor-xhigh} agent
  * definition, which must name a model of version 6 or later. A trial's {@code config.toml} sets
  * {@code tool_output_token_limit} only from its profile, so the tool-output limit depends on the profile alone.
  * <p>

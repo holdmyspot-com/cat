@@ -135,12 +135,12 @@ placement or a wording, from the edits that follow once those choices are made. 
 higher-level model or in a task contract that leaves nothing to decide, then delegate the edits as their own tasks;
 when those edits are too small to outweigh a subagent's fixed cost, whoever settles the choices makes them. Give each
 task to the least costly available agent whose result a build, a test or a check of its diff can accept, and keep with
-the higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's implementer
-agents runs a delegated task, and before each launch of one, including a launch whose agent a note or handoff already
-names, lazy load `delegation/implementer-agents.md`.
+the higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's
+plan-executor agents runs a delegated task, and before each launch of one, including a launch whose agent a note or
+handoff already names, lazy load `delegation/plan-executor-agents.md`.
 
 Delegate the drafting of the governing design or plan text to `plan-builder-*`, in the lowest tier that fits, and apply
-the text it returns yourself, because CAT's implementer agents may not edit either document. Put a product-policy
+the text it returns yourself, because CAT's plan-executor agents may not edit either document. Put a product-policy
 choice to the user first: the planner records a ruling and does not make one.
 
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
@@ -153,10 +153,10 @@ When another agent delegated the work to you, report the open approach to that a
 choosing.
 
 Choose a CAT agent by the task's responsibility, not by which tools the agent has. CAT ships these agent families in
-each harness, each in the tiers low, medium and high, and `implementer-*` also in xhigh. Only `implementer-*` edits
+each harness, each in the tiers low, medium and high, and `plan-executor-*` also in xhigh. Only `plan-executor-*` edits
 files or runs commands; the others return text.
 
-- `implementer-*`: implements one decided work item.
+- `plan-executor-*`: implements one decided work item.
 - `plan-builder-*`: drafts design or plan text, including decisions, requirements, work items, gates and recorded
 	rulings.
 - `plan-review-*`: checks a plan or a change to one.
