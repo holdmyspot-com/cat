@@ -2,9 +2,12 @@ package com.holdmyspot.cat.common.optimizer.lint;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Encodes parts so that two different sequences of parts never encode to the same bytes: each part carries a type
@@ -73,6 +76,36 @@ final class DigestEncoder
 	{
 		bytes.write('c');
 		length(count);
+		return this;
+	}
+
+	/**
+	 * Adds a test case's values: each variable's name with its text, or with its generator, version, seed and
+	 * parameters.
+	 *
+	 * @param values the value of each variable, by name
+	 * @return this encoder
+	 */
+	DigestEncoder values(Map<String, TestValue> values)
+	{
+		Map<String, TestValue> sorted = new TreeMap<>(values);
+		count(sorted.size());
+		for (Map.Entry<String, TestValue> value : sorted.entrySet())
+		{
+			text(value.getKey());
+			switch (value.getValue())
+			{
+				case TestValue.Text text -> text("text").text(text.text());
+				case TestValue.Generated generated ->
+				{
+					text("generated").text(generated.generator()).number(generated.version()).number(generated.seed());
+					Map<String, Long> parameters = new TreeMap<>(generated.parameters());
+					count(parameters.size());
+					for (Map.Entry<String, Long> parameter : parameters.entrySet())
+						text(parameter.getKey()).number(parameter.getValue());
+				}
+			}
+		}
 		return this;
 	}
 

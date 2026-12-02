@@ -3,7 +3,6 @@ package com.holdmyspot.cat.common.optimizer.lint;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
-import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -126,25 +125,7 @@ public final class LintComponents
 	 */
 	private static Sha256 testCase(TestCase testCase)
 	{
-		Map<String, TestValue> values = new TreeMap<>(testCase.values());
-		DigestEncoder encoder = new DigestEncoder().count(values.size());
-		for (Map.Entry<String, TestValue> value : values.entrySet())
-		{
-			encoder.text(value.getKey());
-			switch (value.getValue())
-			{
-				case TestValue.Text text -> encoder.text("text").text(text.text());
-				case TestValue.Generated generated ->
-				{
-					encoder.text("generated").text(generated.generator()).number(generated.version()).
-						number(generated.seed());
-					Map<String, Long> parameters = new TreeMap<>(generated.parameters());
-					encoder.count(parameters.size());
-					for (Map.Entry<String, Long> parameter : parameters.entrySet())
-						encoder.text(parameter.getKey()).number(parameter.getValue());
-				}
-			}
-		}
-		return encoder.text(testCase.expectedOutcome()).text(testCase.boundaryClass()).digest();
+		return new DigestEncoder().values(testCase.values()).text(testCase.expectedOutcome()).
+			text(testCase.boundaryClass()).digest();
 	}
 }
