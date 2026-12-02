@@ -3106,6 +3106,11 @@ public final class DriverTest
 				requireThat(result.delivery(), "delivery").isNull();
 			}
 			requireThat(InventoryScanner.scan(base, Set.of()).entries(), "unchangedBase").isEqualTo(fork.entries());
+			try (Stream<Path> files = Files.walk(base))
+			{
+				requireThat(files.filter(file -> file.getFileName().toString().equals(LintRecordFile.NAME)).toList(),
+					"lintRecordsInBase").isEmpty();
+			}
 		}
 	}
 

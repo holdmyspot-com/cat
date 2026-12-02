@@ -1963,6 +1963,57 @@ public final class DeliveryTest
 	}
 
 	/**
+	 * A campaign that stops, with any outcome that never delivers a candidate, writes no {@code lint.json}: its
+	 * request is refused, the prompt tests' lint records are not written, and a {@code lint.json} that is already in the
+	 * base stays as it was.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void stoppedCampaignWritesNoLintRecord() throws IOException
+	{
+		// Requirement: R-I95
+		Set<Outcome> delivering = Set.of(Outcome.CERTIFIED, Outcome.IMPROVED_NOT_CERTIFIED, Outcome.NOT_CERTIFIED);
+		int stopped = 0;
+		for (Outcome label : Outcome.values())
+		{
+			if (delivering.contains(label))
+				continue;
+			++stopped;
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path editedFile = TESTS.resolve("release_notes").resolve(LintRecordFile.NAME);
+				Fixture fixture = Fixture.create(template, cleanup).
+					recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8)).
+					recordFile(editedFile, "earlier".getBytes(UTF_8));
+				Overlay candidate = fixture.candidate();
+				DeliveredTest created = promptTest("created_summary", true).withLintRecord(lintRecord("created"));
+				DeliveredTest edited = promptTest("release_notes", false).withLintRecord(lintRecord("edited"));
+				FileInventory before = fixture.scan();
+
+				try
+				{
+					fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
+						deliver(CAMPAIGN, request(candidate, label), candidate, candidate, fixture.promptSources(),
+							entry(DeliveryLabel.NOT_CERTIFIED), List.of(created, edited));
+					throw new AssertionError("The delivery of " + label + " was not refused.");
+				}
+				catch (IllegalArgumentException _)
+				{
+					// The refusal is the stop
+				}
+
+				Path createdFile = fixture.resolve(created.location().directory().resolve(LintRecordFile.NAME));
+				requireThat(Files.notExists(createdFile), "createdHasNone").withContext(label, "label").isTrue();
+				requireThat(read(fixture.resolve(editedFile)), "editedKeepsEarlier").withContext(label, "label").
+					isEqualTo("earlier");
+				requireThat(fixture.scan(), "baseAfterStop").withContext(label, "label").isEqualTo(before);
+			}
+		}
+		requireThat(stopped, "stoppedOutcomes").isPositive();
+	}
+
+	/**
 	 * Delivery replaces a recorded {@code lint.json} with the prompt test's current record and removes one that the
 	 * prompt test no longer has a record for, even when the prompt test's draft is delivered. A recorded file of a
 	 * prompt test that the delivery does not carry stays.

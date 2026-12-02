@@ -18,8 +18,11 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 
 import org.testng.annotations.Test;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,8 +51,19 @@ public final class LintComponentsTest
 	 */
 	private static PromptTest test()
 	{
-		Contract contract = ContractFixtures.withWorkspaceFiles(ContractFixtures.contract(), "formatting", WORKSPACE);
-		for (PromptTest test : contract.tests())
+		return formatting(ContractFixtures.contract());
+	}
+
+	/**
+	 * Returns the {@code formatting} test of a contract, with the workspace files that the other tests use.
+	 *
+	 * @param contract the contract
+	 * @return the test
+	 */
+	private static PromptTest formatting(Contract contract)
+	{
+		Contract withFiles = ContractFixtures.withWorkspaceFiles(contract, "formatting", WORKSPACE);
+		for (PromptTest test : withFiles.tests())
 		{
 			if (test.id().equals("formatting"))
 				return test;
@@ -64,7 +78,17 @@ public final class LintComponentsTest
 	 */
 	private static LintInputs baseline()
 	{
-		PromptTest test = test();
+		return inputsOf(test());
+	}
+
+	/**
+	 * Returns the inputs of a test, as a caller builds them, with example files, a built-in tool and a judge.
+	 *
+	 * @param test the test
+	 * @return the inputs
+	 */
+	private static LintInputs inputsOf(PromptTest test)
+	{
 		Map<String, FileContent> examples = new LinkedHashMap<>();
 		examples.put("tone/pass_formal/reply.md", new FileContent("A formal summary.".getBytes(StandardCharsets.UTF_8)));
 		examples.put("tone/fail_casual/reply.md", new FileContent("A casual summary.".getBytes(StandardCharsets.UTF_8)));
@@ -377,5 +401,58 @@ public final class LintComponentsTest
 		PromptTest withTool = tools.tests().get(0);
 		requireThat(LintInputs.of(withTool, Map.of(), withTool.allTestCases(), ContractFixtures.judge(), 1).
 			toolVersions(), "withTool").isEqualTo(Map.of("forbidden-text", 1));
+	}
+
+	/**
+	 * Verifies that the trial profiles of the contract leave the components as they are: the same test, drawn from
+	 * contracts whose trial profiles and cells differ, has the same components.
+	 */
+	@Test
+	public void trialProfilesLeaveTheRecordInForce()
+	{
+		Contract one = ContractFixtures.withWorkspaceFiles(ContractFixtures.contract(), "formatting", WORKSPACE);
+		Contract two = ContractFixtures.withWorkspaceFiles(ContractFixtures.twoCellContract(), "formatting",
+			WORKSPACE);
+		requireThat(two.profiles(), "profiles").isNotEqualTo(one.profiles());
+		LintInputs first = inputsOf(formatting(ContractFixtures.contract()));
+		LintInputs second = inputsOf(formatting(ContractFixtures.twoCellContract()));
+		requireThat(LintComponents.of(first), "components").isEqualTo(LintComponents.of(second));
+		requireThat(changed(first, second), "changed").isEmpty();
+	}
+
+	/**
+	 * Verifies that nothing else of a campaign can reach a lint record. The target prompt's bytes, the harness
+	 * versions, the session environment version and the CAT version are not parameters of the factory that builds the
+	 * inputs, not components of the inputs and not parameters of the function that turns the inputs into a record, so
+	 * none of them can change a component.
+	 */
+	@Test
+	public void campaignStateCannotReachTheRecord()
+	{
+		requireThat(Arrays.stream(LintInputs.class.getRecordComponents()).map(RecordComponent::getName).toList(),
+			"inputComponents").isEqualTo(List.of("scenario", "workspaceFiles", "exampleFiles", "testCases", "rubric",
+			"decisionRule", "toolVersions", "judgeVersion"));
+		requireThat(parameterTypes(LintInputs.class, "of"), "factoryParameters").
+			isEqualTo(List.of(List.of(PromptTest.class, Map.class, List.class, JudgeProfile.class, int.class)));
+		requireThat(parameterTypes(LintComponents.class, "of"), "componentsParameters").
+			isEqualTo(List.of(List.of(LintInputs.class)));
+	}
+
+	/**
+	 * Returns the parameter types of every method of a type that has a name.
+	 *
+	 * @param type the type
+	 * @param name the method's name
+	 * @return the parameter types of each declared method with that name
+	 */
+	private static List<List<Class<?>>> parameterTypes(Class<?> type, String name)
+	{
+		List<List<Class<?>>> parameters = new ArrayList<>();
+		for (Method method : type.getDeclaredMethods())
+		{
+			if (method.getName().equals(name))
+				parameters.add(List.of(method.getParameterTypes()));
+		}
+		return parameters;
 	}
 }
