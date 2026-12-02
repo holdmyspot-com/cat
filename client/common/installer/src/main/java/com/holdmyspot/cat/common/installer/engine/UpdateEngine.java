@@ -101,6 +101,28 @@ public final class UpdateEngine
 	}
 
 	/**
+	 * Creates an engine with a ten-minute lock wait and a check of administrative rights, which decides whether startup
+	 * cache training launches.
+	 *
+	 * @param dataDirectory the harness's protected CAT data directory
+	 * @param policy        protected policy
+	 * @param source        release transport
+	 * @param activation    the selected harness's activation provider
+	 * @param platform      the release platform identifier
+	 * @param clock         operation time source
+	 * @param waiting       creates pauses between lock attempts
+	 * @param elevation     tells whether this process runs with administrative rights
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code platform} is blank
+	 */
+	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
+		String platform, Clock clock, Waiting waiting, BooleanSupplier elevation)
+	{
+		this(dataDirectory, policy, source, activation, platform, clock, waiting, OperationLock.WAIT, elevation,
+			new ProcessMigrationRunner());
+	}
+
+	/**
 	 * Creates an engine with an explicit lock wait.
 	 *
 	 * @param dataDirectory the harness's protected CAT data directory

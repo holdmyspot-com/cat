@@ -1231,6 +1231,8 @@ public final class InstallerActivationTest
 			try (PrintStream stdout = new PrintStream(output, false, UTF_8);
 				PrintStream stderr = new PrintStream(diagnostics, false, UTF_8))
 			{
+				// An elevated process, such as a hosted Windows runner's, skips startup cache training, so the run does
+				// not depend on the account that runs the test
 				FileReplacer replacer = FileReplacer.withoutForcing(platform, () ->
 				{
 				}, Clock.systemUTC());
@@ -1241,7 +1243,7 @@ public final class InstallerActivationTest
 						toList()),
 					cliFactory, Clock.systemUTC(), _ -> () ->
 				{
-				}, replacer, terminal, started::add, stdout, stderr).run(arguments);
+				}, replacer, terminal, started::add, () -> false, stdout, stderr).run(arguments);
 			}
 			return new Printed(output.toString(UTF_8), diagnostics.toString(UTF_8));
 		}

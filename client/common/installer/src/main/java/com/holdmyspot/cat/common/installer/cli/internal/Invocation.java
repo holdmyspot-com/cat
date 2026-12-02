@@ -64,6 +64,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -105,6 +106,7 @@ public final class Invocation
 	private final ProcessStarter starter;
 	private final ReleaseSources sources;
 	private final InstallerProcess installers;
+	private final BooleanSupplier elevation;
 	private final PrintStream stdout;
 	private final PrintStream stderr;
 	private final JsonMapper mapper = JsonMapper.builder().build();
@@ -178,10 +180,49 @@ public final class Invocation
 		PrintStream stdout, PrintStream stderr)
 	{
 		this(image, platform, environment, accountHome, workingDirectory, activations, integrations, cliFactory, clock,
-			waiting,
-			replacer, terminal, starter, releaseBaseUrl -> new HttpsReleaseSource(releaseBaseUrl, environment,
+			waiting, replacer, terminal, starter, ProcessElevation::isElevated, stdout, stderr);
+	}
+
+	/**
+	 * Creates one process invocation that downloads releases over HTTPS, with its other boundaries explicit,
+	 * including the check of administrative rights, for isolated tests.
+	 *
+	 * @param image        the plugin folder that the running installer runs from: the extracted plugin archive for
+	 *                     install, otherwise the version folder of the installed plugin
+	 * @param platform     the running platform
+	 * @param environment  the boundary-captured environment; routine path authority never comes from this map
+	 * @param accountHome  the home directory that the user database records for the account that runs the installer,
+	 *                     or null if it cannot be determined; a message that tells the user to run the CAT entry
+	 *                     command writes the environment's {@code HOME} into it unless {@code HOME} is this directory
+	 * @param workingDirectory the absolute folder that the user ran the installer from, whose project's sandbox
+	 *                     settings an install that replaces the recorded harness program reads, or null if it is not
+	 *                     known
+	 * @param activations  the installed activation services
+	 * @param integrations the installed harness integration services
+	 * @param cliFactory   runs the recorded harness program
+	 * @param clock        supplies UTC diagnostic times
+	 * @param waiting      creates pauses between installer lock attempts and between the attempts to start an
+	 *                     extracted installer launcher
+	 * @param replacer     atomically replaces installed files, with platform-appropriate retry waiting
+	 * @param terminal     asks the user whether they allow a change that needs their permission
+	 * @param starter      starts the program that deletes, once the installer's process has exited, the folders that
+	 *                     it cannot delete while it runs
+	 * @param elevation    tells whether this process runs with administrative rights, which decides whether startup
+	 *                     cache training launches
+	 * @param stdout       receives exactly one JSON result where the command asks for {@code --json}, and otherwise a
+	 *                     report to a person
+	 * @param stderr       receives human diagnostics
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public Invocation(Path image, Platform platform, Map<String, String> environment, Path accountHome,
+		Path workingDirectory, List<PluginActivation> activations, List<HarnessIntegration> integrations,
+		HarnessCliFactory cliFactory, Clock clock, Waiting waiting, FileReplacer replacer, Terminal terminal,
+		ProcessStarter starter, BooleanSupplier elevation, PrintStream stdout, PrintStream stderr)
+	{
+		this(image, platform, environment, accountHome, workingDirectory, activations, integrations, cliFactory, clock,
+			waiting, replacer, terminal, starter, releaseBaseUrl -> new HttpsReleaseSource(releaseBaseUrl, environment,
 				CONNECT_LIMIT, REQUEST_LIMIT), new InstallerProcess(platform, environment,
-				ExecutableFiles.retrying(waiting)), stdout, stderr);
+				ExecutableFiles.retrying(waiting)), elevation, stdout, stderr);
 	}
 
 	/**
@@ -220,6 +261,49 @@ public final class Invocation
 		ProcessStarter starter,
 		ReleaseSources sources, InstallerProcess installers, PrintStream stdout, PrintStream stderr)
 	{
+		this(image, platform, environment, accountHome, workingDirectory, activations, integrations, cliFactory, clock,
+			waiting, replacer, terminal, starter, sources, installers, ProcessElevation::isElevated, stdout, stderr);
+	}
+
+	/**
+	 * Creates one process invocation with explicit boundaries, including the release source, the runner of another
+	 * version folder's installer and the check of administrative rights, for isolated tests.
+	 *
+	 * @param image        the plugin folder that the running installer runs from: the extracted plugin archive for
+	 *                     install, otherwise the version folder of the installed plugin
+	 * @param platform     the running platform
+	 * @param environment  the boundary-captured environment; routine path authority never comes from this map
+	 * @param accountHome  the home directory that the user database records for the account that runs the installer,
+	 *                     or null if it cannot be determined; a message that tells the user to run the CAT entry
+	 *                     command writes the environment's {@code HOME} into it unless {@code HOME} is this directory
+	 * @param workingDirectory the absolute folder that the user ran the installer from, whose project's sandbox
+	 *                     settings an install that replaces the recorded harness program reads, or null if it is not
+	 *                     known
+	 * @param activations  the installed activation services
+	 * @param integrations the installed harness integration services
+	 * @param cliFactory   runs the recorded harness program
+	 * @param clock        supplies UTC diagnostic times
+	 * @param waiting      creates pauses between installer lock attempts
+	 * @param replacer     atomically replaces installed files, with platform-appropriate retry waiting
+	 * @param terminal     asks the user whether they allow a change that needs their permission
+	 * @param starter      starts the program that deletes, once the installer's process has exited, the folders that
+	 *                     it cannot delete while it runs
+	 * @param sources      opens the release source at a policy's release location
+	 * @param installers   runs the installer of the version folder that an install of another version installed
+	 * @param elevation    tells whether this process runs with administrative rights, which decides whether startup
+	 *                     cache training launches
+	 * @param stdout       receives exactly one JSON result where the command asks for {@code --json}, and otherwise a
+	 *                     report to a person
+	 * @param stderr       receives human diagnostics
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public Invocation(Path image, Platform platform, Map<String, String> environment, Path accountHome,
+		Path workingDirectory, List<PluginActivation> activations, List<HarnessIntegration> integrations,
+		HarnessCliFactory cliFactory, Clock clock, Waiting waiting, FileReplacer replacer, Terminal terminal,
+		ProcessStarter starter, ReleaseSources sources, InstallerProcess installers, BooleanSupplier elevation,
+		PrintStream stdout, PrintStream stderr)
+	{
+		requireThat(elevation, "elevation").isNotNull();
 		requireThat(image, "image").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(cliFactory, "cliFactory").isNotNull();
@@ -249,6 +333,7 @@ public final class Invocation
 		this.starter = starter;
 		this.sources = sources;
 		this.installers = installers;
+		this.elevation = elevation;
 		this.stdout = stdout;
 		this.stderr = stderr;
 	}
@@ -366,7 +451,7 @@ public final class Invocation
 			try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 			{
 				UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-					platform.id(), clock, waiting);
+					platform.id(), clock, waiting, elevation);
 				HarnessIntegration integration = integrations.stream().
 					filter(candidate -> candidate.harness().equals(own)).findFirst().orElseThrow();
 				UpdateResult status;
@@ -667,7 +752,7 @@ public final class Invocation
 		try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 		{
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-				platform.id(), clock, waiting);
+				platform.id(), clock, waiting, elevation);
 			UserConsent consent = new UserConsent(arguments.createProfile());
 			Preparation preparation = engine.prepare(arguments.tag(), request(managed, locations.image(), consent));
 			if (preparation instanceof Preparation.HandOff handOff)
@@ -991,7 +1076,7 @@ public final class Invocation
 		try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 		{
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-				platform.id(), clock, waiting);
+				platform.id(), clock, waiting, elevation);
 			result = engine.installOther(activation, release, install);
 		}
 		return install.print(result);
@@ -1092,7 +1177,7 @@ public final class Invocation
 					try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 					{
 						UpdateEngine engine = new UpdateEngine(installation.dataDirectory(), managed.policy(), source,
-							activation, platform.id(), clock, waiting);
+							activation, platform.id(), clock, waiting, elevation);
 						UserConsent consent = new UserConsent(arguments.createProfile());
 						Optional<Path> startedFrom = startedFrom();
 						InstallRequest request = request(managed, startedFrom.orElse(image), consent);
@@ -1475,7 +1560,7 @@ public final class Invocation
 		Install.Outcome outcome;
 		try
 		{
-			outcome = new Install(plugin, platform, replacer, cliFactory, ProcessElevation::isElevated,
+			outcome = new Install(plugin, platform, replacer, cliFactory, elevation,
 				new ProcessMigrationRunner(), entryCommand, waiting).
 				install(harness, arguments.home(), environment, userHome, workingDirectory, activation, integration, others,
 					consent);
