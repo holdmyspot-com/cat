@@ -151,6 +151,18 @@ an internal design with no material consequences, yourself, as the paragraph abo
 When another agent delegated the work to you, report the open approach to that agent instead of asking the user or
 choosing.
 
+CAT ships these agent families in each harness, each in the tiers low, medium and high, and `optimize-*` also in
+xhigh. Only `optimize-*` edits files or runs commands; the others read and search, and cannot do either.
+
+- `optimize-*`: implements a delegated work item.
+- `research-*`: researches online.
+- `plan-builder-*`: builds an implementation plan.
+- `plan-review-*`: reviews an implementation plan.
+- `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`, `requirements-*`,
+	`security-*`, `testing-*` and `ux-*`: review a change from the viewpoint that the name gives.
+
+A task that edits files or runs commands goes to `optimize-*`.
+
 Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
 task needs, naming the missing tool when you do. Launch each CAT agent with no model or effort setting of your own, so
 that the model and reasoning effort its definition sets apply: a setting given at launch replaces them, and the agent
