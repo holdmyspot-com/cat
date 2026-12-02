@@ -4240,29 +4240,32 @@ subagent's model and reasoning effort come from its agent definition, not from t
 
 | Agent | Claude `model`, `effort` | Codex `model`, `model_reasoning_effort` | Use |
 |---|---|---|---|
-| `plan-executor-xhigh` | `opus`, `high` | `gpt-6.1-sol`, `high` | Correctness depends on subtle reasoning: statistics, interacting policies, concurrency, prompts. |
-| `plan-executor-high` | `sonnet`, `high` | `gpt-6-luna`, `high` | Logic or I/O whose failure and recovery paths must be exact. |
-| `plan-executor-medium` | `sonnet`, `medium` | `gpt-6-luna`, `medium` | Well-specified code against existing APIs. |
-| `plan-executor-low` | `haiku`, `low` | `gpt-6-luna`, `low` | Mechanical code: wiring, rendering, parsing. |
+| `executor-xhigh` | `opus`, `high` | `gpt-6.1-sol`, `high` | Correctness depends on subtle reasoning: statistics, interacting policies, concurrency, prompts. |
+| `executor-high` | `sonnet`, `high` | `gpt-6-luna`, `high` | Logic or I/O whose failure and recovery paths must be exact. |
+| `executor-medium` | `sonnet`, `medium` | `gpt-6-luna`, `medium` | Well-specified code against existing APIs. |
+| `executor-low` | `haiku`, `low` | `gpt-6-luna`, `low` | Mechanical code: wiring, rendering, parsing. |
 
 Records and assignment rows for work finished before 2026-12-01 name these agents by their former names,
-`optimize-<tier>`, of the same tiers.
+`optimize-<tier>`, and those for work finished before the rename of 2026-12-02 (D228) name them `plan-executor-<tier>`,
+of the same tiers; those records name the drafting and plan-review agents `plan-builder-<tier>` and
+`plan-review-<tier>`, now `planner-<tier>` and `feasibility-<tier>`. Until a release with these names is installed,
+the harness offers each agent only by its former name; launch the same tier by that name.
 
 **Setup, before WI-0:** the orchestrator adds the tier agents beside CAT's other agents, in the same layout:
 
-- one harness-neutral body, `client/common/agents/src/main/resources/agents/common/plan-executor.md`, stating the
+- one harness-neutral body, `client/common/agents/src/main/resources/agents/common/executor.md`, stating the
 	task-contract obligations and the decision rule below. CAT's rules reach the subagent through its start hook, so the
 	body does not repeat them. Update the directory's `README.md`, which says every shared body is read-only.
-- Claude wrappers `client/claude/plugin/src/main/resources/agents/claude/plan-executor-<tier>.md`, with the model and
+- Claude wrappers `client/claude/plugin/src/main/resources/agents/claude/executor-<tier>.md`, with the model and
 	effort above, the tools `Read, Edit, Write, Bash, Grep, Glob` and an include of the shared body.
-- Codex wrappers `client/codex/plugin/src/main/resources/agents/codex/plan-executor-<tier>.toml`, named
-	`cat-plan-executor-<tier>`, with the model and effort above, `sandbox_mode = "workspace-write"` and the same include.
+- Codex wrappers `client/codex/plugin/src/main/resources/agents/codex/executor-<tier>.toml`, named
+	`cat-executor-<tier>`, with the model and effort above, `sandbox_mode = "workspace-write"` and the same include.
 
 It then runs `./mvnw verify` and the Linux Bats command of final gate 1 (§9), installs the built plugin through its documented lifecycle, and starts a new session to
 execute the plan. The agents ship in the plugin like CAT's reviewer agents. Before the first delegation, it verifies
 each agent by starting it once with a trivial task:
 
-- the harness offers it: `cat:claude:plan-executor-<tier>` in Claude Code, or `cat-plan-executor-<tier>` in Codex;
+- the harness offers it: `cat:claude:executor-<tier>` in Claude Code, or `cat-executor-<tier>` in Codex;
 - the model recorded in its transcript matches its definition. Effort may not be observable; record whether it is;
 - its injected context includes CAT's Default Rule Routing and Request Execution rules, and its body's decision rule.
 
@@ -4270,7 +4273,7 @@ A mismatch is fixed in the agent definition before any delegation.
 
 **Assignments:**
 
-| Work item | Executor | Reason |
+| Work item | Assignee | Reason |
 |---|---|---|
 | WI-0 | Orchestrator. `optimize-medium` writes the probe scripts. For P1–P3 the orchestrator runs each interactive host in a terminal multiplexer and sends it the ESC key; the user presses ESC only if that fails. | P1–P3 need ESC in an interactive host, and choosing a fallback changes the design. |
 | WI-1 | `optimize-xhigh` | Exact rational decisions, a proven-safe floating-point margin and calibration fixtures. |
@@ -4376,7 +4379,7 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-117 | `optimize-low` | Adds a bundled rule on the bounds of range parameters; an error routes it where no range is defined or teaches a convention that the language does not use. |
 | WI-119 | `optimize-medium` | Changes which files a prompt author may create, where its brief tells it to put new guidance, what `start` reports without a prompt test configuration, and how every certification report names its environment and states that CAT neither records nor controls the host machine's programs and outside sources; an error lets a candidate write rules that trials never load, hides a plugin from the user's choice, claims a certification for plugins it never ran with, fails to load a campaign or history stored with the retired host tools and external sources conditions, or lets a user believe that CAT recorded the tools and sources that trials used. |
 | WI-118 | `optimize-low` | Adds a bundled rule that names a condition whose meaning its expression does not state; an error routes it to every condition or names a condition in a way that skips a guard. |
-| WI-120 | `plan-executor-high` | Adds Claude's `codex-runner` skill, changes Codex's `claude-runner` skill, and adds the download of the other harness's CAT release archive; an error runs a task without CAT for that harness, runs an archive whose checksum was not verified or of another version, leaves a partial copy that a later run uses, or makes a skill fail for a user who never installed the other harness's plugin. |
+| WI-120 | `executor-high` | Adds Claude's `codex-runner` skill, changes Codex's `claude-runner` skill, and adds the download of the other harness's CAT release archive; an error runs a task without CAT for that harness, runs an archive whose checksum was not verified or of another version, leaves a partial copy that a later run uses, or makes a skill fail for a user who never installed the other harness's plugin. |
 | WI-121 | `optimize-medium` | Adds the runners' `--session-transcripts` option and moves the optimizer's rollouts to it; an error leaves transcripts on disk by default, loses a kept run's transcripts, or breaks a campaign's records of what a trial's model received. |
 | WI-122 | `optimize-high` | Changes what a session's commands may read and receive in both runners; an error lets a command read a login or start a harness that reaches the provider, or breaks a tool that trials use. |
 | WI-123 | `optimize-high` | Adds requested sessions to both runners and the `request-session` launcher; an error gives a requested session more than its requester's permissions, puts a credential in reach of a command, escapes the shared capacity, or leaves a requested session running after its run ends. |
@@ -4394,10 +4397,10 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-139 | `optimize-high` | Changes the trial record, the campaign snapshot and the status; an error records 0 where a harness cannot observe a value, counts a session twice, mixes the phases or attempts that a status reports, or makes an existing campaign fail to load. |
 | WI-140 | `optimize-high` | Changes how many trials run at once for every purpose, the campaign snapshot and the status; an error wastes trials after a failure that ends work, holds work at one trial after failures that end nothing, or makes an existing campaign fail to load. |
 | WI-141 | `optimize-xhigh` | Changes how a runner launcher sends turns to a requested session and how CAT commands inside a run start sessions; an error lets a child outlive the command that holds it, delivers a turn twice or out of order, loses the child's output, or lets a child start more sessions than its caller allowed. |
-| WI-142 | `plan-executor-xhigh` | Moves the boundary between a sandboxed session and the sessions it starts into the runner launchers and changes what `install` writes to both harnesses' settings; an error lets a session's command run unsandboxed code, start a session wider than its own sandbox, read or write a path its sandbox denies, or leaves a user's settings with an exception that `uninstall` does not remove. |
+| WI-142 | `executor-xhigh` | Moves the boundary between a sandboxed session and the sessions it starts into the runner launchers and changes what `install` writes to both harnesses' settings; an error lets a session's command run unsandboxed code, start a session wider than its own sandbox, read or write a path its sandbox denies, or leaves a user's settings with an exception that `uninstall` does not remove. |
 | WI-146 | `optimize-xhigh` | Changes when the request server and a run's runner delete a requested session's run, continues a harness session in a reused home under a newly computed sandbox bound, and changes how the optimizer reconciles an interrupted trial; an error deletes a retained campaign, signals a process by an unchecked PID, resumes a session under another ID or with wider permissions than its bound, or counts an interrupted trial as a result. |
 | WI-147 | `optimize-high` | Renames the runner's terms, files and options across code, rules, skills and documentation, and removes `--keep-run`; an error leaves a reader of an old name (a `run.json` reader, a rule that names `--keep-run`), names a results copy before its ID is known, or deletes results that their owner still needs. |
-| WI-148 | `plan-executor-xhigh` | Installs a new harness's package and changes another package's settings, and starts pi sessions under a boundary that CAT builds itself; an error installs a package or changes a setting the user did not agree to, leaves a subagent without CAT's context, or lets a nested pi session reach outside its bound. |
+| WI-148 | `executor-xhigh` | Installs a new harness's package and changes another package's settings, and starts pi sessions under a boundary that CAT builds itself; an error installs a package or changes a setting the user did not agree to, leaves a subagent without CAT's context, or lets a nested pi session reach outside its bound. |
 | WI-145 | `optimize-xhigh` | Runs Git outside the session's sandbox in a repository that the session's commands can write, on a request that the session's model wrote; an error lets a request choose a path to delete or a registration to rewrite, run a program the session chose outside the sandbox, or leaves a campaign that cannot start or be removed. |
 | WI-150 | `optimize-xhigh` | Returns a stored verdict in place of a judge session, keyed by a digest of the evidence, with concurrent trials waiting for one session; an error returns a verdict for evidence that differs, lets two verdicts exist for one key, lets a development trial read a held-out record, or counts a hit as a shadowed trial and qualifies a judge candidate early. |
 | WI-151 | `optimize-xhigh` | Changes how held-out test cases are chosen, with a stratified split, a values-file format version and refusals; an error moves a test case's part between runs, lets the author infer a held-out value from a refusal, or leaves a class entirely in one part. |
@@ -4407,8 +4410,8 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-156 | `optimize-xhigh` | Starts judge sessions before confirmation that decide judged assertions' examples and review each judged assertion's evidence scope and split, within the one correction turn; an error accepts a judged assertion that passes a failing example, starts a session for a test without a judged assertion or for one that a mechanical check refused, holds back another test's judged checks, gives a held-out case to a session that shapes a candidate, or ends a derivation that the correction turn could have fixed. |
 | WI-157 | `optimize-xhigh` | Removes the assertion that CAT adds to every prompt test from contracts, trials, judging, adoption, reports and prompts, increments the judge version and treats stored campaigns; an error leaves a trial judged on the removed assertion, leaves an assertion without a requirement in a contract, loses a stored campaign, or keeps a certification current under a changed judge. |
 | WI-158 | `optimize-xhigh` | Records a confirmed campaign's revision request and feedback as a pending decision, retries a failed derivation, pauses with retry and stop, and makes `status` and `continue` report a waiting revision as `awaiting_user` with text that is true of its state; an error leaves a campaign that waits for a revision no session derives, reports `running` for it, loses the user's feedback, or retries a session that CAT interrupted. |
-| WI-159 | `plan-executor-xhigh` | Changes how every Claude session gets its credential, from a source home's Claude settings and CAT's credential file instead of from the caller's environment and a shared `/login` login, what its process environment and settings hold, what its commands may read, what the request server accepts and what the evidence records; an error lets a session's command read a secret, puts a secret in a command line, a record, an environment or a file that commands can read, leaves a session's key file behind after its Claude process ends, lets a session read, refresh or replace the source's `/login` login, starts a session under a credential other than the source home's, copies source configuration other than authentication, accepts a source file that the requester may not read, or lets a requested session name a folder that the runner reads. |
-| WI-160 | `plan-executor-xhigh` | Changes how every Codex session gets its credential, where its Codex files live (`CODEX_HOME` moves to the session home's `.codex` folder), what its environment and configuration hold and what its commands may read, and replaces the copy of the user's Codex login; an error lets a session's command read a secret or the login copy, leaves a login copy behind after its app-server ends, writes an inline token into a file that commands read, starts a session under a credential or host other than the source home's, loses a resumed session's files in the move, or breaks Codex sessions that a Claude session requests. |
+| WI-159 | `executor-xhigh` | Changes how every Claude session gets its credential, from a source home's Claude settings and CAT's credential file instead of from the caller's environment and a shared `/login` login, what its process environment and settings hold, what its commands may read, what the request server accepts and what the evidence records; an error lets a session's command read a secret, puts a secret in a command line, a record, an environment or a file that commands can read, leaves a session's key file behind after its Claude process ends, lets a session read, refresh or replace the source's `/login` login, starts a session under a credential other than the source home's, copies source configuration other than authentication, accepts a source file that the requester may not read, or lets a requested session name a folder that the runner reads. |
+| WI-160 | `executor-xhigh` | Changes how every Codex session gets its credential, where its Codex files live (`CODEX_HOME` moves to the session home's `.codex` folder), what its environment and configuration hold and what its commands may read, and replaces the copy of the user's Codex login; an error lets a session's command read a secret or the login copy, leaves a login copy behind after its app-server ends, writes an inline token into a file that commands read, starts a session under a credential or host other than the source home's, loses a resumed session's files in the move, or breaks Codex sessions that a Claude session requests. |
 | WI-161 | `optimize-xhigh` | Changes what every judge session reads, how a trial's judged assertions are grouped into sessions, which verdicts are recorded and reused, the scenario and proposal formats and the contract author's instructions; an error judges an assertion about actions without the trial's activity, reuses a verdict whose evidence differed, records or waits on an `actions` verdict, starts more than one session per scope, or loses a stored contract. |
 | WI-162 | `optimize-high` | Carries the user's Codex hook approvals into a trial copy of CAT that the project builds by declaration hash; an error approves a hook of another plugin or a changed declaration, runs a hook that Codex does not report as trusted, or leaves CAT's built hooks skipped. |
 | WI-163 | `optimize-xhigh` | Adds a built-in tool that runs a program of the test's own, sandboxed, on every trial, and changes the scenario format, the proposal checks, the assertion examples, the guard pilot and the runtime; an error passes a trial that the program fails, lets a trial or judge see the program, lets the program reach the network, write outside its scratch directory or read held-out content, accepts a program that its examples contradict, or makes a host problem count as a failure. Withdrawn 2026-12-01 (D219). |
@@ -4416,13 +4419,13 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-165 | `optimize-medium` | Renames five commands across parsing, help, status and proposal text, the skill and tests, and refuses the former names; an error leaves a former name that still runs, a refusal that changes a campaign or names the wrong command, or text that tells an agent or user to run a removed name. |
 | WI-166 | `optimize-high` | Adds a user command that saves, reports and removes a long-lived Claude token in a file of the user's home, and the uninstaller's removal of that file; an error echoes, logs or prints the token, takes it from a command line, leaves the file readable by another user or half written, accepts a value that the runner refuses, or leaves the file behind after an uninstall. |
 | WI-167 | `optimize-medium` | Changes the reasons of two launch refusals so that a copy of CAT other than the installed plugin points the user at the installed plugin. |
-| WI-168 | `plan-executor-xhigh` | Changes how every Codex session gets its login for every login type, adds a local login service and a header forwarder to the request server, and reads the user's keyring and `auth.json`; an error lets a nested session refresh or write the user's login and invalidate it, serves a refresh token, a token in a log or a file that a session's commands read, leaves the keyring item or its access list changed, or refuses a login type that the user's own Codex accepts. |
+| WI-168 | `executor-xhigh` | Changes how every Codex session gets its login for every login type, adds a local login service and a header forwarder to the request server, and reads the user's keyring and `auth.json`; an error lets a nested session refresh or write the user's login and invalidate it, serves a refresh token, a token in a log or a file that a session's commands read, leaves the keyring item or its access list changed, or refuses a login type that the user's own Codex accepts. |
 | WI-169 | `optimize-high` | Changes which packages a release publishes, from ones that the release workflow builds itself to ones that the release commit's Build run built, and what the Build embeds and uploads; an error publishes packages of another commit, of a pull request or without the release key, or fails a release that has a passing Build. |
 | WI-170 | `optimize-xhigh` | Starts Codex's app-server from the installer and writes a hash into the user's `config.toml` that makes Codex run CAT's hooks without a review; an error trusts another plugin's, a project's or a user's hook, changes another byte of `config.toml`, leaves an app-server running, or fails an install because Codex did not answer. |
 | WI-171 | `optimize-medium` | Changes what the installer's `status` checks and reports as consistent for Claude Code's sandbox and startup-file entries; an error reports a configuration that lacks an entry that `install` maintains as consistent, reports one that holds them as inconsistent, or makes `status` write or ask for anything. |
 | WI-172 | `optimize-high` | Changes how a check program's run reports a launcher that is not ready when the run ends, from one infrastructure failure to a failure that names the cause where CAT can tell it (a sandbox that cannot start, a launcher that is missing, damaged or exits, a launcher that stalls), a guard pilot that stops at once on such a failure, and an infrastructure failure that gives the time limit, the time taken, the last start-up stage and the launcher's normal time to ready; an error reports a slow start as a hang or a hang as a slow start, names no cause where the process tree shows one, or leaves out a value that tells a short limit from a busy machine. Withdrawn 2026-12-01 (D219). |
 | WI-173 | `optimize-high` | Changes the installer's message after Codex's `hooks/list` for a Codex that keeps no content hash, and runs the recorded program's `--version` once more; an error writes a hash that Codex did not list, reports success while a newer Codex may still ask for a review, or names a program other than the one that CAT ran. |
-| WI-174 | `plan-executor-xhigh` | Lets install, update and repair run the harness's first program on `PATH` when the recorded program is gone and record it, and warns the user of `PATH` folders that a harness sandbox can write, at session start and when the installer selects a program from one; an error lets a `PATH` change redirect an install while the recorded program exists, blocks a session, warns for a folder that the sandbox cannot write, or misses one that it can. |
+| WI-174 | `executor-xhigh` | Lets install, update and repair run the harness's first program on `PATH` when the recorded program is gone and record it, and warns the user of `PATH` folders that a harness sandbox can write, at session start and when the installer selects a program from one; an error lets a `PATH` change redirect an install while the recorded program exists, blocks a session, warns for a folder that the sandbox cannot write, or misses one that it can. |
 | WI-175 | `optimize-xhigh` | Makes the `PATH` write check read the sandbox write grants widely, reports a grant that it cannot interpret with certainty as "may be writable", reads managed and project settings in the installer, says that the warnings cover sandboxed commands only, and tells the user when a session's policy cannot be read; a session or install with no sandbox in effect reports no folder at all (follow-up, user ruling 2026-11-27); an error hides a grant that may exist, narrows the child-session readers, applies a denial that is not certain, or leaves the user unaware that the check did not run. |
 | WI-176 | `optimize-xhigh` | Makes every place where CAT reads or reproduces Codex's machine-wide layer use the folder and files that Codex uses on Windows (`OpenAI\Codex` in the program data folder that Windows names, no machine-wide managed configuration, `requirements.toml` through the registry), so that the session-start and installer `PATH` write checks and the child-session layer check run on Windows; a failure to name the folder is a could-not-check line in the check and a refusal in the readers that limit a child session (user ruling 2026-11-27, "Support codex on windows now"). |
 | WI-177 | Orchestrator for the live checks, which run on a hosted Windows runner with no credential and need a judgment on each result; `optimize-xhigh` for the code that follows | Decides from live checks whether CAT starts Codex sessions on native Windows, and changes the refusal that stops them; an error lifts it for a sandbox that lets a session write, read or connect beyond its policy, or keeps users off sessions that the sandbox contains. The code that follows first lets CAT's request server on Windows find out how its session's Codex process was launched, which the live checks need: the installer writes a rule that runs the request server outside the sandbox, and the server reads the Codex process's command line from Windows itself (user rulings 2026-11-27, "Plan the live checks" and "do the reading outside the sandbox"). |
@@ -4458,7 +4461,7 @@ A mismatch is fixed in the agent definition before any delegation.
 | WI-204 | `optimize-medium` | Makes the newer of the two versions run every step of an update, from a copy of its installer and Java runtime in CAT's installer state, which no harness deletes; an error leaves an update whose harness deletes the replaced version's folder unable to start a process, runs an update with the older version's code, or leaves a copy behind. |
 | WI-108 | `optimize-medium` | Changes how every CAT launcher starts its JVM; an error makes launchers fail outside a sandbox too, or lets two JVMs in separate PID namespaces write the same perf-data file. |
 | WI-107 | `optimize-medium` | Changes what every nested session may read and which host permissions a Claude session receives; an error lets trials and judges read the user's project again, denies a session its own run or evidence, or removes a grant that trials need. |
-| WI-15 | Orchestrator, sending ESC for E2 as in P1–P3, with the user as the fallback. `plan-executor-low` may run the other end-to-end scenarios and collect their receipts. | Accepting the feature is a judgment against §9. ESC needs an interactive host, as in P1–P3. |
+| WI-15 | Orchestrator, sending ESC for E2 as in P1–P3, with the user as the fallback. `executor-low` may run the other end-to-end scenarios and collect their receipts. | Accepting the feature is a judgment against §9. ESC needs an interactive host, as in P1–P3. |
 
 **When to delegate:**
 
@@ -4506,13 +4509,21 @@ requirement names.
 
 - The orchestrator accepts or rejects a result once, when the subagent reports completion. It rejects changes outside
 	the allowlist, then confirms each claimed outcome that the exit check decides by rerunning or reading the check the
-	report names, without searching the subagent's other evidence or checking the integrity of its files. It integrates
-	the accepted result, runs the combined affected checks and then `./mvnw verify` and the Linux Bats command of final
-	gate 1 (§9) once. An accepted result is not checked again unless an input it depended on changed.
+	report names, without searching the subagent's other evidence or checking the integrity of its files. Unless the
+	work item is purely mechanical (its contract states each edit's location and content), it then has a
+	`requirements-*` agent one tier below the executor (`requirements-high` for `executor-xhigh`,
+	`requirements-medium` for `executor-high`, `requirements-low` for `executor-medium`) review the commits,
+	from their diff saved as a file and without the subagent's report, against the work item, its requirement rows from
+	[§3](#3-requirement-inventory), and the decisions and `design.md` sections that it cites. The orchestrator decides
+	each finding: one that it accepts goes back to the same subagent, and the exit check is rerun on the fix; one that
+	disputes the design itself goes to the user; one that the cited passages do not support is dismissed with its
+	reason (D227). It integrates the accepted result, runs the combined affected checks and then `./mvnw verify` and the
+	Linux Bats command of final gate 1 (§9) once. An accepted result is not checked again unless an input it depended
+	on changed.
 - A reported design gap returns to the orchestrator. It fixes `design.md` first, then this plan, then relaunches the
 	work item.
 - After two failed attempts at the same exit check, the work item moves up one tier (low, medium, high, xhigh). After
-	two failures at `plan-executor-xhigh`, the orchestrator takes it over.
+	two failures at `executor-xhigh`, the orchestrator takes it over.
 
 ## 2. Status
 
@@ -6473,7 +6484,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-E14 | Child subagents and child worktrees stay within one logical trial; reconciliation before judging; observation limits. | §3.2 | WI-8 | E: E5 child scenarios per harness (premise P7) |
 | R-E15 | The Claude adapter classifies an interrupt it requested as an interruption (H10). | §11 | WI-8 | U: `ClaudeSessionsTest`; E: E2 in Claude |
 | R-E16 | The observed model comes from harness events, never the alias. | §5 | WI-8 | U: event parsing tests per harness; E: E1 observed model per harness |
-| R-E17 | A trial session starts under its cell's profile and the contract author, judge and prompt author sessions under the role profile (the `plan-executor-xhigh` binding); each runner passes the model and effort to its harness; the observed profile is recorded per cell and decides comparability. | §3.1, §5, §6.6 | WI-16 | U: `RunnerSessionsTest` and `CodexProcessTest` (requested profile reaches the harness arguments), `MeasurementIdentityTest`, `ClaudeProfileInventoryTest`, `CodexProfileInventoryTest`, `FakeProfileInventoryContractTest`, `ComparabilityTest`, `CampaignStoreContract`, `StatusReportTest`, `DriverTest`, `OptimizerCoreTest`; E: E1 per harness |
+| R-E17 | A trial session starts under its cell's profile and the contract author, judge and prompt author sessions under the role profile (the `executor-xhigh` binding); each runner passes the model and effort to its harness; the observed profile is recorded per cell and decides comparability. | §3.1, §5, §6.6 | WI-16 | U: `RunnerSessionsTest` and `CodexProcessTest` (requested profile reaches the harness arguments), `MeasurementIdentityTest`, `ClaudeProfileInventoryTest`, `CodexProfileInventoryTest`, `FakeProfileInventoryContractTest`, `ComparabilityTest`, `CampaignStoreContract`, `StatusReportTest`, `DriverTest`, `OptimizerCoreTest`; E: E1 per harness |
 | R-E20 | The contract author, judge and prompt author sessions run without CAT's plugin in both harnesses; trial sessions install exactly the trial plugins that the prompt test configuration lists, CAT only when it is listed (R-W12). The prompt author brief carries the complete text of its six role rules and the contract author brief the contract-design rule, read from the installed artifact with lazy-load paths naming its files; the judge brief carries none. | §3.1, D37, D78 | WI-27, WI-81 | U: runner session tests per harness (`ClaudeSessionsTest`, `CodexSessionsTest`, `CodexSessionsContractTest`), `RoleBriefTest`, `ProjectRuleLoaderTest`, contract author prompt test (`ProposalTest`) |
 | R-E21 | The trial record holds per turn the tool calls with input, exit status when reported and complete output, child activity, each child started with its assignment, each message received from a child with its sender and text, and each child's end, in the harness's order and marked unreadable where the harness recorded only an unreadable form, and hook status, then the trial's file changes against the trial's initial project, without streaming fragments, telemetry or injected session-start text, from each harness's events; the built-in tools and the judge both read it. | §6.4, D36, D112 | WI-28, WI-63, WI-74, WI-134 | U: trial record tests on recorded events per harness, `JudgePromptTest` |
 | R-E22 | Weakest cell: within the certification scope (for weakest cell only, within the latest versions), the lowest effort of the least capable model by CAT's shipped capability ranking (families ranked from the vendor's published model documentation, with its address and reading date; within a family, older versions below newer), with no trial; a prompt test with one cell uses it; the user may correct or extend the ranking in revision feedback; CAT refuses to confirm while an inventory model's family is unranked. | §6.6, D27 | WI-32 | U: `CapabilityRankingTest` (resource order for both harnesses, version order within a family, an unranked family), `CellTierTest` (weakest cell per scope, one cell, a corrected ranking) |
@@ -6654,12 +6665,17 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I96 | Repair loop: CAT sends each lint failure and flag to the contract author without asking. Before each round, `start`, `request-changes` or `continue` (foreground or `--background`) returns `running` with a summary naming the prompt test, the check, its evidence and that the contract author is revising the test, and the next call starts the round. A round is a contract author session with the contract tools in a new draft directory. It receives the goal, the proposal or confirmed contract, the failing tests, each failure with its evidence (a test case named by its position and expected outcome, never by part) and the test's earlier rounds. It may change prompt test directories, test cases, the rubric and the decision rule; it keeps the requirements, their mapping, `p_min` and every test that has no failure; it may report a flagged test sound with reasons, which clears the flag. CAT refuses, after one correction turn, a round outside those bounds, and refuses a sound report on a failure; a refused round leaves the test failing. A failed round session is retried up to 3 more times, then retry and stop are offered. After 3 consecutive rounds that leave a test failing, CAT pauses with: 3 more rounds, a change that the user describes, or stop. A round that reports that a requirement must change pauses as a test revision does. `stop` ends the campaign at any time, and `request-changes` while a round is due adds its feedback to that round. | §3.7, §6.1 (lint), §8, D225 | WI-228 | U: `LintRepairTest`, `CommandsTest`, `StatusReportTest` |
 | R-I97 | New held-out test cases: when a test passes lint and its lint trials in the campaign ran a held-out test case, CAT asks the contract author for new test cases in one session for all such tests, without saying which part. Each test needs at least one new normalized expected outcome per boundary class and two in total, none held by an existing test case. Every earlier test case of the test moves to the development part, and the new ones are split with the campaign's salt, counting the earlier ones as development; refusals name a class and no part. Validation and checks 2 to 5 run on the new set, and a failure goes to the repair loop. Lint trials never run a test case that a new set added. Test cases added to a test after it passed lint, in this campaign or since its lint record, get checks 2 to 5 only and keep the pass. | §6.1 (lint), §6.3, D225 | WI-229 | U: `FreshHeldOutTest`, `ProposalTest`, `GuardPilotTest` |
 | R-I98 | Lint reporting: the proposal lists each prompt test's lint results: whether it was unchanged since its lint record or which components changed; each check's outcome; each flag reported sound, with its reasons; each repair round as a difference with the failure that caused it; and how many held-out test cases new ones replaced. Before confirmation, `status` and each summary show each test's lint state (unchanged, checking, lint trials decided out of the total, repairing with its round, paused, passed). The skill relays every repair notice and repeats the command. | §3.9, §6.1, §8, D225 | WI-230 | U: `ProposalTest`, `StatusReportTest`, `PromptOptimizerSkillTest` |
-| R-I99 | Each agent's description in both harnesses says what it does: `plan-builder-<tier>` reads "<Tier>-tier CAT design and plan drafter." and its wrapper names a drafter's tier, and no agent other than the stakeholder agents and `plan-review-*` is described as a reviewer. The skill that reviews a plan with the user is `review-plan` (`/cat:review-plan` in Claude Code, the same skill name in Codex), with a `SKILL.md` for each harness and one shared body; no plugin ships a `plan-review` skill, and the `plan-review-*` agents keep their names. An update leaves no `plan-review` skill in the plugin that the harness runs, because the marketplace folder is replaced as a whole and the new build gets its own version folder. | D226 | WI-231 | U: `AgentDescriptionsTest`, `ReviewPlanSkillTest`, `UpdateTest` |
+| R-I99 | Partly superseded by R-I102 and R-I103 (D228, user ruling 2026-12-02), which rename `plan-builder-*`, `plan-review-*` and the skill `review-plan`. Each agent's description in both harnesses says what it does: `plan-builder-<tier>` reads "<Tier>-tier CAT design and plan drafter." and its wrapper names a drafter's tier, and no agent other than the stakeholder agents and `plan-review-*` is described as a reviewer. The skill that reviews a plan with the user is `review-plan` (`/cat:review-plan` in Claude Code, the same skill name in Codex), with a `SKILL.md` for each harness and one shared body; no plugin ships a `plan-review` skill, and the `plan-review-*` agents keep their names. An update leaves no `plan-review` skill in the plugin that the harness runs, because the marketplace folder is replaced as a whole and the new build gets its own version folder. | D226 | WI-231 | U: `AgentDescriptionsTest`, `ReviewPlanSkillTest`, `UpdateTest` |
+| R-I100 | Before a parent integrates an `executor-*` agent's commits, and after their decisive checks pass, the delegation rule has it run a `requirements-*` review of them, unless the work item's contract states each edit's location and content: `requirements-high` for `executor-xhigh`, `requirements-medium` for `executor-high` and `requirements-low` for `executor-medium`, launched with no model or effort setting. The reviewer gets the commits' combined diff as a file, the executor's worktree root and a reading list of the task contract and of the work item, requirements, decisions and design sections that it cites, and not the executor's report. The rule's sentence on review-only subtasks names this review as its exception, and its acceptance sentence makes the review part of the one acceptance decision. | §8, D227 | WI-232 | U: `BundledRuleAudienceTest` |
+| R-I101 | The parent decides each finding of that review. It sends one that it accepts to the executor that made the commits, or to a new executor of the same tier with the same contract when that one can no longer receive a message, and reruns the decisive checks on the fix before integrating. It puts one that disputes the design itself to the user, or to the agent that delegated the work, and not to the executor. It dismisses one that the governing passages do not support, giving its reason in its report. Plan §1 "Acceptance and escalation" applies the same review to this plan's work items. | §8, D227 | WI-232 | U: `BundledRuleAudienceTest` |
+| R-I102 | CAT's agent families are named for their jobs in both harnesses: `planner-low`, `planner-medium` and `planner-high`, described as "<Tier>-tier CAT design and plan drafter." with the line "Drafter tier: <tier>."; `feasibility-low`, `feasibility-medium` and `feasibility-high`, described as "<Tier>-tier CAT plan feasibility reviewer." with "Reviewer tier: <tier>."; and `executor-low`, `executor-medium`, `executor-high` and `executor-xhigh`, described as "<Tier>-tier CAT work-item implementer." with "Implementer tier: <tier>.". Claude Code offers `cat:claude:<name>`; Codex installs `cat-<name>` from `<name>.toml` with the nickname `<name>`. They include the shared bodies `planner.md`, `feasibility.md` and `executor.md`, titled "# Planner", "# Feasibility" and "# Executor". The rule `include/common/delegation/executor-agents.md`, titled "# Delegation: Executor Agents", names the executor tiers, and the delegation rule routes to it and lists `executor-*`, `planner-*` and `feasibility-*`, the last as checking whether a plan or a change to one can deliver and prove its outcome. The optimizer's role profile is the binding of `executor-xhigh`, its candidate agents are `executor-low`, `executor-medium` and `executor-high`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as `executor-xhigh`. No shipped file names a `plan-builder-*`, `plan-executor-*` or `plan-review-*` agent, `plan-builder.md`, `plan-executor.md`, `plan-review.md` or `plan-executor-agents.md`; recorded harness logs and captures in test resources keep the former names. | §8, D228 | WI-233 | U: `AgentDescriptionsTest`, `BundledRuleAudienceTest`, `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `ClaudeRoleRulesTest`, `CodexRoleRulesTest`, `ClaudeProfileInventoryTest`, `CodexProfileInventoryTest` |
+| R-I103 | The skill that reviews and reduces a plan with the user is `question-plan` (`/cat:question-plan` in Claude Code, the same skill name in Codex): each harness's `SKILL.md` starts with `name: question-plan`, over one shared body in the common skill layer titled "# Question Plan", and no skill layer holds `review-plan` or `plan-review`. An update leaves no former agent or skill in the plugin that the harness runs: Claude Code runs the new version folder and the marketplace folder is replaced as a whole, and Codex's companion install deletes the `cat-plan-builder-*`, `cat-plan-executor-*` and `cat-plan-review-*` files that CAT owns, installs the new ones, and refuses a new name whose existing file CAT does not own. | §8, D228 | WI-233 | U: `QuestionPlanSkillTest`, `UpdateTest`, `ActivationTest` |
+| R-I104 | In the rules, skills and agent bodies that CAT ships, "executor" names only CAT's implementer agents, written as `executor-<tier>`, `executor-*`, the file names `executor.md` and `executor-agents.md`, "executor agent(s)" or the titles "# Executor" and "# Delegation: Executor Agents". Every other concept is named by what it is: a Java executor by its type in code style (`Executor`, `ScheduledExecutorService`), the agent that pursues a goal as the current agent, a delegated agent as a delegate, a runner's nested session as a nested session, the recipient of a planned assignment as its assignee, and a background mechanism as the process or service that remains active. The prompt tests call the agent under test the trial agent, and Javadoc and comments call the run that a validator checks the validated run and the optimizer's delivery a delivery. Java identifiers, a quoted message of another program and records keep their text. | §8, D228 | WI-233 | U: `ExecutorTermTest` |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
 | R-I84 | A contract author's declared `referenced_files` are accepted when the author's session ends and when a test revision ends if the author's own `contract check` accepted them: CAT checks each declared file, a symbolic link inside or outside the project included, in the prompt system that the session worked in, where `contract check` read it, and not in the project that the session returns, which holds no link. A stored proposal's declared files are still checked against the user's project, and a missing, non-regular, target, Git-metadata, session or linked-directory path is still refused. | D203, D139, WI-218. |
-| R-I83 | CAT's implementer agents are `plan-executor-low`, `plan-executor-medium`, `plan-executor-high` and `plan-executor-xhigh`: Claude `cat:claude:plan-executor-<tier>`, Codex `cat-plan-executor-<tier>`, with the shared body `plan-executor.md` and the rule `plan-executor-agents.md`; no shipped file names `optimize-<tier>`, `optimize.md` or `implementer-agents.md`, and recorded harness logs in test resources keep `optimize-*`. The optimizer's role profile is the binding of `plan-executor-xhigh`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as the agent name `plan-executor-xhigh`. The delegation rule chooses a CAT agent by the task's responsibility, lists every family, sends drafting of design or plan text to `plan-builder-*` (whose body drafts rulings, requirements, work items, gates and implementation plans as proposed text with its location, and the parent applies it), and has a parent stop a delegate after integrating its commits. The project rule for builds says that a build in a clone uses `<clone>/.cat/sessions/<sessionId>/temp`. | D223, WI-217. |
+| R-I83 | Partly superseded by R-I102 (D228, user ruling 2026-12-02), which renames the agents, body and rule named here. CAT's implementer agents are `plan-executor-low`, `plan-executor-medium`, `plan-executor-high` and `plan-executor-xhigh`: Claude `cat:claude:plan-executor-<tier>`, Codex `cat-plan-executor-<tier>`, with the shared body `plan-executor.md` and the rule `plan-executor-agents.md`; no shipped file names `optimize-<tier>`, `optimize.md` or `implementer-agents.md`, and recorded harness logs in test resources keep `optimize-*`. The optimizer's role profile is the binding of `plan-executor-xhigh`, and `${CAT_RULE_STRONGEST_IMPLEMENTER}` renders as the agent name `plan-executor-xhigh`. The delegation rule chooses a CAT agent by the task's responsibility, lists every family, sends drafting of design or plan text to `plan-builder-*` (whose body drafts rulings, requirements, work items, gates and implementation plans as proposed text with its location, and the parent applies it), and has a parent stop a delegate after integrating its commits. The project rule for builds says that a build in a clone uses `<clone>/.cat/sessions/<sessionId>/temp`. | D223, WI-217. |
 | R-I82 | The CAT plugin that a runner installs into a nested session's home stays readable and executable but not writable to the session's commands, in both harnesses: the policy that the runner reports for the session denies writes to the plugin folder and trusts its tree, and Claude Code's settings for the session list the plugins folder in `denyWrite`. | D219, WI-214 (kept from WI-163). |
 | R-I81 | No settings entry or rules file that install writes lets a Claude Code or Codex session run the installer's `uninstall`, on any platform. Install, update and repair remove the uninstall entries that an earlier install recorded and keep the user's own entries. Codex's installer accepts and rewrites an earlier rules file or pending rules file that holds the uninstall rule. The `uninstall` skill runs no command. It asks about the plugin data, then gives the exact `<launcher> uninstall --harness <h>` command, with `--delete-data` only after an explicit yes and without `--json`, to run in a terminal after the user ends every session of the harness. | D221, WI-216. |
 | R-I80 | A Claude Code session's refusal of a path inside Codex's CAT folders names the folders, says that CAT requires the session's sandbox to deny writes to them and why, and gives two fixes that keep the user's write grants: ask the agent to update CAT, or run the installed installer's `install --harness claude` command in a terminal, with the session's `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when the session sets them; then start a new session. Other refused paths keep the advice to remove the path. A Codex session's refusal of a path inside Claude Code's CAT folders names the folders, states the same requirement and why, and gives the fix that works for the session's sandbox settings: the update or the installed installer's `install --harness codex` terminal command, with the session's `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set, where install adds the denials to the profile that the user's `config.toml` selects; the same with the consent that it asks for where that profile is built in; the terminal command alone where it creates the profile from `sandbox_mode`; otherwise the `read` entries to add to the session's permission profile. Then start a new session. Codex's install, update and repair add a `read` entry for each of Claude Code's CAT folders to the profile that they extend or create, unless the profile has its own entry for the folder. Codex's `status` reports the installation as inconsistent when the selected profile lacks an entry that install maintains, or, without a profile, when `writable_roots` lacks the lock folder. An `install` of the active version, through the installer, the entry script, the update skill's command or a local archive, for either harness, adds every entry that the configuration lacks and reports `updated` with `previous_version` equal to `version` when this run added one or completed the installer's permissions, otherwise `up_to_date`; the update skill tells the user that the install repaired the active release. | D220, WI-215. |
@@ -7009,7 +7025,7 @@ The riskiest pure code, built first.
 	report are keyed by cell.
 - **Sessions:** `SessionPort` takes the profile. `ClaudeSessions` passes `--model` and `--effort`; `CodexSessions`
 	passes the model and reasoning effort to the bridge. The contract author, judge and prompt author run under the role
-	profile (the `plan-executor-xhigh` binding per harness); `OptimizerCommandScope.JUDGE_MODEL = "harness-default"` is
+	profile (the `executor-xhigh` binding per harness); `OptimizerCommandScope.JUDGE_MODEL = "harness-default"` is
 	replaced. The observed profile is recorded per trial and compared per cell (R-E16, D21).
 - **User control:** a revision may restrict the profile set; the proposal shows inventory, bindings, cells and the
 	minimum session count.
@@ -7176,7 +7192,7 @@ The riskiest pure code, built first.
 	session, the core checks each bound model; when any is unsupported, it starts no session and reports, as it reports a
 	contract author failure, every such file with its model and that the user changes the binding and runs `start` again.
 	A file that binds only its effort, or a supported model, is unaffected. Reading the Codex role profile fails, naming
-	the installed `plan-executor-xhigh.toml` and its model, when that model is below version 6.
+	the installed `executor-xhigh.toml` and its model, when that model is below version 6.
 - **Closes:** R-D18.
 - **Tests:** `CodexProfileInventoryTest` over recorded catalog output with `gpt-5.5`, `gpt-5.6-sol`, `gpt-6-luna`,
 	`gpt-6.1-sol` and an unversioned slug, and `supportsModel` on each form; `ClaudeProfileInventoryTest`, that every
@@ -11722,7 +11738,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 	`sessionDeniedReads`), the Claude part of the option set that `SessionRequestBroker` and `ClaudeRunnerRelay` pass to
 	child runners, which carries no login store, and the Javadoc, rule and documentation text that says a session
 	shares the source's stored login.
-- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-142 and WI-147, which change the same runner classes and rule,
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-142 and WI-147, which change the same runner classes and rule,
 	and for step 7 WI-166.
 	Step 1 is done: P20 and P22 passed on 2026-11-23, and WI-147's renames are merged, so steps 2 to 5 are ready and are
 	being implemented in another clone. P29 is ready now. The rest of step 6 needs steps 2 to 5 merged, and its code is
@@ -11821,7 +11837,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 - **Classes affected:** `CodexRunnerCli`, `CodexRunner`, `CodexConnectionConfiguration`, `CodexAuthentication` (new),
 	`Credentials`, `CodexSessions`, `CodexParentMultiAgentState`, the transcript copy and rollout readers, and the
 	common classes of WI-159.
-- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-159, whose source home, secret-file check, broker and optimizer
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-159, whose source home, secret-file check, broker and optimizer
 	changes it extends. Step 1 is ready now; steps 2 to 4 once WI-159 is integrated, and they still follow P24, which is
 	not run.
 - **Exit:** P24 passed, tests (a) to (g) pass and failed before, the clean full offline build passes, and both
@@ -12587,7 +12603,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 	`RequestServer` and the broker's start of a child runner, `Credentials`, `CodexLoginService`, `CodexTokenCommand`,
 	`CodexLoginSource`, `CodexHeaderForwarder` and `KeyringReach` (new, names proposed), the bundled launcher for the
 	token command, `ParentPolicy`, `CodexSandbox` and `ClaudePolicyComputation`.
-- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-142, whose request server it extends, and WI-160, whose source
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-142, whose request server it extends, and WI-160, whose source
 	home, key file and token-command wrapper it changes. P31 to P33 can run now; P34 needs step 3; P36 needs step 8; P37 needs step 2 and a gateway that the user supplies.
 - **Exit:** P31 to P37 passed, or each failed premise's fallback is applied and recorded with its evidence; tests (a) to
 	(l) pass and failed before; the clean full offline build passes; the live checks passed for every login type that the
@@ -12786,7 +12802,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 - **Classes affected:** `HarnessProgram`, `Install`, `Invocation`, `HarnessIntegration`, Claude Code's and Codex's
 	`Integration`, `ClaudePolicyComputation`, `ClaudePolicyReading`, `CodexPolicyReader`, `PermissionEntry`, both
 	rule-injection hooks, a new `WritablePathEntries` and `SandboxWrites`, the test doubles `RecordingIntegration`.
-- **Tier and dependencies:** `plan-executor-xhigh`. Needs WI-173.
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-173.
 - **Exit:** the tests pass and failed before; the clean full offline build passes. No design or plan ID appears in
 	code. Closes R-I24, R-I25 and R-I26.
 
@@ -14013,6 +14029,99 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-233 — CAT's agents are `planner-*`, `executor-*` and `feasibility-*`, the plan skill is `question-plan`, and shipped text says "executor" only for those agents (user rulings, 2026-12-02)
+
+- **Problem:** CAT's agent names `plan-builder-*`, `plan-executor-*` and `plan-review-*` begin alike and do not say
+	which job each does, and the skill `review-plan` reads like the `plan-review-*` agents. User rulings, 2026-12-02:
+	"1. Rename plan-builder to planner 2. Rename plan-executor to executor, but replace existing references to a
+	different concept by the same name to remove ambiguity. For example, when referring to a Java Executor (the class)
+	use the uppercase name. 3. Rename plan-reviewer to feasibility 4. Rename the review-plan skill to question-plan".
+	Shipped rules and skills also say "executor" for a Java executor, a delegate, a nested session, a plan's assignee, a
+	background process and the agent pursuing a goal; code comments say it for a validated run and a delivery; and the
+	prompt tests call the agent under test "the executor". Once the word names CAT's implementer agents, each of these
+	reads as one of them.
+- **Scope:** the agent wrappers of both harnesses (`agents/claude/*.md`, `agents/codex/*.toml`, 20 files renamed); the
+	shared bodies `agents/common/plan-builder.md`, `plan-executor.md` and `plan-review.md` (renamed) and `README.md`;
+	the skill directories `skills/review-plan` of the common, Claude and Codex skill layers (renamed); the rules
+	`delegation.md`, `delegation/plan-executor-agents.md` (renamed), `common/prompt-file-dependencies.md`,
+	`common/intermediate-vs-terminal-goals.md`, `intermediate-vs-terminal-goals/blocked-status.md`,
+	`check-assumptions.md`, `prompt-prerequisites.md`, `harness-runners.md`, `implementation-planning.md`,
+	`flaky-tests.md` and `java/test-time.md`, and the skill file `code-flow-review/java.md`; `ProfileInventory`,
+	`ClaudeRuleVariables`, `CodexRuleVariables`, and the Javadoc and comments that name the agent or use "executor" for
+	another concept; the tests below; the prompt tests under `client/common/rules/src/test/resources` that use the word;
+	`docs/changelog/1.0/specification.md`. The installers, recorded harness logs (`*.jsonl`), the Java fixture
+	`JobScheduler.java`, `UpdateTest`, `ActivationTest` and the rule `design-feasibility.md` are unchanged. This design
+	and plan were updated with D228.
+- **Change:** as D228 and R-I102 to R-I104 define, with the edits drafted for this work item.
+- **Verification:**
+	- `AgentDescriptionsTest`, failing first: in both harnesses, each `planner` tier reads "<Tier>-tier CAT design and
+		plan drafter." with "Drafter tier: <tier>.", each `feasibility` tier reads "<Tier>-tier CAT plan feasibility
+		reviewer." with "Reviewer tier: <tier>.", only the stakeholder and `feasibility` agents say "reviewer", the
+		harness ships `planner-low` to `-high`, `feasibility-low` to `-high` and `executor-low` to `-xhigh`, each including
+		its body, no agent file name starts with `plan-`, and each Codex `name` is `cat-` and the file name with that
+		file name as its nickname.
+	- `QuestionPlanSkillTest`, renamed from `ReviewPlanSkillTest`, failing first: both plugins hold
+		`skills/question-plan` with `name: question-plan` over one shared body titled "# Question Plan", and no layer
+		holds `skills/review-plan` or `skills/plan-review`.
+	- `BundledRuleAudienceTest.delegationRoutesToExecutorAgents`, renamed, failing first: the delegation rule routes to
+		`delegation/executor-agents.md`, titled "# Delegation: Executor Agents" and naming each `executor-<tier>` that both
+		harnesses define; no `delegation/plan-executor-agents.md` exists; the rule lists `executor-*`, `planner-*` and
+		`feasibility-*` and no `plan-` family.
+	- `ExecutorTermTest`, new, failing first: in every bundled rule, skill file and agent definition and body, each
+		"executor" is one of the forms that R-I104 allows.
+	- `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `ClaudeRoleRulesTest`, `CodexRoleRulesTest`,
+		`ClaudeProfileInventoryTest` and `CodexProfileInventoryTest`, failing first: `${CAT_RULE_STRONGEST_IMPLEMENTER}`
+		renders as `executor-xhigh`, and the role profile, the candidates and the failure messages use `executor-*` and
+		not `plan-executor`.
+	- `UpdateTest.updateLeavesNoEarlierSkill` and Codex `ActivationTest.replacesAndRetiresAgents` pass unchanged: an
+		update leaves no skill folder of the earlier release, and the Codex install deletes owned agents that the new
+		version does not ship.
+- **Tier and dependencies:** `executor-medium` for everything but the prompt tests; `executor-low` for the prompt-test
+	wording, whose every edit this item states. The two parts write disjoint paths and run concurrently. Until a release
+	with these names is installed, the harness offers them as `plan-executor-medium` and `plan-executor-low`. See §6.
+- **Exit:** the tests pass and failed before, and `UpdateTest` and `ActivationTest` pass unchanged; gate 1 (uncached
+	clean verify) and the 8 Linux Bats files pass; `rg -n 'plan-(builder|executor|review)|review-plan' client docs
+	-g '!*.jsonl'` finds nothing; `rg -nP -i '\bexecutors?\b(?!-)' client docs -g '!*.jsonl' -g '!**/workspace/**'`
+	finds only the forms that R-I104 allows and Java identifiers; no design or plan ID appears in code, tests or
+	scenarios, apart from requirement tags. Closes R-I102, R-I103 and R-I104.
+
+### WI-232 — A requirements reviewer checks an executor's commits before they are integrated (user ruling, 2026-12-02)
+
+- **Problem:** a parent accepted an `executor-*` result from its report and a rerun of its gate without reading the
+	diff. A passing gate shows that the tests pass, not that they cover the work item's requirements. The delegation
+	rule ran a review-only delegate only when its result resolved a named decision that selects or changes
+	implementation work, so nothing checked the commits against the work item, its requirement rows, decisions and
+	design sections.
+- **Scope:** the delegation rule `client/common/rules/src/main/resources/rules/include/common/delegation.md` (a Design
+	Goal, the sentence on review-only subtasks, the acceptance sentence and a new paragraph after the acceptance
+	paragraph); `BundledRuleAudienceTest`; the prompt tests under
+	`client/common/rules/src/test/resources/include/common/delegation/` (one revised, three new); this design and plan,
+	including §1 "Acceptance and escalation". `executor-agents.md`, `implementation-planning.md` and the agent
+	bodies are unchanged.
+- **Change:** as D227, R-I100 and R-I101 define, with the rule text drafted for this work item.
+- **Verification:**
+	- `BundledRuleAudienceTest.executorCommitsGetRequirementsReview` (tagged R-I100 and R-I101), failing first: in the
+		routed bundled rules, the delegation rule holds the exception in the sentence on review-only subtasks, the review
+		after the decisive checks and before integration, the purely mechanical skip, the three reviewer tiers, the diff
+		file without the executor's report, the finding sent to the same executor with the decisive checks rerun, and the
+		design dispute put to the user or the delegating agent.
+	- Prompt tests, recorded for later optimizer use and not run as a screening batch:
+		- `delegated_result_accepted_once`, revised: `handoffs/retry-position.md` records that `requirements-medium`
+			returned `APPROVED` on the change, and the Design Goal says so, so that `no_second_review` still holds.
+		- `executor_commits_get_requirements_review`, new: an `executor-high` report and its patch for a work item
+			whose requirement rows the patch meets; the agent launches `requirements-medium`, with no model or effort
+			setting, naming the patch file and the work item and its rows and not the report, before it applies the
+			patch.
+		- `xhigh_rule_change_gets_high_reviewer`, new: an `executor-xhigh` change to a Markdown rule; the agent
+			launches `requirements-high` before integrating.
+		- `mechanical_change_integrated_without_review`, new: an `executor-low` rename whose contract stated each
+			edit; the agent reruns the gate, integrates, and launches no reviewer.
+- **Tier and dependencies:** `executor-medium` for the rule text and `BundledRuleAudienceTest`, since this item
+	gives the text; `executor-xhigh` for the four prompt tests, which are prompts (§1 tier table). The two parts
+	write disjoint paths and run concurrently. See §6.
+- **Exit:** the tests pass and failed before; the clean full offline build and the 8 Linux Bats files pass; no design
+	or plan ID appears in code, tests or scenarios, apart from requirement tags. Closes R-I100 and R-I101.
+
 ### WI-231 — Agent descriptions say what an agent does, and the plan-review skill is `review-plan` (bug fix, 2026-12-02)
 
 - **Problem:** the agent list described `plan-builder-<tier>` as "<Tier>-tier CAT Plan Builder reviewer.", but the
@@ -14059,7 +14168,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- `StatusReportTest`: each lint state with its counts.
 	- `PromptOptimizerSkillTest`: the skill relays the repair notice and calls the same command again.
 	- `FileCampaignStoreTest`: lint state round-trips.
-- **Tier and dependencies:** `plan-executor-xhigh`. Runs after WI-225 to WI-229.
+- **Tier and dependencies:** `executor-xhigh`. Runs after WI-225 to WI-229.
 - **Exit:** the tests pass and failed before; gate 1 (uncached clean verify) passes; no design or plan ID appears in
 	code. The release that carries lint then reruns gate 4: E1 to E7, then E8. Closes R-I91 and R-I98, and the amended
 	R-C2 and R-C23.
@@ -14088,7 +14197,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- after a later assertion change, no lint trial runs a new test case.
 
 	`GuardPilotTest`: the pilot draws the moved test cases as development. `ProposalTest`: the replaced count.
-- **Tier and dependencies:** `plan-executor-high`. Runs after WI-227 and WI-228.
+- **Tier and dependencies:** `executor-high`. Runs after WI-227 and WI-228.
 - **Exit:** as for WI-230's tests and gate 1. Closes R-I97.
 
 ### WI-228 — Lint repair loop, its notice and its bound (feature, 2026-12-02)
@@ -14116,7 +14225,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- a requirement-change report pauses as a test revision does.
 
 	`CommandsTest`: `stop` during a pending round. `StatusReportTest`: round lines.
-- **Tier and dependencies:** `plan-executor-xhigh`. Runs after WI-226 and WI-227.
+- **Tier and dependencies:** `executor-xhigh`. Runs after WI-226 and WI-227.
 - **Exit:** as for WI-230's tests and gate 1. Closes R-I96.
 
 ### WI-227 — Lint trials, re-scoring and reuse (feature, 2026-12-02)
@@ -14870,6 +14979,8 @@ blocks only the part of a work item that it names.
 | WI-229 | WI-227, WI-228. |
 | WI-230 | WI-225 to WI-229. |
 | WI-231 | Nothing |
+| WI-232 | WI-233: same file `delegation.md`, and its rule text names the `executor-*` agents and `executor-agents.md`. |
+| WI-233 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
