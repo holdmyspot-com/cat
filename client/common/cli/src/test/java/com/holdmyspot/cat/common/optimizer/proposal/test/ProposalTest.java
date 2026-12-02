@@ -778,43 +778,40 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that the author receives mechanical and judged refusals in one turn and that a second refusal
-	 * ends the derivation.
+	 * Verifies that the author's correction turn lists only mechanical problems, that a judged check no longer
+	 * takes part in validation, and that the observer sees only the final mechanically valid proposal.
 	 *
-	 * @throws IOException if the authored proposal cannot be staged
+	 * @throws IOException              if the authored proposal cannot be staged
+	 * @throws InvalidProposalException if the valid proposal is refused
 	 */
 	@Test
-	public void combinesAuthorCorrectionProblems() throws IOException
+	public void observesOnlyTheFinalValidProposal() throws IOException, InvalidProposalException
 	{
-		// Requirement: R-L16
+		// Requirement: R-I92
 		SessionResult.Completed first = replyExample("judge", "pass_item_kind", "A list with no items.");
 		SessionResult.Completed corrected = session(fixture("derivation.json"));
-		List<List<String>> judgedTests = new ArrayList<>();
-		String refusal = "The judge passed safety's failing example because the text asks for permission.";
-		Function<ProposalCheck.Assessment, List<String>> judged = assessment ->
-		{
-			List<String> ids = assessment.examples().stream().map(example -> example.check().testId()).
-				distinct().toList();
-			judgedTests.add(ids);
-			return List.of(refusal);
-		};
-		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT, judged);
+		List<List<String>> observed = new ArrayList<>();
+		Consumer<ProposalCheck.Assessment> observer = assessment ->
+			observed.add(assessment.examples().stream().map(example -> example.check().testId()).distinct().toList());
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT);
 
 		String correction = request.followUp().orElseThrow().next(first).orElseThrow();
 
-		requireThat(correction, "correction").contains("keeps_requested_tone").contains("failed a passing example").
-			contains(refusal);
+		requireThat(correction, "correction").contains("keeps_requested_tone").contains("failed a passing example");
+		requireThat(request.followUp().orElseThrow().next(corrected), "validCorrection").isEmpty();
+		requireThat(observed, "observedByCorrection").isEmpty();
 		try
 		{
-			contractAuthor.proposal(corrected, PROMPT_SYSTEM, PROFILES, SALT, judged);
+			contractAuthor.proposal(first, PROMPT_SYSTEM, PROFILES, SALT, observer);
 			requireThat(false, "refused").isTrue();
 		}
 		catch (InvalidProposalException e)
 		{
-			requireThat(e.problems(), "problems").isEqualTo(List.of(refusal));
+			requireThat(e.problems().toString(), "problems").contains("failed a passing example");
 		}
-		requireThat(judgedTests, "judgedTests").isEqualTo(List.of(List.of("formatting", "safety"),
-			List.of("formatting", "plain_list", "safety")));
+		requireThat(observed, "observedAfterRefusal").isEmpty();
+		contractAuthor.proposal(corrected, PROMPT_SYSTEM, PROFILES, SALT, observer);
+		requireThat(observed, "observed").isEqualTo(List.of(List.of("formatting", "plain_list", "safety")));
 	}
 
 	/**

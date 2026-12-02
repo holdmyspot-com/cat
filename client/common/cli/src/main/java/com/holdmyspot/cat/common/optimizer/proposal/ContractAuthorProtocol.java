@@ -28,7 +28,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +35,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import tools.jackson.databind.JsonNode;
@@ -78,7 +78,9 @@ public final class ContractAuthorProtocol
 	 * The value of the revision placeholders when there is nothing to revise.
 	 */
 	private static final String NONE = "none";
-	private static final Function<ProposalCheck.Assessment, List<String>> NO_JUDGED_CHECKS = ignored -> List.of();
+	private static final Consumer<ProposalCheck.Assessment> NOT_OBSERVED = _ ->
+	{
+	};
 	private final JsonMapper json;
 	private final JudgeTemplate judge;
 	private final OutputFile outputFile;
@@ -275,31 +277,12 @@ public final class ContractAuthorProtocol
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, List<HookRegistration> hooks,
 		List<DerivedSource> loadedFiles, long salt)
 	{
-		return request(promptSystem, profiles, hooks, loadedFiles, salt, NO_JUDGED_CHECKS);
-	}
-
-	/**
-	 * Returns a request that includes judged refusals in the author's correction turn.
-	 *
-	 * @param promptSystem the staged project
-	 * @param profiles the offered trial profiles
-	 * @param hooks the prompt system's hook registrations
-	 * @param loadedFiles the files that load in trials
-	 * @param salt the proposal's salt
-	 * @param judged returns refusals from judged checks of the mechanically valid tests
-	 * @return the author request with its correction turn
-	 * @throws NullPointerException if an argument is null
-	 */
-	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, List<HookRegistration> hooks,
-		List<DerivedSource> loadedFiles, long salt, Function<ProposalCheck.Assessment, List<String>> judged)
-	{
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
 		requireThat(hooks, "hooks").isNotNull();
 		requireThat(loadedFiles, "loadedFiles").isNotNull();
-		requireThat(judged, "judged").isNotNull();
 		return request(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, NONE, NONE,
-			draft -> DraftDirectory.seed(json, scenarios, draft), salt, judged);
+			draft -> DraftDirectory.seed(json, scenarios, draft), salt);
 	}
 
 	/**
@@ -316,26 +299,8 @@ public final class ContractAuthorProtocol
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, Map<Harness, List<HookRegistration>> hooks,
 		List<DerivedSource> loadedFiles, long salt)
 	{
-		return request(promptSystem, profiles, hooks, loadedFiles, salt, NO_JUDGED_CHECKS);
-	}
-
-	/**
-	 * Returns an initial request with evaluator-specific registrations and judged checks.
-	 *
-	 * @param promptSystem the staged project
-	 * @param profiles the offered trial profiles by evaluator
-	 * @param hooks the native registrations by evaluator
-	 * @param loadedFiles the files that load in trials
-	 * @param salt the proposal's salt
-	 * @param judged returns refusals from the mechanically valid tests
-	 * @return the contract author request
-	 * @throws NullPointerException if any argument is null
-	 */
-	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, Map<Harness, List<HookRegistration>> hooks,
-		List<DerivedSource> loadedFiles, long salt, Function<ProposalCheck.Assessment, List<String>> judged)
-	{
 		return request(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, NONE, NONE,
-			draft -> DraftDirectory.seed(json, scenarios, draft), salt, judged);
+			draft -> DraftDirectory.seed(json, scenarios, draft), salt);
 	}
 
 	/**
@@ -358,36 +323,9 @@ public final class ContractAuthorProtocol
 	 */
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, List<HookRegistration> hooks,
 		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots)
-	{
-		return request(promptSystem, profiles, hooks, loadedFiles, previous, feedback, pilots, NO_JUDGED_CHECKS);
-	}
-
-	/**
-	 * Returns the request for regenerating the complete proposal from the user's feedback. The session's draft
-	 * directory starts as a copy of the previous proposal's.
-	 *
-	 * @param promptSystem the directory that holds the prompt system
-	 * @param profiles     the harness's profile inventory, which a profile restriction selects from, and its
-	 *                     capability ranking
-	 * @param hooks        every hook registration of the prompt system and of the trial plugins
-	 * @param loadedFiles  the files that load in trials, each with the rule that loads it
-	 * @param previous     the proposal that the user gave feedback on
-	 * @param feedback     the user's feedback
-	 * @param pilots       the latest guard pilot of each prompt test of {@code previous} that has one, by prompt test;
-	 *                     the request shows their results after the previous proposal
-	 * @param judged returns refusals from the mechanically valid tests
-	 * @return a request whose proposal keeps the salt of {@code previous}, so the test cases that the user reviewed
-	 *   keep their parts, and whose role is {@link SessionRole#CONTRACT_AUTHOR}
-	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code feedback} is blank or {@code previous} has no draft directory
-	 */
-	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, List<HookRegistration> hooks,
-		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots,
-		Function<ProposalCheck.Assessment, List<String>> judged)
 	{
 		requireThat(hooks, "hooks").isNotNull();
-		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, previous, feedback, pilots,
-			judged);
+		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, previous, feedback, pilots);
 	}
 
 	/**
@@ -407,30 +345,7 @@ public final class ContractAuthorProtocol
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, Map<Harness, List<HookRegistration>> hooks,
 		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots)
 	{
-		return request(promptSystem, profiles, hooks, loadedFiles, previous, feedback, pilots, NO_JUDGED_CHECKS);
-	}
-
-	/**
-	 * Returns the feedback request for a proposal whose evaluator registrations differ.
-	 *
-	 * @param promptSystem the staged project
-	 * @param profiles the offered trial profiles by evaluator
-	 * @param hooks the native registrations by evaluator
-	 * @param loadedFiles the files that load in trials
-	 * @param previous the proposal that the user reviewed
-	 * @param feedback the user's feedback
-	 * @param pilots the previously observed guard pilot results
-	 * @param judged returns refusals from the mechanically valid tests
-	 * @return the contract author request
-	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if the feedback is blank or the previous proposal holds no draft
-	 */
-	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, Map<Harness, List<HookRegistration>> hooks,
-		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots,
-		Function<ProposalCheck.Assessment, List<String>> judged)
-	{
-		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, previous, feedback, pilots,
-			judged);
+		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, previous, feedback, pilots);
 	}
 
 	/**
@@ -443,12 +358,10 @@ public final class ContractAuthorProtocol
 	 * @param previous the proposal that the user reviewed
 	 * @param feedback the user's feedback
 	 * @param pilots the previously observed guard pilot results
-	 * @param judged returns refusals from the mechanically valid tests
 	 * @return the contract author request
 	 */
 	private SessionRequest revisedRequest(Path promptSystem, ProfileEvidence profiles, String hooks,
-		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots,
-		Function<ProposalCheck.Assessment, List<String>> judged)
+		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots)
 	{
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
@@ -462,7 +375,7 @@ public final class ContractAuthorProtocol
 		String warnings = Markdown.revisionWarnings(previous, previous.contract().tests());
 		return request(promptSystem, profiles, hooks, loadedFiles, previous.derivation() + "\n\nGuard pilot " +
 				"results of the previous proposal:\n\n" + pilotResults + warnings, feedback,
-			draft -> DraftDirectory.copy(previousDraft, draft), previous.contract().salt(), judged);
+			draft -> DraftDirectory.copy(previousDraft, draft), previous.contract().salt());
 	}
 
 	/**
@@ -476,12 +389,10 @@ public final class ContractAuthorProtocol
 	 * @param feedback     the user's feedback, or {@code none}
 	 * @param source       fills the session's draft directory
 	 * @param salt         the salt that CAT drew for the proposal
-	 * @param judged       returns refusals from judged checks of the mechanically valid tests
 	 * @return the request, which returns the problems of a refused proposal to the session once
 	 */
 	private SessionRequest request(Path promptSystem, ProfileEvidence profiles, String hooks,
-		List<DerivedSource> loadedFiles, String previous, String feedback, DraftSource source, long salt,
-		Function<ProposalCheck.Assessment, List<String>> judged)
+		List<DerivedSource> loadedFiles, String previous, String feedback, DraftSource source, long salt)
 	{
 		StringJoiner lines = new StringJoiner("\n");
 		StringJoiner rankings = new StringJoiner("\n");
@@ -512,7 +423,7 @@ public final class ContractAuthorProtocol
 			Map.entry("proposal_file", files.context().proposalFile()),
 			Map.entry("draft_directory", files.draft()), Map.entry("launcher", launcher()),
 			Map.entry("context_file", files.contextFile())));
-		FollowUp correct = result -> correction(result, promptSystem, profiles, salt, judged);
+		FollowUp correct = result -> correction(result, promptSystem, profiles, salt);
 		return new SessionRequest(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT, promptSystem, List.of(turn),
 			readOnlyDirectories(loadedFiles), TIME_LIMIT, role(), files, List.of(), Optional.of(correct));
 	}
@@ -797,15 +708,14 @@ public final class ContractAuthorProtocol
 	 * @param promptSystem the directory that holds the prompt system
 	 * @param profiles     the profile inventory and its capability ranking
 	 * @param salt         the salt that CAT drew for the proposal
-	 * @param judged       returns refusals from judged checks of the mechanically valid tests
 	 * @return the turn that lists the proposal's problems, or empty if the proposal is valid
 	 */
 	private Optional<String> correction(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt, Function<ProposalCheck.Assessment, List<String>> judged)
+		long salt)
 	{
 		try
 		{
-			validate(result, promptSystem, profiles, salt, judged);
+			validate(result, promptSystem, profiles, salt, NOT_OBSERVED);
 			return Optional.empty();
 		}
 		catch (InvalidProposalException e)
@@ -848,27 +758,28 @@ public final class ContractAuthorProtocol
 	public DerivedProposal proposal(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
 		long salt) throws InvalidProposalException
 	{
-		return proposal(result, promptSystem, profiles, salt, NO_JUDGED_CHECKS);
+		return proposal(result, promptSystem, profiles, salt, NOT_OBSERVED);
 	}
 
 	/**
-	 * Validates and prepares the final authored proposal, applying the same judged checks as the correction turn.
+	 * Validates and prepares the final authored proposal, and hands the mechanically valid proposal to an observer
+	 * before it is prepared. The observer takes no part in validation.
 	 *
 	 * @param result the last author session result
 	 * @param promptSystem the staged project that the request named
 	 * @param profiles the offered trial profiles
 	 * @param salt the proposal's salt
-	 * @param judged returns refusals from judged checks of the mechanically valid tests
+	 * @param accepted receives the assessment of a proposal that has no problems
 	 * @return the validated proposal with its generated case seeds and draft changes
 	 * @throws NullPointerException if an argument is null
 	 * @throws InvalidProposalException if any check refuses the proposal
 	 * @throws UncheckedIOException if a file cannot be read or written
 	 */
 	public DerivedProposal proposal(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt, Function<ProposalCheck.Assessment, List<String>> judged) throws InvalidProposalException
+		long salt, Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
 	{
-		requireThat(judged, "judged").isNotNull();
-		DerivedProposal derived = validate(result, promptSystem, profiles, salt, judged);
+		requireThat(accepted, "accepted").isNotNull();
+		DerivedProposal derived = validate(result, promptSystem, profiles, salt, accepted);
 		try
 		{
 			check.writeSeeds(derived.contract(), derived.draft());
@@ -888,13 +799,13 @@ public final class ContractAuthorProtocol
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param profiles     the profile inventory, its shipped capability ranking and the bindings
 	 * @param salt         the salt that CAT drew for the proposal
-	 * @param judged       returns refusals from judged checks of the mechanically valid tests
+	 * @param accepted     receives the assessment of a proposal that has no problems
 	 * @return the proposal, without derived sources and without its prompt tests' changes
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws InvalidProposalException if the proposal is invalid
 	 */
 	private DerivedProposal validate(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt, Function<ProposalCheck.Assessment, List<String>> judged) throws InvalidProposalException
+		long salt, Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(promptSystem, "promptSystem").isNotNull();
@@ -910,10 +821,10 @@ public final class ContractAuthorProtocol
 		// the prompt system that the session worked in, where its own check read them
 		ProposalCheck.Assessment assessed = check.inspect(proposalFile, effects, promptSystem, draft,
 			result.promptSources(), profiles, salt, Map.of());
-		List<String> problems = new ArrayList<>(assessed.problems());
-		problems.addAll(judged.apply(assessed));
+		List<String> problems = assessed.problems();
 		if (!problems.isEmpty())
 			throw new InvalidProposalException(problems);
+		accepted.accept(assessed);
 		DerivedProposal derived = assessed.requireValid();
 		// Every later command reads the stored proposal against the user's project, whose links the session's copy
 		// replaces by their targets, so a draft that would not read back is refused while its author can still fix it

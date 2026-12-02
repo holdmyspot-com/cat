@@ -2725,7 +2725,7 @@ public final class OptimizerCore implements Core
 			SessionResult result;
 			try
 			{
-				result = author(port, protocol.request(staged, examination, checks), draft, operation, salt, "");
+				result = author(port, protocol.request(staged, examination), draft, operation, salt, "");
 			}
 			catch (AssertionCheckRun.Deferred e)
 			{
@@ -2742,6 +2742,12 @@ public final class OptimizerCore implements Core
 			try
 			{
 				outcome = protocol.result(completed, staged, examination, checks);
+				if (outcome instanceof TestRevisionProtocol.Result.Revised)
+				{
+					List<String> refusals = checks.run();
+					if (!refusals.isEmpty())
+						throw new InvalidProposalException(refusals);
+				}
 			}
 			catch (AssertionCheckRun.Deferred e)
 			{
@@ -4034,9 +4040,9 @@ public final class OptimizerCore implements Core
 			salt = draft.read().filter(saved -> saved.operation().equals(operation)).map(AuthorDraftFile.Saved::salt).
 				orElseGet(() -> scope.random().nextLong());
 			if (scopedHooks.isEmpty())
-				request = protocol.request(staged, profiles, hooks, loaded, salt, checks);
+				request = protocol.request(staged, profiles, hooks, loaded, salt);
 			else
-				request = protocol.request(staged, profiles, scopedHooks, loaded, salt, checks);
+				request = protocol.request(staged, profiles, scopedHooks, loaded, salt);
 			invalidRetry = "Run `start` again to retry.";
 		}
 		else
@@ -4045,9 +4051,9 @@ public final class OptimizerCore implements Core
 			salt = previous.contract().salt();
 			Map<String, PilotResult> pilots = pilotFile(campaign).read();
 			if (scopedHooks.isEmpty())
-				request = protocol.request(staged, profiles, hooks, loaded, previous, feedback, pilots, checks);
+				request = protocol.request(staged, profiles, hooks, loaded, previous, feedback, pilots);
 			else
-				request = protocol.request(staged, profiles, scopedHooks, loaded, previous, feedback, pilots, checks);
+				request = protocol.request(staged, profiles, scopedHooks, loaded, previous, feedback, pilots);
 			// The proposal that the user gave feedback on is still stored, so request-changes can regenerate it again
 			invalidRetry = "Run `request-changes` with feedback, or `start`, to retry.";
 		}
@@ -4110,6 +4116,9 @@ public final class OptimizerCore implements Core
 		try
 		{
 			derived = protocol.proposal(completed, staged, profiles, salt, checks);
+			List<String> refusals = checks.run();
+			if (!refusals.isEmpty())
+				throw new InvalidProposalException(refusals);
 			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>(checks.reports());
 			Contract checked = derived.contract();
 			reports.keySet().removeIf(id -> checked.findTest(id).isEmpty());

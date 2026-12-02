@@ -40,7 +40,6 @@ import java.util.Set;
 import java.util.StringJoiner;
 import java.util.TreeSet;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.stream.Stream;
 
 import org.testng.annotations.AfterClass;
@@ -455,16 +454,16 @@ public final class TestRevisionTest
 	}
 
 	/**
-	 * Verifies that a revision judges the corrected test only after mechanical validation, uses the one
-	 * correction turn and rejects a still-invalid final result.
+	 * Verifies that a revision hands the corrected test to the observer only after mechanical validation, that the
+	 * correction turn lists mechanical problems only, and that the observer takes no part in validation.
 	 *
-	 * @throws IOException if a fixture cannot be written
-	 * @throws InvalidProposalException if the confirmed proposal is refused
+	 * @throws IOException              if a fixture cannot be written
+	 * @throws InvalidProposalException if the corrected test is refused
 	 */
 	@Test
-	public void judgesTheCorrectedTestOnly() throws IOException, InvalidProposalException
+	public void observesTheCorrectedTestOnly() throws IOException, InvalidProposalException
 	{
-		// Requirement: R-L16
+		// Requirement: R-I92
 		Examination examined = examination();
 		Path rejectedProject = revisionProject(examined, revisedFormatting(test ->
 			((ObjectNode) test.get("assertions").get(0)).putNull("evidence_scope")));
@@ -472,31 +471,29 @@ public final class TestRevisionTest
 		{
 		}));
 		Path initial = directories.add(Files.createTempDirectory("test-revision-initial-"));
-		List<List<String>> checked = new ArrayList<>();
-		String refusal = "The judge passed the corrected test's failing example.";
-		Function<ProposalCheck.Assessment, List<String>> judged = assessment ->
-		{
-			checked.add(assessment.examples().stream().map(example -> example.check().testId()).distinct().toList());
-			return List.of(refusal);
-		};
-		FollowUp followUp = protocol.request(ContractToolSessions.PROMPT_SYSTEM, examined, judged).
-			followUp().orElseThrow();
+		List<List<String>> observed = new ArrayList<>();
+		Consumer<ProposalCheck.Assessment> observer = assessment ->
+			observed.add(assessment.examples().stream().map(example -> example.check().testId()).distinct().toList());
+		FollowUp followUp = protocol.request(ContractToolSessions.PROMPT_SYSTEM, examined).followUp().orElseThrow();
 
 		requireThat(followUp.next(ContractToolSessions.completed(rejectedProject, initial)).orElseThrow(),
-			"mechanicalCorrection").contains("evidence_scope").doesNotContain(refusal);
-		requireThat(checked, "checked").isEmpty();
+			"mechanicalCorrection").contains("evidence_scope");
 		SessionResult.Completed corrected = ContractToolSessions.completed(correctedProject, initial);
-		requireThat(followUp.next(corrected).orElseThrow(), "judgedCorrection").contains(refusal);
+		requireThat(followUp.next(corrected), "validCorrection").isEmpty();
+		requireThat(observed, "observedByCorrection").isEmpty();
 		try
 		{
-			protocol.result(corrected, ContractToolSessions.PROMPT_SYSTEM, examined, judged);
-			throw new AssertionError("The corrected test was accepted after a second refusal");
+			protocol.result(ContractToolSessions.completed(rejectedProject, initial), ContractToolSessions.PROMPT_SYSTEM,
+				examined, observer);
+			throw new AssertionError("The invalid revision was accepted");
 		}
 		catch (InvalidProposalException e)
 		{
-			requireThat(e.problems(), "problems").isEqualTo(List.of(refusal));
+			requireThat(e.problems().toString(), "problems").contains("evidence_scope");
 		}
-		requireThat(checked, "checked").isEqualTo(List.of(List.of("formatting"), List.of("formatting")));
+		requireThat(observed, "observedAfterRefusal").isEmpty();
+		protocol.result(corrected, ContractToolSessions.PROMPT_SYSTEM, examined, observer);
+		requireThat(observed, "observed").isEqualTo(List.of(List.of("formatting")));
 	}
 
 	/**

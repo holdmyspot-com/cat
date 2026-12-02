@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
-import java.util.function.Function;
+import java.util.function.Consumer;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -57,7 +57,9 @@ public final class TestRevisionProtocol
 	 * they concern with its examination still in context.
 	 */
 	private static final String CORRECTION_RESOURCE = "/optimizer/proposal/test-revision-correction.md";
-	private static final Function<ProposalCheck.Assessment, List<String>> NO_JUDGED_CHECKS = ignored -> List.of();
+	private static final Consumer<ProposalCheck.Assessment> NOT_OBSERVED = _ ->
+	{
+	};
 	private final JsonMapper json;
 	private final ProposalSchema schema;
 	private final ContractAuthorProtocol contractAuthor;
@@ -145,24 +147,8 @@ public final class TestRevisionProtocol
 	 */
 	public SessionRequest request(Path promptSystem, Examination examined)
 	{
-		return request(promptSystem, examined, NO_JUDGED_CHECKS);
-	}
-
-	/**
-	 * Returns a test revision request whose correction includes refusals from judged checks.
-	 *
-	 * @param promptSystem the staged project
-	 * @param examined the test under examination
-	 * @param judged returns the judged refusals of the mechanically valid revised test
-	 * @return the revision request
-	 * @throws NullPointerException if an argument is null
-	 */
-	public SessionRequest request(Path promptSystem, Examination examined,
-		Function<ProposalCheck.Assessment, List<String>> judged)
-	{
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(examined, "examined").isNotNull();
-		requireThat(judged, "judged").isNotNull();
 		TestRevisionRequest request = examined.request();
 		String trigger = switch (request.trigger())
 		{
@@ -215,7 +201,7 @@ public final class TestRevisionProtocol
 			Map.entry("generators", ValueGenerators.describeAll()), Map.entry("output_schema", outputSchema),
 			Map.entry("output_file", files.context().proposalFile()), Map.entry("draft_directory", files.draft()),
 			Map.entry("launcher", contractAuthor.launcher()), Map.entry("context_file", files.contextFile())));
-		FollowUp correct = result -> correction(result, promptSystem, examined, files, judged);
+		FollowUp correct = result -> correction(result, promptSystem, examined, files);
 		return new SessionRequest(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT, promptSystem, List.of(turn),
 			List.of(), TIME_LIMIT, contractAuthor.role(), files, List.of(), Optional.of(correct));
 	}
@@ -281,15 +267,14 @@ public final class TestRevisionProtocol
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param examined     what the session examined
 	 * @param files        the files that the session's project received
-	 * @param judged       returns the judged refusals of the mechanically valid revised test
 	 * @return the turn that lists the result's problems, or empty if the result is valid
 	 */
 	private Optional<String> correction(SessionResult.Completed result, Path promptSystem, Examination examined,
-		ContractAuthorFiles files, Function<ProposalCheck.Assessment, List<String>> judged)
+		ContractAuthorFiles files)
 	{
 		try
 		{
-			validate(result, promptSystem, examined, judged);
+			validate(result, promptSystem, examined, NOT_OBSERVED);
 			return Optional.empty();
 		}
 		catch (InvalidProposalException e)
@@ -329,26 +314,27 @@ public final class TestRevisionProtocol
 	public Result result(SessionResult.Completed result, Path promptSystem, Examination examined)
 		throws InvalidProposalException
 	{
-		return result(result, promptSystem, examined, NO_JUDGED_CHECKS);
+		return result(result, promptSystem, examined, NOT_OBSERVED);
 	}
 
 	/**
-	 * Validates the final test revision, including the same judged checks as the correction turn.
+	 * Validates the final test revision and hands the mechanically valid revised test to an observer. The observer
+	 * takes no part in validation.
 	 *
 	 * @param result the completed revision session
 	 * @param promptSystem the staged project
 	 * @param examined the test under examination
-	 * @param judged returns the judged refusals of the mechanically valid revised test
+	 * @param accepted receives the assessment of a revised test that has no problems
 	 * @return the examination outcome, with a new complete draft for a revised test
 	 * @throws NullPointerException if an argument is null
 	 * @throws InvalidProposalException if any check refuses the revision
 	 * @throws UncheckedIOException if a file cannot be read or written
 	 */
 	public Result result(SessionResult.Completed result, Path promptSystem, Examination examined,
-		Function<ProposalCheck.Assessment, List<String>> judged) throws InvalidProposalException
+		Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
 	{
-		requireThat(judged, "judged").isNotNull();
-		Result outcome = validate(result, promptSystem, examined, judged);
+		requireThat(accepted, "accepted").isNotNull();
+		Result outcome = validate(result, promptSystem, examined, accepted);
 		if (!(outcome instanceof Result.Revised revised))
 			return outcome;
 		DerivedProposal confirmed = examined.confirmed();
@@ -375,7 +361,7 @@ public final class TestRevisionProtocol
 	 * @param result       the session's result
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param examined     what the session examined
-	 * @param judged       returns the judged refusals of the mechanically valid revised test
+	 * @param accepted     receives the assessment of a revised test that has no problems
 	 * @return the outcome of the examination; a corrected test's proposal has the session's draft directory, which
 	 *   holds only the corrected test
 	 * @throws NullPointerException     if any of the arguments are null
@@ -383,7 +369,7 @@ public final class TestRevisionProtocol
 	 * @throws UncheckedIOException     if a file cannot be read
 	 */
 	private Result validate(SessionResult.Completed result, Path promptSystem, Examination examined,
-		Function<ProposalCheck.Assessment, List<String>> judged) throws InvalidProposalException
+		Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(promptSystem, "promptSystem").isNotNull();
@@ -404,7 +390,8 @@ public final class TestRevisionProtocol
 				List<String> outside = outsideProblems(check, draft, draftName, confirmed.draft());
 				if (!outside.isEmpty())
 					return outside;
-				return judged.apply(assessment);
+				accepted.accept(assessment);
+				return List.of();
 			});
 		if (outcome instanceof Result.Sound &&
 			examined.request().trigger() == TestRevisionRequest.Trigger.MISSING_ASSERTION_EXAMPLES)

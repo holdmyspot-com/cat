@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.JudgedExample;
@@ -29,17 +30,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.Consumer;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Runs the judged checks for one author operation and keeps its latest report for each checked test.
+ * Runs the judged checks for one author operation and keeps its latest report for each checked test. It observes
+ * the author's mechanically valid proposal, and runs the checks on request, after validation.
  * <p>
  * <b>Thread Safety:</b> The caller runs one assessment at a time.
  */
-final class AssertionCheckRun implements Function<Assessment, List<String>>
+final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 {
 	private static final int ATTEMPTS = Campaign.INFRASTRUCTURE_FAILURE_LIMIT;
 	private final JsonMapper json;
@@ -50,6 +52,7 @@ final class AssertionCheckRun implements Function<Assessment, List<String>>
 	private final Sha256 base;
 	private final AssertionAttemptFile attempts;
 	private final Map<String, TestReport> reports = new LinkedHashMap<>();
+	private Assessment observed;
 
 	/**
 	 * Creates a check run for the staged default project.
@@ -75,26 +78,54 @@ final class AssertionCheckRun implements Function<Assessment, List<String>>
 	}
 
 	/**
-	 * Checks all mechanically eligible tests. The result holds refusals for the author.
+	 * Keeps the assessment of a mechanically valid proposal, which the checks read.
 	 *
 	 * @param assessment the mechanically checked draft
-	 * @return refusals for the correction turn, in test order
+	 */
+	@Override
+	public void accept(Assessment assessment)
+	{
+		observed = assessment;
+	}
+
+	/**
+	 * Checks every mechanically eligible test of the observed proposal.
+	 *
+	 * @return refusals for the author, in test order, or none if no proposal was observed
+	 * @throws Interrupted if the command or a judge is interrupted
+	 * @throws Unavailable if a judge gives no usable result within its attempts
+	 * @throws UncheckedIOException if evidence or a held-out record cannot be read or written
+	 */
+	List<String> run()
+	{
+		JudgeInputs inputs = judgeInputs();
+		if (inputs == null)
+			return List.of();
+		List<String> refusals = new ArrayList<>();
+		for (PromptTest test : inputs.tests())
+			refusals.addAll(refusals(test));
+		return List.copyOf(refusals);
+	}
+
+	/**
+	 * Checks one test of the observed proposal and keeps its report.
+	 *
+	 * @param test the test that passed its mechanical checks
+	 * @return the refusals for the test
 	 * @throws Interrupted if the command or a judge is interrupted
 	 * @throws Unavailable if a judge gives no usable result within its attempts
 	 * @throws UncheckedIOException if evidence or a held-out record cannot be read or written
 	 */
 	@Override
-	public List<String> apply(Assessment assessment)
+	public List<String> refusals(PromptTest test)
 	{
-		JudgeInputs inputs = assessment.judgeInputs().orElse(null);
+		JudgeInputs inputs = judgeInputs();
 		if (inputs == null)
 			return List.of();
-
 		List<String> refusals = new ArrayList<>();
 		try
 		{
-			for (PromptTest test : inputs.tests())
-				reports.put(test.id(), checkTest(test, inputs, assessment.examples(), refusals));
+			reports.put(test.id(), checkTest(test, inputs, observed.examples(), refusals));
 		}
 		catch (InterruptedException e)
 		{
@@ -105,6 +136,18 @@ final class AssertionCheckRun implements Function<Assessment, List<String>>
 			throw new UncheckedIOException(e);
 		}
 		return List.copyOf(refusals);
+	}
+
+	/**
+	 * Returns the judge's inputs from the observed proposal.
+	 *
+	 * @return the inputs, or {@code null} if no proposal was observed or its tests need no judge
+	 */
+	private JudgeInputs judgeInputs()
+	{
+		if (observed == null)
+			return null;
+		return observed.judgeInputs().orElse(null);
 	}
 
 	/**
