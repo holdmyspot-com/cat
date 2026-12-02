@@ -671,8 +671,8 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile is refused, naming the agent file and its model, when the {@code plan-executor-xhigh}
-	 * definition binds a model earlier than version 6.
+	 * Verifies that the role profile is refused, naming the agent file and its model, when the
+	 * {@code plan-executor-xhigh} definition binds a model earlier than version 6.
 	 *
 	 * @throws IOException if the artifact cannot be written
 	 */

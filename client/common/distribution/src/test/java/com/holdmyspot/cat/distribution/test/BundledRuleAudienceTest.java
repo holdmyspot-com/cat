@@ -364,7 +364,7 @@ public final class BundledRuleAudienceTest
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void delegationRoutesToImplementerAgents() throws IOException, URISyntaxException
+	public void delegationRoutesToPlanExecutorAgents() throws IOException, URISyntaxException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
@@ -396,7 +396,7 @@ public final class BundledRuleAudienceTest
 			Pattern model = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
 			for (String tier : List.of("low", "medium", "high", "xhigh"))
 			{
-				requireThat(guidance, "guidance").contains("`implementer-" + tier + "`");
+				requireThat(guidance, "guidance").contains("`plan-executor-" + tier + "`");
 				for (String definition : List.of("agents/claude/plan-executor-" + tier + ".md",
 					"agents/codex/plan-executor-" + tier + ".toml"))
 				{
