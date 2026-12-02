@@ -84,6 +84,40 @@ public final class UpdateTest
 	}
 
 	/**
+	 * An update replaces the marketplace folder as a whole, so a skill folder that only the earlier release shipped, such
+	 * as one that a later release renames, is in neither the marketplace folder nor the new version folder that the
+	 * harness runs.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void updateLeavesNoEarlierSkill() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("update-earlier-skill-")), catalog());
+			Path active = fixture.installActive("1.0");
+			Path marketplace = fixture.integration.marketplaceFolder(fixture.home,
+				PluginVersion.parse(Releases.pluginVersion("1.0")));
+			Path earlierSkill = Files.createDirectories(marketplace.resolve("skills/earlier-skill"));
+			Files.writeString(earlierSkill.resolve("SKILL.md"), "---\nname: earlier-skill\n---\n");
+
+			UpdateResult result = fixture.install("v1.1", active);
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.UPDATED);
+			Path updated = fixture.versionFolder("1.1");
+			requireThat(Files.readString(updated.resolve("bin/VERSION")), "updatedVersion").
+				isEqualTo(Releases.pluginVersion("1.1"));
+			requireThat(Files.exists(marketplace.resolve("skills/earlier-skill"), LinkOption.NOFOLLOW_LINKS),
+				"inMarketplace").isFalse();
+			requireThat(Files.exists(updated.resolve("skills/earlier-skill"), LinkOption.NOFOLLOW_LINKS),
+				"inVersionFolder").isFalse();
+		}
+	}
+
+	/**
 	 * An update moves, replaces or rewrites no file or directory under the version folder that the running installer
 	 * runs from.
 	 *
