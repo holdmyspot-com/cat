@@ -26,7 +26,8 @@ background process was left running.
 	first, run the brief's gate, commit, then integrate it.
 	- **Status 2026-12-01 23:30 UTC:** `rollback` is integrated as `0de74ab5b` (WI-209), `choicelabels` as `d9bed41ff`
 		(WI-212) and `e7link` as `f7d647439`; those three are pushed with gate 1 green. `no-check-programs` is integrated
-		as `eebcf7a22` (WI-214, recorded as D219). `sandboxgrants` is being finished by an agent in its clone. The gate-4
+		as `eebcf7a22` (WI-214, recorded as D219), and `uninstallsafe` as `f6c65ded8` (WI-216, recorded as D221).
+		`sandboxgrants` is being finished by an agent in its clone. The gate-4
 		scenarios name no check program; reruns that count are those on a build that includes `eebcf7a22`.
 	- `worktrees/no-check-programs` (base `dc6c11670`): integrated as `eebcf7a22` (WI-214); the rest of this item is the
 		state at transfer. 35 files, about 6,400 lines removed. Done so far: the
@@ -3721,13 +3722,15 @@ revised plugin lifecycle and distribution work, which has not been implemented.
   does not satisfy this requirement.
 - After initial setup, an agent must be able to install, update and uninstall the plugin through the trusted installed
   service. **Amended 2026-11-04 (afternoon):** the installer ships inside the plugin. If the plugin is removed by other
-  means, nothing is recovered; the user reruns the one-command install.
+  means, nothing is recovered; the user reruns the one-command install. **Revised 2026-12-01 (user ruling, D221):** an
+  agent no longer uninstalls; it gives the user the command to run from a terminal outside the harness.
 - **Superseded by the user's ruling of 2026-11-04 (answers 1c, 2a, 3a, 4a, 5a):** the CAT plugin of a harness is one
   bundle made of its JVM, its trusted updater and its harness integration, installed, updated and removed together.
   Each harness has its own fully separate installation (`<base>/<harness>`), with its own Java runtime and updater;
   nothing is shared between harnesses. An update never changes trusted keys or policy (only setup does); updates are
   prompt-free; uninstall goes through the harness's approval prompt. This replaces the earlier "one managed JVM
-  installation per platform".
+  installation per platform". (Revised 2026-12-01 by D221: uninstall runs from a terminal outside the harness after
+  the user ends every session of it, with no approval prompt in a session.)
 - **User rulings of 2026-11-04, later the same day:** rollback is removed. `update --harness <h> <release>` may install
   an older release, with no prompt, only when the active release's migration registry has no data migration after
   that release up to and including the active one (the `1.0.0` layout marker excepted); otherwise it refuses (exit 3,
@@ -3783,6 +3786,8 @@ revised plugin lifecycle and distribution work, which has not been implemented.
   permission entries. By default it preserves plugin data. Before uninstalling, the agent must ask whether the user
   also wishes to remove that data, and remove it when requested. Preserve unrelated settings and custom agents.
   This latest ruling supersedes the earlier proposal that ordinary uninstall would retain the updater/runtime.
+  Since D221 (2026-12-01) the agent asks this before it gives the user the uninstall command, and adds
+  `--delete-data` to that command only when the user asks to remove the data.
   Do not silently retain installation components to support reinstall: reconcile the post-removal entry point with
   the user's initial-only manual setup requirement in the lifecycle design.
 - Retain all completed rule changes listed below. Use backward design and iterative generalization for the revised
@@ -6633,6 +6638,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I67 | Partly superseded by R-I69 (D209): no installer leaves the migrations or the training to another run; the installer of the installed version still runs pending migrations and the training that a `pending-training` marker of an earlier release asks for. As set by WI-202: Where a harness deleted the running installer's folder while it registered an update, the installer runs no data migration script and trains no startup cache; the installer of the installed version runs the pending migrations, including those pending when the data version file was absent, trains the cache once before it rewrites the entries, and reports its `aot_cache`. A failure before registration leaves the earlier version registered with its data and entries unchanged. | D207, WI-202. |
 | R-I68 | A successful recording of Codex's content hash of CAT's hooks prints no message; the messages that Codex could not be asked, did not answer, refused, or did not list a hook as CAT trusted it stay; a hook listed with no content hash gets no message. | D208, WI-203. |
 | R-I82 | The CAT plugin that a runner installs into a nested session's home stays readable and executable but not writable to the session's commands, in both harnesses: the policy that the runner reports for the session denies writes to the plugin folder and trusts its tree, and Claude Code's settings for the session list the plugins folder in `denyWrite`. | D219, WI-214 (kept from WI-163). |
+| R-I81 | No settings entry or rules file that install writes lets a Claude Code or Codex session run the installer's `uninstall`, on any platform. Install, update and repair remove the uninstall entries that an earlier install recorded and keep the user's own entries. Codex's installer accepts and rewrites an earlier rules file or pending rules file that holds the uninstall rule. The `uninstall` skill runs no command. It asks about the plugin data, then gives the exact `<launcher> uninstall --harness <h>` command, with `--delete-data` only after an explicit yes and without `--json`, to run in a terminal after the user ends every session of the harness. | D221, WI-216. |
 | R-I79 | No prompt test may name a tool other than CAT's fixed built-in tools: a scenario, contract or test revision with `check-program` is refused as an unknown built-in tool, with the list of the built-in tools, and so is a saved contract or campaign that holds a `check-program` assertion when it is loaded; no author, revision or review instruction offers a check program. The bundled runtime does not include `jdk.compiler`. Campaigns, certification records and pilots saved with `check_program_version` or `check_program_problems` still load, and a certification record keeps its applicability. | D219, WI-214. |
 | R-I78 | A CAT client in either Claude Code copy of the plugin that finds no request server names `<marketplace version folder>/bin/request-server`, which is one of the `sandbox.excludedCommands` that install writes; status reports settings missing CAT's denials of the other harness's CAT folders as inconsistent, and install or repair adds them without removing the user's `allowWrite` grants, including one for the whole home. | D218, WI-213. |
 | R-I77 | A `MEASUREMENT_CHANGED` pause names each changed condition by its readable name with its recorded and observed values (per cell, with values accepted earlier, "unknown" when not observed), and each offered choice carries a plain label and a one-line `description` saying what it does to earlier results; `decide` still accepts `restore`, `new_identity`, `keep_identity`, `new_campaign` and `stop`; the prompt-optimizer skill shows each description and the changed values. | D217, WI-212. |
@@ -13977,6 +13983,31 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-216 — CAT is uninstalled from a terminal outside the harness (user ruling, 2026-12-01)
+
+- **Problem:** install let a session run `uninstall` outside the sandbox after the user approved it, and the `uninstall`
+	skill ran it in the session. In Claude Code 2.1.333 on Linux (a temporary home, driven by a scripted model) the
+	uninstall reported `uninstalled`, but the session kept the removed plugin: its `SubagentStart` and `SessionEnd` hooks
+	failed with "Plugin directory does not exist … run /plugin to reinstall", CAT's skills stayed offered, and the
+	request server kept running on a deleted runtime. On Windows, files that the session's processes hold open outlast
+	the deletion waiter. The logs are in `worktrees/uninstallsafe-exp/logs`.
+- **Scope:** Claude Code's `Integration`, Codex's `InstallerRules`, the shared `uninstall` skill, the `update` skill's
+	sentence on permissions, the entry scripts' comments, `docs/installation.md`, `docs/security-model.md`, their tests,
+	this design and plan.
+- **Change:** as D221 defines it.
+- **Verification:**
+	- Claude Code `IntegrationTest.permissionsOmitUninstall` (Linux and Windows forms) and
+		`reinstallRemovesRecordedUninstallEntries`.
+	- Codex `IntegrationTest.rulesOmitUninstall` and `replacesRulesWithUninstall`, plus `acceptsPendingRulesWithUninstall`
+		and `windowsEarlierRulesStayOurs` with the earlier Windows file.
+	- `LifecycleSkillsTest.pluginHoldsLifecycleSkills` and `skillCommandsMatchPermissionEntries`.
+	- The report lines in `InstallerActivationTest`.
+	- The new tests failed first.
+- **Tier and dependencies:** `optimize-xhigh`. Nothing.
+- **Exit:** the tests pass; the clean full offline build and the 8 Linux Bats files pass; no design or plan ID appears in
+	code. Closes R-I81. Under D222 the Codex cells (all platforms) take the terminal default until a later Codex check.
+	Status: done 2026-12-01 (commit `f6c65ded8`).
+
 ### WI-214 — Prompt tests use only CAT's fixed built-in tools (user ruling, 2026-12-01)
 
 - **Problem:** a prompt test could supply a program in `checks/` that the built-in tool `check-program` ran in a
@@ -14385,6 +14416,7 @@ blocks only the part of a work item that it names.
 | WI-212 | Nothing |
 | WI-213 | Nothing |
 | WI-214 | Nothing |
+| WI-216 | Nothing |
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 
