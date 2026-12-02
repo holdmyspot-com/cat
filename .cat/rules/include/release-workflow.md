@@ -5,6 +5,10 @@
 - A release tag starts the release workflow only after the release commit's build and tests, and every release-only step
 	that changed since the last successful release, have passed in runs that create no GitHub release.
 - A release publishes the packages that the release commit's own passing Build run built, and never builds them again.
+- The user knows, while work is still under way, which uncommitted files a release leaves out, so that no release waits
+	on that question once its Build has passed.
+- A republished release is the published commit's own packages, and the release's contents are checked after it is
+	published.
 
 ## Guidance
 
@@ -28,3 +32,40 @@ Apply this before pushing a release tag, which starts `.github/workflows/release
 3. When the change can affect recovering a failed release by re-running its failed job, make the rehearsal's publish
 	job fail once after it downloads the packages, re-run it, and check that it then succeeds.
 4. Delete the test branch and its workflow copy, then push the tag.
+
+### When a release is requested
+
+A release is built from the tagged commit, so uncommitted work never ships. When the user asks for a release, run
+`git status --short` at once, while agents still work. Drop the sandbox's placeholder entries as
+`${CAT_PLUGIN_ROOT}/rules/include/common/sandbox-placeholders.md` directs. Tell the user which modified and untracked
+files the release leaves out, ask whether to commit them, and ask every other question that the publishing steps need
+in the same message. Do not label a file the user's own in order to leave it out of a commit; keep a file out only
+when the user said so for that file, and record the date of that ruling. The untracked `goal.md` in the repository
+root is the user's goal statement and stays out of commits and releases.
+
+### Republishing the release
+
+The release tag is `v1.0`, which is also the name of the branch. To replace the published release of
+`holdmyspot-com/cat`:
+
+1. Push the branch and wait until Build passes on all five platforms, as above, every time. Tests that only a Windows
+	or macOS runner runs skip locally, so tagging after a local-only build has failed the release on those platforms.
+2. Move the tag with `git tag -f v1.0 <commit>`. Because the tag shares the branch's name, push it as
+	`git push --force origin refs/tags/v1.0`.
+3. Before that push, delete the published release with `gh release delete v1.0 --repo holdmyspot-com/cat --yes`, which
+	keeps the tag's ref. The publish job runs `gh release create`, which fails while the release exists, and the cleanup
+	job then deletes the native build artifacts, so a failed publish cannot be rerun alone.
+4. Wait for the run's usual length, about 6 minutes, then check its status once, or run
+	`gh run watch <id> --exit-status --interval 60`; its 3-second default trips GitHub's rate limit, and after a 403 you
+	stop until the reset time.
+5. Verify that the release holds 10 tarballs, a Claude and a Codex package each for linux-x64, linux-arm64, macos-x64,
+	macos-arm64 and windows-x64, and a `SHA256SUMS.txt` of 10 lines.
+
+Pushing the tag publishes the commit's objects even when the branch is not pushed, so ask before pushing the branch.
+Before pushing the branch, delete the local `v1.0` tag with `git tag -d v1.0`, so that `v1.0` names only the branch; the
+remote tag that the release uses stays. Otherwise a local rebase or merge against `v1.0` resolves to the tag, and a
+rebase once picked the tag instead of the branch tip.
+
+When the Build fails on some platforms, the release pauses and the failure is a remote failure: lazy load the plugin's
+`${CAT_PLUGIN_ROOT}/rules/include/common/ci-debugging.md`, reproduce and fix it in an interactive session on a runner of
+that platform, and run the full Build once more. Never push fix after fix and wait for a full Build after each.
