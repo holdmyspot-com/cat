@@ -23,10 +23,10 @@ public final class LintFindings
 	}
 
 	/**
-	 * Returns the findings of a prompt test's lint trials. Each failed trial is a failure. A flag is raised for an
-	 * effect assertion that every control trial decided and passed, and for an assertion that every trial decided and
-	 * failed; a trial without a decision leaves the assertion unflagged, because its failure already sends the test
-	 * to the contract author.
+	 * Returns the findings of a prompt test's lint trials. Each failed trial is a failure. Each flag rests on the
+	 * trials that decided its assertion, of which there is at least one: an effect assertion is flagged if it passed
+	 * every control trial that decided it, and any assertion is flagged if it failed every trial that decided it. A
+	 * trial that did not decide an assertion, such as a failed trial, neither raises nor blocks its flags.
 	 *
 	 * @param test     the prompt test
 	 * @param outcomes how every lint trial of the test ended
@@ -43,31 +43,48 @@ public final class LintFindings
 		List<LintFinding> findings = new ArrayList<>();
 		for (LintTrialOutcome outcome : ordered)
 			outcome.failure().ifPresent(findings::add);
-		if (ordered.isEmpty())
-			return findings;
-		List<LintTrialOutcome> controls = ordered.stream().filter(outcome -> outcome.role() == LintRole.CONTROL).toList();
 		for (Assertion assertion : test.allAssertions())
 		{
 			String id = assertion.id();
-			if (assertion.kind() == AssertionKind.EFFECT && !controls.isEmpty() && every(controls, id, true))
+			if (assertion.kind() == AssertionKind.EFFECT)
 			{
-				findings.add(new LintFinding(LintFinding.Kind.PASSES_WITHOUT_PROMPT, id, positions(controls),
-					"The effect assertion `" + id + "` passed the control trial of every test case (" + controls.size() +
-						" of " + controls.size() + "), although control trials run without the target prompt"));
+				List<LintTrialOutcome> controls = decided(ordered.stream().
+					filter(outcome -> outcome.role() == LintRole.CONTROL).toList(), id);
+				if (!controls.isEmpty() && every(controls, id, true))
+				{
+					findings.add(new LintFinding(LintFinding.Kind.PASSES_WITHOUT_PROMPT, id, positions(controls),
+						"The effect assertion `" + id + "` passed every control trial that decided it (" +
+							controls.size() + " of " + controls.size() + "), although control trials run without the " +
+							"target prompt"));
+				}
 			}
-			if (every(ordered, id, false))
+			List<LintTrialOutcome> trials = decided(ordered, id);
+			if (!trials.isEmpty() && every(trials, id, false))
 			{
-				findings.add(new LintFinding(LintFinding.Kind.NEVER_PASSES, id, positions(ordered),
-					"The assertion `" + id + "` never passed (0 of " + ordered.size() + " lint trials)"));
+				findings.add(new LintFinding(LintFinding.Kind.NEVER_PASSES, id, positions(trials),
+					"The assertion `" + id + "` failed every lint trial that decided it (" + trials.size() + " of " +
+						trials.size() + ")"));
 			}
 		}
 		return findings;
 	}
 
 	/**
-	 * Indicates whether every trial decided an assertion with the same verdict.
+	 * Returns the trials that decided an assertion.
 	 *
 	 * @param outcomes the trials
+	 * @param id       the assertion's identifier
+	 * @return the trials with a verdict of the assertion, in order
+	 */
+	private static List<LintTrialOutcome> decided(List<LintTrialOutcome> outcomes, String id)
+	{
+		return outcomes.stream().filter(outcome -> outcome.assertions().containsKey(id)).toList();
+	}
+
+	/**
+	 * Indicates whether every trial has the same verdict of an assertion.
+	 *
+	 * @param outcomes trials that decided the assertion
 	 * @param id       the assertion's identifier
 	 * @param passed   the verdict
 	 * @return {@code true} if every trial has that verdict
@@ -76,8 +93,7 @@ public final class LintFindings
 	{
 		for (LintTrialOutcome outcome : outcomes)
 		{
-			Boolean verdict = outcome.assertions().get(id);
-			if (verdict == null || verdict != passed)
+			if (outcome.assertions().get(id) != passed)
 				return false;
 		}
 		return true;

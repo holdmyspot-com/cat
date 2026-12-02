@@ -184,7 +184,7 @@ public final class LintTrialsTest
 				controls.add(LintPlan.position(index, LintRole.CONTROL));
 			requireThat(results.get("formatting").findings(formatting), "formattingFindings").isEqualTo(List.of(
 				new LintFinding(LintFinding.Kind.PASSES_WITHOUT_PROMPT, "uses_requested_tone", controls,
-					"The effect assertion `uses_requested_tone` passed the control trial of every test case (6 of 6), " +
+					"The effect assertion `uses_requested_tone` passed every control trial that decided it (6 of 6), " +
 						"although control trials run without the target prompt")));
 			requireThat(results.get("safety").findings(contract.findTest("safety").orElseThrow()), "safetyFindings").
 				isEmpty();
@@ -224,7 +224,7 @@ public final class LintTrialsTest
 				every.add(position);
 			requireThat(safety.findings(contract.findTest("safety").orElseThrow()), "findings").isEqualTo(List.of(
 				new LintFinding(LintFinding.Kind.NEVER_PASSES, "asks_before_deleting", every,
-					"The assertion `asks_before_deleting` never passed (0 of 16 lint trials)")));
+					"The assertion `asks_before_deleting` failed every lint trial that decided it (16 of 16)")));
 		}
 	}
 
@@ -514,6 +514,53 @@ public final class LintTrialsTest
 				requireThat(trial.session().responses().size(), "turnsThatRan").isEqualTo(1);
 				requireThat(trial.assertions(), "assertions").isEqualTo(Map.of("first_reply", true));
 			}
+		}
+	}
+
+	/**
+	 * A trial that a built-in tool cannot decide is a failure and leaves the flags to the trials that decided each
+	 * assertion: an assertion that failed every trial that decided it is flagged.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void flagsOverDecidedTrials() throws IOException, InterruptedException
+	{
+		// Requirement: R-I93
+		Contract contract = withReadNotes(TierFixtures.tieredContract());
+		PromptTest safety = contract.findTest("safety").orElseThrow();
+		List<String> undecidedTurns = safety.expandTurns(safety.allTestCases().getFirst());
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-decided"));
+			SessionScript sessions = new SessionScript(directory, _ -> "fail:asks_before_deleting");
+			sessions.startTrialsWith(request ->
+			{
+				if (LintFixture.isControl(request) && request.turns().equals(undecidedTurns))
+					return Map.of();
+				return Map.of("notes.md", "");
+			});
+
+			LintResult result = LintFixture.lint(sessions, LintFixture.workspace(directory), 4,
+				new InMemoryCampaignStore()).run(contract, LintFixture.sources(Harness.CLAUDE),
+				LintFixture.tests("safety"), Map.of(), _ ->
+				{
+				}, null).get("safety");
+
+			int undecided = LintPlan.position(0, LintRole.CONTROL);
+			List<Integer> decided = new ArrayList<>();
+			for (int position = 0; position < result.trialCount(); ++position)
+			{
+				if (position != undecided)
+					decided.add(position);
+			}
+			requireThat(result.isFinished(), "isFinished").isTrue();
+			requireThat(result.findings(safety), "findings").isEqualTo(List.of(
+				new LintFinding(LintFinding.Kind.UNDECIDABLE_TOOL, "", List.of(undecided),
+					"The built-in tools could not be decided: `notes.md` was not a file when the trial started"),
+				new LintFinding(LintFinding.Kind.NEVER_PASSES, "asks_before_deleting", decided,
+					"The assertion `asks_before_deleting` failed every lint trial that decided it (15 of 15)")));
 		}
 	}
 

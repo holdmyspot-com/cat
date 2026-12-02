@@ -124,7 +124,7 @@ public record LintResult(String testId, String cellId, List<Sha256> plan, List<L
 
 	/**
 	 * Returns what the trials show about the test. The failures of the trials that ended count at once; the flags,
-	 * which rest on every trial, count only once every trial ended.
+	 * which a later trial can raise or clear, count only once every trial ended.
 	 *
 	 * @param test the prompt test
 	 * @return the failures in trial order, then the flags in assertion order

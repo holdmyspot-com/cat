@@ -55,12 +55,12 @@ public record LintFinding(Kind kind, String assertionId, List<Integer> trials, S
 		 */
 		UNDECIDABLE_TOOL,
 		/**
-		 * A flag: an effect assertion passed the control trial of every test case, although the control trials run
-		 * without the target prompt that the assertion needs.
+		 * A flag: an effect assertion passed every control trial that decided it, at least one, although the control
+		 * trials run without the target prompt that the assertion needs.
 		 */
 		PASSES_WITHOUT_PROMPT,
 		/**
-		 * A flag: an assertion failed every lint trial, incumbent and control alike.
+		 * A flag: an assertion failed every lint trial that decided it, at least one, incumbent and control alike.
 		 */
 		NEVER_PASSES;
 

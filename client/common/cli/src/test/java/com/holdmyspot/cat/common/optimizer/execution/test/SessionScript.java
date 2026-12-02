@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -71,6 +73,10 @@ final class SessionScript
 	private volatile Duration trialDuration = Duration.ZERO;
 	private volatile int stallAfter = Integer.MAX_VALUE;
 	private volatile Runnable stall;
+	/**
+	 * The files that each trial's project held when the trial started, by project-relative path.
+	 */
+	private volatile Function<SessionRequest, Map<String, String>> initialFiles = _ -> Map.of();
 	/**
 	 * Whether a trial session asks its turn observer, after its first turn, whether to end before its other turns.
 	 */
@@ -236,6 +242,17 @@ final class SessionScript
 	}
 
 	/**
+	 * Makes each trial's project hold files when the trial starts, so that the copy of the project before the first
+	 * turn holds them.
+	 *
+	 * @param files the files of a trial's project, by project-relative path, for the trial's request
+	 */
+	void startTrialsWith(Function<SessionRequest, Map<String, String>> files)
+	{
+		initialFiles = files;
+	}
+
+	/**
 	 * Makes each trial session that has a turn observer ask it after the first turn whether the trial ends there, as a
 	 * harness's session does: a session that the observer ends reports one reply of its requested turns, ended early,
 	 * with the turn at which each assertion settled.
@@ -330,7 +347,8 @@ final class SessionScript
 	}
 
 	/**
-	 * Returns how a trial session ends: its turn observer may end it after the first turn.
+	 * Returns how a trial session ends: its project starts with the files that the script chooses, and its turn
+	 * observer may end it after the first turn.
 	 *
 	 * @param request   the trial's request
 	 * @param completed the session's result if every turn ran
@@ -340,6 +358,12 @@ final class SessionScript
 	{
 		try
 		{
+			for (Map.Entry<String, String> file : initialFiles.apply(request).entrySet())
+			{
+				Path path = completed.initialProject().resolve(file.getKey());
+				Files.createDirectories(path.getParent());
+				Files.writeString(path, file.getValue(), UTF_8);
+			}
 			if (!observesTurns || request.turnObserver().isEmpty())
 				return completed;
 			TurnObserver observer = request.turnObserver().get();
