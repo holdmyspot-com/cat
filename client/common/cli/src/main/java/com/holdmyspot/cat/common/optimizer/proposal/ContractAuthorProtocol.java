@@ -840,8 +840,9 @@ public final class ContractAuthorProtocol
 	 * @throws InvalidProposalException if the session wrote no proposal file, the file is not exactly one JSON object,
 	 *                                  or the proposal breaks a rule that
 	 *                                  {@link ProposalCheck#check(ObjectNode, Path, Path, String, ProfileEvidence,
-	 *                                  long)} lists, read in the session's project or, as a stored proposal is read
-	 *                                  again, in the user's project. The exception lists every problem found.
+	 *                                  long)} lists, read in the session's project, with its referenced files read
+	 *                                  in the prompt system, or, as a stored proposal is read again, in the user's
+	 *                                  project. The exception lists every problem found.
 	 * @throws UncheckedIOException     if a file cannot be read or written
 	 */
 	public DerivedProposal proposal(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
@@ -905,8 +906,10 @@ public final class ContractAuthorProtocol
 		String draftName = DraftDirectory.name(promptSystem);
 		DraftDirectory.restoreReturnedLinks(effects, draftName);
 		Path draft = effects.resolve(draftName);
-		ProposalCheck.Assessment assessed = check.inspect(proposalFile, effects, draft, result.promptSources(),
-			profiles, salt, Map.of());
+		// The session's returned project leaves out every symbolic link, so the declared referenced files are read in
+		// the prompt system that the session worked in, where its own check read them
+		ProposalCheck.Assessment assessed = check.inspect(proposalFile, effects, promptSystem, draft,
+			result.promptSources(), profiles, salt, Map.of());
 		List<String> problems = new ArrayList<>(assessed.problems());
 		problems.addAll(judged.apply(assessed));
 		if (!problems.isEmpty())

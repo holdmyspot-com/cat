@@ -618,6 +618,46 @@ public final class TestRevisionTest
 	}
 
 	/**
+	 * Verifies that a test revision keeps the confirmed proposal's referenced files that are links, which the
+	 * session's returned project leaves out, because CAT reads them in the prompt system that the session worked in.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the confirmed proposal or the revision is refused
+	 */
+	@Test
+	public void keepsLinkedReferencedFiles() throws IOException, InvalidProposalException
+	{
+		Path outside = directories.add(Files.createTempDirectory("test-revision-outside-"));
+		Path rules = Files.writeString(outside.resolve("reply-rules.md"), "reply rules", UTF_8);
+		Path userProject = ContractToolSessions.linkedProject(
+			directories.add(Files.createTempDirectory("test-revision-user-")), rules);
+		Path staged = ContractToolSessions.linkedProject(
+			directories.add(Files.createTempDirectory("test-revision-staged-")), rules);
+		ContractAuthorProtocol author = ContractToolSessions.contractAuthor(json, _ -> OptionalLong.empty(),
+			userProject);
+		Path confirmedProject = directories.add(Files.createTempDirectory("contract-author-"));
+		ContractToolSessions.write(json, author, PROFILES, ContractToolSessions.derivation(json, proposal ->
+			proposal.putArray("referenced_files").add("docs/reply-rules.md").add("docs/handbook.md")),
+			confirmedProject);
+		DerivedProposal confirmed = author.proposal(ContractToolSessions.completed(confirmedProject,
+			directories.add(Files.createTempDirectory("contract-author-initial-"))), staged, PROFILES,
+			ContractFixtures.SALT);
+		PromptAuthorKind kind = new PromptAuthorKind("tone_named_in_turn", List.of("f1"), FailureKind.TEST_DEFECT,
+			List.of(), "The first turn names the tone that the assertion expects.");
+		Examination examined = new Examination(confirmed, PROFILES, new TestRevisionRequest("formatting",
+			TestRevisionRequest.Trigger.TEST_DEFECT, List.of(kind), Map.of()), Map.of());
+		Path project = revisionProject(examined, revisedFormatting(_ ->
+		{
+		}));
+
+		Result result = protocol.result(ContractToolSessions.completed(project,
+			directories.add(Files.createTempDirectory("test-revision-initial-"))), staged, examined);
+
+		requireThat(((Result.Revised) result).proposal().contract().referencedFiles(), "referencedFiles").
+			isEqualTo(List.of(Path.of("docs/reply-rules.md"), Path.of("docs/handbook.md")));
+	}
+
+	/**
 	 * Verifies that the session-end validation reads the draft directory that the session received and restores its
 	 * links from the declarations that the runner returns beside the project, although the project as the session
 	 * started, which the runner returns as the initial project, already holds that draft directory.

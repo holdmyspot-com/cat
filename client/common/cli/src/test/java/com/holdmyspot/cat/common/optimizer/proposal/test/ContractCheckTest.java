@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
+import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.RecordedTest;
@@ -356,6 +357,55 @@ public final class ContractCheckTest
 			contains("$.referenced_files[2]: `docs/kit` is not a file of the project").
 			contains("$.referenced_files[3]: `docs/linked/reply-rules.md` lies below a symbolic link").
 			contains("$.referenced_files[4]: `.git/config` lies in Git metadata");
+	}
+
+	/**
+	 * Verifies that CAT accepts, when the contract author's session ends, the referenced files that the author's own
+	 * {@code contract check} accepted in the session's project: a link to a file of the project and a link to a file
+	 * outside it. The session's returned copy of the project holds no link, so CAT reads them where the author did.
+	 *
+	 * @throws IOException              if a file cannot be written
+	 * @throws InvalidProposalException if CAT refuses the proposal
+	 */
+	@Test
+	public void acceptsReferencedLinksAfterAuthorCheck() throws IOException,
+		InvalidProposalException
+	{
+		Path outside = directories.add(Files.createTempDirectory("contract-check-outside-"));
+		Path rules = Files.writeString(outside.resolve("reply-rules.md"), "reply rules", UTF_8);
+		Path userProject = linkedProject(rules);
+		Path staged = linkedProject(rules);
+		ContractAuthorProtocol author = ContractToolSessions.contractAuthor(json, _ -> OptionalLong.empty(),
+			userProject);
+		String derivation = ContractToolSessions.derivation(json, proposal -> proposal.putArray("referenced_files").
+			add("docs/reply-rules.md").add("docs/handbook.md"));
+		Path context = ContractToolSessions.write(json, author, PROFILES, derivation, linkedProject(rules));
+		Report authorsCheck = ContractToolSessions.check(json, context);
+		requireThat(authorsCheck.output(), "authorsCheck").contains("found no problem");
+
+		// The copy of the project that a finished session returns leaves out every link
+		Path returned = directories.add(Files.createTempDirectory("contract-check-returned-"));
+		ContractToolSessions.write(json, author, PROFILES, derivation, returned);
+		Path initialProject = directories.add(Files.createTempDirectory("contract-check-initial-"));
+
+		DerivedProposal derived = author.proposal(ContractToolSessions.completed(returned, initialProject), staged,
+			PROFILES, 0);
+
+		requireThat(derived.contract().referencedFiles(), "referencedFiles").
+			isEqualTo(List.of(Path.of("docs/reply-rules.md"), Path.of("docs/handbook.md")));
+	}
+
+	/**
+	 * Creates a project that holds a link to a file of the project and a link to a file outside it.
+	 *
+	 * @param rules the file outside the project that {@code docs/reply-rules.md} links to
+	 * @return the project
+	 * @throws IOException if a file cannot be created
+	 */
+	private Path linkedProject(Path rules) throws IOException
+	{
+		return ContractToolSessions.linkedProject(directories.add(Files.createTempDirectory("contract-check-linked-")),
+			rules);
 	}
 
 	/**

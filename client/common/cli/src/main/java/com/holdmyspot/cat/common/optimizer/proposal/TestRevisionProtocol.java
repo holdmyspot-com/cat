@@ -398,8 +398,8 @@ public final class TestRevisionProtocol
 		String draftName = DraftDirectory.name(promptSystem);
 		DraftDirectory.restoreReturnedLinks(effects, draftName);
 		Path draft = effects.resolve(draftName);
-		Result outcome = check.validate(output, effects, draft, confirmed.observedSources(), examined.profiles(),
-			confirmed.contract().salt(), true, assessment ->
+		Result outcome = check.validate(output, effects, promptSystem, draft, confirmed.observedSources(),
+			examined.profiles(), confirmed.contract().salt(), true, assessment ->
 			{
 				List<String> outside = outsideProblems(check, draft, draftName, confirmed.draft());
 				if (!outside.isEmpty())

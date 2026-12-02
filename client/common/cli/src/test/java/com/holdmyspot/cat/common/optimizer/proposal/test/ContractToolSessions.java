@@ -42,10 +42,6 @@ public final class ContractToolSessions
 	 */
 	public static final Path PROMPT_SYSTEM = Path.of("/staged/incumbent").toAbsolutePath();
 	/**
-	 * The target prompt file of the campaign.
-	 */
-	private static final Path TARGET = PROMPT_SYSTEM.resolve("CLAUDE.md");
-	/**
 	 * The launcher that provides the contract tools.
 	 */
 	public static final Path LAUNCHER = Path.of("/opt/cat/bin/prompt-optimizer").toAbsolutePath();
@@ -71,9 +67,44 @@ public final class ContractToolSessions
 	public static ContractAuthorProtocol contractAuthor(JsonMapper json,
 		Function<TrialProfile, OptionalLong> toolOutputBytes)
 	{
+		return contractAuthor(json, toolOutputBytes, PROMPT_SYSTEM);
+	}
+
+	/**
+	 * Returns a contract author for the campaign of a user's project, whose target is {@code CLAUDE.md} and which has
+	 * no recorded prompt test.
+	 *
+	 * @param json            the JSON mapper
+	 * @param toolOutputBytes returns the tool-output limit of each profile, or empty if it is not known
+	 * @param project         the user's project, which a stored proposal is read against
+	 * @return the contract author
+	 */
+	public static ContractAuthorProtocol contractAuthor(JsonMapper json,
+		Function<TrialProfile, OptionalLong> toolOutputBytes, Path project)
+	{
 		return new ContractAuthorProtocol(json, new ProposalSchema(json), new JudgeTemplate(json, ROLE),
-			new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, true, List.of(), LAUNCHER,
-			toolOutputBytes);
+			new RegressionScenarios(project, List.of()), project.resolve("CLAUDE.md"), null, true, List.of(),
+			LAUNCHER, toolOutputBytes);
+	}
+
+	/**
+	 * Fills a directory as a project that holds {@code CLAUDE.md}, a link {@code docs/handbook.md} to a file of the
+	 * project and a link {@code docs/reply-rules.md} to a file outside it.
+	 *
+	 * @param project the existing directory
+	 * @param rules   the file outside the project that {@code docs/reply-rules.md} links to
+	 * @return {@code project}
+	 * @throws IOException if a file cannot be created
+	 */
+	public static Path linkedProject(Path project, Path rules) throws IOException
+	{
+		Files.createDirectories(project.resolve("docs"));
+		Files.createDirectories(project.resolve("shared"));
+		Files.writeString(project.resolve("CLAUDE.md"), "prompt", UTF_8);
+		Files.writeString(project.resolve("shared/handbook.md"), "handbook", UTF_8);
+		Files.createSymbolicLink(project.resolve("docs/handbook.md"), Path.of("../shared/handbook.md"));
+		Files.createSymbolicLink(project.resolve("docs/reply-rules.md"), rules);
+		return project;
 	}
 
 	/**

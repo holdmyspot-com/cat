@@ -174,7 +174,7 @@ final class TestRevisionCheck
 	Result validate(ObjectNode output, Path project, Path draft, String observedSources, ProfileEvidence profiles,
 		long salt, boolean split) throws InvalidProposalException
 	{
-		return validate(output, project, draft, observedSources, profiles, salt, split, ignored -> List.of());
+		return validate(output, project, project, draft, observedSources, profiles, salt, split, ignored -> List.of());
 	}
 
 	/**
@@ -182,6 +182,8 @@ final class TestRevisionCheck
 	 *
 	 * @param output the result file's object
 	 * @param project the session's project
+	 * @param authored the directory that held the project's files, with each symbolic link intact, when the contract
+	 *   author ran, in which the declared referenced files are read
 	 * @param draft the session's draft directory
 	 * @param observedSources the prompt sources reported when the contract author ran
 	 * @param profiles the confirmed proposal's profile evidence
@@ -191,8 +193,9 @@ final class TestRevisionCheck
 	 * @return the examination outcome
 	 * @throws InvalidProposalException if any check refuses it
 	 */
-	Result validate(ObjectNode output, Path project, Path draft, String observedSources, ProfileEvidence profiles,
-		long salt, boolean split, Function<ProposalCheck.Assessment, List<String>> checkReadyTest)
+	Result validate(ObjectNode output, Path project, Path authored, Path draft, String observedSources,
+		ProfileEvidence profiles, long salt, boolean split,
+		Function<ProposalCheck.Assessment, List<String>> checkReadyTest)
 		throws InvalidProposalException
 	{
 		List<String> problems = new ArrayList<>();
@@ -210,8 +213,8 @@ final class TestRevisionCheck
 				requireNull(proposedChange, "proposed_change", kind, problems);
 				if (corrected instanceof ObjectNode item)
 				{
-					Optional<DerivedProposal> revised = revised(item, project, draft, observedSources, profiles, salt,
-						split, problems, checkReadyTest);
+					Optional<DerivedProposal> revised = revised(item, project, authored, draft, observedSources, profiles,
+						salt, split, problems, checkReadyTest);
 					if (revised.isPresent() && reasons != null)
 						outcome = new Result.Revised(revised.get(), reasons);
 				}
@@ -294,6 +297,8 @@ final class TestRevisionCheck
 	 *
 	 * @param corrected       the corrected test's item
 	 * @param project         the session's project
+	 * @param authored        the directory that held the project's files, with each symbolic link intact, when the
+	 *                        contract author ran, in which the declared referenced files are read
 	 * @param draft           the session's draft directory
 	 * @param observedSources the prompt sources that the harness reported loading when the contract author ran
 	 * @param profiles        the profile evidence that the confirmed proposal was derived with
@@ -303,8 +308,8 @@ final class TestRevisionCheck
 	 * @param checkReadyTest  returns additional problems of a mechanically valid revision
 	 * @return the revised proposal, or empty if it has a problem
 	 */
-	private Optional<DerivedProposal> revised(ObjectNode corrected, Path project, Path draft, String observedSources,
-		ProfileEvidence profiles, long salt, boolean split, List<String> problems,
+	private Optional<DerivedProposal> revised(ObjectNode corrected, Path project, Path authored, Path draft,
+		String observedSources, ProfileEvidence profiles, long salt, boolean split, List<String> problems,
 		Function<ProposalCheck.Assessment, List<String>> checkReadyTest)
 	{
 		String directoryText = PortablePaths.text(directory);
@@ -329,8 +334,8 @@ final class TestRevisionCheck
 		}
 		if (index == -1)
 			throw new AssertionError("The confirmed proposal file has no item for " + directoryText);
-		ProposalCheck.Assessment assessment = check.inspect(spliced, project, draft, observedSources, profiles, salt,
-			fixed);
+		ProposalCheck.Assessment assessment = check.inspect(spliced, project, authored, draft, observedSources,
+			profiles, salt, fixed);
 		if (!assessment.problems().isEmpty())
 		{
 			String location = "$.tests[" + index + "]";

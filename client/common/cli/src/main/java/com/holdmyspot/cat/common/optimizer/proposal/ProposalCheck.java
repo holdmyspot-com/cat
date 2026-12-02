@@ -359,8 +359,34 @@ public final class ProposalCheck
 		ProfileEvidence profiles, long salt, Map<Path, ObjectNode> fixed)
 	{
 		requireThat(project, "project").isNotNull();
+		return inspect(proposalFile, project, project, draft, observedSources, profiles, salt, fixed);
+	}
+
+	/**
+	 * Assesses a newly authored draft for a proposal or test revision, reading the declared referenced files in the
+	 * directory that the contract author saw them in. A finished session's returned project leaves out every symbolic
+	 * link, so a referenced file that is a link is read there, as the author's {@code contract check} read it.
+	 *
+	 * @param proposalFile the proposal file, which this method changes
+	 * @param project the session's returned project directory, which holds the draft directory
+	 * @param authored the directory that held the project's files, with each symbolic link intact, when the contract
+	 *   author ran
+	 * @param draft the draft directory
+	 * @param observedSources the prompt sources that the session observed loading
+	 * @param profiles the profile inventory and capability ranking
+	 * @param salt the salt that CAT drew for the proposal
+	 * @param fixed completed tests that the draft directory need not hold, by their directory
+	 * @return the mechanically checked draft and any problems
+	 * @throws NullPointerException if any argument is null
+	 * @throws UncheckedIOException if a file cannot be read
+	 */
+	public Assessment inspect(ObjectNode proposalFile, Path project, Path authored, Path draft,
+		String observedSources, ProfileEvidence profiles, long salt, Map<Path, ObjectNode> fixed)
+	{
+		requireThat(project, "project").isNotNull();
+		requireThat(authored, "authored").isNotNull();
 		requireThat(fixed, "fixed").isNotNull();
-		return assess(proposalFile, project, draft, observedSources, profiles, salt, true, fixed);
+		return assess(proposalFile, project, authored, draft, observedSources, profiles, salt, true, fixed);
 	}
 
 	/**
@@ -386,7 +412,8 @@ public final class ProposalCheck
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(draft, "draft").isNotNull();
-		return assess(proposalFile, project, draft, observedSources, profiles, salt, false, Map.of()).requireValid();
+		return assess(proposalFile, project, project, draft, observedSources, profiles, salt, false, Map.of()).
+			requireValid();
 	}
 
 	/**
@@ -394,6 +421,7 @@ public final class ProposalCheck
 	 *
 	 * @param proposalFile     the proposal file, which this method changes
 	 * @param project          the directory that problems name files relative to
+	 * @param authored         the directory in which the declared referenced files are read
 	 * @param draft            the draft directory
 	 * @param observedSources  the prompt sources that the harness reported loading in the contract author session
 	 * @param profiles         the profile inventory, its shipped capability ranking and the bindings
@@ -403,8 +431,8 @@ public final class ProposalCheck
 	 *                         by its directory
 	 * @return the assessment
 	 */
-	private Assessment assess(ObjectNode proposalFile, Path project, Path draft, String observedSources,
-		ProfileEvidence profiles, long salt, boolean authoring, Map<Path, ObjectNode> fixed)
+	private Assessment assess(ObjectNode proposalFile, Path project, Path authored, Path draft,
+		String observedSources, ProfileEvidence profiles, long salt, boolean authoring, Map<Path, ObjectNode> fixed)
 	{
 		requireThat(proposalFile, "proposalFile").isNotNull();
 		requireThat(draft, "draft").isNotNull();
@@ -484,7 +512,7 @@ public final class ProposalCheck
 		}
 
 		Set<String> refused = refusedExitStatusTests(contract.tests(), problems);
-		problems.addAll(referencedFileProblems(contract, project));
+		problems.addAll(referencedFileProblems(contract, authored));
 		CheckedExamples checked = new CheckedExamples(List.of(), List.of());
 		if (authoring)
 			checked = assembled.checkExamples(contract.tests(), refused, false);
