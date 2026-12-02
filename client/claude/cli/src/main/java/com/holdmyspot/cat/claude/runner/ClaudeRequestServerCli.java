@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WriteProbeCommand;
+import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
@@ -41,6 +42,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -275,22 +277,25 @@ public final class ClaudeRequestServerCli
 	 * top of the installed version, from the session through CAT's update skill or from a terminal with the
 	 * installer of the session's plugin. The terminal command sets {@code CLAUDE_CONFIG_DIR} and {@code CODEX_HOME}
 	 * when the session's environment sets them, so that it repairs the settings that the session reads and denies the
-	 * folders that the session's Codex runners use.
+	 * folders that the session's Codex runners use. The command is written for the platform's shell: a POSIX shell, or
+	 * PowerShell on Windows, where the plugin's installer is its {@code .ps1} launcher.
 	 *
 	 * @param environment the session's environment
 	 * @param userHome    the user's absolute home folder
 	 * @param plugin      the absolute version folder of the session's CAT plugin
+	 * @param platform    the platform that runs the session
 	 * @return the denials, or empty when {@code CODEX_HOME} or {@code CLAUDE_CONFIG_DIR} names no usable folder, so
 	 * 	that the session can start no Codex session
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code userHome} or {@code plugin} are relative
 	 */
 	public static Optional<RequiredWriteDenials> codexFolderDenials(Map<String, String> environment, Path userHome,
-		Path plugin)
+		Path plugin, Platform platform)
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(userHome, "userHome").isAbsolute();
 		requireThat(plugin, "plugin").isAbsolute();
+		requireThat(platform, "platform").isNotNull();
 		CodexInstallation codex;
 		ClaudeInstallation claude;
 		try
@@ -302,13 +307,12 @@ public final class ClaudeRequestServerCli
 		{
 			return Optional.empty();
 		}
-		List<String> words = new ArrayList<>();
+		Map<String, String> assignments = new LinkedHashMap<>();
 		if (!environment.getOrDefault(CLAUDE_HOME_VARIABLE, "").isEmpty())
-			words.add(CLAUDE_HOME_VARIABLE + "=" + ShellQuoting.posix(claude.home().toString()));
+			assignments.put(CLAUDE_HOME_VARIABLE, claude.home().toString());
 		if (!environment.getOrDefault(CODEX_HOME_VARIABLE, "").isEmpty())
-			words.add(CODEX_HOME_VARIABLE + "=" + ShellQuoting.posix(codex.home().toString()));
-		words.add(ShellQuoting.posix(plugin.resolve("bin/installer").toString()));
-		words.add("install --harness claude");
+			assignments.put(CODEX_HOME_VARIABLE, codex.home().toString());
+		String command = installCommand(assignments, plugin, platform);
 		List<Path> folders = List.of(codex.marketplaceRoot(), codex.versionFolders(), codex.dataDirectory());
 		String fix = "CAT requires this session's sandbox to deny writes to Codex's CAT folders: " +
 			folders.get(0) + ", " + folders.get(1) + " and " + folders.get(2) + ". Otherwise a command that this " +
@@ -316,9 +320,43 @@ public final class ClaudeRequestServerCli
 			"uses, and CAT trusts that plugin and runs it outside this sandbox when this session asks for a Codex " +
 			"session. CAT's install adds these denials to Claude Code's settings and keeps the paths that you let the " +
 			"sandbox write. To add them back, install CAT on top of the installed version: ask Claude to " +
-			"update CAT, which runs CAT's update skill, or run `" + String.join(" ", words) + "` in a terminal. " +
+			"update CAT, which runs CAT's update skill, or run `" + command + "` in a terminal. " +
 			"Then start a new session";
 		return Optional.of(new RequiredWriteDenials(folders, fix));
+	}
+
+	/**
+	 * Returns the terminal command that installs CAT for Claude Code on top of the installed version, with the
+	 * installer of the session's plugin, written for the platform's shell.
+	 *
+	 * @param assignments the environment variables that the command sets, by name
+	 * @param plugin      the absolute version folder of the session's CAT plugin
+	 * @param platform    the platform that runs the session
+	 * @return in PowerShell on Windows, {@code $env:NAME = 'value';} for each variable, then {@code &} and the
+	 * 	quoted {@code .ps1} launcher; in a POSIX shell, {@code NAME=value} for each variable, then the quoted
+	 * 	launcher; then {@code install --harness claude}
+	 */
+	private static String installCommand(Map<String, String> assignments, Path plugin, Platform platform)
+	{
+		boolean windows = platform.isWindows();
+		Path installer = PluginInstall.installer(plugin, windows);
+		List<String> words = new ArrayList<>();
+		for (Map.Entry<String, String> assignment : assignments.entrySet())
+		{
+			if (windows)
+			{
+				words.add("$env:" + assignment.getKey() + " = " + ShellQuoting.powerShellString(assignment.getValue()) +
+					";");
+			}
+			else
+				words.add(assignment.getKey() + "=" + ShellQuoting.posix(assignment.getValue()));
+		}
+		if (windows)
+			words.add("& " + ShellQuoting.powerShellString(installer.toString()));
+		else
+			words.add(ShellQuoting.posix(installer.toString()));
+		words.add("install --harness claude");
+		return String.join(" ", words);
 	}
 
 	/**

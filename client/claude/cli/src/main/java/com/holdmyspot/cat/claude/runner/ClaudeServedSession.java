@@ -102,7 +102,7 @@ public final class ClaudeServedSession
 			ProcessIdentity harness = RequestServer.harnessIdentity(found.session().processId(), chain);
 			ParentPolicySource policy = ClaudeRequestServerCli.policySource(new ClaudePolicyReader(processes,
 				Platform.current()), found::session, found.transcript(),
-				ClaudeRequestServerCli.codexFolderDenials(copy, userHome, plugin));
+				ClaudeRequestServerCli.codexFolderDenials(copy, userHome, plugin, Platform.current()));
 			return new RequestServer.Session(policy, found.transcript(), found.session().projectDirectory(),
 				Optional.empty(), harness);
 		};
