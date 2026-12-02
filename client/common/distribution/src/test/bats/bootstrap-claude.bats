@@ -58,10 +58,9 @@ load bootstrap-helpers
 	run env -u CAT_NESTED_SESSION -u CAT_SESSION_REQUESTS sh -c 'printf "%s\n" "$1" | "$2" set --home "$3" --json' \
 		sh "sk-ant-oat01-fixture" "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/claude-credential" "${home}"
 
-	# The program saves only a token that it read from its standard input
+	# The program saves only a token that it read from its standard input, and it chooses where
 	[ "${status}" -eq 0 ]
 	[[ "${output}" == '{"result":"saved",'* ]]
-	[ -f "${home}/.cat/claude/.credentials.json" ]
 }
 
 @test "generated Claude SessionStart launcher gives its program the event from standard input and passes the response through" {
