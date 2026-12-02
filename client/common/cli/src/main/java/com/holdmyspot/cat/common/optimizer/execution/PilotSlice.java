@@ -8,9 +8,9 @@ import java.time.Clock;
 import java.time.Instant;
 
 /**
- * The time bound that a command puts on the guard pilot that it runs: the pilot admits no trial that is expected to end
- * after the slice's budget, cancels the sessions that still run when the grace period ends, and cancels them when the
- * host interrupts the command. A pilot that a slice leaves unfinished continues in the next command.
+ * The time bound that a command puts on the guard pilot or the lint trials that it runs: they admit no trial that is
+ * expected to end after the slice's budget, cancel the sessions that still run when the grace period ends, and cancel
+ * them when the host interrupts the command. Trials that a slice leaves unfinished continue in the next command.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if its clock and interrupt signal are.
  *
