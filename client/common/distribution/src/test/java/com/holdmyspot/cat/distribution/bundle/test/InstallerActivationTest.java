@@ -770,7 +770,8 @@ public final class InstallerActivationTest
 				contains("Runs without asking").
 				contains("    installer install, installer status" + server + lineSeparator).
 				contains("Runs outside the sandbox").
-				contains("    installer install, installer status, installer uninstall" + server + lineSeparator).
+				contains("    installer install, installer status" + server + lineSeparator).
+				doesNotContain("installer uninstall").
 				doesNotContain("claude-runner").doesNotContain("codex-runner").
 				contains("The sandbox may write to").contains("    " + String.join(fake.user.getFileSystem().
 					getSeparator(), "~", ".cat", "locks") + lineSeparator).

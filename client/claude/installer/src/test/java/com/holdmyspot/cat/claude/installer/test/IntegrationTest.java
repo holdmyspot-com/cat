@@ -722,45 +722,86 @@ public final class IntegrationTest
 	}
 
 	/**
-	 * Uninstall is never allowed without a prompt; only status and install into Claude Code, of the latest or a named
-	 * release, are. Every operation runs outside the sandbox, and neither setup nor update is named.
+	 * No entry names uninstall on any platform: the user uninstalls from a terminal outside Claude Code, so Claude Code
+	 * never runs an uninstall outside its sandbox or without asking. Only status and install into Claude Code, of the
+	 * latest or a named release, run without a prompt, and neither setup nor update is named.
+	 *
+	 * @param platform the platform, whose launcher form differs
+	 * @throws IOException if the launcher path cannot be named in an entry
+	 */
+	@Test(dataProvider = "platforms")
+	public void permissionsOmitUninstall(Platform platform) throws IOException
+	{
+		// Requirement: R-I81
+		Path launcher = launcher(absoluteTestPath("claude"));
+		String quoted = ShellQuoting.posix(launcher.toString());
+		if (platform.isWindows())
+		{
+			launcher = launcher.resolveSibling("installer.ps1");
+			quoted = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + launcher + "\"";
+		}
+
+		Map<String, List<String>> maintained = new Integration(platform).permissions(permissionEnvironment(launcher),
+			launcher);
+
+		requireThat(maintained.get(SETTINGS_KEY_ALLOW).subList(0, 6), "installerAllowed").isEqualTo(List.of(
+			"Bash(" + quoted + " install --harness claude)",
+			"Bash(" + pattern(quoted + " install --harness claude") + ")",
+			"Bash(" + quoted + " status)",
+			"Bash(" + quoted + " status --harness claude)",
+			"Bash(" + quoted + " status --json)",
+			"Bash(" + quoted + " status --harness claude --json)"));
+		for (List<String> entries : maintained.values())
+		{
+			for (String entry : entries)
+			{
+				requireThat(entry, "entry").doesNotContain(" uninstall").doesNotContain("setup").
+					doesNotContain(" update ");
+			}
+		}
+	}
+
+	/**
+	 * A reinstall after an earlier install let Claude Code run the uninstall outside its sandbox removes those recorded
+	 * entries, while the install and status entries stay and the user's own entry is kept.
 	 *
 	 * @throws IOException if the fixture cannot be created or the settings cannot be written
 	 */
 	@Test
-	public void permissionsPromptForUninstall() throws IOException
+	public void reinstallRemovesRecordedUninstallEntries() throws IOException
 	{
+		// Requirement: R-I81
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path home = cleanup.add(testDirectory());
-			Path launcher = launcher(home);
+			Path userHome = cleanup.add(testDirectory());
+			Path home = Files.createDirectories(userHome.resolve(".claude"));
+			HarnessInstallation claude = new ClaudeInstallation(home);
+			HarnessInstallation codex = CodexInstallation.fromEnvironment(Map.of(), userHome);
+			Path launcher = claude.versionFolder(VERSION).resolve("bin/installer");
+			String quoted = posixCommand(launcher);
+			List<String> uninstall = List.of(quoted + " uninstall --harness claude",
+				quoted + " uninstall --harness claude --delete-data", quoted + " uninstall --harness claude --json",
+				quoted + " uninstall --harness claude --delete-data --json");
+			List<String> excluded = new ArrayList<>(uninstall);
+			excluded.add("ls");
+			JsonMapper mapper = JsonMapper.builder().build();
+			Files.writeString(home.resolve("settings.json"), mapper.writeValueAsString(Map.of(
+				"sandbox", Map.of("excludedCommands", excluded))));
+			PermissionRecord.add(InstallerState.of(claude.dataDirectory(), "claude").permissions(),
+				Map.of(SETTINGS_KEY_EXCLUDED, uninstall));
+			PluginInstall install = new PluginInstall(new Integration(Platform.LINUX_X64), ClaudeProgram.cli(home),
+				replacer(), NO_WAIT);
 
-			Map<String, List<String>> added = integration().installPermissions(permissionEnvironment(home),
-				home, launcher, replacer(),
-					entries ->
-					{
-					});
+			PluginInstall.InstalledEntries entries = install.installEntries(permissionEnvironment(home),
+				home, launcher, claude, List.of(codex),
+				userHome.resolve(".cat/locks"), userHome.resolve(".cat/sessions"), List.of(), false);
 
-			String quoted = launcherCommand(launcher);
-			List<String> allowed = added.get(SETTINGS_KEY_ALLOW);
-			requireThat(allowed, "allowed").isEqualTo(platformEntries(launcher).get(SETTINGS_KEY_ALLOW));
-			requireThat(allowed.subList(0, 6), "installerAllowed").isEqualTo(List.of(
-				"Bash(" + quoted + " install --harness claude)",
-				"Bash(" + pattern(quoted + " install --harness claude") + ")",
-				"Bash(" + quoted + " status)",
-				"Bash(" + quoted + " status --harness claude)",
-				"Bash(" + quoted + " status --json)",
-				"Bash(" + quoted + " status --harness claude --json)"));
-			requireThat(added.get(SETTINGS_KEY_EXCLUDED), "excluded").containsAll(List.of(
-				quoted + " uninstall --harness claude", quoted + " uninstall --harness claude --delete-data",
-				quoted + " uninstall --harness claude --json", quoted + " uninstall --harness claude --delete-data --json"));
-			for (String entry : allowed)
-				requireThat(entry, "allowedEntry").doesNotContain(" uninstall");
-			for (List<String> entries : added.values())
-			{
-				for (String entry : entries)
-					requireThat(entry, "entry").doesNotContain("setup").doesNotContain(" update ");
-			}
+			String settings = Files.readString(home.resolve("settings.json"));
+			requireThat(settings, "settings").doesNotContain(" uninstall").
+				contains(json(quoted + " install --harness claude")).contains(json(quoted + " status")).
+				contains(json("ls"));
+			for (List<String> recorded : entries.recorded().values())
+				requireThat(recorded, "recorded").doesNotContainAny(uninstall).doesNotContain("ls");
 		}
 	}
 
@@ -800,9 +841,7 @@ public final class IntegrationTest
 			List<String> expected = new ArrayList<>(List.of(quoted + " install --harness claude",
 				quoted + " install --harness claude latest", installWildcard, quoted + " status",
 				quoted + " status --harness claude", quoted + " status --json",
-				quoted + " status --harness claude --json", quoted + " uninstall --harness claude",
-				quoted + " uninstall --harness claude --delete-data", quoted + " uninstall --harness claude --json",
-				quoted + " uninstall --harness claude --delete-data --json"));
+				quoted + " status --harness claude --json"));
 			expected.addAll(servers);
 			requireThat(excluded, "excluded").containsExactly(expected);
 			requireThat(added.get(SETTINGS_KEY_ALLOW), "allowed").contains("Bash(" + installWildcard + ")");
@@ -923,7 +962,7 @@ public final class IntegrationTest
 
 	/**
 	 * Every installer command that a program that parses the result runs, with {@code --json} as its last argument, runs
-	 * outside the sandbox, and runs without a prompt except uninstall, as the same command without {@code --json} does.
+	 * outside the sandbox and without a prompt, as the same command without {@code --json} does.
 	 * Claude Code matches each entry exactly, except an entry that ends with {@code " *"}, which also matches any
 	 * arguments after its text. The same commands with {@code --json} before the operation match no entry.
 	 *
@@ -947,8 +986,7 @@ public final class IntegrationTest
 		List<String> allowed = maintained.get(SETTINGS_KEY_ALLOW).stream().
 			map(entry -> entry.substring("Bash(".length(), entry.length() - ")".length())).toList();
 		List<String> operations = List.of("install --harness claude", "install --harness claude latest",
-			"install --harness claude v1.2", "status", "status --harness claude", "uninstall --harness claude",
-			"uninstall --harness claude --delete-data");
+			"install --harness claude v1.2", "status", "status --harness claude");
 
 		for (String operation : operations)
 		{
@@ -956,7 +994,7 @@ public final class IntegrationTest
 			requireThat(excluded.stream().anyMatch(entry -> matchesExactly(entry, command)), "excluded").
 				withContext(command, "command").isTrue();
 			requireThat(allowed.stream().anyMatch(entry -> matchesExactly(entry, command)), "allowed").
-				withContext(command, "command").isEqualTo(!operation.startsWith("uninstall"));
+				withContext(command, "command").isTrue();
 			String leading = prefix + " --json " + operation;
 			requireThat(excluded.stream().anyMatch(entry -> matchesExactly(entry, leading)), "leadingExcluded").
 				withContext(leading, "command").isFalse();
@@ -1505,9 +1543,7 @@ public final class IntegrationTest
 				items.put(group.setting(), group.items());
 			requireThat(items, "items").isEqualTo(Map.of(
 				"sandbox.excludedCommands", List.of("installer install", "installer install", "installer install",
-					"installer status", "installer status", "installer status", "installer status",
-					"installer uninstall", "installer uninstall", "installer uninstall", "installer uninstall",
-					"request-server"),
+					"installer status", "installer status", "installer status", "installer status", "request-server"),
 				"permissions.allow", List.of("installer install", "installer install", "installer status",
 					"installer status", "installer status", "installer status", "request-server")));
 		}
@@ -1540,9 +1576,7 @@ public final class IntegrationTest
 				items.put(group.setting(), group.items());
 			requireThat(items, "items").isEqualTo(Map.of(
 				"sandbox.excludedCommands", List.of("installer install", "installer install", "installer install",
-					"installer status", "installer status", "installer status", "installer status",
-					"installer uninstall", "installer uninstall", "installer uninstall", "installer uninstall",
-					"request-server"),
+					"installer status", "installer status", "installer status", "installer status", "request-server"),
 				"permissions.allow", List.of("installer install", "installer install", "installer status",
 					"installer status", "installer status", "installer status", "request-server")));
 		}
@@ -1574,9 +1608,7 @@ public final class IntegrationTest
 			requireThat(added.get(SETTINGS_KEY_EXCLUDED), "excluded").isEqualTo(List.of(
 				prefix + " install --harness claude", prefix + " install --harness claude latest",
 				pattern(prefix + " install --harness claude"), prefix + " status", prefix + " status --harness claude",
-				prefix + " status --json", prefix + " status --harness claude --json",
-				prefix + " uninstall --harness claude", prefix + " uninstall --harness claude --delete-data",
-				prefix + " uninstall --harness claude --json", prefix + " uninstall --harness claude --delete-data --json"));
+				prefix + " status --json", prefix + " status --harness claude --json"));
 		}
 	}
 
@@ -1935,9 +1967,7 @@ public final class IntegrationTest
 		String install = command + " install --harness claude";
 		List<String> excluded = new ArrayList<>(List.of(install, install + " latest", pattern(install),
 			command + " status", command + " status --harness claude", command + " status --json",
-			command + " status --harness claude --json", command + " uninstall --harness claude",
-			command + " uninstall --harness claude --delete-data", command + " uninstall --harness claude --json",
-			command + " uninstall --harness claude --delete-data --json"));
+			command + " status --harness claude --json"));
 		excluded.addAll(servers);
 		List<String> allowed = new ArrayList<>(List.of("Bash(" + install + ")", "Bash(" + pattern(install) + ")",
 			"Bash(" + command + " status)", "Bash(" + command + " status --harness claude)",

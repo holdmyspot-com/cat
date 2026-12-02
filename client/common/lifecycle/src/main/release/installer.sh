@@ -15,7 +15,8 @@
 # On Windows, claude-installer.sh installs Claude Code. The Codex plugin for Windows has only PowerShell launchers, so
 # codex-installer.sh refuses there and names the PowerShell entry script codex-installer.ps1 that installs it.
 #
-# To uninstall CAT, ask the agent to uninstall it: the agent runs the installed plugin's installer uninstall.
+# To uninstall CAT, ask the agent to uninstall it: the agent gives you the installed plugin's installer uninstall
+# command, which you run in a terminal after ending every session of the harness.
 set -eu
 
 # The generator replaces these three values when it publishes the script with a release

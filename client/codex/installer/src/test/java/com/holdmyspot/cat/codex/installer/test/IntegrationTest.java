@@ -452,7 +452,7 @@ public final class IntegrationTest
 	}
 
 	/**
-	 * The rules file permits installing into Codex and status without asking, asks before uninstall, lets the request
+	 * The rules file permits installing into Codex and status without asking, names no uninstall, lets the request
 	 * server beside the installer, and no runner launcher, run without asking and outside the sandbox, reports the
 	 * server among the operations it lets run that way, and is reported as added only by the call that wrote it. On
 	 * Windows the server is its {@code .cmd} launcher alone.
@@ -624,8 +624,100 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * The rules file gives no uninstall command a decision, with or without {@code --delete-data} or {@code --json}:
+	 * the user uninstalls from a terminal outside Codex, so Codex never runs an uninstall outside its sandbox.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void rulesOmitUninstall() throws IOException
+	{
+		// Requirement: R-I81
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			List<String> launcher = launcherCommand(installer(home, VERSION));
+			provider().installPermissions(permissionEnvironment(home), home, installer(home, VERSION), replacer(),
+				entries ->
+				{
+				});
+			String content = Files.readString(home.resolve("rules/cat-installer.rules"));
+
+			for (List<String> operation : List.of(List.of("uninstall", "--harness", "codex"),
+				List.of("uninstall", "--harness", "codex", "--delete-data"),
+				List.of("uninstall", "--harness", "codex", "--json"),
+				List.of("uninstall", "--harness", "codex", "--delete-data", "--json")))
+			{
+				requireThat(decisions(content, command(launcher, operation.toArray(String[]::new))), "decisions").
+					withContext(operation, "operation").isEmpty();
+			}
+			requireThat(content, "content").doesNotContain("\"uninstall\"");
+		}
+	}
+
+	/**
+	 * Install accepts the rules file that an earlier CAT wrote with the rule that asks before the uninstall, and
+	 * replaces it with one that names no uninstall.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void replacesRulesWithUninstall() throws IOException
+	{
+		// Requirement: R-I81
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path launcher = installer(home, VERSION);
+			write(home.resolve("rules/cat-installer.rules"), uninstallRules(launcher));
+			provider().validateConfiguration(home);
+
+			provider().installPermissions(permissionEnvironment(home), home, launcher, replacer(),
+				entries ->
+				{
+				});
+
+			requireThat(Files.readString(home.resolve("rules/cat-installer.rules")), "content").
+				isEqualTo(rules(launcher));
+			requireThat(provider().permissionsInstalled(permissionEnvironment(home), home, launcher), "installed").
+				isTrue();
+		}
+	}
+
+	/**
+	 * A pending rules file that an earlier CAT prepared with the rule that asks before the uninstall still counts as
+	 * CAT's, so that install neither refuses it nor keeps it once the update completes.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void acceptsPendingRulesWithUninstall() throws IOException
+	{
+		// Requirement: R-I81
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path launcher = installer(home, VERSION);
+			Path pending = home.resolve("rules/cat-installer-pending-" + VERSION + ".rules");
+			write(pending, uninstallRules(launcher));
+			provider().validateConfiguration(home);
+			Map<String, List<String>> recorded = new TreeMap<>();
+
+			provider().preparePermissions(permissionEnvironment(home), home, launcher, replacer(), recorded::putAll);
+			provider().installPermissions(permissionEnvironment(home), home, launcher, replacer(),
+				entries ->
+				{
+				});
+			provider().removePermissions(home, recorded, replacer());
+
+			requireThat(Files.exists(pending), "pendingExists").isFalse();
+			requireThat(Files.readString(home.resolve("rules/cat-installer.rules")), "content").
+				isEqualTo(rules(launcher));
+		}
+	}
+
+	/**
 	 * Bare installer commands receive no install exemption, including named releases and another harness.
-	 * Uninstall asks for permission.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -649,8 +741,6 @@ public final class IntegrationTest
 			requireThat(decisions(content, command(launcher, "install", "--harness", "codex", "v1.2")),
 				"namedRelease").isEmpty();
 			requireThat(decisions(content, command(launcher, "update", "--harness", "codex")), "update").isEmpty();
-			requireThat(decisions(content, command(launcher, "uninstall", "--harness", "codex")), "uninstall").
-				isEqualTo(List.of("prompt"));
 		}
 	}
 
@@ -754,7 +844,8 @@ public final class IntegrationTest
 
 	/**
 	 * The installer still recognizes as its own, and so replaces, the Windows rules that an earlier installer wrote
-	 * without the request server's rule, and refuses the same rules once anything else changed in them.
+	 * without the request server's rule and with the rule that asks before the uninstall, and refuses the same rules
+	 * once anything else changed in them.
 	 *
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -771,7 +862,13 @@ public final class IntegrationTest
 				MAPPER.writeValueAsString(launcher.resolveSibling("request-server.cmd").toString()) +
 				"], decision=\"allow\")\n";
 			requireThat(content, "content").endsWith(rule);
-			String earlier = content.substring(0, content.length() - rule.length());
+			List<String> uninstall = new ArrayList<>(List.of("powershell.exe", "-NoProfile", "-NonInteractive",
+				"-ExecutionPolicy", "Bypass", "-File", launcher.toString(), "uninstall", "--harness", "codex"));
+			List<String> quoted = new ArrayList<>();
+			for (String token : uninstall)
+				quoted.add(MAPPER.writeValueAsString(token));
+			String earlier = content.substring(0, content.length() - rule.length()) + "prefix_rule(pattern=[" +
+				String.join(", ", quoted) + "], decision=\"prompt\")\n";
 
 			requireThat(InstallerRules.isWrittenByCat(earlier, true), "earlierOwnership").isTrue();
 			requireThat(InstallerRules.isWrittenByCat(earlier + "prefix_rule(pattern=[\"rm\"], decision=\"allow\")\n",
@@ -923,15 +1020,6 @@ public final class IntegrationTest
 				leading.add("--json");
 				leading.addAll(operation);
 				requireThat(decisions(content, leading), "leadingJson").withContext(operation, "operation").isEmpty();
-			}
-			for (List<String> operation : List.of(List.of("uninstall", "--harness", "codex"),
-				List.of("uninstall", "--harness", "codex", "--delete-data")))
-			{
-				List<String> trailing = new ArrayList<>(launcher);
-				trailing.addAll(operation);
-				trailing.add("--json");
-				requireThat(decisions(content, trailing), "uninstallJson").withContext(operation, "operation").
-					isEqualTo(List.of("prompt"));
 			}
 		}
 	}
@@ -1168,7 +1256,7 @@ public final class IntegrationTest
 			resolve("plugins/cache/cat/cat/" + VERSION + "/bin/installer");
 		return new Object[][]{{"prefix_rule(pattern=[\"rm\"], decision=\"allow\")\n"},
 			{rules(launcher) + "prefix_rule(pattern=[\"rm\"], decision=\"allow\")\n"}, {""},
-			{withRollback(rules(launcher), launcher)}};
+			{withRollback(uninstallRules(launcher), launcher)}};
 	}
 
 	/**
@@ -1308,8 +1396,35 @@ public final class IntegrationTest
 	 *
 	 * @param launcher the installer launcher in the version folder
 	 * @return the file content
+	 * @throws IOException if the update command cannot be rendered
 	 */
 	private static String rules(Path launcher) throws IOException
+	{
+		return rules(launcher, false);
+	}
+
+	/**
+	 * Returns the rules file that an earlier CAT wrote for a launcher on the platform that runs the test, when it let
+	 * Codex run the uninstall outside its sandbox once the user agreed.
+	 *
+	 * @param launcher the installer launcher in the version folder
+	 * @return the file content
+	 * @throws IOException if the update command cannot be rendered
+	 */
+	private static String uninstallRules(Path launcher) throws IOException
+	{
+		return rules(launcher, true);
+	}
+
+	/**
+	 * Returns the rules file that CAT writes for a launcher on the platform that runs the test.
+	 *
+	 * @param launcher  the installer launcher in the version folder
+	 * @param uninstall {@code true} to add the rule that asks before the uninstall, as an earlier CAT wrote it
+	 * @return the file content
+	 * @throws IOException if the update command cannot be rendered
+	 */
+	private static String rules(Path launcher, boolean uninstall) throws IOException
 	{
 		boolean windows = Platform.current().isWindows();
 		Map<String, String> environment = Map.of();
@@ -1345,8 +1460,11 @@ public final class IntegrationTest
 					append("], decision=\"allow\")\n");
 			}
 		}
-		content.append("prefix_rule(pattern=[").append(quotedCommand(launcher)).
-			append(", \"uninstall\", \"--harness\", \"codex\"], decision=\"prompt\")\n");
+		if (uninstall)
+		{
+			content.append("prefix_rule(pattern=[").append(quotedCommand(launcher)).
+				append(", \"uninstall\", \"--harness\", \"codex\"], decision=\"prompt\")\n");
+		}
 		if (windows)
 		{
 			return content + """

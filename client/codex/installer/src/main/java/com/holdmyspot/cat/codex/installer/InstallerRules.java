@@ -16,16 +16,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Writes and recognizes the CAT-owned Codex execution-policy file. Latest updates require the complete installer
- * script through run-part and a trusted outer shell. Bare installer status is allowed, and uninstall asks the user.
- * The request server beside the installer may also run outside the sandbox, and on POSIX the prompt optimizer
- * beside it too.
+ * script through run-part and a trusted outer shell. Bare installer status is allowed. No rule names uninstall, which
+ * the user runs from a terminal outside Codex. The request server beside the installer may also run outside the
+ * sandbox, and on POSIX the prompt optimizer beside it too.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 public final class InstallerRules
 {
 	/**
-	 * The decision for the uninstall rule: Codex asks the user before an agent uninstalls CAT.
+	 * The decision of the uninstall rule that earlier installers wrote: Codex asked the user before an agent uninstalled
+	 * CAT.
 	 */
 	private static final String UNINSTALL_DECISION = "prompt";
 	/**
@@ -98,7 +99,7 @@ public final class InstallerRules
 	 */
 	public static String render(Map<String, String> environment, Path launcher, boolean windows)
 	{
-		return render(environment, launcher, windows, siblings(windows));
+		return render(environment, launcher, windows, siblings(windows), false);
 	}
 
 	/**
@@ -108,13 +109,15 @@ public final class InstallerRules
 	 * @param launcher    the absolute, normalized path of the installer launcher in the active version folder
 	 * @param windows     {@code true} to name the launcher script through PowerShell, as Windows runs it
 	 * @param siblings    the file names of the launchers beside {@code launcher} that a rule lets run
+	 * @param uninstall   {@code true} to add the rule that asks the user before the uninstall, as earlier installers
+	 *                    wrote it
 	 * @return the complete file content, ending with a line feed
 	 * @throws NullPointerException     if any required argument is null
 	 * @throws IllegalArgumentException if a path is relative, not normalized or contains a line break, or a required
 	 *                                  recorded Windows binding is missing or invalid
 	 */
 	private static String render(Map<String, String> environment, Path launcher, boolean windows,
-		List<String> siblings)
+		List<String> siblings, boolean uninstall)
 	{
 		String script = latestUpdateCommand(environment, launcher, windows);
 		List<String> command = launcherCommand(launcher, windows);
@@ -125,7 +128,8 @@ public final class InstallerRules
 			append('\n');
 		for (List<String> shell : shells(environment, windows))
 			rule(content, shell, List.of(script), ALLOW);
-		rule(content, command, List.of("uninstall", "--harness", CodexActivation.HARNESS), UNINSTALL_DECISION);
+		if (uninstall)
+			rule(content, command, List.of("uninstall", "--harness", CodexActivation.HARNESS), UNINSTALL_DECISION);
 		for (String sibling : siblings)
 			rule(content, List.of(launcher.resolveSibling(sibling).toString()), List.of(), ALLOW);
 		return content.toString();
@@ -252,7 +256,7 @@ public final class InstallerRules
 	}
 
 	/**
-	 * Returns the argument prefix for a bare status or uninstall invocation.
+	 * Returns the argument prefix for a bare status invocation.
 	 *
 	 * @param launcher the installed installer launcher
 	 * @param windows  true for a PowerShell script launcher
@@ -390,9 +394,10 @@ public final class InstallerRules
 
 	/**
 	 * Reports whether a file's content is exactly what {@link #render} writes for the launcher that its first rule
-	 * names, what an earlier installer wrote with the runner launchers' rules instead of the request server's, or
-	 * what CAT's installer wrote before it added either or, on Windows, before it added the request server's launcher,
-	 * so that the installer may replace the file.
+	 * names, what an earlier installer wrote with the rule that asks before the uninstall, what an earlier installer
+	 * wrote with the runner launchers' rules instead of the request server's, or what CAT's installer wrote before it
+	 * added either or, on Windows, before it added the request server's launcher, so that the installer may replace
+	 * the file.
 	 *
 	 * @param content the file's content
 	 * @param windows {@code true} if the file names the launcher through PowerShell
@@ -409,7 +414,8 @@ public final class InstallerRules
 	}
 
 	/**
-	 * Checks the complete current rendering for a particular launcher, including its recorded shell bindings.
+	 * Checks the complete current rendering for a particular launcher, including its recorded shell bindings, or the
+	 * rendering that an earlier installer prepared with the rule that asks before the uninstall.
 	 *
 	 * @param content  the candidate rules
 	 * @param launcher the expected launcher
@@ -420,7 +426,13 @@ public final class InstallerRules
 	{
 		try
 		{
-			return content.equals(render(readBindings(content), launcher, windows));
+			Map<String, String> environment = readBindings(content);
+			for (boolean uninstall : List.of(false, true))
+			{
+				if (content.equals(render(environment, launcher, windows, siblings(windows), uninstall)))
+					return true;
+			}
+			return false;
 		}
 		catch (IllegalArgumentException _)
 		{
@@ -433,7 +445,8 @@ public final class InstallerRules
 	 *
 	 * @param content the candidate file content
 	 * @param windows true for Windows launcher paths
-	 * @return true when the entire file equals the current rendering
+	 * @return true when the entire file equals the current rendering, with or without the rule that earlier installers
+	 * 	wrote to ask before the uninstall
 	 */
 	private static boolean isCurrentRender(String content, boolean windows)
 	{
@@ -453,8 +466,11 @@ public final class InstallerRules
 			if (!pattern.isArray() || !pattern.path(index).isString())
 				return false;
 			Path launcher = Path.of(pattern.path(index).stringValue());
-			return content.equals(render(environment, launcher, windows, siblings(windows))) ||
-				windows && content.equals(render(environment, launcher, true, List.of()));
+			// Earlier installers wrote the Windows file without the request server's rule, and every earlier file with
+			// the rule that asks before the uninstall
+			return content.equals(render(environment, launcher, windows, siblings(windows), false)) ||
+				content.equals(render(environment, launcher, windows, siblings(windows), true)) ||
+				windows && content.equals(render(environment, launcher, true, List.of(), true));
 		}
 		catch (JacksonException | IllegalArgumentException _)
 		{

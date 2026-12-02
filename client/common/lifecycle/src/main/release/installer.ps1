@@ -9,8 +9,9 @@
 # release is published. It downloads only its harness's plugin archive, checks its SHA-256 digest before extracting
 # anything, extracts it into a temporary folder, runs the plugin's installer from there and deletes the folder. The
 # installer's output is the script's output, and $LASTEXITCODE holds its exit status; a nonzero status also throws. The
-# installer asks the harness to install the plugin. To uninstall CAT, ask the agent to uninstall it: the agent runs the
-# installed plugin's installer uninstall.
+# installer asks the harness to install the plugin. To uninstall CAT, ask the agent to uninstall it: the agent gives
+# you the installed plugin's installer uninstall command, which you run in a terminal after ending every session of
+# the harness.
 #
 # Everything below runs in a script block of its own, because Invoke-Expression runs the text in the caller's session,
 # which must not keep the strict mode, the error preference or the functions that the script sets.

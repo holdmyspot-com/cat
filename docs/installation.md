@@ -164,9 +164,12 @@ can and cannot do.
 
 ## Uninstall
 
-Ask your agent to uninstall CAT in the harness you use. The `uninstall` skill first asks whether to also delete CAT's
-plugin data, which is kept by default, and your harness then asks you to approve the command. Without an agent, use the
-`installer` variable from step 3:
+Run the uninstall in a terminal outside your harness, after you end every session of that harness. A session that is
+running while its plugin is removed keeps using the removed files and fails on them, so no agent runs the uninstall
+and the installer adds no entry that lets one run it. Ask your agent to uninstall CAT in the harness you use: the
+`uninstall` skill asks whether to also delete CAT's plugin data, which is kept by default, and then gives you the exact
+command. Or use the `installer` variable from step 3 (on Windows,
+`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer` in place of `"$installer"`):
 
 ```bash
 "$installer" uninstall --harness claude
@@ -205,7 +208,7 @@ These go in `settings.json` in the harness home.
 
 - **Run `install` and `status` of CAT's installer outside the sandbox, without asking.** The sandbox blocks the writes
   an install needs, and each command would prompt you. With this entry your agent can update and check CAT on its own.
-  `uninstall` also runs outside the sandbox but always asks you first.
+  No entry names `uninstall`, which you run in a terminal outside the harness.
 - **Run CAT's `request-server` outside the sandbox, without asking (Linux and macOS).** CAT's runners start Claude Code
   and Codex sessions for your agent. A sandboxed command cannot start another sandboxed session itself, so the request
   server does it for the command. Without it, runners cannot start sessions.
@@ -222,7 +225,8 @@ These go in `settings.json` in the harness home.
 These go in `rules/cat-installer.rules` and `config.toml` in the harness home.
 
 - **Run `install` and `status` of CAT's installer, and `request-server`, outside the sandbox without asking
-  (`request-server` on Linux and macOS).** The reasons are the same as for Claude Code. `uninstall` asks you first.
+  (`request-server` on Linux and macOS).** The reasons are the same as for Claude Code. No rule names `uninstall`, which
+  you run in a terminal outside the harness.
 - **Let sandboxed commands write `~/.cat/locks`**, through your permission profile or writable folders. The reason is
   the same as for Claude Code; [step 2](#2-answer-the-codex-prompts-codex-only) shows when the installer asks first.
 - **Keep sandboxed commands from writing your shell startup files**, in the profile that the installer creates or

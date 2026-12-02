@@ -37,8 +37,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests that both plugins hold the {@code update} and {@code uninstall} skills, through which an agent installs,
- * updates and removes CAT only through the installed trusted installer.
+ * Tests that both plugins hold the {@code update} and {@code uninstall} skills, through which an agent installs and
+ * updates CAT only through the installed trusted installer, and gives the user that installer's command to remove CAT.
  */
 public final class LifecycleSkillsTest
 {
@@ -75,8 +75,9 @@ public final class LifecycleSkillsTest
 	/**
 	 * Verifies that a harness's plugin, assembled from the skill layers, holds the {@code update} and
 	 * {@code uninstall} skills with routing descriptions, its own harness's frontmatter and identifier, and the shared
-	 * body, which runs only the trusted installer's launcher, never installs through a script of the plugin, and leaves a
-	 * sandbox-blocked change to the user.
+	 * body. The update body runs only the trusted installer's launcher, never installs through a script of the plugin,
+	 * and leaves a sandbox-blocked change to the user. The uninstall body runs nothing: it gives the user the trusted
+	 * installer's uninstall command to run from a terminal outside the harness once every session of the harness ended.
 	 *
 	 * @param harness the harness whose plugin to assemble
 	 * @throws IOException        if a skill cannot be read, or the plugin cannot be assembled
@@ -150,23 +151,25 @@ public final class LifecycleSkillsTest
 				"uninstallDescription").startsWith("Use when the user asks").contains("uninstall").contains("remove");
 			String uninstallBody = Files.readString(plugin.resolve("skills/uninstall/first-use.md")).
 				replaceAll("\\s+", " ");
+			// Requirement: R-I81
 			requireThat(uninstallBody, "uninstallBody").
 				contains("version folder of CAT's plugin that holds this skill").contains("`bin/installer`").
 				contains("`bin\\installer.ps1`").doesNotContain("cat-updater").doesNotContain("XDG_DATA_HOME").
-				contains("Before you run anything, ask the user whether").
-				contains("the default is to keep it").contains("`<launcher> uninstall --harness <h> --json`").
-				contains("`<launcher> uninstall --harness <h> --delete-data --json` only when the user asked to delete it " +
+				contains("Run nothing").
+				contains("end every session of this harness, this one included").
+				contains("in a terminal outside the harness").
+				contains("Before you give a command, ask the user whether").contains("the default is to keep it").
+				contains("gives one command in its own code block, character for character: " +
+					"`<launcher> uninstall --harness <h>` to keep CAT's plugin data").
+				contains("`<launcher> uninstall --harness <h> --delete-data` only when the user asked to delete it " +
 					"with an explicit yes").
 				contains("Treat any answer other than an explicit yes to deleting the data, including no answer to " +
-					"that part, as keeping it").doesNotContain(".cat/bundles").
-				contains("`uninstalled`").doesNotContain("not_removed").
+					"that part, as keeping it").
+				contains("Do not run the command").contains("prefixed with `! `").
+				doesNotContain("--json").doesNotContain("status 77").doesNotContain(".cat/bundles").
 				contains("needs the one manual entry command again").
-				contains("`uninstall_incomplete`: the removal stopped at a step and kept its progress. Run the same " +
-					"command once more").
-				contains("relay the result's `message`").contains("`unregistered` field is false").
-				contains("`claude plugin uninstall cat@cat`").contains("`codex plugin remove cat@cat`").
 				contains("neither the other harness's CAT installation").
-				contains("may ask the user to approve this command").doesNotContain("cat-updater.cmd").
+				doesNotContain("cat-updater.cmd").
 				doesNotContain("install/").doesNotContain("uninstall-").doesNotContain("-Uninstall").
 				doesNotContain("-DeleteData").doesNotContain("cat.sh").doesNotContain("XDG_CONFIG_HOME").
 				doesNotContain("rollback").doesNotContain("roll back").doesNotContain("cached bundle");
@@ -179,19 +182,17 @@ public final class LifecycleSkillsTest
 				String body = Files.readString(plugin.resolve("skills/" + skill + "/first-use.md"));
 				// The skill's source wraps lines, so phrases are matched across line breaks
 				String flattened = body.replaceAll("\\s+", " ");
-				requireThat(flattened, skill + "Body").contains("status 77").contains("outside the sandbox").
-					contains("end your turn with a reply that names that path").
-					contains("prefixed with `! `").
-					contains("Do no other work in that turn").contains("Do not run it again").
-					doesNotContain("${CAT_PLUGIN_ROOT}");
+				requireThat(flattened, skill + "Body").doesNotContain("${CAT_PLUGIN_ROOT}");
 				if (skill.equals("update"))
+				{
+					requireThat(flattened, skill + "Body").contains("status 77").contains("outside the sandbox").
+						contains("end your turn with a reply that names that path").
+						contains("prefixed with `! `").
+						contains("Do no other work in that turn").contains("Do not run it again");
 					requireThat(flattened, skill + "Recovery").
 						contains("shows that entry command in its own code block").
 						contains("Ask them to restart the harness after repair");
-				else
-					requireThat(flattened, skill + "Recovery").
-						contains("in a code block character for character as printed").
-						contains("never as a summary or a description of it");
+				}
 				if (harness.equals("claude"))
 					requireThat(manifest, skill).contains("allowed-tools: [Bash]");
 				else
@@ -206,9 +207,11 @@ public final class LifecycleSkillsTest
 	}
 
 	/**
-	 * Verifies that every installer command that the {@code update} and {@code uninstall} skills tell an agent to run
-	 * matches a permission entry that install adds for the harness, except a Codex {@code install} command, which matches
-	 * none because Codex exempts only the exact latest-update script, so that the harness lets the agent run it.
+	 * Verifies that every installer command that the {@code update} skill tells an agent to run matches a permission
+	 * entry that install adds for the harness, except a Codex {@code install} command, which matches none because Codex
+	 * exempts only the exact latest-update script, so that the harness lets the agent run it. The uninstall commands that
+	 * the {@code uninstall} skill gives the user match no entry, so that no session runs them outside the sandbox or
+	 * without asking.
 	 *
 	 * @param harness the harness whose permission entries to install
 	 * @throws IOException if a skill cannot be read or the permission entries cannot be installed
@@ -240,23 +243,29 @@ public final class LifecycleSkillsTest
 				{
 				});
 
-			List<String> commands = new ArrayList<>();
-			for (String skill : SKILLS)
+			List<String> commands = skillCommands("update", launcherCommand, harness);
+			requireThat(commands, "commands").isNotEmpty();
+			List<String> exclusions = entries.getOrDefault("settings.json#sandbox.excludedCommands", List.of());
+			// Requirement: R-I81
+			List<String> uninstallCommands = skillCommands("uninstall", launcherCommand, harness);
+			requireThat(uninstallCommands, "uninstallCommands").isEqualTo(List.of(
+				launcherCommand + " uninstall --harness " + harness,
+				launcherCommand + " uninstall --harness " + harness + " --delete-data"));
+			for (String command : uninstallCommands)
 			{
-				Matcher matcher = LAUNCHER_COMMAND.matcher(skillBody(skill));
-				while (matcher.find())
+				for (String suffix : List.of("", " --json"))
 				{
-					commands.add(launcherCommand + " " + matcher.group(1).replace("<h>", harness).
-						replace("<tag>", "v1.1"));
+					requireThat(exclusions.stream().anyMatch(exclusion -> matches(exclusion, command + suffix)),
+						"uninstallExcluded").withContext(command + suffix, "command").isFalse();
+					requireThat(isPermitted(command + suffix, entries), "uninstallPermitted").
+						withContext(command + suffix, "command").withContext(entries, "entries").isFalse();
 				}
 			}
-			requireThat(commands, "commands").isNotEmpty();
 			// A skill's agent parses the result, so every command ends with --json, after the operation, where the
 			// permission entries still match it
 			for (String command : commands)
 				requireThat(command, "command").endsWith(" --json").doesNotContain(" --json install").
-					doesNotContain(" --json status").doesNotContain(" --json uninstall");
-			List<String> exclusions = entries.getOrDefault("settings.json#sandbox.excludedCommands", List.of());
+					doesNotContain(" --json status");
 			for (String command : commands)
 			{
 				if (harness.equals("claude"))
@@ -280,6 +289,28 @@ public final class LifecycleSkillsTest
 				}
 			}
 		}
+	}
+
+	/**
+	 * Returns the installer commands that a skill names, as the platform that runs the test spells them.
+	 *
+	 * @param skill           the skill's name
+	 * @param launcherCommand the text that runs the installer launcher
+	 * @param harness         the harness identifier that replaces {@code <h>}
+	 * @return the commands, in the order that the skill names them
+	 * @throws IOException if the skill cannot be read
+	 */
+	private static List<String> skillCommands(String skill, String launcherCommand, String harness) throws IOException
+	{
+		List<String> commands = new ArrayList<>();
+		Matcher matcher = LAUNCHER_COMMAND.matcher(skillBody(skill));
+		while (matcher.find())
+		{
+			String command = launcherCommand + " " + matcher.group(1).replace("<h>", harness).replace("<tag>", "v1.1");
+			if (!commands.contains(command))
+				commands.add(command);
+		}
+		return commands;
 	}
 
 	/**

@@ -47,20 +47,15 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Registers CAT's version folders with Claude Code through its {@code claude} program, lets agents run the trusted
- * installer, and the request server outside the sandbox, through entries in Claude Code's user {@code settings.json},
- * and keeps sandboxed commands from writing the other harness's CAT installation and sessions from changing the shell
- * startup files.
+ * installer's install and status, and the request server, outside the sandbox, through entries in Claude Code's user
+ * {@code settings.json}, and keeps sandboxed commands from writing the other harness's CAT installation and sessions
+ * from changing the shell startup files.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe. Its methods change files that Claude Code also writes; the installer
  * holds its harness lock while calling them, but a running Claude Code session can still rewrite {@code settings.json}.
  */
 public final class Integration implements HarnessIntegration
 {
-	/**
-	 * Whether an agent may run {@code uninstall} without Claude Code asking the user. The user chose the approval
-	 * prompt, so uninstall gets only a sandbox exclusion.
-	 */
-	private static final boolean UNINSTALL_PROMPT_FREE = false;
 	/**
 	 * The settings file, relative to the configuration directory, that holds CAT's permission entries.
 	 */
@@ -634,9 +629,10 @@ public final class Integration implements HarnessIntegration
 
 	/**
 	 * Merges the installer's entries into {@code sandbox.excludedCommands} and {@code permissions.allow} of
-	 * {@code settings.json}, creating the file and members when absent. Every operation runs outside the shell
-	 * sandbox; install into Claude Code, of the latest or a named release, and status are also allowed without asking
-	 * the user, while uninstall keeps Claude Code's approval prompt.
+	 * {@code settings.json}, creating the file and members when absent. Install into Claude Code, of the latest or a
+	 * named release, and status run outside the shell sandbox without asking the user. No entry names uninstall: the
+	 * user uninstalls from a terminal outside Claude Code, because a session that is running when its plugin is
+	 * removed keeps using the removed files and fails on them.
 	 *
 	 * @param environment the harness environment recorded in the trust policy
 	 * @param home        the absolute Claude Code configuration directory recorded in policy
@@ -883,14 +879,14 @@ public final class Integration implements HarnessIntegration
 	 * in it matches an exclusion, and a redirect, a {@code cd} or a command substitution keeps the call sandboxed, so
 	 * a command chained after the launcher stays inside the sandbox. Earlier versions ran the whole call outside the
 	 * sandbox when one command matched a wildcard exclusion, so CAT's Claude Code support requires 2.1.277 or later.
-	 * Every other exclusion stays exact, because no other operation takes a release. A program that parses the result
-	 * gives {@code --json} last, so each of them also has its exact command with {@code --json} at the end; the
-	 * install pattern already matches that, as it matches a release. Except on Windows, where Claude
-	 * Code has no sandbox, the request server beside the installer also runs outside the sandbox without a prompt,
-	 * exactly as its absolute path with no arguments, so that it can start the sessions that the session's sandboxed
-	 * commands request inside Claude Code's own sandbox, which a sandboxed command cannot do. Claude Code matches the
-	 * path only as spelled, so a command that names the server any other way, or puts a variable assignment in front
-	 * of it, stays sandboxed.
+	 * Every other exclusion stays exact, because no other operation takes a release. No entry names uninstall, which
+	 * the user runs from a terminal outside Claude Code. A program that parses the result gives {@code --json} last,
+	 * so each of them also has its exact command with {@code --json} at the end; the install pattern already matches
+	 * that, as it matches a release. Except on Windows, where Claude Code has no sandbox, the request server beside the
+	 * installer also runs outside the sandbox without a prompt, exactly as its absolute path with no arguments, so that
+	 * it can start the sessions that the session's sandboxed commands request inside Claude Code's own sandbox, which
+	 * a sandboxed command cannot do. Claude Code matches the path only as spelled, so a command that names the server
+	 * any other way, or puts a variable assignment in front of it, stays sandboxed.
 	 *
 	 * @param installer the absolute path of the installer launcher in the plugin's version folder
 	 * @return the sandbox exclusions and the prompt-free permissions, in a stable order
@@ -902,18 +898,12 @@ public final class Integration implements HarnessIntegration
 		String install = launcher + " install --harness claude";
 		List<String> status = List.of(launcher + " status", launcher + " status --harness claude",
 			launcher + " status --json", launcher + " status --harness claude --json");
-		List<String> uninstall = List.of(launcher + " uninstall --harness claude",
-			launcher + " uninstall --harness claude --delete-data", launcher + " uninstall --harness claude --json",
-			launcher + " uninstall --harness claude --delete-data --json");
 
 		List<String> excluded = new ArrayList<>(List.of(install, install + " latest", versionPattern(install)));
 		excluded.addAll(status);
-		excluded.addAll(uninstall);
 
 		List<String> promptFree = new ArrayList<>(List.of(install, versionPattern(install)));
 		promptFree.addAll(status);
-		if (UNINSTALL_PROMPT_FREE)
-			promptFree.addAll(uninstall);
 		List<String> allowed = new ArrayList<>();
 		for (String entry : promptFree)
 			allowed.add("Bash(" + entry + ")");

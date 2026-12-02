@@ -46,7 +46,7 @@
 	The entry script's address is `https://github.com/holdmyspot-com/cat/releases/download/<tag>/<h>-installer.sh` for a
 	release that the user names, with its tag such as `v1.1`, and otherwise
 	`https://github.com/holdmyspot-com/cat/releases/latest/download/<h>-installer.sh`. Say that the command installs the
-	installer, a Java runtime for it, CAT and the permissions that let you install, update and uninstall CAT afterwards,
+	installer, a Java runtime for it, CAT and the permissions that let you install and update CAT afterwards,
 	so that the user runs it only this once for this harness, and that they ask you again once it is done. Do not run
 	another installer or the entry script yourself instead.
 

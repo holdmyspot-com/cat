@@ -130,8 +130,10 @@ records the newest data migration that has shaped CAT's data, because the older 
 
 ### What an agent can ask the installer to do
 
-A project's agent can request only a release tag through the installer's `install` operation, can run `status`, and can
-run `uninstall` after you approve it in the harness. It cannot supply a repository, download URL, command,
+A project's agent can request only a release tag through the installer's `install` operation and can run `status`. It
+does not run `uninstall`: you run it in a terminal outside the harness after you end every session of that harness,
+because a session that is running while its plugin is removed keeps using the removed files and fails on them. The
+agent cannot supply a repository, download URL, command,
 installation destination, or replacement trust policy. Two options of `install` give your permission or redirect the
 installation: `--home <directory>` names a harness home, and `--create-profile` allows the Codex profile change below.
 They go before the word `install`, so that no command that the harness lets your agent run without a prompt carries
@@ -161,18 +163,17 @@ prepared permissions for recovery, including permissions for earlier failed targ
 Uninstall removes recorded additions whose contents still match and preserves user changes.
 
 Each harness's entries name that harness's own installer. Earlier versions also added exceptions
-for the runner launchers' absolute paths; an install now removes those entries and leaves an entry that you added
-yourself. `status --verbose` lists each recorded entry exactly as your harness configuration holds it, under the file
+for the runner launchers' absolute paths, and entries that let a session run `uninstall` outside the sandbox after you
+approved it; an install now removes those entries and leaves an entry that you added yourself. `status --verbose` lists each recorded entry exactly as your harness configuration holds it, under the file
 and the setting that hold it; with `--json`, the result's `permissions` field holds the same entries.
 
 **Claude Code.** The entries go into `settings.json` in your Claude home, which keeps every other setting.
 
 - `sandbox.excludedCommands`: each exclusion is one exact command: `install --harness claude`,
-	`install --harness claude latest`, `status`, `status --harness claude`, `uninstall --harness claude` and
-	`uninstall --harness claude --delete-data`, each also with `--json` at the end, which asks for the result as one
-	line of JSON, except `install --harness claude` followed by a release tag or `--json`, which is a wildcard entry.
-	A command on this list runs outside the sandbox.
-- `permissions.allow`: install and status commands run without a prompt. `uninstall` keeps Claude Code's prompt.
+	`install --harness claude latest`, `status` and `status --harness claude`, each also with `--json` at the end, which
+	asks for the result as one line of JSON, except `install --harness claude` followed by a release tag or `--json`,
+	which is a wildcard entry. A command on this list runs outside the sandbox. No entry names `uninstall`.
+- `permissions.allow`: install and status commands run without a prompt.
 - `sandbox.filesystem.denyWrite`: sandboxed commands may not write the other harness's marketplace folder, version
 	folders and data directory. `install` adds these whether or not the other harness has CAT installed yet, and `status`
 	reports the installation as inconsistent when `settings.json` lacks any of them.
@@ -182,8 +183,8 @@ and the setting that hold it; with `--json`, the result's `permissions` field ho
 	their sandbox and without a prompt. The runners' isolation section below describes the protection around it.
 
 **Codex.** The install writes the CAT-owned file `rules/cat-installer.rules` in your Codex home. It allows
-`install --harness codex` and `status`, and keeps Codex's prompt for `uninstall --harness codex`; each rule also
-covers the command with `--json` at the end. On Linux and macOS it
+`install --harness codex` and `status`, and no rule names `uninstall`; each rule also covers the command with
+`--json` at the end. On Linux and macOS it
 also allows the request server's absolute path with no arguments, so that Codex runs it outside its sandbox without
 asking. The install also adds the lock folder as the next section describes, and carries forward the hook trust below.
 
