@@ -441,8 +441,7 @@ public interface HarnessIntegration
 
 	/**
 	 * Returns the entries that {@link #installSandboxEntries} and {@link #installReadOnlyEntries} maintain and that the
-	 * configuration does not hold, without changing anything. A harness whose entries depend on a choice that the user
-	 * makes in the configuration, such as a permission profile, reports none of them.
+	 * configuration does not hold, without changing anything.
 	 *
 	 * @param home         the absolute, normalized harness home from the trust policy
 	 * @param others       where each other harness keeps CAT's installation

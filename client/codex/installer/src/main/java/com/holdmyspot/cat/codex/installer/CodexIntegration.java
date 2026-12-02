@@ -1020,8 +1020,12 @@ public final class CodexIntegration implements HarnessIntegration
 	 * table, creating the table when it is absent, unless the profile already has an entry for {@code catLocks}.
 	 * Otherwise adds {@code catLocks} to
 	 * {@code sandbox_workspace_write.writable_roots}, creating the file or the table when it is absent, unless the
-	 * writable roots already hold it. Codex's own sandbox already keeps sandboxed commands from writing the other
-	 * harness's CAT installation, so this call adds nothing for it. When the selected profile is CAT's profile of
+	 * writable roots already hold it. When the profile is selected, also adds {@code "<folder>" = "read"} for the other
+	 * harness's marketplace folder, version folders and data directory, unless the profile already has an entry for the
+	 * folder, so that sandboxed commands cannot change the CAT plugin that the other harness runs, even inside a folder
+	 * that the profile lets them write: Codex applies the most specific entry. The writable roots cannot deny a path
+	 * inside them, so without a selected profile nothing denies those folders. When the selected profile is CAT's
+	 * profile of
 	 * {@code sandbox_mode = "workspace-write"}, also adds to it each entry that copies the user's
 	 * {@code [sandbox_workspace_write]} settings, unless the profile already has an entry for its path: a write entry
 	 * for each writable folder, a read entry for {@code :tmpdir} and {@code :slash_tmp} when the settings exclude them,
@@ -1070,6 +1074,8 @@ public final class CodexIntegration implements HarnessIntegration
 					wanted.putIfAbsent(copied.getKey(), copied.getValue());
 				}
 			}
+			for (Path folder : deniedFolders(other))
+				wanted.putIfAbsent(folder.toString(), Access.READ);
 			edited = content;
 			for (Map.Entry<String, Access> entry : wanted.entrySet())
 			{
@@ -1104,8 +1110,10 @@ public final class CodexIntegration implements HarnessIntegration
 	 * @param home     the absolute Codex home
 	 * @param other    the other harness's CAT installation
 	 * @param catLocks the capacity lock directory
-	 * @return {@code {"config.toml#permissions.<profile>.filesystem": [<catLocks>]}} when {@code config.toml} selects a
-	 * 	permission profile that it defines, with the profile's name quoted when TOML requires it, otherwise
+	 * @return {@code {"config.toml#permissions.<profile>.filesystem": [<catLocks>],
+	 * 	"config.toml#permissions.<profile>.filesystem.read": [<marketplace>, <version folders>, <data directory>]}}
+	 * 	with the other harness's folders when {@code config.toml} selects a permission profile that it defines, with
+	 * 	the profile's name quoted when TOML requires it, otherwise
 	 * 	{@code {"config.toml#sandbox_workspace_write.writable_roots": [<catLocks>]}}; when the selected profile is
 	 * 	CAT's profile of a built-in profile or of a sandbox mode, also the entries that {@link #installConsentedEntries}
 	 * 	returns for it, and for CAT's profile of {@code workspace-write} the entries that copy the current
@@ -1135,6 +1143,8 @@ public final class CodexIntegration implements HarnessIntegration
 			return Map.of(WRITABLE_ROOTS_KEY, List.of(catLocks.toString()));
 		Map<String, List<String>> entries = new HashMap<>();
 		record(entries, profileKey(profile.get()), catLocks.toString());
+		for (Path folder : deniedFolders(other))
+			record(entries, entryKey(profile.get(), Access.READ), folder.toString());
 		Optional<String> builtIn = BuiltInProfile.extended(document, profile.get());
 		if (builtIn.isPresent())
 		{
@@ -1208,25 +1218,143 @@ public final class CodexIntegration implements HarnessIntegration
 	}
 
 	/**
-	 * Reports no missing entry: the entries depend on the permission profile that {@code config.toml} selects, and the
-	 * user may change the selection.
+	 * Reports the entries that install adds and that {@code config.toml} lacks. When the file selects a permission
+	 * profile that it defines, these are the lock folder's write entry and the read entries of the other harnesses'
+	 * folders and of the shell startup files, each unless the profile has an entry for its path, whatever its access.
+	 * Otherwise it is the lock folder in {@code sandbox_workspace_write.writable_roots}, because nothing else that
+	 * install adds can be expressed there.
 	 *
 	 * @param home         the absolute Codex home
 	 * @param others       the other harnesses' CAT installations
 	 * @param catLocks     the capacity lock directory
 	 * @param startupFiles the shell startup files
-	 * @return an empty map
-	 * @throws NullPointerException if any of the arguments are null
+	 * @return the missing entries, keyed as {@link #sandboxEntries} and {@link #readOnlyEntries} key them
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code home}, {@code catLocks} or a file are relative or not normalized
+	 * @throws IOException              if {@code config.toml} cannot be read or is not valid TOML
 	 */
 	@Override
 	public Map<String, List<String>> missingEntries(Path home, List<HarnessInstallation> others, Path catLocks,
-		List<Path> startupFiles)
+		List<Path> startupFiles) throws IOException
 	{
-		requireThat(home, "home").isNotNull();
+		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
 		requireThat(others, "others").isNotNull();
-		requireThat(catLocks, "catLocks").isNotNull();
-		requireThat(startupFiles, "startupFiles").isNotNull();
-		return Map.of();
+		requireThat(catLocks, "catLocks").isAbsolute().isEqualTo(catLocks.normalize());
+		requireNormalized(startupFiles);
+		ObjectNode document = readDocument(new CodexInstallation(home).configuration());
+		Optional<String> profile = PermissionProfile.selected(document);
+		Map<String, List<String>> missing = new LinkedHashMap<>();
+		if (profile.isEmpty())
+		{
+			if (!WritableRoots.holds(document, catLocks.toString()))
+				missing.put(WRITABLE_ROOTS_KEY, List.of(catLocks.toString()));
+			return missing;
+		}
+		JsonNode entries = PermissionProfile.entries(document, profile.get());
+		if (!entries.has(catLocks.toString()))
+			record(missing, entryKey(profile.get(), Access.WRITE), catLocks.toString());
+		List<Path> denied = new ArrayList<>();
+		for (HarnessInstallation other : others)
+			denied.addAll(deniedFolders(other));
+		denied.addAll(startupFiles);
+		for (Path path : denied)
+		{
+			if (!entries.has(path.toString()))
+				record(missing, entryKey(profile.get(), Access.READ), path.toString());
+		}
+		return missing;
+	}
+
+	/**
+	 * Tells how the user adds to Codex's sandbox the read entries that keep sandboxed commands from writing some
+	 * folders, as install adds them for the other harness's CAT folders, judging from the {@code config.toml} of a Codex
+	 * home alone. The caller decides whether that file selects the sandbox of the sessions in question.
+	 *
+	 * @param home    the absolute Codex home
+	 * @param folders the absolute folders
+	 * @return {@link DenialRepair#INSTALL} when the file selects a permission profile that it defines, in a form that
+	 * 	install edits, and the profile has no entry for a folder or for a path inside one;
+	 * 	{@link DenialRepair#INSTALL_WITH_PROFILE} when it selects {@code :workspace} or {@code :read-only};
+	 * 	{@link DenialRepair#TERMINAL_INSTALL_WITH_PROFILE} when it selects no permission profile and sets
+	 * 	{@code sandbox_mode} to {@code workspace-write} or {@code read-only}; otherwise
+	 * 	{@link DenialRepair#PROFILE_CHANGE}
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code home} or a folder is relative or not normalized
+	 * @throws IOException              if {@code config.toml} cannot be read or is not valid TOML
+	 */
+	public static DenialRepair denialRepair(Path home, List<Path> folders) throws IOException
+	{
+		requireThat(home, "home").isAbsolute().isEqualTo(home.normalize());
+		requireNormalized(folders);
+		Path file = new CodexInstallation(home).configuration();
+		if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+			return DenialRepair.PROFILE_CHANGE;
+		String content = read(file);
+		ObjectNode document = TomlText.parse(content, file);
+		Optional<String> profile = PermissionProfile.selected(document);
+		if (profile.isPresent())
+		{
+			try
+			{
+				PermissionProfile.requireEditable(content, profile.get(), file);
+			}
+			catch (IOException _)
+			{
+				return DenialRepair.PROFILE_CHANGE;
+			}
+			for (String path : PermissionProfile.entries(document, profile.get()).propertyNames())
+			{
+				if (isInsideAny(path, folders))
+					return DenialRepair.PROFILE_CHANGE;
+			}
+			return DenialRepair.INSTALL;
+		}
+		if (BuiltInProfile.selected(document).isPresent())
+			return DenialRepair.INSTALL_WITH_PROFILE;
+		if (SandboxModeProfile.unselected(document).isPresent())
+			return DenialRepair.TERMINAL_INSTALL_WITH_PROFILE;
+		return DenialRepair.PROFILE_CHANGE;
+	}
+
+	/**
+	 * Returns whether a path that a permission profile names is one of some folders or lies inside one, as their paths
+	 * name them.
+	 *
+	 * @param path    the path, as the profile names it
+	 * @param folders the absolute folders
+	 * @return true if the path is absolute and equals or lies inside a folder
+	 */
+	private static boolean isInsideAny(String path, List<Path> folders)
+	{
+		Path entry;
+		try
+		{
+			entry = Path.of(path);
+		}
+		catch (InvalidPathException _)
+		{
+			return false;
+		}
+		if (!entry.isAbsolute())
+			return false;
+		entry = entry.normalize();
+		for (Path folder : folders)
+		{
+			if (entry.startsWith(folder))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Returns the folders of another harness's CAT installation that sandboxed commands may not write.
+	 *
+	 * @param other the other harness's CAT installation
+	 * @return its marketplace folder, version folders and data directory
+	 */
+	private static List<Path> deniedFolders(HarnessInstallation other)
+	{
+		return List.of(other.marketplaceRoot(), other.versionFolders(), other.dataDirectory());
 	}
 
 	/**

@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -154,8 +155,10 @@ public final class SandboxModeProfileTest
 	 * @param original the existing {@code config.toml}, with {@code %1$s} for the quoted folder {@code data} beside the
 	 *                 Codex home
 	 * @param edited   the expected {@code config.toml} after install, with {@code %1$s} as above, {@code %2$s} for the
-	 *                 quoted lock folder, {@code %3$s} and {@code %4$s} for the quoted startup files, and {@code %5$s}
-	 *                 for the quoted folder {@code projects} in the Codex home
+	 *                 quoted lock folder, {@code %3$s} and {@code %4$s} for the quoted startup files, {@code %5$s} for
+	 *                 the quoted folder {@code projects} in the Codex home, and {@code %6$s}, {@code %7$s} and
+	 *                 {@code %8$s} for the other harness's quoted marketplace folder, version folders and data
+	 *                 directory
 	 * @param recorded the expected recorded entries of {@code config.toml}, with the same placeholders unquoted
 	 * @param notice   a part of the expected notice
 	 * @throws IOException if a fixture cannot be written or read
@@ -168,10 +171,14 @@ public final class SandboxModeProfileTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path configuration = home.resolve("config.toml");
+			HarnessInstallation other = other();
 			Object[] quoted = {quote(home.resolveSibling("data")), quote(locks(home)), quote(startupFiles(home).get(0)),
-				quote(startupFiles(home).get(1)), quote(home.resolve("projects"))};
+				quote(startupFiles(home).get(1)), quote(home.resolve("projects")),
+				quote(OtherHarnessEntries.folder(other, 0)), quote(OtherHarnessEntries.folder(other, 1)),
+				quote(OtherHarnessEntries.folder(other, 2))};
 			Object[] paths = {home.resolveSibling("data"), locks(home), startupFiles(home).get(0),
-				startupFiles(home).get(1), home.resolve("projects")};
+				startupFiles(home).get(1), home.resolve("projects"), OtherHarnessEntries.folder(other, 0),
+				OtherHarnessEntries.folder(other, 1), OtherHarnessEntries.folder(other, 2)};
 			String before = original.formatted(quoted);
 			Files.writeString(configuration, before);
 
@@ -225,14 +232,16 @@ public final class SandboxModeProfileTest
 						"writable_roots = [%1$s, \"projects\", \"~/code\"]\nnetwork_access = true\n" +
 						"exclude_tmpdir_env_var = true\nexclude_slash_tmp = true\n\n" +
 						"[" + workspace + "]\nextends = \":workspace\"\n\n" +
-						"[" + workspace + ".filesystem]\n%4$s = \"read\"\n%3$s = \"read\"\n\":slash_tmp\" = \"read\"\n" +
+						"[" + workspace + ".filesystem]\n%4$s = \"read\"\n%3$s = \"read\"\n%8$s = \"read\"\n" +
+						"%7$s = \"read\"\n%6$s = \"read\"\n\":slash_tmp\" = \"read\"\n" +
 						"\":tmpdir\" = \"read\"\n\"~/code\" = \"write\"\n%5$s = \"write\"\n%1$s = \"write\"\n" +
 						"%2$s = \"write\"\n\n" +
 						"[" + workspace + ".network]\nenabled = true\n",
 					Map.of("config.toml#sandbox_mode", List.of("workspace-write"),
 						"config.toml#" + workspace, List.of("workspace-write"),
 						"config.toml#" + workspace + ".filesystem", List.of("%2$s", "%1$s", "%5$s", "~/code"),
-						"config.toml#" + workspace + ".filesystem.read", List.of(":tmpdir", ":slash_tmp", "%3$s", "%4$s"),
+						"config.toml#" + workspace + ".filesystem.read", List.of(":tmpdir", ":slash_tmp", "%6$s", "%7$s",
+							"%8$s", "%3$s", "%4$s"),
 						"config.toml#" + workspace + ".network.enabled", List.of("true")),
 					"its permission profile \"cat-sandbox-workspace-write\", which extends \":workspace\" and holds a " +
 						"copy of your [sandbox_workspace_write] settings"},
@@ -240,11 +249,12 @@ public final class SandboxModeProfileTest
 				{"sandbox_mode = \"read-only\"\n",
 					"sandbox_mode = \"read-only\"\ndefault_permissions = \"cat-sandbox-read-only\"\n\n" +
 						"[" + readOnly + "]\nextends = \":read-only\"\n\n" +
-						"[" + readOnly + ".filesystem]\n%4$s = \"read\"\n%3$s = \"read\"\n%2$s = \"write\"\n",
+						"[" + readOnly + ".filesystem]\n%4$s = \"read\"\n%3$s = \"read\"\n%8$s = \"read\"\n" +
+						"%7$s = \"read\"\n%6$s = \"read\"\n%2$s = \"write\"\n",
 					Map.of("config.toml#sandbox_mode", List.of("read-only"),
 						"config.toml#" + readOnly, List.of("read-only"),
 						"config.toml#" + readOnly + ".filesystem", List.of("%2$s"),
-						"config.toml#" + readOnly + ".filesystem.read", List.of("%3$s", "%4$s")),
+						"config.toml#" + readOnly + ".filesystem.read", List.of("%6$s", "%7$s", "%8$s", "%3$s", "%4$s")),
 					"its permission profile \"cat-sandbox-read-only\", which extends \":read-only\", so that " +
 						"sandboxed commands cannot write"}
 			};
@@ -351,8 +361,11 @@ public final class SandboxModeProfileTest
 				requireThat(Files.readString(configuration), "installedStartupRead").
 					contains(quote(path) + " = \"read\"\n");
 			}
+			List<String> reads = new ArrayList<>(OtherHarnessEntries.folders(other()));
+			for (Path path : startupFiles(home))
+				reads.add(path.toString());
 			requireThat(entries.recorded().get("config.toml#permissions.cat-sandbox-read-only.filesystem.read"),
-				"recordedStartupReads").isEqualTo(startupFiles(home).stream().map(Path::toString).toList());
+				"recordedReads").isEqualTo(reads);
 			String profile = "[permissions.cat-sandbox-read-only.filesystem]\n";
 			Files.writeString(configuration, Files.readString(configuration).
 				replace(profile, profile + "\"/mine\" = \"write\"\n"));
@@ -514,7 +527,7 @@ public final class SandboxModeProfileTest
 	}
 
 	/**
-	 * Returns another harness's CAT installation, for which Codex needs no entries.
+	 * Returns another harness's CAT installation, whose folders install denies to sandboxed commands when it can.
 	 *
 	 * @return the installation
 	 * @throws IOException if the test directory cannot be created

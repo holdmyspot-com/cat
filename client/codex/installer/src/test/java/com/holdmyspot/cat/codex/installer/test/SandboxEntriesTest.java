@@ -3,6 +3,8 @@ package com.holdmyspot.cat.codex.installer.test;
 import static com.holdmyspot.cat.common.installer.contract.test.HarnessIntegrationContract.permissionEnvironment;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.installer.CodexIntegration;
+import com.holdmyspot.cat.codex.installer.DenialRepair;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -67,19 +69,161 @@ public final class SandboxEntriesTest
 	}
 
 	/**
-	 * Codex reports no missing entry, even when its configuration lacks the entries that install would add, because
-	 * those entries depend on the permission profile that the user selects.
+	 * Without a selected permission profile, {@code status} reports the lock folder missing from the writable roots
+	 * until install adds it, and reports no read entry, because the writable roots cannot deny a path inside them.
 	 *
-	 * @throws IOException if the test directory cannot be created
+	 * @throws IOException if a fixture cannot be written or read
 	 */
 	@Test
-	public void reportsNoMissingEntry() throws IOException
+	public void reportsMissingLockRoot() throws IOException
 	{
-		Path home = testRoot().resolve("custom codex home");
-		Path locks = testRoot().resolve("user/.cat/locks");
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path locks = home.resolveSibling("user/.cat/locks");
+			List<Path> startupFiles = List.of(home.resolveSibling("user/.bashrc"));
+			Files.writeString(home.resolve("config.toml"), "[sandbox_workspace_write]\nwritable_roots = []\n");
 
-		requireThat(provider().missingEntries(home, List.of(other()), locks, List.of(home.resolve(".bashrc"))),
-			"missing").isEmpty();
+			requireThat(provider().missingEntries(home, List.of(other()), locks, startupFiles), "missing").
+				isEqualTo(Map.of(KEY, List.of(locks.toString())));
+			installSandboxEntries(home, locks);
+			requireThat(provider().missingEntries(home, List.of(other()), locks, startupFiles), "repaired").isEmpty();
+		}
+	}
+
+	/**
+	 * When {@code config.toml} selects a permission profile that it defines, install adds a read entry for the other
+	 * harness's marketplace folder, version folders and data directory to that profile, so that sandboxed commands
+	 * cannot write them even inside a folder that the profile lets them write, keeps the user's entries, reports the
+	 * entries as maintained, and uninstall removes them.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void profileDeniesOtherHarnessFolders() throws IOException
+	{
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path locks = home.resolveSibling("user/.cat/locks");
+			Path configuration = home.resolve("config.toml");
+			String original = "default_permissions = \"cat\"\n\n[permissions.cat.filesystem]\n" +
+				quote(home.getParent()) + " = \"write\"\n";
+			Files.writeString(configuration, original);
+			HarnessInstallation other = other();
+			List<String> folders = List.of(other.marketplaceRoot().toString(), other.versionFolders().toString(),
+				other.dataDirectory().toString());
+
+			Map<String, List<String>> added = installSandboxEntries(home, locks);
+
+			String key = "config.toml#permissions.cat.filesystem";
+			requireThat(added, "added").isEqualTo(Map.of(key, List.of(locks.toString()), key + READ_SUFFIX, folders));
+			requireThat(sandboxEntries(home, locks), "maintained").isEqualTo(added);
+			String edited = Files.readString(configuration);
+			for (String folder : folders)
+				requireThat(edited, "edited").contains(MAPPER.writeValueAsString(folder) + " = \"read\"\n");
+			requireThat(edited, "edited").contains(quote(home.getParent()) + " = \"write\"\n");
+			requireThat(installSandboxEntries(home, locks), "repeated").isEmpty();
+
+			provider().removePermissions(home, added, replacer());
+			requireThat(Files.readString(configuration), "removed").isEqualTo(original);
+		}
+	}
+
+	/**
+	 * When {@code config.toml} selects a permission profile that it defines, {@code status} reports each entry that
+	 * install adds to it and that the profile lacks: the lock folder, the other harness's folders and the shell
+	 * startup files.
+	 *
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test
+	public void reportsMissingProfileEntries() throws IOException
+	{
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			Path locks = home.resolveSibling("user/.cat/locks");
+			Path bashrc = home.resolveSibling("user/.bashrc");
+			Path configuration = home.resolve("config.toml");
+			Files.writeString(configuration, "default_permissions = \"cat\"\n[permissions.cat.filesystem]\n");
+			HarnessInstallation other = other();
+			String key = "config.toml#permissions.cat.filesystem";
+
+			requireThat(provider().missingEntries(home, List.of(other), locks, List.of(bashrc)), "missing").
+				isEqualTo(Map.of(key, List.of(locks.toString()), key + READ_SUFFIX, List.of(
+					other.marketplaceRoot().toString(), other.versionFolders().toString(),
+					other.dataDirectory().toString(), bashrc.toString())));
+			installSandboxEntries(home, locks);
+			provider().installReadOnlyEntries(home, List.of(bashrc), replacer());
+			requireThat(provider().missingEntries(home, List.of(other), locks, List.of(bashrc)), "installed").
+				isEmpty();
+
+			String versions = MAPPER.writeValueAsString(other.versionFolders().toString()) + " = \"read\"\n";
+			Files.writeString(configuration, Files.readString(configuration).replace(versions, ""));
+			requireThat(provider().missingEntries(home, List.of(other), locks, List.of(bashrc)), "lost").
+				isEqualTo(Map.of(key + READ_SUFFIX, List.of(other.versionFolders().toString())));
+		}
+	}
+
+	/**
+	 * Tells how the user adds the denials of the other harness's folders to the sandbox settings that
+	 * {@code config.toml} selects: install adds them to a profile that the file defines and that has no entry of its
+	 * own for them, and to CAT's profile of a built-in profile or of a sandbox mode once the user allows it; otherwise
+	 * the user changes the profile.
+	 *
+	 * @param configuration the {@code config.toml}, with {@code %1$s} for the quoted version folders of the other
+	 *                      harness, or null for none
+	 * @param expected      the repair
+	 * @throws IOException if a fixture cannot be written or read
+	 */
+	@Test(dataProvider = "denialRepairs")
+	public void tellsDenialRepair(String configuration, DenialRepair expected) throws IOException
+	{
+		// Requirement: R-I80
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
+			HarnessInstallation other = other();
+			if (configuration != null)
+			{
+				Files.writeString(home.resolve("config.toml"),
+					configuration.formatted(MAPPER.writeValueAsString(other.versionFolders().toString())));
+			}
+			List<Path> folders = List.of(other.marketplaceRoot(), other.versionFolders(), other.dataDirectory());
+
+			requireThat(CodexIntegration.denialRepair(home, folders), "repair").isEqualTo(expected);
+		}
+	}
+
+	/**
+	 * Supplies the {@code config.toml} forms and how the user adds the denials to each.
+	 *
+	 * @return the file and the repair
+	 */
+	@DataProvider
+	public Object[][] denialRepairs()
+	{
+		return new Object[][]
+			{
+				{"default_permissions = \"cat\"\n[permissions.cat]\nextends = \":workspace\"\n", DenialRepair.INSTALL},
+				{"default_permissions = \"cat\"\n[permissions.cat.filesystem]\n%1$s = \"write\"\n",
+					DenialRepair.PROFILE_CHANGE},
+				{"default_permissions = \"cat\"\n[permissions.cat.filesystem]\n%1$s = \"none\"\n",
+					DenialRepair.PROFILE_CHANGE},
+				{"default_permissions = \"cat\"\n[permissions.cat]\nfilesystem = { \"/d\" = \"write\" }\n",
+					DenialRepair.PROFILE_CHANGE},
+				{"default_permissions = \":workspace\"\n", DenialRepair.INSTALL_WITH_PROFILE},
+				{"sandbox_mode = \"workspace-write\"\n", DenialRepair.TERMINAL_INSTALL_WITH_PROFILE},
+				{"sandbox_mode = \"read-only\"\n", DenialRepair.TERMINAL_INSTALL_WITH_PROFILE},
+				{"sandbox_mode = \"danger-full-access\"\n", DenialRepair.PROFILE_CHANGE},
+				{"default_permissions = \"elsewhere\"\n", DenialRepair.PROFILE_CHANGE},
+				{"", DenialRepair.PROFILE_CHANGE},
+				{null, DenialRepair.PROFILE_CHANGE}
+			};
 	}
 
 	/**
@@ -295,8 +439,8 @@ public final class SandboxEntriesTest
 			Files.writeString(home.resolve("config.toml"), "default_permissions = \"cat\"\n\n[permissions.cat]\n" +
 				"extends = \":workspace\"\n");
 
-			requireThat(sandboxEntries(home, locks), "entries").isEqualTo(Map.of(
-				"config.toml#permissions.cat.filesystem", List.of(locks.toString())));
+			requireThat(sandboxEntries(home, locks), "entries").isEqualTo(
+				profileEntries("config.toml#permissions.cat.filesystem", locks));
 		}
 	}
 
@@ -307,7 +451,9 @@ public final class SandboxEntriesTest
 	 *
 	 * @param original the existing {@code config.toml}
 	 * @param key      the key under which install records the write entry
-	 * @param edited   the expected {@code config.toml} after install, with {@code %1$s} for the quoted lock folder
+	 * @param edited   the expected {@code config.toml} after install, with {@code %1$s} for the quoted lock folder,
+	 *                 and {@code %2$s} and {@code %3$s} for the read entries of the other harness's folders with line
+	 *                 feeds and with Windows line ends
 	 * @param removed  the expected {@code config.toml} after uninstall
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -325,8 +471,9 @@ public final class SandboxEntriesTest
 
 			provider().validateConfiguration(home);
 			Map<String, List<String>> added = installSandboxEntries(home, locks);
-			requireThat(added, "added").isEqualTo(Map.of(key, List.of(locks.toString())));
-			String expected = edited.formatted(quote(locks));
+			requireThat(added, "added").isEqualTo(profileEntries(key, locks));
+			String expected = edited.formatted(quote(locks), OtherHarnessEntries.lines(other(), "\n"),
+				OtherHarnessEntries.lines(other(), "\r\n"));
 			requireThat(Files.readString(configuration), "edited").isEqualTo(expected);
 			requireThat(installSandboxEntries(home, locks), "repeated").isEmpty();
 			requireThat(Files.readString(configuration), "repeated").isEqualTo(expected);
@@ -352,7 +499,7 @@ public final class SandboxEntriesTest
 					"[permissions.cat.filesystem] # mine\n\"/data\" = \"write\"\n\n[other]\nx = 1\n",
 					key,
 					"default_permissions = \"cat\"\n\n[permissions.cat]\nextends = \":workspace\"\n\n" +
-						"[permissions.cat.filesystem] # mine\n%1$s = \"write\"\n\"/data\" = \"write\"\n" +
+						"[permissions.cat.filesystem] # mine\n%2$s%1$s = \"write\"\n\"/data\" = \"write\"\n" +
 						"\n[other]\nx = 1\n",
 					"default_permissions = \"cat\"\n\n[permissions.cat]\nextends = \":workspace\"\n\n" +
 						"[permissions.cat.filesystem] # mine\n\"/data\" = \"write\"\n\n[other]\nx = 1\n"},
@@ -362,26 +509,26 @@ public final class SandboxEntriesTest
 					key,
 					"default_permissions = \"cat\"\n\n[sandbox_workspace_write]\nnetwork_access = true\n\n" +
 						"[permissions.cat]\nextends = \":workspace\"\n\n[permissions.cat.filesystem]\n" +
-						"%1$s = \"write\"\n",
+						"%2$s%1$s = \"write\"\n",
 					"default_permissions = \"cat\"\n\n[sandbox_workspace_write]\nnetwork_access = true\n\n" +
 						"[permissions.cat]\nextends = \":workspace\"\n\n[permissions.cat.filesystem]\n"},
 				// A profile that only its subtable defines, without a final line feed
 				{"default_permissions = \"cat\"\n[permissions.cat.workspace_roots]\n\"/w\" = true",
 					key,
 					"default_permissions = \"cat\"\n[permissions.cat.workspace_roots]\n\"/w\" = true\n\n" +
-						"[permissions.cat.filesystem]\n%1$s = \"write\"\n",
+						"[permissions.cat.filesystem]\n%2$s%1$s = \"write\"\n",
 					"default_permissions = \"cat\"\n[permissions.cat.workspace_roots]\n\"/w\" = true\n\n" +
 						"[permissions.cat.filesystem]\n"},
 				// A profile whose name needs quotes
 				{"default_permissions = \"my profile\"\n\n[permissions.\"my profile\".filesystem]\n\"/d\" = \"read\"\n",
 					"config.toml#permissions.\"my profile\".filesystem",
 					"default_permissions = \"my profile\"\n\n[permissions.\"my profile\".filesystem]\n" +
-						"%1$s = \"write\"\n\"/d\" = \"read\"\n",
+						"%2$s%1$s = \"write\"\n\"/d\" = \"read\"\n",
 					"default_permissions = \"my profile\"\n\n[permissions.\"my profile\".filesystem]\n\"/d\" = \"read\"\n"},
 				// Windows line ends
 				{"default_permissions = \"cat\"\r\n[permissions.cat.filesystem]\r\n\"/d\" = \"write\"\r\n",
 					key,
-					"default_permissions = \"cat\"\r\n[permissions.cat.filesystem]\r\n%1$s = \"write\"\r\n" +
+					"default_permissions = \"cat\"\r\n[permissions.cat.filesystem]\r\n%3$s%1$s = \"write\"\r\n" +
 						"\"/d\" = \"write\"\r\n",
 					"default_permissions = \"cat\"\r\n[permissions.cat.filesystem]\r\n\"/d\" = \"write\"\r\n"}
 			};
@@ -478,7 +625,7 @@ public final class SandboxEntriesTest
 
 	/**
 	 * A profile entry for the lock folder that the user already wrote, whatever its access, is neither changed nor
-	 * recorded, so uninstall keeps it.
+	 * recorded, so uninstall keeps it, and so are the user's read entries for the other harness's folders.
 	 *
 	 * @param access the access that the user's entries grant
 	 * @throws IOException if a fixture cannot be written or read
@@ -492,7 +639,7 @@ public final class SandboxEntriesTest
 			Path locks = home.resolveSibling("user/.cat/locks");
 			Path configuration = home.resolve("config.toml");
 			String original = "default_permissions = \"cat\"\n[permissions.cat.filesystem]\n" + quote(locks) +
-				" = \"" + access + "\"\n";
+				" = \"" + access + "\"\n" + OtherHarnessEntries.lines(other(), "\n");
 			Files.writeString(configuration, original);
 
 			requireThat(installSandboxEntries(home, locks), "added").isEmpty();
@@ -532,8 +679,8 @@ public final class SandboxEntriesTest
 				" = \"write\"\n[permissions.b.filesystem]\n";
 			Files.writeString(configuration, selectsB);
 
-			requireThat(sandboxEntries(home, locks), "entries").isEqualTo(Map.of(
-				"config.toml#permissions.b.filesystem", List.of(locks.toString())));
+			requireThat(sandboxEntries(home, locks), "entries").isEqualTo(
+				profileEntries("config.toml#permissions.b.filesystem", locks));
 			provider().removePermissions(home, earlier, replacer());
 			requireThat(Files.readString(configuration), "removed").
 				isEqualTo("default_permissions = \"b\"\n[permissions.a.filesystem]\n[permissions.b.filesystem]\n");
@@ -703,6 +850,20 @@ public final class SandboxEntriesTest
 	}
 
 	/**
+	 * Returns the entries that install maintains in a permission profile: the lock folder's write entry and the read
+	 * entries of the other harness's folders.
+	 *
+	 * @param key   the record key of the profile's write entries
+	 * @param locks the capacity lock folder
+	 * @return the entries
+	 * @throws IOException if the test directory cannot be created
+	 */
+	private static Map<String, List<String>> profileEntries(String key, Path locks) throws IOException
+	{
+		return Map.of(key, List.of(locks.toString()), key + READ_SUFFIX, OtherHarnessEntries.folders(other()));
+	}
+
+	/**
 	 * Returns the folder in which an earlier release's session launcher kept its state, beside the lock folder.
 	 *
 	 * @param locks the capacity lock folder
@@ -740,7 +901,7 @@ public final class SandboxEntriesTest
 	}
 
 	/**
-	 * Returns another harness's CAT installation, for which Codex needs no entries.
+	 * Returns another harness's CAT installation, whose folders install denies to sandboxed commands when it can.
 	 *
 	 * @return the installation
 	 * @throws IOException if the test directory cannot be created

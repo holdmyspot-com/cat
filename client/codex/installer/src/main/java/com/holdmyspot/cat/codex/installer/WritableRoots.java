@@ -217,6 +217,18 @@ final class WritableRoots
 	}
 
 	/**
+	 * Reports whether a document's writable roots hold a value.
+	 *
+	 * @param document the parsed file
+	 * @param root     the value
+	 * @return {@code true} if an element of {@code sandbox_workspace_write.writable_roots} equals the value
+	 */
+	static boolean holds(ObjectNode document, String root)
+	{
+		return contains(document.path(TABLE).path(KEY), root);
+	}
+
+	/**
 	 * Reports whether the writable roots hold a value.
 	 *
 	 * @param roots the writable roots, or a missing node

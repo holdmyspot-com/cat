@@ -128,11 +128,12 @@ public final class BuiltInProfileTest
 
 	/**
 	 * With the user's permission, install selects CAT's profile, which extends the built-in one and holds only the lock
-	 * folder's write entry, changing nothing else. It tells the user so, and a repeated install changes nothing and
+	 * folder's write entry and the read entries of the other harness's folders, changing nothing else. It tells the user so, and a repeated install changes nothing and
 	 * tells nothing. Uninstall then restores the original file.
 	 *
 	 * @param original the existing {@code config.toml}
-	 * @param edited   the expected {@code config.toml} after install, with {@code %1$s} for the quoted lock folder
+	 * @param edited   the expected {@code config.toml} after install, with {@code %1$s} for the quoted lock folder and
+	 *                 {@code %2$s} for the read entries of the other harness's folders
 	 * @param removed  the expected {@code config.toml} after uninstall
 	 * @throws IOException if a fixture cannot be written or read
 	 */
@@ -148,12 +149,13 @@ public final class BuiltInProfileTest
 
 			Map<String, List<String>> recorded = install(home, locks);
 
-			String expected = edited.formatted(quote(locks));
+			String expected = edited.formatted(quote(locks), OtherHarnessEntries.lines(other(), "\n"));
 			requireThat(Files.readString(configuration), "edited").isEqualTo(expected);
 			requireThat(recorded, "recorded").isEqualTo(Map.of(
 				"config.toml#default_permissions", List.of(":workspace"),
 				"config.toml#permissions.cat-workspace", List.of(":workspace"),
-				"config.toml#permissions.cat-workspace.filesystem", List.of(locks.toString())));
+				"config.toml#permissions.cat-workspace.filesystem", List.of(locks.toString()),
+				"config.toml#permissions.cat-workspace.filesystem.read", OtherHarnessEntries.folders(other())));
 			requireThat(provider().describeAdded(home, recorded), "notices").isEqualTo(List.of(
 				"CAT set default_permissions in " + configuration + " to its permission profile \"cat-workspace\", " +
 					"which extends \":workspace\" and lets sandboxed commands take CAT's capacity locks; " +
@@ -187,14 +189,14 @@ public final class BuiltInProfileTest
 					"network_access = true\n",
 					"model = \"gpt\"\ndefault_permissions = \"cat-workspace\"\n\n[sandbox_workspace_write]\n" +
 						"network_access = true\n\n[permissions.cat-workspace]\nextends = \":workspace\"\n\n" +
-						"[permissions.cat-workspace.filesystem]\n%1$s = \"write\"\n",
+						"[permissions.cat-workspace.filesystem]\n%2$s%1$s = \"write\"\n",
 					"model = \"gpt\"\ndefault_permissions = \":workspace\"\n\n[sandbox_workspace_write]\n" +
 						"network_access = true\n"},
 				// A literal string with a comment, and another profile of the user's
 				{"default_permissions = ':workspace' # mine\n\n[permissions.mine]\nextends = \":read-only\"\n",
 					"default_permissions = \"cat-workspace\" # mine\n\n[permissions.mine]\nextends = \":read-only\"\n\n" +
 						"[permissions.cat-workspace]\nextends = \":workspace\"\n\n" +
-						"[permissions.cat-workspace.filesystem]\n%1$s = \"write\"\n",
+						"[permissions.cat-workspace.filesystem]\n%2$s%1$s = \"write\"\n",
 					"default_permissions = \":workspace\" # mine\n\n[permissions.mine]\nextends = \":read-only\"\n"}
 			};
 	}
@@ -227,7 +229,9 @@ public final class BuiltInProfileTest
 				new EntryGroup(EntryEffect.SETS_VALUE, file, "permissions.cat-workspace",
 					List.of("extends = \":workspace\""), List.of("extends = \":workspace\"")),
 				new EntryGroup(EntryEffect.SANDBOX_MAY_WRITE, file, filesystem, List.of(locks.toString()),
-					List.of(quote(locks) + " = \"write\""))));
+					List.of(quote(locks) + " = \"write\"")),
+				new EntryGroup(EntryEffect.SANDBOX_MAY_NOT_WRITE, file, filesystem, OtherHarnessEntries.folders(other()),
+					OtherHarnessEntries.entries(other()))));
 		}
 	}
 
@@ -420,7 +424,7 @@ public final class BuiltInProfileTest
 	}
 
 	/**
-	 * Returns another harness's CAT installation, for which Codex needs no entries.
+	 * Returns another harness's CAT installation, whose folders install denies to sandboxed commands when it can.
 	 *
 	 * @return the installation
 	 * @throws IOException if the test directory cannot be created

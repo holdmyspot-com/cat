@@ -80,6 +80,18 @@ final class PermissionProfile
 	}
 
 	/**
+	 * Returns the filesystem table of a profile that a document defines.
+	 *
+	 * @param document the parsed file
+	 * @param profile  the profile's name
+	 * @return the table, or a missing node when the profile has none
+	 */
+	static JsonNode entries(ObjectNode document, String profile)
+	{
+		return document.path(PROFILES).path(profile).path(FILESYSTEM);
+	}
+
+	/**
 	 * Returns the dotted TOML key of a profile's filesystem table.
 	 *
 	 * @param profile the profile's name
