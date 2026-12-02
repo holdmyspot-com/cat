@@ -139,6 +139,9 @@ the higher-level model the high-judgment work listed near the end of this rule. 
 agents runs a delegated task, and before each launch of one, including a launch whose agent a note or handoff already
 names, lazy load `delegation/implementer-agents.md`.
 
+CAT's implementer agents may not edit the governing design or plan, so do not delegate edits to either. Make them
+yourself, and delegate only the work that produces their text, such as a report that proposes it.
+
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
 decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a
 product-policy or material architecture/design choice remains open. Put the approach to the user first, in a few lines:
