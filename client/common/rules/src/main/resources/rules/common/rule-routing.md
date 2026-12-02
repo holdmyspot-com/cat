@@ -175,8 +175,9 @@ or branch for your own work, after merging a clone's or worktree's changes, when
 abandoning work, and before handing back your result or sending your final reply; or when a task needs a state change
 that something else produces, lazy load `../include/common/rule-routing/workflows.md`.
 
-When locating or selecting a Git commit, file history, or change to amend, backport, or replay, or creating or revising
-a Git commit message, lazy load `../include/common/rule-routing/git.md`.
+When locating or selecting a Git commit, file history, or change to amend, backport, or replay, creating or revising
+a Git commit message, or staging, committing or listing files for a commit or release, lazy load
+`../include/common/rule-routing/git.md`.
 
 When adding, updating, moving, splitting, merging, renaming, removing, regenerating, reviewing, or auditing a prompt
 file (a rule, route index, skill, agent definition, command, workflow definition, or other prompt text that CAT ships)
