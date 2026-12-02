@@ -189,6 +189,12 @@ public final class Workspace implements WorkspacePort
 	}
 
 	@Override
+	public Path linkedPromptAuthorEffects(Path copy, Path effects) throws IOException
+	{
+		return authoringCopies.linkedEffects(copy, effects);
+	}
+
+	@Override
 	public void deleteAuthoringCopy(Path copy) throws IOException
 	{
 		authoringCopies.delete(copy);

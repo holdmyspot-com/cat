@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.execution.contract.test.DriverInterruptReplayContract;
+import com.holdmyspot.cat.common.optimizer.execution.contract.test.DriverPromptAuthorLinksContract;
 import com.holdmyspot.cat.common.optimizer.adapter.fakes.test.RoleRuleFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
@@ -334,6 +335,32 @@ public final class ClaudeSessionsContractTest
 			try
 			{
 				DriverInterruptReplayContract.replaysInterruptedAttempt(port(jvm, root, claude), claude::awaitTurnStarted);
+			}
+			finally
+			{
+				claude.close();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a prompt author attempt that imports a link to a file of the project and a link to a file outside
+	 * it, both declared by the contract, is not refused for loading files that its trials do not receive, although the
+	 * returned copy of the project that the attempt left holds no link.
+	 *
+	 * @throws IOException if a fixture file cannot be written
+	 */
+	@Test(timeOut = 60_000)
+	public void promptAuthorImportsDeclaredLinks() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-prompt-author-links-"));
+			RecordedClaude claude = new RecordedClaude(List.of());
+			try
+			{
+				DriverPromptAuthorLinksContract.acceptsImportsOfDeclaredLinks(port(jvm, root, claude));
 			}
 			finally
 			{

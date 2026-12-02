@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
+import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
@@ -20,10 +21,12 @@ import com.holdmyspot.cat.common.optimizer.workspace.test.ContractWorkspace;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -137,6 +140,15 @@ public final class WorkspaceContract
 		 * @throws IOException if the effects cannot be prepared
 		 */
 		Path unchangedPromptAuthorEffects(Path copy) throws IOException;
+
+		/**
+		 * Supplies the effects of a session whose runner's copy of the project leaves out every symbolic link.
+		 *
+		 * @param copy the source that the session copied
+		 * @return a distinct effects directory containing each regular file of the copy and no link
+		 * @throws IOException if it cannot be prepared
+		 */
+		Path linklessPromptAuthorEffects(Path copy) throws IOException;
 
 		/**
 		 * Changes the prompt in the worktree outside the workspace port.
@@ -533,6 +545,63 @@ public final class WorkspaceContract
 		Path effects = subject.unchangedPromptAuthorEffects(copy);
 		requireThat(port.scanPromptAuthorEffects(copy, effects), "unchangedEffects").
 			isEqualTo(new FileInventory(effects.toAbsolutePath().normalize(), candidate.snapshot().entries()));
+	}
+
+	/**
+	 * Checks that the project of a prompt author session, whose runner's copy leaves out every link, holds the links
+	 * that the session started with: each link keeps its target and leads to the file that the effects hold, and
+	 * deleting the copy deletes the project.
+	 *
+	 * @throws IOException if a workspace operation fails
+	 */
+	public void linksPromptAuthorEffectsLikeTheCopy() throws IOException
+	{
+		WorkspacePort port = subject.port();
+		Path copy = port.prepareAuthoringCopy(subject.linkCandidate());
+		Path effects = subject.linklessPromptAuthorEffects(copy);
+		requireThat(Files.isSymbolicLink(effects.resolve(ContractWorkspace.FILE_ALIAS)), "effectsHoldLink").isFalse();
+		Path linked = port.linkedPromptAuthorEffects(copy, effects);
+		for (Map.Entry<Path, FileEntry> entry : port.scanAuthoringCopy(copy).entries().entrySet())
+		{
+			Path file = linked.resolve(entry.getKey());
+			if (entry.getValue() instanceof FileEntry.SymbolicLink link)
+			{
+				requireThat(Files.isSymbolicLink(file), "isLink(" + entry.getKey() + ")").isTrue();
+				requireThat(Files.readSymbolicLink(file), "target(" + entry.getKey() + ")").isEqualTo(link.target());
+			}
+			else
+				requireThat(Files.isRegularFile(file), "isFile(" + entry.getKey() + ")").isTrue();
+		}
+		requireThat(Files.readString(linked.resolve(ContractWorkspace.FILE_ALIAS)), "fileAlias").
+			isEqualTo(Files.readString(linked.resolve(ContractWorkspace.LINK_SOURCE)));
+		requireThat(Files.readString(linked.resolve(ContractWorkspace.CHAINED_ALIAS)), "chainedAlias").
+			isEqualTo(Files.readString(linked.resolve(ContractWorkspace.LINK_SOURCE)));
+		requireThat(Files.readString(linked.resolve(ContractWorkspace.DIRECTORY_ALIAS).
+			resolve(ContractWorkspace.DIRECTORY_TARGET.getFileName())), "directoryAlias").
+			isEqualTo(Files.readString(linked.resolve(ContractWorkspace.DIRECTORY_TARGET)));
+
+		// A file that the session wrote where a link was replaces the link
+		Files.writeString(effects.resolve(ContractWorkspace.FILE_ALIAS), "written by the session");
+		Path replaced = port.linkedPromptAuthorEffects(copy, effects);
+		requireThat(Files.isSymbolicLink(replaced.resolve(ContractWorkspace.FILE_ALIAS)), "replacedLink").isFalse();
+		requireThat(Files.readString(replaced.resolve(ContractWorkspace.FILE_ALIAS)), "replacedContent").
+			isEqualTo("written by the session");
+
+		port.deleteAuthoringCopy(copy);
+		requireThat(Files.exists(replaced, LinkOption.NOFOLLOW_LINKS), "linkedExists").isFalse();
+	}
+
+	/**
+	 * Checks that the project of a prompt author session is its effects when the copy holds no link.
+	 *
+	 * @throws IOException if a workspace operation fails
+	 */
+	public void keepsEffectsOfCopyWithoutLinks() throws IOException
+	{
+		WorkspacePort port = subject.port();
+		Path copy = port.prepareAuthoringCopy(candidate());
+		Path effects = subject.unchangedPromptAuthorEffects(copy);
+		requireThat(port.linkedPromptAuthorEffects(copy, effects), "linked").isEqualTo(effects);
 	}
 
 	/**

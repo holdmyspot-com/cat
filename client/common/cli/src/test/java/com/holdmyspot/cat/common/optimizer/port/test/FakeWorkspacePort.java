@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
+import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
+import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
@@ -24,7 +26,9 @@ import com.holdmyspot.cat.common.secrets.StagedSourcesSecrets;
 import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
@@ -35,6 +39,7 @@ import java.util.Set;
 import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /**
  * A {@link WorkspacePort} that keeps every directory and inventory in memory.
@@ -404,13 +409,71 @@ public final class FakeWorkspacePort implements WorkspacePort
 	}
 
 	@Override
-	public void deleteAuthoringCopy(Path copy)
+	public Path linkedPromptAuthorEffects(Path copy, Path effects) throws IOException
+	{
+		synchronized (lock)
+		{
+			requireThat(effects, "effects").isNotNull();
+			FileInventory source = scanAuthoringCopy(copy);
+			Map<Path, Path> links = new HashMap<>();
+			for (Map.Entry<Path, FileEntry> entry : source.entries().entrySet())
+			{
+				if (entry.getValue() instanceof SymbolicLink link)
+					links.put(entry.getKey(), link.target());
+			}
+			if (links.isEmpty())
+				return effects;
+			Path view = linkedEffects(copy);
+			TemporaryDirectories.deleteRecursively(view);
+			Files.createDirectories(view);
+			try (Stream<Path> files = Files.walk(effects))
+			{
+				for (Path file : (Iterable<Path>) files::iterator)
+				{
+					Path target = view.resolve(effects.relativize(file));
+					if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
+						Files.createDirectories(target);
+					else if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+						Files.copy(file, target);
+				}
+			}
+			for (Map.Entry<Path, Path> link : links.entrySet())
+			{
+				Path location = view.resolve(link.getKey());
+				try
+				{
+					Files.createDirectories(location.getParent());
+					Files.createSymbolicLink(location, link.getValue());
+				}
+				catch (FileAlreadyExistsException _)
+				{
+					// A file of the effects replaces the link, or lies where one of its directories would
+				}
+			}
+			return view;
+		}
+	}
+
+	/**
+	 * Returns the directory that holds an authoring copy's linked effects.
+	 *
+	 * @param copy an authoring copy
+	 * @return the directory
+	 */
+	private Path linkedEffects(Path copy)
+	{
+		return root.resolve("linked").resolve(copy.getFileName());
+	}
+
+	@Override
+	public void deleteAuthoringCopy(Path copy) throws IOException
 	{
 		synchronized (lock)
 		{
 			requireThat(copy, "copy").isNotNull();
 			authoringCopies.remove(copy);
 			promptAuthorEffects.remove(copy);
+			TemporaryDirectories.deleteRecursively(linkedEffects(copy));
 		}
 	}
 

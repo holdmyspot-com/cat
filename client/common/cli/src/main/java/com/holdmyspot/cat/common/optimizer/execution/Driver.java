@@ -2808,7 +2808,10 @@ public final class Driver implements AutoCloseable
 			promptAuthorFailed("The prompt author attempt made forbidden changes: " + review.forbidden());
 			return;
 		}
-		List<String> unreceived = unreceivedFiles(completed.effects());
+		// The runner's copy of the session's project leaves out every symbolic link, but trials receive the links that
+		// the session started with, so the files that load are read where the session left them with those links
+		List<String> unreceived = unreceivedFiles(context.workspace().linkedPromptAuthorEffects(promptAuthor.copy(),
+			completed.effects()));
 		if (!unreceived.isEmpty())
 		{
 			promptAuthorFailed("The prompt author attempt loads files that its trials do not receive: " +
@@ -2882,7 +2885,7 @@ public final class Driver implements AutoCloseable
 	 * project file that lies outside the campaign's trial selection and that not every prompt test places in its
 	 * workspace, and each reference to a file that trials cannot receive.
 	 *
-	 * @param project the project as the prompt author session left it
+	 * @param project the project as the prompt author session left it, with the symbolic links that it started with
 	 * @return one description of each file, followed by how to give trials a project file that they do not receive, or
 	 *   empty if trials receive every file that loads
 	 * @throws IOException if the project cannot be read

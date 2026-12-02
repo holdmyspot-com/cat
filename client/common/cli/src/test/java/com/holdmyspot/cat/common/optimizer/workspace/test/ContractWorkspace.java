@@ -283,6 +283,24 @@ public final class ContractWorkspace implements WorkspaceContract.Subject
 	}
 
 	@Override
+	public Path linklessPromptAuthorEffects(Path copy) throws IOException
+	{
+		Path effects = Files.createDirectories(root.resolve("linkless-effects"));
+		for (Map.Entry<Path, FileEntry> entry : port.scanAuthoringCopy(copy).entries().entrySet())
+		{
+			if (!(entry.getValue() instanceof RegularFile))
+				continue;
+			Path file = effects.resolve(entry.getKey());
+			Files.createDirectories(file.getParent());
+			if (port instanceof FakeWorkspacePort)
+				write(file, "effects of " + entry.getKey());
+			else
+				Files.copy(copy.resolve(entry.getKey()), file, REPLACE_EXISTING, COPY_ATTRIBUTES);
+		}
+		return effects;
+	}
+
+	@Override
 	public void changeWorktree() throws IOException
 	{
 		if (port instanceof FakeWorkspacePort fake)

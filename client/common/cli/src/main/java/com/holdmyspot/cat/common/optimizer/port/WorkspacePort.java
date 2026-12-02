@@ -166,6 +166,22 @@ public interface WorkspacePort
 	FileInventory scanPromptAuthorEffects(Path copy, Path effects) throws IOException;
 
 	/**
+	 * Returns the project of a prompt author session as the session left it, with the symbolic links that the session
+	 * started with. The runner's copy of the session's project holds no link, so a link of the authoring copy that the
+	 * effects do not replace with a file is as the session left it, as {@link #scanPromptAuthorEffects(Path, Path)}
+	 * counts it. {@link #deleteAuthoringCopy(Path)} deletes the returned directory with the authoring copy.
+	 *
+	 * @param copy a directory that {@link #prepareAuthoringCopy(Overlay)} returned, which the session's project source
+	 *   was
+	 * @param effects the directory that holds the session's project effects
+	 * @return {@code effects}, if the authoring copy holds no link, or else a directory that holds each regular file
+	 *   of the effects and each link of the authoring copy that the effects do not replace
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException if a file cannot be read or written
+	 */
+	Path linkedPromptAuthorEffects(Path copy, Path effects) throws IOException;
+
+	/**
 	 * Deletes an authoring copy. Deleting a copy that does not exist does nothing.
 	 *
 	 * @param copy a directory that {@link #prepareAuthoringCopy(Overlay)} returned

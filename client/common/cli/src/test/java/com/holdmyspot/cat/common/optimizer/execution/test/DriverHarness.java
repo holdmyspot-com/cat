@@ -402,6 +402,12 @@ public final class DriverHarness
 			}
 
 			@Override
+			public Path linkedPromptAuthorEffects(Path copy, Path effects) throws IOException
+			{
+				return fakeWorkspace.linkedPromptAuthorEffects(copy, effects);
+			}
+
+			@Override
 			public void deleteAuthoringCopy(Path copy) throws IOException
 			{
 				fakeWorkspace.deleteAuthoringCopy(copy);

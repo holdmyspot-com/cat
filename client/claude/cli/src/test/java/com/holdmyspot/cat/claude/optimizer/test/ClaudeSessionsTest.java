@@ -42,7 +42,11 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
+import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
+import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
+import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
+import com.holdmyspot.cat.common.optimizer.workspace.WorktreeLinks;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
@@ -62,6 +66,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -74,6 +79,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -1433,6 +1439,77 @@ public final class ClaudeSessionsTest
 				new UnreachableReference("CLAUDE.md", "docs/missing.md", UnreachableReference.Problem.MISSING),
 				new UnreachableReference("CLAUDE.md", "../outside.md", UnreachableReference.Problem.OUTSIDE_PROJECT),
 				new UnreachableReference("CLAUDE.md", "~/notes.md", UnreachableReference.Problem.OUTSIDE_PROJECT)));
+		}
+	}
+
+	/**
+	 * Verifies that the imports of a prompt author's project that are links, to a file of the project and to a file
+	 * outside it, are files that trials receive when they are read in the project as the session left it with the
+	 * links that it started with, although the session's returned copy of the project holds no link.
+	 *
+	 * @throws IOException if a fixture file cannot be written
+	 */
+	@Test
+	public void readsLinkedImportsOfPromptAuthorProject() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-linked-imports-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path external = Files.createDirectories(root.resolve("external")).resolve("reply-rules.md");
+			Files.writeString(project.resolve("CLAUDE.md"), "Answer briefly.\n");
+			Files.writeString(Files.createDirectories(project.resolve("shared")).resolve("handbook.md"), "Handbook\n");
+			Files.writeString(external, "Close with the motto.\n");
+			Files.createDirectories(project.resolve("docs"));
+			Files.createSymbolicLink(project.resolve("docs/handbook.md"), Path.of("../shared/handbook.md"));
+			Files.createSymbolicLink(project.resolve("docs/reply-rules.md"), external);
+			Path campaign = root.resolve("campaign");
+			ForkTree tree = ForkTree.record(project, campaign, Set.of(Path.of("CLAUDE.md"),
+				Path.of("shared/handbook.md"), Path.of("docs/handbook.md"), Path.of("docs/reply-rules.md")));
+			Workspace workspace = new Workspace(tree, campaign, campaign.resolve("worktree"), new WorktreeLinks()
+			{
+				@Override
+				public boolean repair()
+				{
+					return true;
+				}
+
+				@Override
+				public void recreate()
+				{
+				}
+			});
+			Path copy = workspace.prepareAuthoringCopy(Overlay.of(tree.inventory()));
+
+			// The session imports both links, and the runner's copy of its project holds every file but no link
+			Files.writeString(copy.resolve("CLAUDE.md"), "Answer briefly. @docs/handbook.md and @docs/reply-rules.md\n");
+			Path effects = Files.createDirectories(root.resolve("effects"));
+			try (Stream<Path> files = Files.walk(copy))
+			{
+				for (Path file : (Iterable<Path>) files::iterator)
+				{
+					Path target = effects.resolve(copy.relativize(file));
+					if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
+						Files.createDirectories(target);
+					else if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+						Files.copy(file, target);
+				}
+			}
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of,
+				false, Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
+			ClaudeSessions sessions = ClaudeSessionsSecrets.getClaudeSessionsAccess().newClaudeSessions(settings, (_, _, _) ->
+			{
+			});
+
+			requireThat(sessions.loadedSources(effects, List.of()).unreachable(), "returned").isEqualTo(List.of(
+				new UnreachableReference("CLAUDE.md", "docs/handbook.md", UnreachableReference.Problem.MISSING),
+				new UnreachableReference("CLAUDE.md", "docs/reply-rules.md", UnreachableReference.Problem.MISSING)));
+			LoadedSources loaded = sessions.loadedSources(workspace.linkedPromptAuthorEffects(copy, effects), List.of());
+			requireThat(loaded.unreachable(), "linked").isEmpty();
+			requireThat(loaded.trials().stream().map(DerivedSource::path).toList(), "trials").
+				isEqualTo(List.of("CLAUDE.md", "docs/handbook.md", "docs/reply-rules.md"));
+			workspace.deleteAuthoringCopy(copy);
 		}
 	}
 

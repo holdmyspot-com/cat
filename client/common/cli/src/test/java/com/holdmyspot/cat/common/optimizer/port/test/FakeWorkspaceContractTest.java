@@ -53,6 +53,39 @@ public final class FakeWorkspaceContractTest
 	}
 
 	/**
+	 * Verifies that the fake's project of a prompt author session holds the symbolic links that the session
+	 * started with, although the session's returned copy of the project holds none.
+	 *
+	 * @throws IOException if the fixture or check fails
+	 */
+	@Test
+	public void linksPromptAuthorEffectsLikeTheCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("workspace-contract-"));
+			new WorkspaceContract(new ContractWorkspace(root, true, true, ContractWorkspace.LinkFixture.STAGING)).
+				linksPromptAuthorEffectsLikeTheCopy();
+		}
+	}
+
+	/**
+	 * Verifies that the fake's project of a prompt author session is the session's effects when the
+	 * project has no symbolic link.
+	 *
+	 * @throws IOException if the fixture or check fails
+	 */
+	@Test
+	public void keepsEffectsOfCopyWithoutLinks() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("workspace-contract-"));
+			new WorkspaceContract(new ContractWorkspace(root, true, true)).keepsEffectsOfCopyWithoutLinks();
+		}
+	}
+
+	/**
 	 * Verifies that fake staging uses recorded candidate bytes for file and directory aliases.
 	 *
 	 * @throws IOException if the fixture or check fails
