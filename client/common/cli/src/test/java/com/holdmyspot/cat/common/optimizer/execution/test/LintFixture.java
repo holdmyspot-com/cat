@@ -98,7 +98,8 @@ final class LintFixture
 	{
 		Overlay control = Overlay.of(fork()).write(PROMPT, new FileContent(new byte[0]),
 			PosixFilePermissions.fromString("rw-r--r--"));
-		return new LintSources(starting, List.of(), Overlay.of(fork()), control, Set.of(), SELECTION);
+		return new LintSources(starting, Map.of(Harness.CLAUDE, List.of(), Harness.CODEX, List.of()), Overlay.of(fork()),
+			control, Set.of(), SELECTION);
 	}
 
 	/**

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
@@ -21,21 +22,25 @@ import java.util.Set;
  * The lint trials of one prompt test: the trials that ended, and the state of the ones that did not.
  *
  * @param testId        the prompt test
+ * @param harness       the harness that the trials ran in
  * @param cellId        the cell that the trials ran in
+ * @param judgeVersion  the judge version of the harness that the trials ran in, which reads their evidence
  * @param plan          the digest of everything that shapes each trial's session, by position
  * @param trials        the trials that ended, in position order
  * @param stopReason    why the trials stopped before every trial ended, or {@code null} if they did not
  * @param paused        {@code true} if the trials paused for the user's choice to retry or to stop
  * @param pendingTrials the recovery state of each trial that has not ended and has one, by position
  */
-public record LintResult(String testId, String cellId, List<Sha256> plan, List<LintTrial> trials, String stopReason,
-	boolean paused, Map<Integer, PilotTrialRecovery> pendingTrials)
+public record LintResult(String testId, Harness harness, String cellId, int judgeVersion, List<Sha256> plan,
+	List<LintTrial> trials, String stopReason, boolean paused, Map<Integer, PilotTrialRecovery> pendingTrials)
 {
 	/**
 	 * Creates a result.
 	 *
 	 * @param testId        the prompt test
+	 * @param harness       the harness that the trials ran in
 	 * @param cellId        the cell that the trials ran in
+	 * @param judgeVersion  the judge version of the harness that the trials ran in, which reads their evidence
 	 * @param plan          the digest of everything that shapes each trial's session, by position
 	 * @param trials        the trials that ended
 	 * @param stopReason    why the trials stopped before every trial ended, or {@code null} if they did not
@@ -49,6 +54,7 @@ public record LintResult(String testId, String cellId, List<Sha256> plan, List<L
 	public LintResult
 	{
 		requireThat(testId, "testId").isNotBlank();
+		requireThat(harness, "harness").isNotNull();
 		requireThat(cellId, "cellId").isNotBlank();
 		requireThat(plan, "plan").isNotNull();
 		requireThat(trials, "trials").isNotNull();

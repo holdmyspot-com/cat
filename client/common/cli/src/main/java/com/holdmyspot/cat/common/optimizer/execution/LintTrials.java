@@ -39,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -55,7 +56,9 @@ import java.util.UUID;
 /**
  * Runs the lint trials of prompt tests before CAT presents a proposal: one trial on the incumbent and one on the
  * control source for each test case of a test, development and held-out alike, in the test's weakest cell of the
- * harness that the campaign starts in. What the trials show about a test is in {@link LintResult#findings}.
+ * lint harness: the harness that the campaign starts in when it evaluates the test, and otherwise the first harness by
+ * name that does. The trials run through the lint harness's own port, and that harness's judge version reads their
+ * evidence. What the trials show about a test is in {@link LintResult#findings}.
  * <p>
  * Lint trials are targeted, as the guard pilot's trials are: they enter no count, record no campaign event and spend no
  * allowance. Their nested results go to the held-out results folder. A trial keeps its project copies until
@@ -139,7 +142,7 @@ public final class LintTrials
 	 * session. An earlier trial that no trial is decided on again has its project copies deleted, and an earlier
 	 * launch that no trial resumes is discarded.
 	 * <p>
-	 * A test whose cell is unknown has no lint trials. Lint that paused keeps its earlier results and starts no session
+	 * A test whose cell is unknown, or that no harness evaluates, has no lint trials. Lint that paused keeps its earlier results and starts no session
 	 * until {@link #retryPaused(Map)}.
 	 *
 	 * @param contract   the proposed contract
@@ -153,8 +156,8 @@ public final class LintTrials
 	 * @return the lint trials by test, in contract order: those of {@code tests}, and the stored ones of the contract's
 	 *   other tests
 	 * @throws NullPointerException     if any of the arguments other than {@code slice} are null
-	 * @throws IllegalArgumentException if {@code tests} names a test that the contract does not have, or the contract
-	 *                                  assigns no cells to the harness that the campaign starts in
+	 * @throws IllegalArgumentException if {@code tests} names a test that the contract does not have, or
+	 *                                  {@code sources} hold no trial plugins of a harness that lints a test
 	 * @throws IOException              if a source or its copies of the trial plugins cannot be staged, an earlier
 	 *                                  launch cannot be discarded, earlier project copies cannot be deleted or the
 	 *                                  checkpoint fails. A failure while trials run starts no further session and
@@ -177,12 +180,6 @@ public final class LintTrials
 				throw new IllegalArgumentException("The contract has no prompt test " + testId);
 		}
 
-		Harness starting = sources.starting();
-		TrialProfiles profiles = startingProfiles(contract, starting);
-		Harness evaluator = null;
-		if (!contract.profiles().byEvaluator().isEmpty())
-			evaluator = starting;
-		SessionPort trialSessions = evaluators.getOrDefault(starting, sessions);
 		// The staged sources hold the target prompt file, which the trials run on
 		Set<Path> roots = new HashSet<>(sources.selection().roots());
 		roots.add(target);
@@ -190,12 +187,10 @@ public final class LintTrials
 			sources.selection().patterns(), sources.selection().copies());
 		Set<Path> excluded = new HashSet<>(sources.excluded());
 		excluded.remove(target);
-		Conditions conditions = new Conditions(Map.of(
+		Map<LintRole, Sha256> identities = Map.of(
 			LintRole.INCUMBENT, sourceIdentity(sources.incumbent(), excluded, selection),
-			LintRole.CONTROL, sourceIdentity(sources.control(), excluded, selection)), Map.of(
-			LintRole.INCUMBENT, pluginsIdentity(contract, evaluator, sources.plugins(), LintRole.INCUMBENT),
-			LintRole.CONTROL, pluginsIdentity(contract, evaluator, sources.plugins(), LintRole.CONTROL)),
-			EnumNames.lowerCase(starting) + " session environment version " + trialSessions.sessionEnvironmentVersion());
+			LintRole.CONTROL, sourceIdentity(sources.control(), excluded, selection));
+		Map<Harness, LintHarness> harnesses = new EnumMap<>(Harness.class);
 
 		Map<String, LintResult> places = new LinkedHashMap<>();
 		List<LintBatch> batches = new ArrayList<>();
@@ -212,16 +207,21 @@ public final class LintTrials
 					places.put(id, earlier);
 				continue;
 			}
+			Optional<Harness> harness = lintHarness(contract, sources.starting(), id);
 			Optional<Cell> cell = Optional.empty();
-			if (!profiles.cellsOf(id).isEmpty())
-				cell = GuardPilot.pilotCell(profiles, id);
+			LintHarness conditions = null;
+			if (harness.isPresent())
+			{
+				conditions = harnesses.computeIfAbsent(harness.get(), key -> lintHarness(contract, sources, key,
+					identities));
+				cell = GuardPilot.pilotCell(conditions.profiles(), id);
+			}
 			if (cell.isEmpty())
 			{
 				obsolete.addAll(earlier);
 				continue;
 			}
-			batches.add(prepare(contract, test, tests.get(id), cell.get(), trialSessions, conditions, earlier,
-				obsolete));
+			batches.add(prepare(contract, test, tests.get(id), cell.get(), conditions, earlier, obsolete));
 			// Reserves the test's place in contract order
 			places.put(id, null);
 		}
@@ -238,16 +238,25 @@ public final class LintTrials
 				places.put(batch.key(), batch.whilePaused(stored.get(batch.key())));
 			return places;
 		}
-		obsolete.settle(trialSessions);
+		obsolete.settle();
 		if (!batches.isEmpty())
 		{
-			Map<LintRole, TrialSource> staged = new EnumMap<>(LintRole.class);
-			staged.put(LintRole.INCUMBENT, stage(contract, sources.incumbent(), false, excluded, selection, evaluator,
-				sources.plugins()));
-			staged.put(LintRole.CONTROL, stage(contract, sources.control(), true, excluded, selection, evaluator,
-				sources.plugins()));
+			Map<Harness, Map<LintRole, TrialSource>> staged = new EnumMap<>(Harness.class);
 			for (LintBatch batch : batches)
-				batch.stagedOn(staged);
+			{
+				LintHarness conditions = batch.conditions;
+				Map<LintRole, TrialSource> harnessSources = staged.get(conditions.harness());
+				if (harnessSources == null)
+				{
+					harnessSources = new EnumMap<>(LintRole.class);
+					harnessSources.put(LintRole.INCUMBENT, stage(contract, sources.incumbent(), false, excluded,
+						selection, conditions.evaluator(), conditions.plugins()));
+					harnessSources.put(LintRole.CONTROL, stage(contract, sources.control(), true, excluded, selection,
+						conditions.evaluator(), conditions.plugins()));
+					staged.put(conditions.harness(), harnessSources);
+				}
+				batch.stagedOn(harnessSources);
+			}
 			Map<String, LintResult> reserved = places;
 			new TrialRun(sessions, target, judge, verdicts, directoryRemoval, ceiling, NOUN, contract, batches,
 				() -> checkpoint.save(snapshot(reserved, batches)), slice).run();
@@ -258,25 +267,76 @@ public final class LintTrials
 	}
 
 	/**
-	 * Returns the trial profiles of the harness that the campaign starts in.
+	 * Returns the harness that a test's lint trials run in: the harness that the campaign starts in when it evaluates
+	 * the test, and otherwise the first harness by name that does.
 	 *
 	 * @param contract the proposed contract
 	 * @param starting the harness that the campaign starts in
-	 * @return the profiles
-	 * @throws IllegalArgumentException if the contract assigns cells to harnesses but none to {@code starting}
+	 * @param testId   the test
+	 * @return the harness; {@code starting} if the contract assigns no cells to harnesses; empty if no harness
+	 *   evaluates the test
 	 */
-	private static TrialProfiles startingProfiles(Contract contract, Harness starting)
+	private static Optional<Harness> lintHarness(Contract contract, Harness starting, String testId)
 	{
 		Map<Harness, TrialProfiles> byEvaluator = contract.profiles().byEvaluator();
 		if (byEvaluator.isEmpty())
-			return contract.profiles();
-		TrialProfiles profiles = byEvaluator.get(starting);
-		if (profiles == null)
+			return Optional.of(starting);
+		List<Harness> candidates = new ArrayList<>();
+		candidates.add(starting);
+		byEvaluator.keySet().stream().filter(harness -> harness != starting).
+			sorted(Comparator.comparing(EnumNames::lowerCase)).forEach(candidates::add);
+		for (Harness harness : candidates)
 		{
-			throw new IllegalArgumentException("The contract assigns no cells to " + EnumNames.lowerCase(starting) +
-				", the harness that the campaign starts in");
+			TrialProfiles profiles = byEvaluator.get(harness);
+			if (profiles != null && !profiles.cellsOf(testId).isEmpty())
+				return Optional.of(harness);
 		}
-		return profiles;
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns what shapes the sessions of the lint trials that run in a harness.
+	 *
+	 * @param contract   the proposed contract
+	 * @param sources    what the trials run on
+	 * @param harness    the harness
+	 * @param identities the identity of each staged source, by role
+	 * @return the harness's conditions
+	 * @throws IllegalArgumentException if {@code sources} hold no trial plugins of {@code harness}
+	 */
+	private LintHarness lintHarness(Contract contract, LintSources sources, Harness harness,
+		Map<LintRole, Sha256> identities)
+	{
+		List<TrialPlugin> plugins = sources.plugins().get(harness);
+		if (plugins == null)
+		{
+			throw new IllegalArgumentException("The sources hold no trial plugins of " + EnumNames.lowerCase(harness) +
+				", which lints a test");
+		}
+		TrialProfiles profiles = contract.profiles();
+		Harness evaluator = null;
+		if (!contract.profiles().byEvaluator().isEmpty())
+		{
+			profiles = contract.profiles().byEvaluator().get(harness);
+			evaluator = harness;
+		}
+		SessionPort trialSessions = trialSessions(harness);
+		Conditions conditions = new Conditions(identities, Map.of(
+			LintRole.INCUMBENT, pluginsIdentity(contract, evaluator, plugins, LintRole.INCUMBENT),
+			LintRole.CONTROL, pluginsIdentity(contract, evaluator, plugins, LintRole.CONTROL)),
+			EnumNames.lowerCase(harness) + " session environment version " + trialSessions.sessionEnvironmentVersion());
+		return new LintHarness(harness, evaluator, profiles, plugins, trialSessions, conditions);
+	}
+
+	/**
+	 * Returns the port that starts the trials of a harness.
+	 *
+	 * @param harness the harness
+	 * @return the harness's own port, or the port that starts judges if the harness has none
+	 */
+	private SessionPort trialSessions(Harness harness)
+	{
+		return evaluators.getOrDefault(harness, sessions);
 	}
 
 	/**
@@ -331,14 +391,14 @@ public final class LintTrials
 	 * @param test          the prompt test
 	 * @param added         the test cases that a new held-out set added to the test
 	 * @param cell          the cell that the trials run in
-	 * @param trialSessions the port that starts the trials
-	 * @param conditions    what shapes the trials' sessions besides their test cases
+	 * @param conditions    the harness that the trials run in, and what shapes their sessions besides their test
+	 *                      cases
 	 * @param earlier       the test's earlier lint trials, or {@code null} if it has none
 	 * @param obsolete      receives the earlier trials and launches that no trial keeps
 	 * @return the test's trials
 	 */
 	private LintBatch prepare(Contract contract, PromptTest test, Set<TestCase> added, Cell cell,
-		SessionPort trialSessions, Conditions conditions, LintResult earlier, Obsolete obsolete)
+		LintHarness conditions, LintResult earlier, Obsolete obsolete)
 	{
 		List<TestCase> testCases = LintPlan.testCases(test, added);
 		List<Sha256> plan = new ArrayList<>(LintPlan.trialCount(testCases.size()));
@@ -346,9 +406,10 @@ public final class LintTrials
 		{
 			TestCase testCase = testCases.get(LintPlan.testCaseIndex(position));
 			LintRole role = LintPlan.role(position);
-			plan.add(LintKeys.reuseKey(conditions.sources().get(role), role, cell.id(), cell.profile(),
-				test.expandTurns(testCase), testCase, TestWorkspace.of(test, testCase), conditions.plugins().get(role),
-				test.timeLimit(), conditions.measurement()));
+			Conditions shaping = conditions.conditions();
+			plan.add(LintKeys.reuseKey(shaping.sources().get(role), role, cell.id(), cell.profile(),
+				test.expandTurns(testCase), testCase, TestWorkspace.of(test, testCase), shaping.plugins().get(role),
+				test.timeLimit(), shaping.measurement()));
 		}
 		Map<Integer, PilotTrialRecovery> pending = new LinkedHashMap<>();
 		Map<Integer, LintTrial> reused = new HashMap<>();
@@ -360,12 +421,11 @@ public final class LintTrials
 				if (position < plan.size() && earlier.plan().get(position).equals(plan.get(position)))
 					pending.put(position, entry.getValue());
 				else
-					obsolete.add(entry.getValue());
+					obsolete.add(earlier.harness(), entry.getValue());
 			}
 			reused = reusable(earlier, plan, pending.keySet(), obsolete);
 		}
-		LintBatch batch = new LintBatch(test, cell, trialSessions, testCases, plan, reused, pending,
-			sessions.judgeVersion(), contract.judge());
+		LintBatch batch = new LintBatch(test, cell, conditions, testCases, plan, reused, pending, contract.judge());
 		if (earlier != null)
 		{
 			String pause = retainedPause(earlier, pending);
@@ -530,8 +590,9 @@ public final class LintTrials
 			boolean spent = recovery.values().removeIf(PilotTrialRecovery::isExhausted);
 			if (!result.paused() && !spent)
 				return result;
-			return new LintResult(result.testId(), result.cellId(), result.plan(), result.trials(), UNFINISHED, false,
-				recovery);
+			return new LintResult(result.testId(), result.harness(), result.cellId(), result.judgeVersion(),
+				result.plan(),
+				result.trials(), UNFINISHED, false, recovery);
 		});
 		return reset;
 	}
@@ -574,12 +635,30 @@ public final class LintTrials
 	}
 
 	/**
+	 * The harness that lint trials run in, and what shapes their sessions there.
+	 *
+	 * @param harness       the harness
+	 * @param evaluator     the harness that the cells belong to, or {@code null} if the contract assigns none
+	 * @param profiles      the trial profiles of the harness's cells
+	 * @param plugins       the harness's trial plugins, in installation order
+	 * @param trialSessions the port that starts the trials
+	 * @param conditions    what shapes the trials' sessions besides their role, cell and test case
+	 */
+	private record LintHarness(Harness harness, Harness evaluator, TrialProfiles profiles, List<TrialPlugin> plugins,
+		SessionPort trialSessions, Conditions conditions)
+	{
+	}
+
+	/**
 	 * The earlier trials and launches that no lint trial keeps.
 	 */
 	private final class Obsolete
 	{
 		private final List<SessionResult.Completed> sessions = new ArrayList<>();
-		private final List<UUID> launches = new ArrayList<>();
+		/**
+		 * The launches, by the harness that started them.
+		 */
+		private final Map<Harness, List<UUID>> launches = new EnumMap<>(Harness.class);
 
 		/**
 		 * Adds every trial and launch of an earlier lint of a test.
@@ -591,7 +670,8 @@ public final class LintTrials
 			if (earlier == null)
 				return;
 			earlier.trials().forEach(this::add);
-			earlier.pendingTrials().values().forEach(this::add);
+			for (PilotTrialRecovery recovery : earlier.pendingTrials().values())
+				add(earlier.harness(), recovery);
 		}
 
 		/**
@@ -607,23 +687,29 @@ public final class LintTrials
 		/**
 		 * Adds the launch of an earlier trial that had not ended.
 		 *
+		 * @param harness  the harness that started the launch
 		 * @param recovery the trial's recovery state
 		 */
-		void add(PilotTrialRecovery recovery)
+		void add(Harness harness, PilotTrialRecovery recovery)
 		{
-			recovery.requestId().ifPresent(launches::add);
+			recovery.requestId().ifPresent(launch -> launches.computeIfAbsent(harness, _ -> new ArrayList<>()).
+				add(launch));
 		}
 
 		/**
-		 * Discards the launches and deletes the trials' project copies.
+		 * Discards the launches, each through the port of the harness that started it, and deletes the trials'
+		 * project copies.
 		 *
-		 * @param trialSessions the port that started the launches
 		 * @throws IOException if a launch cannot be discarded or a copy cannot be deleted
 		 */
-		void settle(SessionPort trialSessions) throws IOException
+		void settle() throws IOException
 		{
-			for (UUID launch : launches)
-				TrialRun.discard(trialSessions, TrialRun.observe(trialSessions, launch, NOUN), NOUN);
+			for (Map.Entry<Harness, List<UUID>> entry : launches.entrySet())
+			{
+				SessionPort trialSessions = trialSessions(entry.getKey());
+				for (UUID launch : entry.getValue())
+					TrialRun.discard(trialSessions, TrialRun.observe(trialSessions, launch, NOUN), NOUN);
+			}
 			for (SessionResult.Completed session : sessions)
 				release(session);
 		}
@@ -644,6 +730,14 @@ public final class LintTrials
 		 * The earlier trial of each position that is decided again on its record, by position.
 		 */
 		private final Map<Integer, LintTrial> reused;
+		/**
+		 * The harness that the trials run in, and what shapes their sessions there.
+		 */
+		private final LintHarness conditions;
+		private final Harness harness;
+		/**
+		 * The judge version of the harness that the trials run in, which reads their evidence.
+		 */
 		private final int judgeVersion;
 		private final JudgeProfile judgeProfile;
 		/**
@@ -660,24 +754,24 @@ public final class LintTrials
 		 *
 		 * @param test          the prompt test
 		 * @param cell          the cell that the trials run in
-		 * @param trialSessions the port that starts the trials
+		 * @param conditions    the harness that the trials run in, and what shapes their sessions there
 		 * @param testCases     the test cases that the trials run, by index
 		 * @param plan          the digest of everything that shapes each trial's session, by position
 		 * @param reused        the earlier trial of each position that is decided again on its record
 		 * @param undecided     the earlier recovery state that the trials keep, by position
-		 * @param judgeVersion  the version of the judge's sessions
 		 * @param judgeProfile  the contract's judge
 		 */
-		LintBatch(PromptTest test, Cell cell, SessionPort trialSessions, List<TestCase> testCases, List<Sha256> plan,
-			Map<Integer, LintTrial> reused, Map<Integer, PilotTrialRecovery> undecided, int judgeVersion,
-			JudgeProfile judgeProfile)
+		LintBatch(PromptTest test, Cell cell, LintHarness conditions, List<TestCase> testCases, List<Sha256> plan,
+			Map<Integer, LintTrial> reused, Map<Integer, PilotTrialRecovery> undecided, JudgeProfile judgeProfile)
 		{
 			// A reused trial is decided again, so no trial counts as ended before the run
-			super(test, cell, trialSessions, plan.size(), NOUN, 0, undecided);
+			super(test, cell, conditions.trialSessions(), plan.size(), NOUN, 0, undecided);
 			this.testCases = List.copyOf(testCases);
 			this.plan = List.copyOf(plan);
 			this.reused = Map.copyOf(reused);
-			this.judgeVersion = judgeVersion;
+			this.conditions = conditions;
+			this.harness = conditions.harness();
+			this.judgeVersion = conditions.trialSessions().judgeVersion();
 			this.judgeProfile = judgeProfile;
 			this.trials = new LintTrial[plan.size()];
 		}
@@ -886,8 +980,9 @@ public final class LintTrials
 				return result(UNFINISHED, false);
 			if (!isPaused())
 				return earlier;
-			return new LintResult(earlier.testId(), earlier.cellId(), earlier.plan(), earlier.trials(), stopReason(),
-				true, earlier.pendingTrials());
+			return new LintResult(earlier.testId(), earlier.harness(), earlier.cellId(), earlier.judgeVersion(),
+				earlier.plan(),
+				earlier.trials(), stopReason(), true, earlier.pendingTrials());
 		}
 
 		/**
@@ -907,7 +1002,8 @@ public final class LintTrials
 					if (trial != null)
 						ended.add(trial);
 				}
-				return new LintResult(test().id(), cell().id(), plan, ended, reason, pause, pendingTrials());
+				return new LintResult(test().id(), harness, cell().id(), judgeVersion, plan, ended, reason, pause,
+					pendingTrials());
 			}
 		}
 	}

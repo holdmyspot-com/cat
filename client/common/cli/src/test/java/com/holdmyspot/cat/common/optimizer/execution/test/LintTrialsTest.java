@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
@@ -106,6 +107,7 @@ public final class LintTrialsTest
 			requireThat(results.keySet(), "linted").isEqualTo(Set.of("formatting"));
 			LintResult result = results.get("formatting");
 			requireThat(result.cellId(), "cellId").isEqualTo("claude:" + TierFixtures.SMALL_HIGH);
+			requireThat(result.judgeVersion(), "judgeVersion").isEqualTo(claude.port().judgeVersion());
 			requireThat(result.trialCount(), "trialCount").isEqualTo(2 * testCases.size());
 			requireThat(result.isFinished(), "isFinished").isTrue();
 			requireThat(result.stopReason(), "stopReason").isNull();
@@ -118,6 +120,45 @@ public final class LintTrialsTest
 			}
 			requireThat(store.listHeaders(), "campaigns").isEmpty();
 			requireThat(store.readSnapshot(LintFixture.CAMPAIGN), "campaign").isEmpty();
+		}
+	}
+
+	/**
+	 * A test that the starting harness does not evaluate runs its lint trials in the first harness by name that does,
+	 * through that harness's own port, and the result holds that harness's judge version.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void lintsInFirstEvaluatingHarness() throws IOException, InterruptedException
+	{
+		// Requirement: R-I91
+		Contract tiered = TierFixtures.tieredContract();
+		Contract contract = new Contract(tiered.requirements(), tiered.tests(),
+			TrialProfiles.forEvaluators(Map.of(Harness.CODEX, tiered.profiles())), tiered.judge(),
+			tiered.limitations(), tiered.minimumPassRate(), tiered.salt());
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-harness"));
+			SessionScript claude = new SessionScript(directory.resolve("claude"), _ -> "pass");
+			SessionScript codex = new SessionScript(directory.resolve("codex"), _ -> "pass");
+			codex.port().judgeVersion(claude.port().judgeVersion() + 4);
+
+			Map<String, LintResult> results = LintFixture.lint(claude, Map.of(Harness.CLAUDE, claude.port(),
+				Harness.CODEX, codex.port()), LintFixture.workspace(directory), 4, new InMemoryCampaignStore()).
+				run(contract, LintFixture.sources(Harness.CLAUDE), LintFixture.tests("formatting"), Map.of(), _ ->
+				{
+				}, null);
+
+			int testCases = contract.findTest("formatting").orElseThrow().allTestCases().size();
+			requireThat(claude.requests(SessionRole.TRIAL), "claudeTrials").isEmpty();
+			requireThat(codex.requests(SessionRole.TRIAL).size(), "codexTrials").isEqualTo(2 * testCases);
+			LintResult result = results.get("formatting");
+			requireThat(result.harness(), "harness").isEqualTo(Harness.CODEX);
+			requireThat(result.cellId(), "cellId").isEqualTo(TierFixtures.SMALL_HIGH);
+			requireThat(result.judgeVersion(), "judgeVersion").isEqualTo(codex.port().judgeVersion());
+			requireThat(result.isFinished(), "isFinished").isTrue();
 		}
 	}
 
