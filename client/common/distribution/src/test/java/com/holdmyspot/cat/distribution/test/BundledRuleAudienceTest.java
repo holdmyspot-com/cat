@@ -8,6 +8,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,25 @@ public final class BundledRuleAudienceTest
 		"Before finalizing, read the actual draft",
 		"Give an answer once, complete, after your last tool call.",
 		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
+	/**
+	 * The clear-writing file whose guidance every reader already has, relative to the plugin's {@code rules}
+	 * directory.
+	 */
+	private static final String CLEAR_WRITING_REPLIES = "include/common/write-clearly/replies.md";
+	/**
+	 * Each phrase by which a bundled rule refers to Clear Writing guidance, mapped to the files that hold that guidance,
+	 * relative to the plugin's {@code rules} directory.
+	 */
+	private static final Map<String, List<String>> CLEAR_WRITING_REFERENCES = Map.of(
+		// The naming criteria and the guidance on qualifiers that a name carries
+		"the Clear Writing naming criteria",
+		List.of("include/common/write-clearly/naming.md", CLEAR_WRITING_REPLIES),
+		"the Clear Writing rule on product, framework, and implementation names",
+		List.of("include/common/write-clearly/explanations.md"),
+		"Clear Writing's rule on writing for the reader and the place they read", List.of(CLEAR_WRITING_REPLIES),
+		"the foundational Clear Writing success-update guidance", List.of(CLEAR_WRITING_REPLIES),
+		// The general writing routes later in the same file
+		"the general Clear Writing routes below", List.of("common/rule-routing.md"));
 	/**
 	 * The condition, on one line, under which both the rule routing and the rest of the clear-writing rule have the
 	 * writer read the explanation guidance and the guidance on claims about a change.
@@ -1564,8 +1584,17 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies each rule that refers to a part of the clear-writing guidance lists the file that holds that part among
-	 * the prerequisites it lazy loads first, so the guidance it refers to is in context when the rule applies.
+	 * Verifies every reference that a bundled rule makes to Clear Writing guidance is a known reference, and that a rule
+	 * which refers to guidance held outside {@code write-clearly/replies.md} lists the file that holds it among the
+	 * prerequisites it lazy loads first.
+	 * <p>
+	 * A reference is any occurrence, in a routed rule's text outside its Markdown headings, of "Clear Writing" or
+	 * "clear-writing" in any letter case. Each reference must be part of a phrase that {@link #CLEAR_WRITING_REFERENCES}
+	 * lists, so that a new reference fails until it is added there with the files that hold its guidance, and each
+	 * listed phrase must still occur in some rule. Guidance in {@code write-clearly/replies.md} needs no prerequisite,
+	 * because every reader already has it: the main agent at session start, any other agent through the reply route, and
+	 * a reader of {@code write-clearly.md} through that file's pointer. A rule needs no prerequisite for guidance that it
+	 * holds itself.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1578,20 +1607,17 @@ public final class BundledRuleAudienceTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
-			String root = "${CAT_PLUGIN_ROOT}/rules/include/common/";
-			// Each reference to a part of the clear-writing guidance, and the files that hold that part
-			Map<String, List<String>> holders = Map.of(
-				"the Clear Writing naming criteria", List.of("write-clearly/naming.md", "write-clearly/replies.md"),
-				"the Clear Writing rule on product, framework, and implementation names",
-				List.of("write-clearly/explanations.md"));
-
-			String dependencies = Files.readString(plugin.resolve("rules/common/lazy-rule-dependencies.md"));
-			try (Stream<Path> files = Files.walk(plugin.resolve("rules")))
+			Path rules = plugin.resolve("rules");
+			String dependencies = Files.readString(rules.resolve("common/lazy-rule-dependencies.md"));
+			Pattern reference = Pattern.compile("(?i)clear[ -]writing");
+			List<String> unknown = new ArrayList<>();
+			List<String> unused = new ArrayList<>(CLEAR_WRITING_REFERENCES.keySet());
+			try (Stream<Path> files = Files.walk(rules))
 			{
 				for (Path file : files.filter(Files::isRegularFile).toList())
 				{
-					String rule = oneLine(Files.readString(file));
-					String name = plugin.resolve("rules").relativize(file).toString().replace('\\', '/');
+					String name = rules.relativize(file).toString().replace('\\', '/');
+					String text = oneLine(Files.readString(file).replaceAll("(?m)^#.*$", ""));
 					String prefix = "When lazy loading `${CAT_PLUGIN_ROOT}/rules/" + name + "`, first lazy load ";
 					int start = dependencies.indexOf(prefix);
 					String prerequisites;
@@ -1599,15 +1625,30 @@ public final class BundledRuleAudienceTest
 						prerequisites = "";
 					else
 						prerequisites = dependencies.substring(start, dependencies.indexOf('\n', start));
-					for (Map.Entry<String, List<String>> reference : holders.entrySet())
+					for (Map.Entry<String, List<String>> known : CLEAR_WRITING_REFERENCES.entrySet())
 					{
-						if (!rule.contains(reference.getKey()))
+						if (!text.contains(known.getKey()))
 							continue;
-						for (String holder : reference.getValue())
-							requireThat(prerequisites, name + "Prerequisites").contains("`" + root + holder + "`");
+						unused.remove(known.getKey());
+						text = text.replace(known.getKey(), "");
+						for (String holder : known.getValue())
+						{
+							if (holder.equals(CLEAR_WRITING_REPLIES) || holder.equals(name))
+								continue;
+							requireThat(prerequisites, name + "Prerequisites").
+								contains("`${CAT_PLUGIN_ROOT}/rules/" + holder + "`");
+						}
+					}
+					Matcher matcher = reference.matcher(text);
+					while (matcher.find())
+					{
+						unknown.add(name + ": " + text.substring(Math.max(0, matcher.start() - 40),
+							Math.min(text.length(), matcher.end() + 40)));
 					}
 				}
 			}
+			requireThat(unknown, "unknownClearWritingReferences").isEmpty();
+			requireThat(unused, "unusedClearWritingReferences").isEmpty();
 		}
 	}
 
