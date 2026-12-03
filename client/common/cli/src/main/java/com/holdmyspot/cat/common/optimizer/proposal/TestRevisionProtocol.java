@@ -100,7 +100,7 @@ public final class TestRevisionProtocol
 	 * @param schema the proposal schema
 	 * @return the schema text
 	 */
-	private static String outputSchema(JsonMapper json, ProposalSchema schema)
+	static String outputSchema(JsonMapper json, ProposalSchema schema)
 	{
 		ObjectNode proposalFile = schema.proposalFileSchema();
 		ObjectNode root = json.createObjectNode();

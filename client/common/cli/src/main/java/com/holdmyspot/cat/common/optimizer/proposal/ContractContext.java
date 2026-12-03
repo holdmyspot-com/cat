@@ -107,9 +107,28 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	 * @param sharedFiles  the hash of each file that the session's draft directory received outside the examined
 	 *                     test's directory, by its path relative to the draft directory, which a correction leaves
 	 *                     unchanged
+	 * @param freshTestCases {@code true} if no test case of a corrected test may repeat a confirmed one, as in a test
+	 *                     revision; {@code false} in a lint repair round
 	 */
-	public record Revision(String test, ObjectNode proposalFile, ArrayNode tests, Map<Path, Sha256> sharedFiles)
+	public record Revision(String test, ObjectNode proposalFile, ArrayNode tests, Map<Path, Sha256> sharedFiles,
+		boolean freshTestCases)
 	{
+		/**
+		 * Creates the revision of a test revision session, whose corrected test cases may not repeat a confirmed one.
+		 *
+		 * @param test         the identifier of the prompt test that the session examines
+		 * @param proposalFile the confirmed proposal file
+		 * @param tests        the confirmed prompt tests, each in the form that a completed proposal holds it
+		 * @param sharedFiles  the hash of each file that the session's draft directory received outside the examined
+		 *                     test's directory, by its path relative to the draft directory
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code test} is blank
+		 */
+		public Revision(String test, ObjectNode proposalFile, ArrayNode tests, Map<Path, Sha256> sharedFiles)
+		{
+			this(test, proposalFile, tests, sharedFiles, true);
+		}
+
 		/**
 		 * Creates a revision.
 		 *
@@ -118,6 +137,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 		 * @param tests        the confirmed prompt tests, each in the form that a completed proposal holds it
 		 * @param sharedFiles  the hash of each file that the session's draft directory received outside the examined
 		 *                     test's directory, by its path relative to the draft directory
+		 * @param freshTestCases {@code true} if no test case of a corrected test may repeat a confirmed one
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code test} is blank
 		 */
@@ -201,6 +221,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 		{
 			ObjectNode revisionNode = root.putObject("revision");
 			revisionNode.put("test", revision.get().test());
+			revisionNode.put("fresh_test_cases", revision.get().freshTestCases());
 			revisionNode.set("confirmed_proposal", revision.get().proposalFile());
 			revisionNode.set("confirmed_tests", revision.get().tests());
 			ArrayNode sharedNodes = revisionNode.putArray("shared_files");
@@ -282,7 +303,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 						new Sha256(shared.path("sha256").asString()));
 				}
 				revision = Optional.of(new Revision(revisionNode.path("test").asString(), proposalFile, tests,
-					sharedFiles));
+					sharedFiles, revisionNode.path("fresh_test_cases").asBoolean(true)));
 			}
 			return new ContractContext(root.path("proposal_file").asString(), root.path("draft").asString(),
 				Path.of(root.path("target").asString()), root.path("reports_exit_status").asBoolean(),

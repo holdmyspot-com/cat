@@ -273,7 +273,7 @@ public final class ContractTools
 			}
 			ContractContext.Revision revision = context.revision().get();
 			TestRevisionCheck check = new TestRevisionCheck(session.check(), revision.proposalFile(),
-				revision.tests(), revision.test());
+				revision.tests(), revision.test(), revision.freshTestCases());
 			if (!(check.validate(file, session.project(), session.draft(), NO_OBSERVED_SOURCES, context.profiles(),
 				SALT, false) instanceof TestRevisionProtocol.Result.Revised revised))
 			{

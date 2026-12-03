@@ -30,8 +30,9 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * A corrected test's item replaces the examined test's item in the confirmed proposal file, and the result is
  * validated as a proposal whose other prompt tests are the confirmed ones. A corrected test must keep the examined
- * test's directory, requirements and absent triggers, and none of its test cases may repeat a confirmed one. The
- * session end and the contract tools' {@code contract check} both validate through this class.
+ * test's directory, requirements and absent triggers. A test revision's test cases may not repeat a confirmed one; a
+ * lint repair round's may. The session end and the contract tools' {@code contract check} both validate through this
+ * class.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -55,6 +56,10 @@ final class TestRevisionCheck
 	private final List<String> requirementIds;
 	private final List<String> absentTriggers;
 	private final List<TestCase> confirmedTestCases;
+	/**
+	 * {@code true} if no test case of the corrected test may repeat a confirmed one.
+	 */
+	private final boolean freshTestCases;
 
 	/**
 	 * Creates a validator.
@@ -68,6 +73,25 @@ final class TestRevisionCheck
 	 *                                  without a draft directory
 	 */
 	TestRevisionCheck(ProposalCheck check, ObjectNode proposalFile, ArrayNode tests, String test)
+	{
+		this(check, proposalFile, tests, test, true);
+	}
+
+	/**
+	 * Creates a validator.
+	 *
+	 * @param check          validates proposal files against the target's recorded prompt tests
+	 * @param proposalFile   the confirmed proposal file
+	 * @param tests          the confirmed prompt tests, each in the form that a completed proposal holds it
+	 * @param test           the identifier of the examined prompt test
+	 * @param freshTestCases {@code true} to refuse a corrected test case that repeats a confirmed one, as a test
+	 *                       revision does; {@code false} for a lint repair round, which may keep test cases
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code tests} holds no test with the identifier {@code test} or a test
+	 *                                  without a draft directory
+	 */
+	TestRevisionCheck(ProposalCheck check, ObjectNode proposalFile, ArrayNode tests, String test,
+		boolean freshTestCases)
 	{
 		requireThat(check, "check").isNotNull();
 		requireThat(proposalFile, "proposalFile").isNotNull();
@@ -102,6 +126,7 @@ final class TestRevisionCheck
 			}
 		}
 		this.confirmedTestCases = List.copyOf(testCases);
+		this.freshTestCases = freshTestCases;
 	}
 
 	/**
@@ -364,7 +389,7 @@ final class TestRevisionCheck
 		}
 		for (TestCase testCase : after.testCases())
 		{
-			if (confirmedTestCases.contains(testCase))
+			if (freshTestCases && confirmedTestCases.contains(testCase))
 			{
 				changes.add(PortablePaths.text(project.relativize(draft.resolve(directory))) + "/values.json: the " +
 					"test case whose expected outcome is `" + testCase.expectedOutcome() + "` repeats a test case of " +
