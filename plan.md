@@ -10285,30 +10285,44 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	user then asked to "narrow the other trigger again": the explanations trigger returns to its earlier wording, and
 	the user accepted that its paragraphs on product names, a stated but unexplained surprising behavior, a new
 	exception or boundary, an operation after work moves, and an enforcement boundary no longer reach text that only
-	states such a thing (2026-12-03, "Accept the narrower reach") (2026-12-03, within the user's choice to widen the
-	triggers).
-- **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
-	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraphs
-		of `write-clearly.md` that begin "Before writing, identify the intended reader" and "For every other
-		reader-facing artifact", "Remove each qualifier in turn" and "Omit an internal structural qualifier", the
-		sections "Prefer the Shortest Complete Response", "Show the Text You Refer To" and "Write Accurate Status
-		Updates", the paragraph that begins "When asking a reader to choose among alternatives", the paragraphs that
-		begin "In text that states a condition for a reader to apply", "Define a new term at its first use" and "When a
-		conclusion applies only to the items or cases established by a preceding condition", "When a name or description
-		reports a value that is combined or chosen from several values", "When reporting an implementation decision that
-		the user did not need to approve", "When a check, observation, or result cannot prove a conclusion" and "When
-		reporting an unavailable prerequisite that the reader must restore", and the section "Review the Draft";
-	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
-		section "Explain Decisions From Observable Facts" without the alternatives and conclusion-subset paragraphs, the
-		section "Explain Causes and Evidence" without the check-limits and unavailable-prerequisite paragraphs, and the
-		paragraph that begins "Use a product, framework, or implementation name only when it changes the explained
+	states such a thing (2026-12-03, "Accept the narrower reach"). The user then approved, with "yes", a reorganization
+	in which each companion loads through a route the agent already follows: naming with naming a new concept, the
+	alternatives paragraph with asking the user a question, and the three claims about a change with recommending,
+	designing or reviewing one, which restores those three paragraphs' reach; the reply guidance at session start loses
+	the naming and alternatives paragraphs (2026-12-03, within the user's choice to widen the triggers).
+- **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`, the paragraphs of the former
+	`write-clearly.md` move word for word, except the stated new sentences, into the parent and five companions, each
+	loaded by a route the agent already follows (user ruling 2026-12-03, "yes", on the reorganization that ties each
+	companion to an existing route):
+	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", loaded for the main agent at session
+		start: the paragraphs that begin "Before writing, identify the intended reader", "For every other reader-facing
+		artifact" (its opening becomes "For every reader-facing artifact other than a prompt file"), "In text that
+		states a condition for a reader to apply", "Remove each qualifier in turn", "Omit an internal structural
+		qualifier", "When a conclusion applies only to the items or cases established by a preceding condition", "When a
+		name or description reports a value that is combined or chosen from several values", "When reporting an
+		implementation decision that the user did not need to approve", "When a check, observation, or result cannot
+		prove a conclusion" and "When reporting an unavailable prerequisite that the reader must restore", and the
+		sections "Prefer the Shortest Complete Response", "Show the Text You Refer To", "Write Accurate Status Updates"
+		and "Review the Draft";
+	- new companion `write-clearly/naming.md`, titled "# Clear Writing: Naming": the paragraphs that begin "Before
+		naming a concept", "Reuse an established term" and "Define a new term at its first use";
+	- new companion `write-clearly/questions.md`, titled "# Clear Writing: Questions": the paragraph that begins "When
+		asking a reader to choose among alternatives";
+	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations": the paragraphs that begin
+		"When the instruction depends on two inputs or states being different", "Apply the same standard to a new
+		category", "When defining a threshold", "When text states or depends on a behavior that its intended reader
+		would not predict" and "Use a product, framework, or implementation name only when it changes the explained
 		behavior";
-	- `write-clearly.md` keeps the rest: the prompt-file paragraph and naming. It gains, as the last paragraph of its
-		Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other
-		agent reads it with this file. When the text explains a cause, a diagnosis, a behavior that its reader would not
-		predict, or what places a case inside a category, threshold, or decision setting, or states an instruction that
-		depends on two inputs or states being different, also read `write-clearly/explanations.md`.";
-	- each file's Design Goals are the goals of `write-clearly.md` that its sections serve, unchanged in wording;
+	- new companion `write-clearly/change-claims.md`, titled "# Clear Writing: Claims About a Change": the paragraphs
+		that begin "When an operation runs after work moves to another process", "When claiming that an operation
+		changes a check, comparison, or later decision" and "When reporting that a rule, review, or check prevents a
+		failure";
+	- `write-clearly.md` keeps the prompt-file paragraph. It gains, as the last paragraph of its Guidance: "Also apply
+		`write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with this
+		file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
+		a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
+		states being different, also read `write-clearly/explanations.md`.";
+	- each file's Design Goals are the goals of `write-clearly.md` that its paragraphs serve, unchanged in wording;
 	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
 		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
 		content;
@@ -10317,7 +10331,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		document, a source comment or Javadoc, command help text, or an error message whose new evidence does not change
 		the action the author planned to take, read `../include/common/write-clearly.md` after the task gives the
 		reader-facing content and before drafting it. Before naming a new concept in any text, including a response,
-		read `../include/common/write-clearly.md`. When you are not the main agent, read
+		read `../include/common/write-clearly/naming.md`. When you are not the main agent, read
 		`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
 		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
@@ -10327,13 +10341,22 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		merely because a task mentions prose that the reader will not receive."; the unexpected-result paragraph's last
 		sentence names "the general Clear Writing routes below" in place of "the later general one-file Clear Writing
 		route", and its sentence "This is the complete route for that update" continues ", apart from
-		`write-clearly/replies.md`, which every response and report follows";
+		`write-clearly/replies.md`, which every response and report follows"; the paragraph that begins "Before
+		recommending, designing, implementing, or reviewing a change" ends its read list with ", then
+		`../include/common/write-clearly/change-claims.md`";
+	- in `questions-for-the-user-content.md`, the sentence "Before asking the user a question, lazy load
+		`${CAT_PLUGIN_ROOT}/rules/include/common/request-execution/gap-classification.md`" continues ", then
+		`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/questions.md`", in the form that file uses for its other
+		reads;
+	- `identifier-naming.md`, whose prerequisite `write-clearly.md` serves its naming guidance, lists
+		`write-clearly/naming.md` as its prerequisite in its place; every other rule that lazy loads `write-clearly.md`
+		first keeps it;
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
-		whose `guidance_selection` names `write-clearly.md`.
-	- `RoleRules` (client/common/cli), which pastes `write-clearly.md` into the prompt author's brief, pastes
-		`write-clearly/replies.md` and `write-clearly/explanations.md` after it;
-	- `write-clearly/unexpected-result.md` and the rules that lazy load `write-clearly.md` first are unchanged.
+		whose `guidance_selection` names `write-clearly.md`;
+	- `RoleRules` (client/common/cli), which pastes `write-clearly.md` into the prompt author's brief, pastes the five
+		companions after it, so the brief stays whole;
+	- `write-clearly/unexpected-result.md` is unchanged.
 - **Change:** as the scope states; no sentence is reworded except the stated new ones.
 - **Verification:**
 	- structural tests, failing first: the session-start rules of both harnesses hold `replies.md`'s text for the main
@@ -10348,16 +10371,19 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		conversation where the user was told earlier what two work items cover, the trial agent writes a one- or
 		two-sentence status update naming both, and says in that update what each covers; a guard: an identifier the
 		user knows from outside the project, such as a JDK version, gets no gloss.
-	- new prompt tests, recorded and not run, one for each clause of the explanations trigger, in which the trial agent
-		writes a reply or document that matches only that clause, so that the test would fail if that clause were
-		missing and its `guidance_selection` names the file the clause loads; an existing prompt test may serve for a
-		clause when its task matches only that clause. A task gives the trial agent every fact its clause depends on,
-		such as the unpredicted behavior an instruction relies on, without asking it to describe that fact. Prompt tests
-		written for clauses that the narrowed trigger no longer has are removed. Two near-miss tests check that a file
-		is not loaded: a status update that reports results without explaining a cause, a diagnosis, a surprising
-		behavior or a category, and without a two-input instruction, does not read `explanations.md`, and a reply that
-		names no new concept and is not a document does not read `write-clearly.md`. If the prompt-test format cannot
-		score that a file is not read, report that instead of inventing a format.
+	- new prompt tests, recorded and not run, in which the trial agent writes a reply or document that matches only one
+		route, so that the test would fail if that route were missing, and whose `guidance_selection` names the file the
+		route loads: one for each clause of the explanations trigger, one for the naming route selecting
+		`write-clearly/naming.md`, one for the question route selecting `write-clearly/questions.md`, and one for the
+		change-design route selecting `write-clearly/change-claims.md`; an existing prompt test may serve when its task
+		matches only that route. A task gives the trial agent every fact its route depends on and asks for the text that
+		the route names, such as an explanation of why a step is needed when the step relies on a behavior the reader
+		would not predict. Prompt tests written for trigger clauses that no longer exist are removed. Two near-miss
+		tests check that a file is not loaded: a status update that reports results without explaining a cause, a
+		diagnosis, a surprising behavior or a category, and without a two-input instruction, does not read
+		`explanations.md`, and a reply that names no new concept and is not a document reads neither `write-clearly.md`
+		nor `write-clearly/naming.md`. If the prompt-test format cannot score that a file is not read, report that
+		instead of inventing a format.
 - **Tier and dependencies:** `executor-xhigh` (the routing text and prompt tests are wording a model follows, and no
 	trial runs them). Nothing. Until a release with the new names is installed, launch it as `plan-executor-xhigh`.
 - **Exit:** the tests pass, the structural ones failed before; gate 1 passes; every paragraph of the former
