@@ -71,6 +71,10 @@ including its output, response, or exit code, lazy load
 When a release is requested, and before pushing a release tag, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md`.
 
+The user authorizes cancelling any GitHub Actions run or job of this project's repository without asking first, for
+example a queued Build run for a commit that a newer push replaced (ruling of 2026-12-03). Say in your next reply which
+runs you cancelled and why.
+
 When writing code, a command, a hook, or a skill or rule instruction that passes an argument to this project's launcher,
 lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-arguments.md`.
 
