@@ -126,7 +126,10 @@ is unnecessary when those alternatives and the decision are already visible besi
 Apply the same standard to a new category, exception, boundary, or conclusion. Name the observable facts that place a
 case inside the category, the evidence that confirms those facts, and the decision that follows. Do not let an example
 or desired result define the category. Check one meaningful similar case and one case outside the category so the
-wording states the shared condition instead of the example's label.
+wording states the shared condition instead of the example's label. When deciding whether a case falls inside the
+category requires judgment, not a check of facts the reader can see in the case, show the cases you checked: at least
+one case inside it and one similar case outside it, each with the fact that places it there. These examples are not
+optional.
 
 When defining a threshold, probability, range, or other decision setting, state the boundary and the decision directly.
 For a selection threshold, write “Treat [observable condition] as [accepted or rejected decision].” For an error

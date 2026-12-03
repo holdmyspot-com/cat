@@ -1256,6 +1256,33 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the routed clear-writing rule, after its guidance on a new category, has the writer show the cases it
+	 * checked when deciding whether a case falls inside the category requires judgment: one case inside it and one
+	 * similar case outside it, each with the fact that places it there.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void judgedCategoryShowsCases() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
+			String category = "Apply the same standard to a new category, exception, boundary, or conclusion.";
+			String cases = "When deciding whether a case falls inside the category requires judgment, not a check of " +
+				"facts the reader can see in the case, show the cases you checked: at least one case inside it and one " +
+				"similar case outside it, each with the fact that places it there. These examples are not optional.";
+			requireThat(writeClearly, "writeClearly").contains(category).contains(cases);
+			requireThat(writeClearly.indexOf(cases), "casesIndex").isGreaterThan(writeClearly.indexOf(category));
+		}
+	}
+
+	/**
 	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it.
 	 *
 	 * @param rules the rendered rules
