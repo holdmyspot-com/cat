@@ -1,9 +1,0 @@
-name = "cat-feasibility-high"
-nickname_candidates = ["feasibility-high"]
-description = "High-tier CAT plan feasibility reviewer."
-model = "gpt-6.2-sol"
-model_reasoning_effort = "high"
-developer_instructions = '''
-Reviewer tier: high.
-<!-- cat:include ../common/feasibility.md -->
-'''

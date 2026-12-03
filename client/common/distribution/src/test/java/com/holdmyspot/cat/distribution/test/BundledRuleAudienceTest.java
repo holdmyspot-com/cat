@@ -390,7 +390,10 @@ public final class BundledRuleAudienceTest
 					"launched under the rules that normally govern them.");
 			requireThat(delegation, "delegation").
 				contains("- `executor-*`:").contains("- `planner-*`:").
-				contains("- `feasibility-*`: checks whether a plan or a change to one can deliver and prove its outcome.").
+				contains("- `planner-*`: drafts design or plan text, including decisions, requirements, work items, " +
+					"gates and recorded rulings. - `requirements-*`: checks a plan or a change against the request, " +
+					"design or plan that it implements.").doesNotContain("`" + "feasi" + "bility-*`").
+				doesNotContain("`performance-*`, `requirements-*`").
 				doesNotContain(FORMER_PREFIX + "executor").doesNotContain(FORMER_PREFIX + "builder").
 				doesNotContain(FORMER_PREFIX + "review");
 			requireThat(Files.exists(plugin.resolve("rules/include/common/delegation/" + FORMER_PREFIX +

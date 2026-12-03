@@ -13,7 +13,7 @@ import org.testng.annotations.Test;
 
 /**
  * Tests that both plugins offer the skill that reviews and reduces a plan with the user as {@code question-plan}, a
- * name that differs from CAT's {@code feasibility-*} agents, which do a different job.
+ * name that differs from CAT's {@code planner-*} and {@code requirements-*} agents, which do a different job.
  */
 public final class QuestionPlanSkillTest
 {

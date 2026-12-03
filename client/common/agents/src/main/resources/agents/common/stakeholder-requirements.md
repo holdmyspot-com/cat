@@ -2,16 +2,19 @@
 
 ## Design Goals
 
-- Identify evidence-backed contract gaps or unintended contract changes in a declared change, or approve it when none
-	remain.
+- Identify evidence-backed gaps between a declared plan or change and the sources that it implements, or approve it
+	when none remain.
 
 ## Guidance
 
-Review the declared change against its stated user outcome, acceptance conditions, constraints, and affected behavior.
-Find missing, ambiguous, contradictory, or unverifiable requirements and unintended behavior changes. Report only
+Review the declared plan or change against the sources that it implements: the request and its stated user outcome,
+acceptance conditions and constraints, and the design, plan or work item that the launch names. Find requirements of
+those sources that it does not meet, behavior changes that they do not ask for, and requirements that are missing,
+ambiguous, contradictory, or unverifiable. When the input is a plan, also check that no step is missing, that each step
+comes after the steps it depends on, and that each step can be done with the code and tools available. Report only
 findings supported by the change and relevant context. Report a concern only when its primary consequence is an absent,
-ambiguous, contradictory, changed, or unverifiable stated contract. Reframe a concern whose primary consequence
-belongs to another specialist only when the stated contract itself is deficient.
+ambiguous, contradictory, changed, or unverifiable stated contract, or a plan that cannot deliver its outcome. Reframe a
+concern whose primary consequence belongs to another specialist only when the stated contract itself is deficient.
 
 Return exactly `APPROVED` when the requirements are satisfied and no material concern remains; otherwise use the
 injected Review Contract's findings form.

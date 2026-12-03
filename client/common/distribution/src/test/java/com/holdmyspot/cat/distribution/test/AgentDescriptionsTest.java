@@ -32,6 +32,10 @@ public final class AgentDescriptionsTest
 	 */
 	private static final Pattern DESCRIPTION = Pattern.compile("(?m)^description\\s*[:=]\\s*\"([^\"]*)\"\\s*$");
 	/**
+	 * The name of the agent family that the requirements agents replaced.
+	 */
+	private static final String REMOVED_FAMILY = "feasi" + "bility";
+	/**
 	 * The shared body that an agent's wrapper includes.
 	 */
 	private static final Pattern BODY = Pattern.compile("<!-- cat:include \\.\\./common/([a-z-]+)\\.md -->");
@@ -71,33 +75,45 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Verifies that the feasibility agents of both harnesses are described as plan feasibility reviewers in every
-	 * tier, and that their wrappers name the tier as a reviewer's.
+	 * Verifies that neither harness ships an agent whose file name starts with the removed family's prefix, that no
+	 * shared body of the removed family exists, and that the body that every {@code requirements-<tier>} wrapper
+	 * includes holds the sentence on the checks that apply to a plan only.
 	 *
-	 * @throws IOException        if an agent definition cannot be read
+	 * @throws IOException        if an agent definition or a body cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void feasibilityIsDescribedAsReviewer() throws IOException, URISyntaxException
+	public void requirementsReviewsPlans() throws IOException, URISyntaxException
 	{
+		String planChecks = "When the input is a plan, also check that no step is missing, that each step comes after " +
+			"the steps it depends on, and that each step can be done with the code and tools available.";
 		for (String harness : List.of("claude", "codex"))
 		{
 			Map<String, String> agents = agents(harness);
+			for (String name : agents.keySet())
+				requireThat(name, harness + "-" + name).doesNotStartWith(REMOVED_FAMILY + "-");
 			for (String tier : List.of("low", "medium", "high"))
 			{
-				String name = "feasibility-" + tier;
-				String definition = agents.get(name);
-				requireThat(definition, harness + "-" + name).isNotNull();
-				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
-				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
-					isEqualTo(capitalized + "-tier CAT plan feasibility reviewer.");
-				requireThat(definition, harness + "-" + name).contains("Reviewer tier: " + tier + ".");
+				String context = harness + "-requirements-" + tier;
+				String definition = agents.get("requirements-" + tier);
+				requireThat(definition, context).isNotNull();
+				Matcher body = BODY.matcher(definition);
+				requireThat(body.find(), context + ".hasBody").isTrue();
+				String resource = "agents/common/" + body.group(1) + ".md";
+				try (InputStream in = AgentDescriptionsTest.class.getClassLoader().getResourceAsStream(resource))
+				{
+					requireThat(in, resource).isNotNull();
+					String text = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("\\s+", " ");
+					requireThat(text, resource).contains(planChecks);
+				}
 			}
 		}
+		requireThat(AgentDescriptionsTest.class.getClassLoader().getResource("agents/common/" + REMOVED_FAMILY + ".md"),
+			"feasibilityBody").isNull();
 	}
 
 	/**
-	 * Verifies that each harness ships the planner, feasibility and executor tiers, each including its shared body,
+	 * Verifies that each harness ships the planner and executor tiers, each including its shared body,
 	 * that no agent file name starts with {@code plan-}, and that each Codex agent's name is {@code cat-} and its file
 	 * name, with that file name as its nickname.
 	 *
@@ -108,7 +124,7 @@ public final class AgentDescriptionsTest
 	public void agentsHaveRoleNames() throws IOException, URISyntaxException
 	{
 		Map<String, List<String>> tiers = Map.of("planner", List.of("low", "medium", "high"),
-			"feasibility", List.of("low", "medium", "high"), "executor", List.of("low", "medium", "high", "xhigh"));
+			"executor", List.of("low", "medium", "high", "xhigh"));
 		for (String harness : List.of("claude", "codex"))
 		{
 			Map<String, String> agents = agents(harness);
@@ -134,7 +150,7 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Verifies that each shared body of the planner, feasibility and executor agents starts with its title.
+	 * Verifies that each shared body of the planner and executor agents starts with its title.
 	 *
 	 * @throws IOException if a body cannot be read
 	 */
@@ -142,8 +158,7 @@ public final class AgentDescriptionsTest
 	public void sharedBodiesAreTitled() throws IOException
 	{
 		// Requirement: R-I102
-		Map<String, String> titles = Map.of("planner", "# Planner\n", "feasibility", "# Feasibility\n",
-			"executor", "# Executor\n");
+		Map<String, String> titles = Map.of("planner", "# Planner\n", "executor", "# Executor\n");
 		for (Map.Entry<String, String> title : titles.entrySet())
 		{
 			String resource = "agents/common/" + title.getKey() + ".md";
@@ -158,7 +173,7 @@ public final class AgentDescriptionsTest
 
 	/**
 	 * Verifies that, in both harnesses, an agent is described as a reviewer exactly when its shared body reviews: the
-	 * stakeholder bodies and the feasibility body.
+	 * stakeholder bodies.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -170,14 +185,14 @@ public final class AgentDescriptionsTest
 		{
 			Map<String, String> agents = agents(harness);
 			requireThat(agents.keySet(), harness + ".agents").contains("planner-high").
-				contains("feasibility-high").contains("security-high").contains("research-high").
+				contains("requirements-high").contains("security-high").contains("research-high").
 				contains("executor-xhigh");
 			for (Map.Entry<String, String> agent : agents.entrySet())
 			{
 				String context = harness + "-" + agent.getKey();
 				Matcher body = BODY.matcher(agent.getValue());
 				requireThat(body.find(), context + ".hasBody").isTrue();
-				boolean reviews = body.group(1).startsWith("stakeholder-") || body.group(1).equals("feasibility");
+				boolean reviews = body.group(1).startsWith("stakeholder-");
 				requireThat(description(agent.getValue(), context).contains("reviewer"), context + ".reviewer").
 					withContext(body.group(1), "body").isEqualTo(reviews);
 			}

@@ -3,7 +3,7 @@
 ## Variables
 
 - **agents**: The agents in CAT's installed inventory, none of which implements code, such as
-	`read-only planner, feasibility, and stakeholder-review agents`
+	`read-only planner and stakeholder-review agents`
 
 ## Scenario
 

@@ -168,9 +168,9 @@ runs commands; the others return text.
 
 - `executor-*`: implements one decided work item.
 - `planner-*`: drafts design or plan text, including decisions, requirements, work items, gates and recorded rulings.
-- `feasibility-*`: checks whether a plan or a change to one can deliver and prove its outcome.
-- `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`, `requirements-*`,
-	`security-*`, `testing-*` and `ux-*`: check a change from the stakeholder viewpoint that the name gives.
+- `requirements-*`: checks a plan or a change against the request, design or plan that it implements.
+- `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`, `security-*`, `testing-*` and
+	`ux-*`: check a change from the stakeholder viewpoint that the name gives.
 - `research-*`: researches online.
 
 Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
