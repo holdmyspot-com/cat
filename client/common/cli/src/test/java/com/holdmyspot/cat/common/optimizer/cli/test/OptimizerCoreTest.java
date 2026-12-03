@@ -102,6 +102,7 @@ import com.holdmyspot.cat.common.optimizer.report.Status;
 import com.holdmyspot.cat.common.optimizer.report.TokenStatistics;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
@@ -10940,15 +10941,7 @@ public final class OptimizerCoreTest
 			String derivation = derivation(_ ->
 			{
 			});
-			ObjectNode entry = JSON.createObjectNode();
-			entry.put("id", "formatting");
-			entry.put("result", "revised");
-			entry.put("reasons", "The failing example now differs from the passing one.");
-			entry.set("test", JSON.readTree(derivation).get("tests").get(0));
-			entry.putNull("proposed_change");
-			ObjectNode round = JSON.createObjectNode();
-			round.putArray("tests").add(entry);
-			String roundOutput = JSON.writeValueAsString(round);
+			String roundOutput = revisedRound(derivation);
 			Repository repository = repository(scope, number ->
 			{
 				if (number == 0)
@@ -10987,6 +10980,196 @@ public final class OptimizerCoreTest
 				contains("The contract author is revising the test (round 2)");
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").
 				isEqualTo(authors);
+		}
+	}
+
+	/**
+	 * Returns a lint repair round's output that reports the prompt test {@code formatting} revised, as a derivation
+	 * wrote it.
+	 *
+	 * @param derivation the derivation's output
+	 * @return the round's output
+	 */
+	private static String revisedRound(String derivation)
+	{
+		ObjectNode entry = JSON.createObjectNode();
+		entry.put("id", "formatting");
+		entry.put("result", "revised");
+		entry.put("reasons", "The failing example now differs from the passing one.");
+		entry.set("test", JSON.readTree(derivation).get("tests").get(0));
+		entry.putNull("proposed_change");
+		ObjectNode round = JSON.createObjectNode();
+		round.putArray("tests").add(entry);
+		return JSON.writeValueAsString(round);
+	}
+
+	/**
+	 * Verifies that 3 consecutive lint repair rounds that leave a prompt test failing pause lint with
+	 * {@code more_rounds} and {@code stop}, and that {@code more_rounds} answers the pause and announces the next round,
+	 * whose count starts again.
+	 */
+	@Test
+	public void stalledLintMoreRoundsAnnouncesNext() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = derivation(_ ->
+			{
+			});
+			String round = revisedRound(derivation);
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return round;
+			});
+			repository.sessions().judgeEnd = passFailingExample(scope, false);
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+			for (int number = 2; number <= 3; ++number)
+			{
+				ObjectNode announced = output(repository, start);
+				requireThat(announced.get("summary").asString(), "announced").
+					withContext(announced.toString(), "output").
+					contains("The contract author is revising the test (round " + number + ")");
+			}
+
+			ObjectNode paused = output(repository, start);
+
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("more_rounds", "stop"));
+			PendingDecision.LintPaused pending = (PendingDecision.LintPaused) repository.load(id).pending();
+			requireThat(pending.kind(), "kind").isEqualTo(PendingDecision.LintPaused.Kind.STALLED);
+			LintState stalled = store(repository).readLintState(id).orElseThrow();
+			requireThat(stalled.repair().state(), "stalled").isEqualTo(LintRepair.State.STALLED);
+			requireThat(stalled.repair().rounds().size(), "rounds").isEqualTo(3);
+			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
+
+			ObjectNode more = output(repository, List.of("decide", id, "more_rounds"));
+
+			requireThat(more.get("status").asString(), "status").withContext(more.toString(), "more").
+				isEqualTo("running");
+			requireThat(more.toString(), "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 4)");
+			requireThat(repository.load(id).pending(), "pending").isNull();
+			LintState due = store(repository).readLintState(id).orElseThrow();
+			requireThat(due.repair().state(), "due").isEqualTo(LintRepair.State.DUE);
+			requireThat(due.announced(), "announcedRound").isTrue();
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").
+				isEqualTo(authors);
+		}
+	}
+
+	/**
+	 * Verifies that a lint repair round whose session fails every time it is started pauses lint with {@code retry}
+	 * and {@code stop} after 3 more sessions, and that {@code retry} answers the pause and runs the round again, which
+	 * reports the flagged test sound, so that lint passes and the proposal is presented.
+	 */
+	@Test
+	public void failedRoundSessionRetryRunsRound() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = flaggedRepository(scope);
+			List<String> start = List.of("start", "CLAUDE.md");
+			ObjectNode announced = output(repository, start);
+			String id = announced.get("campaign").asString();
+			requireThat(announced.get("summary").asString(), "announced").withContext(announced.toString(), "output").
+				contains("The contract author is revising the test (round 1)");
+			repository.authorEnd().set(number ->
+			{
+				if (number >= 1)
+					return new SessionResult.Failed("The round fixture stopped.", List.of());
+				return null;
+			});
+
+			ObjectNode paused = output(repository, start);
+
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("retry", "stop"));
+			PendingDecision.LintPaused pending = (PendingDecision.LintPaused) repository.load(id).pending();
+			requireThat(pending.kind(), "kind").isEqualTo(PendingDecision.LintPaused.Kind.SESSION);
+			LintState failed = store(repository).readLintState(id).orElseThrow();
+			requireThat(failed.repair().state(), "failed").isEqualTo(LintRepair.State.SESSION_FAILED);
+			requireThat(failed.repair().rounds(), "rounds").isEmpty();
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").
+				isEqualTo(1 + 1 + LintRepair.SESSION_RETRIES);
+			repository.authorEnd().set(_ -> null);
+
+			ObjectNode retried = output(repository, List.of("decide", id, "retry"));
+
+			requireThat(retried.get("proposal_file").isNull(), "proposal").withContext(retried.toString(), "retried").
+				isFalse();
+			requireThat(repository.load(id).pending(), "pending").isNull();
+			LintState passed = store(repository).readLintState(id).orElseThrow();
+			requireThat(passed.repair().rounds().size(), "rounds").isEqualTo(1);
+			requireThat(passed.passedAll(List.of("formatting", "plain_list", "safety")), "passedAll").isTrue();
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "retryAuthors").
+				isEqualTo(1 + 1 + LintRepair.SESSION_RETRIES + 1);
+		}
+	}
+
+	/**
+	 * Verifies that a lint repair round that reports that a requirement must change pauses lint with the proposed
+	 * change and {@code stop}, and that the proposed change answers the pause and derives a new proposal from it, which
+	 * passes lint and is presented.
+	 */
+	@Test
+	public void requirementChangeDerivesProposal() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String change = "Let r1 name the tone in the reply's first sentence.";
+			ObjectNode entry = JSON.createObjectNode();
+			entry.put("id", "formatting");
+			entry.put("result", "requirement_change");
+			entry.put("reasons", "No organic turn makes the tone observable.");
+			entry.putNull("test");
+			entry.put("proposed_change", change);
+			ObjectNode round = JSON.createObjectNode();
+			round.putArray("tests").add(entry);
+			String roundOutput = JSON.writeValueAsString(round);
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 1)
+					return roundOutput;
+				return derivation(output ->
+				{
+					// The change makes the test differ, so that its judged checks run again
+					if (number > 1)
+					{
+						((ObjectNode) output.get("tests").get(0)).putArray("turns").
+							add("Condense the notes in {{tone}} style.").add("Now shorten it for {{audience}} reader.");
+					}
+				});
+			});
+			repository.sessions().judgeEnd = passFailingExampleOnce(scope);
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+
+			ObjectNode paused = output(repository, start);
+
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("proposed_change", "stop"));
+			PendingDecision.LintPaused pending = (PendingDecision.LintPaused) repository.load(id).pending();
+			requireThat(pending.kind(), "kind").isEqualTo(PendingDecision.LintPaused.Kind.REQUIREMENT_CHANGE);
+			requireThat(pending.proposedChange(), "proposedChange").isEqualTo(change);
+			LintState changing = store(repository).readLintState(id).orElseThrow();
+			requireThat(changing.repair().state(), "changing").isEqualTo(LintRepair.State.REQUIREMENT_CHANGE);
+
+			ObjectNode derived = output(repository, List.of("decide", id, "proposed_change"));
+
+			requireThat(derived.get("proposal_file").isNull(), "proposal").withContext(derived.toString(), "derived").
+				isFalse();
+			requireThat(repository.load(id).pending(), "pending").isNull();
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors.size(), "authors").isEqualTo(3);
+			requireThat(String.join("\n", authors.getLast().turns()), "revision").contains(change);
+			LintState passed = store(repository).readLintState(id).orElseThrow();
+			requireThat(passed.passedAll(List.of("formatting", "plain_list", "safety")), "passedAll").isTrue();
 		}
 	}
 
