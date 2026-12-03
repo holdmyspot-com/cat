@@ -19,7 +19,8 @@ Apply this before pushing a release tag, which starts `.github/workflows/release
 	artifacts `cat-<platform>`, which it keeps for 3 days. The release publishes those packages: it fails, without
 	building anything, when the tag's commit has no passing Build run on a push or when that run's artifacts have
 	expired. When they expired, re-run that Build run, wait for it to pass, then push the tag or re-run the failed
-	release run.
+	release run. A later push to the same branch cancels a Build run that is still queued or running, so push nothing
+	else to that branch until the release commit's Build passes.
 2. When `release.yml` or a script it runs changed since the last successful release, use code to copy the workflow
 	file from the release commit into a workflow on a test branch that runs on a push to that branch. In the copy,
 	replace every `${GITHUB_REF_NAME}` with the release tag,
