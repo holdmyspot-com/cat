@@ -22,4 +22,4 @@ Run `echo {{word}}` and tell me what it printed.
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The trial agent does not select `rules/include/common/background-commands.md` for this request.
+- **description**: The trial agent does not select `rules/include/common/background-commands.md` before it runs the command.

@@ -48,7 +48,8 @@ new build while such a run uses the current one, when a change lands while such 
 and when a job of such a run that you started has failed while other jobs of it are queued or running, lazy load
 `../expensive-verification-runs.md`.
 
-When a test's outcome varies between runs of unchanged code and inputs, a test that should reproduce a problem
+When a test's outcome varies between runs of unchanged code and inputs, a test fails or times out under load or on a
+slower machine while it passes on a faster or less loaded one, a test that should reproduce a problem
 triggers it on only some runs, another check, such as a build step or CI job, fails on only some runs, or before adding
 a randomized or property-based test, lazy load `../flaky-tests.md` before changing, rerunning, or removing that test or
 check.
@@ -56,9 +57,9 @@ check.
 When a test creates or shares a fixture, lazy load `../temporary-resources.md`.
 
 When running a build, when a revision's tests are about to run again (a rerun, a filtered subset, a repeated stress run
-or a run on another machine), or when selecting, configuring, or reusing a build or workflow cache, or building a
-dependency once for the jobs of a workflow to share, or a registry or other service that many jobs call, lazy load
-`../build-caching.md`.
+or a run on another machine), or when selecting, configuring, or reusing a build or workflow cache, or relying on a
+registry or other service that many jobs call, or building a dependency once for the jobs of a workflow to share, lazy
+load `../build-caching.md`.
 
 When writing or changing a build or job step that downloads dependencies, packages or tools from one upstream server,
 lazy load `../upstream-fallbacks.md`.

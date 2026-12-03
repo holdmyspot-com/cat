@@ -242,7 +242,42 @@ public final class CiRuleAdoptionTest
 			contains("backoff that honours `retry-after`").
 			contains("as a warning that never fails the job");
 		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
-			contains("or a registry or other service that many jobs call, lazy load `../build-caching.md`");
+			contains("or reusing a build or workflow cache, or relying on a registry or other service that many jobs call, " +
+				"or building a dependency once");
+	}
+
+	/**
+	 * Verifies that a test that fails on every run only because its machine is slower or more loaded is routed to the
+	 * flaky-test rule, and that the rule's scope names that exception to its platform-decided case.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void slowMachineFailureReachesWaitGuidance() throws IOException
+	{
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("a test fails or times out under load or on a slower machine while it passes on a faster or less " +
+				"loaded one, a test that should reproduce a problem").
+			contains("lazy load `../flaky-tests.md`");
+		requireThat(bundled(FLAKY_TESTS), FLAKY_TESTS).
+			contains("this rule does not govern it, except that a test that fails on every run only because its machine " +
+				"is slower or more loaded follows the paragraph below on how a test waits");
+	}
+
+	/**
+	 * Verifies that the shared-environment paragraph follows the paragraph that limits sessions and diagnostic runs,
+	 * and that the local-first paragraph is directly followed by the paragraph on a failure that does not reproduce.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void sharedEnvironmentParagraphPlacement() throws IOException
+	{
+		String rule = bundled(CI_DEBUGGING);
+		requireThat(rule, CI_DEBUGGING).
+			contains("passed. If the local run does not reproduce the failure");
+		requireThat(rule.indexOf("A change to the environment every test shares"), "environmentIndex").
+			isGreaterThan(rule.indexOf("the jobs whose output they consume."));
 	}
 
 	/**

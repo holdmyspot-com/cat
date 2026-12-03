@@ -48,14 +48,6 @@ Reproduce the failure locally first. If a supported local invocation can exercis
 retained or reproducible inputs, run it locally before dispatching a replacement hosted run. Use its result to narrow
 the cause and repair the responsible source; a passing local run does not establish that a hosted-only boundary passed.
 
-A change to the environment every test shares, such as TEMP, HOME, PATH, the working drive or test parallelism, fixes or
-breaks the whole suite, not only the failing test. Before making it, confirm its premise on each runner type it affects
-rather than generalizing from one. Keep paths in the shape the tests already use: the same drive, and no new
-separators, spaces or other special characters. Iterate with the failing tests plus a sample of the tests most exposed
-to the change, such as those that create files, start processes or open sockets. Before relying on it, compare one
-full-suite run on each affected platform with the baseline, using a test-only run from built artifacts or an already
-scheduled full run.
-
 If the local run does not reproduce the failure, or the local machine cannot run the failing platform, such as a
 Windows-only failure on a Linux machine, find a runner of the same kind whose session can retain its workspace.
 Arrange the session through the `cat:remote-runner-session` skill before dispatching a diagnostic rerun that needs
@@ -74,6 +66,14 @@ failures after it, so its log does not show that the rest pass. Fix every failur
 that find a cause to that failure, and push only after all of the job's checks pass there: they are the boundary that
 the confirming run tests on that platform. Where a check cannot continue after a failure, rerun it after each fix. Run
 the session, and any diagnostic run, only for the failing platforms and jobs and the jobs whose output they consume.
+
+A change to the environment every test shares, such as TEMP, HOME, PATH, the working drive or test parallelism, fixes or
+breaks the whole suite, not only the failing test. Before making it, confirm its premise on each runner type it affects
+rather than generalizing from one. Keep paths in the shape the tests already use: the same drive, and no new
+separators, spaces or other special characters. Iterate with the failing tests plus a sample of the tests most exposed
+to the change, such as those that create files, start processes or open sockets. Before relying on it, compare one
+full-suite run on each affected platform with the baseline, using a test-only run from built artifacts or an already
+scheduled full run.
 
 When the failure depends on a hosted identity or permission, protected input, attestation, live service, or other
 boundary that neither the local machine nor a session on a runner of the same kind exercises, identify the smallest

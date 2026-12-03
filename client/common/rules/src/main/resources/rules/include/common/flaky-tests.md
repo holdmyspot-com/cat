@@ -20,10 +20,11 @@
 
 A test is flaky when its outcome varies between runs while the code, the test's inputs, the platform, and the
 configuration stay the same. A test that fails on every run on one platform and passes on every run on another is not
-flaky; the platform decides its outcome, and this rule does not govern it. A randomized test, such as a property-based
-test, is reliable only when the seed is its only source of variation, each run records its seed, and a rerun with that
-seed gives the same outcome. A new failure that such a test finds is a reproducible defect: fix it and keep the failing
-seed as a fixed case. A randomized test that does not meet those conditions is flaky.
+flaky; the platform decides its outcome, and this rule does not govern it, except that a test that fails on every run
+only because its machine is slower or more loaded follows the paragraph below on how a test waits. A randomized test,
+such as a property-based test, is reliable only when the seed is its only source of variation, each run records its
+seed, and a rerun with that seed gives the same outcome. A new failure that such a test finds is a reproducible defect:
+fix it and keep the failing seed as a fixed case. A randomized test that does not meet those conditions is flaky.
 
 When a test that should reproduce a problem triggers it on only some runs, first try to make a reliable test of the same
 claim. Find the factor that decides whether the problem occurs, such as thread scheduling, event ordering, the clock,
