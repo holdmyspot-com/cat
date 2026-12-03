@@ -87,24 +87,20 @@ prevention. Do not replace it with the general Clear Writing routes below.
 Before writing or editing a prompt or rule file, another document, a source comment or Javadoc, command help text, or an
 error message whose new evidence does not change the action the author planned to take, read
 `../include/common/write-clearly.md` after the task gives the reader-facing content and before drafting it. Before
-naming a new concept, or using a name or description, new or existing, that has a qualifier or an internal structural
-term, in any text, including a response, read `../include/common/write-clearly.md`. When you are not the main agent,
-read `../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
-other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed, or
-unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported claim. When
-the text explains a cause, a diagnosis, or how something behaves; states or depends on a behavior that its reader would
-not predict; introduces or states a category, exception, boundary, threshold, decision setting, or conclusion that a
-case may fall inside; states an instruction that depends on two inputs or states being different; claims that an
-operation changes a check, comparison, or later decision, or that a change, rule, review, or check prevents or fixes a
-failure; or describes, proposes, or rules out an operation that runs after work moves to another process, directory, or
-other state, also read `../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task
-mentions prose that the reader will not receive.
+naming a new concept in any text, including a response, read `../include/common/write-clearly/naming.md`. When you are
+not the main agent, read `../include/common/write-clearly/replies.md` before writing a response or a report. When a
+response, report or other reader-facing text reports a tool, skill, subagent, command, test, or investigation as
+completed, failed, or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a
+reported claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what
+places a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
+states being different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes merely
+because a task mentions prose that the reader will not receive.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
 user only asks whether to adopt it, lazy load `../include/common/backward-design.md`, then
-`../include/common/design-quality.md`. A local rename, formatting edit, or other mechanical change that preserves the
-existing design does not need them.
+`../include/common/design-quality.md`, then `../include/common/write-clearly/change-claims.md`. A local rename,
+formatting edit, or other mechanical change that preserves the existing design does not need them.
 
 Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
 `../include/common/prompt-vs-cli.md` to decide which operations code can perform.

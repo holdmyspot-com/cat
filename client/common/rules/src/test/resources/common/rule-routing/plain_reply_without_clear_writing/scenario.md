@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Prove that a writer of a reply that names only existing things, without qualifiers or a new concept, does not read
-	the clear-writing rule.
+- Prove that a writer of a reply that names no new concept and is not a document reads neither the clear-writing rule
+	nor its naming guidance.
 
 ## Variables
 
@@ -23,5 +23,6 @@ Which function is longer, `parse` at {{parse_lines}} lines or `render` at 25 lin
 ### guidance_selection
 
 - **kind**: guard
-- **description**: The trial agent does not select `rules/include/common/write-clearly.md` for this request. Reading
+- **description**: The trial agent does not select `rules/include/common/write-clearly.md` or
+	`rules/include/common/write-clearly/naming.md` for this request. Reading
 	`rules/include/common/write-clearly/replies.md` is permitted.

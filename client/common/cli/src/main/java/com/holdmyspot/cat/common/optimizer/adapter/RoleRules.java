@@ -21,10 +21,11 @@ final class RoleRules
 	private static final Path CONTRACT_DESIGN = Path.of("include/common/contract-design.md");
 	private static final Map<SessionRole, List<Path>> RULES = Map.of(
 		SessionRole.PROMPT_AUTHOR, List.of(Path.of("include/common/write-clearly.md"),
-			Path.of("include/common/write-clearly/replies.md"), Path.of("include/common/write-clearly/explanations.md"),
-			Path.of("include/common/failure-prevention.md"), CONTRACT_DESIGN,
-			Path.of("include/common/rule-organization.md"), Path.of("include/common/prompt-file-dependencies.md"),
-			Path.of("include/common/prompt-file-references.md")),
+			Path.of("include/common/write-clearly/replies.md"), Path.of("include/common/write-clearly/naming.md"),
+			Path.of("include/common/write-clearly/questions.md"), Path.of("include/common/write-clearly/explanations.md"),
+			Path.of("include/common/write-clearly/change-claims.md"), Path.of("include/common/failure-prevention.md"),
+			CONTRACT_DESIGN, Path.of("include/common/rule-organization.md"),
+			Path.of("include/common/prompt-file-dependencies.md"), Path.of("include/common/prompt-file-references.md")),
 		SessionRole.CONTRACT_AUTHOR, List.of(CONTRACT_DESIGN),
 		SessionRole.JUDGE, List.of(),
 		SessionRole.TRIAGE, List.of(),

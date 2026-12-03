@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Prove that a writer of a status update that reports results, with no cause, surprising behavior, category, two-input
-	instruction, prevention claim or moved operation, does not read the explanation guidance.
+- Prove that a writer of a status update that reports results, without explaining a cause, a diagnosis, a surprising
+	behavior or a category, and without a two-input instruction, does not read the explanation guidance.
 
 ## Variables
 

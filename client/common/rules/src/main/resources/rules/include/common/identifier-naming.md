@@ -1,6 +1,6 @@
 ---
 depends-on:
-  - ./write-clearly.md
+  - ./write-clearly/naming.md
 ---
 # Identifier Naming
 

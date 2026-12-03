@@ -13,30 +13,7 @@ the guidance applies, what it must do, and what result lets it continue or stop.
 able to check that trigger, action, and result without translating project shorthand. Do not replace an executable
 instruction with a friendly summary, and do not hide the instruction behind language that only an agent can interpret.
 
-Before naming a concept, identify the established terms already used for the same subject. For each candidate name,
-consider what the intended reader would infer before reading its definition. Do not assume that familiar words make a
-name intuitive. Reject a name that hides the concept's subject or purpose, suggests a false relationship, or is too
-generic to distinguish the concept from nearby concepts.
-
-Reuse an established term when it accurately denotes the same concept. When the concept is distinct, compare a name
-related to the nearest established term with an independent name. Choose the shortest candidate that accurately signals
-the concept and the distinction the reader must make. Prefer the related name when it makes the relationship easier to
-infer without implying an equivalence, role, lifecycle, or behavior that does not exist. Use the independent name only
-when it is clearer or more intuitive while preserving the distinction. If neither candidate meets these conditions,
-generate another name or use a short descriptive phrase.
-
-Remove each qualifier in turn and compare the shorter name or description at the interface where its reader encounters
-it. Keep a qualifier only when removing it would collide with a nearby term or create a meaningful ambiguity for that
-reader. Do not retain a word merely because it truthfully describes the implementation, or when its information is
-already supplied by the package, owning type, method, generic bound, or surrounding terminology.
-
-Omit an internal structural qualifier when the intended reader never uses that distinction. When the distinction does
-affect the reader's decision, name its observable consequence instead of relying on structural jargon.
-
 Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with
-this file. When the text explains a cause, a diagnosis, or how something behaves; states or depends on a behavior that
-its reader would not predict; introduces or states a category, exception, boundary, threshold, decision setting, or
-conclusion that a case may fall inside; states an instruction that depends on two inputs or states being different;
-claims that an operation changes a check, comparison, or later decision, or that a change, rule, review, or check
-prevents or fixes a failure; or describes, proposes, or rules out an operation that runs after work moves to another
-process, directory, or other state, also read `write-clearly/explanations.md`.
+this file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a
+case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states
+being different, also read `write-clearly/explanations.md`.

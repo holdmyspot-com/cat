@@ -8,7 +8,9 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.holdmyspot.cat.common.Platform;
@@ -37,9 +39,9 @@ public final class BundledRuleAudienceTest
 		"For every reader-facing artifact other than a prompt file, name the actor, input or state, action, " +
 			"result, and next decision",
 		"In text that states a condition for a reader to apply, a condition that selects a decision is not a name:",
-		"Define a new term at its first use by saying what it represents, who uses it, and what result it affects,",
+		"Remove each qualifier in turn and compare the shorter name or description",
+		"Omit an internal structural qualifier when the intended reader never uses that distinction.",
 		"When a conclusion applies only to the items or cases established by a preceding condition, retain that subset",
-		"When asking a reader to choose among alternatives, describe the concrete work each alternative starts",
 		"When a name or description reports a value that is combined or chosen from several values,",
 		"When reporting an implementation decision that the user did not need to approve, first state the observable",
 		"When a check, observation, or result cannot prove a conclusion,",
@@ -55,16 +57,12 @@ public final class BundledRuleAudienceTest
 		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
 	/**
 	 * The condition, on one line, under which both the rule routing and the rest of the clear-writing rule have the
-	 * writer read the explanation guidance. It names what the writer does rather than what kind of text results, so
-	 * that each paragraph of that guidance reaches every text whose writer does what the paragraph governs.
+	 * writer read the explanation guidance.
 	 */
-	private static final String EXPLANATION_TRIGGER = "When the text explains a cause, a diagnosis, or how something " +
-		"behaves; states or depends on a behavior that its reader would not predict; introduces or states a category, " +
-		"exception, boundary, threshold, decision setting, or conclusion that a case may fall inside; states an " +
-		"instruction that depends on two inputs or states being different; claims that an operation changes a check, " +
-		"comparison, or later decision, or that a change, rule, review, or check prevents or fixes a failure; or " +
-		"describes, proposes, or rules out an operation that runs after work moves to another process, directory, or " +
-		"other state, also read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
+	private static final String EXPLANATION_TRIGGER = "When the text explains a cause, a diagnosis, a behavior that " +
+		"its reader would not predict, or what places a case inside a category, threshold, or decision setting, or " +
+		"states an instruction that depends on two inputs or states being different, also read " +
+		"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
 	/**
 	 * The start of each paragraph of the clear-writing rule that applies when the writer does what
 	 * {@link #EXPLANATION_TRIGGER} names.
@@ -74,20 +72,37 @@ public final class BundledRuleAudienceTest
 		"When the instruction depends on two inputs or states being different, name the concrete alternatives",
 		"Apply the same standard to a new category, exception, boundary, or conclusion.",
 		"When defining a threshold, probability, range, or other decision setting, state the boundary and the decision",
-		"When text states or depends on a behavior that its intended reader would not predict,",
+		"When text states or depends on a behavior that its intended reader would not predict,");
+	/**
+	 * The start of each paragraph of the clear-writing rule that applies when naming a new concept.
+	 */
+	private static final List<String> NAMING_PARAGRAPHS = List.of(
+		"Before naming a concept, identify the established terms already used for the same subject.",
+		"Reuse an established term when it accurately denotes the same concept.",
+		"Define a new term at its first use by saying what it represents, who uses it, and what result it affects,");
+	/**
+	 * The start of each paragraph of the clear-writing rule that applies when asking the user a question.
+	 */
+	private static final List<String> QUESTION_PARAGRAPHS = List.of(
+		"When asking a reader to choose among alternatives, describe the concrete work each alternative starts");
+	/**
+	 * The start of each paragraph of the clear-writing rule that applies when recommending, designing, implementing, or
+	 * reviewing a change.
+	 */
+	private static final List<String> CHANGE_CLAIM_PARAGRAPHS = List.of(
 		"When an operation runs after work moves to another process, directory, or other state,",
 		"When claiming that an operation changes a check, comparison, or later decision,",
 		"When reporting that a rule, review, or check prevents a failure,");
 	/**
-	 * The start of each paragraph that the clear-writing rule keeps for prompt files and for names and descriptions in
-	 * any text.
+	 * The start of each paragraph that the clear-writing rule keeps for prompt files.
 	 */
 	private static final List<String> PARENT_PARAGRAPHS = List.of(
-		"For a prompt file, write first for the agent that executes it.",
-		"Before naming a concept, identify the established terms already used for the same subject.",
-		"Reuse an established term when it accurately denotes the same concept.",
-		"Remove each qualifier in turn and compare the shorter name or description",
-		"Omit an internal structural qualifier when the intended reader never uses that distinction.");
+		"For a prompt file, write first for the agent that executes it.");
+	/**
+	 * The paragraph starts of each part of the clear-writing rule.
+	 */
+	private static final List<List<String>> CLEAR_WRITING_PARTS = List.of(PARENT_PARAGRAPHS, REPLY_PARAGRAPHS,
+		NAMING_PARAGRAPHS, QUESTION_PARAGRAPHS, EXPLANATION_PARAGRAPHS, CHANGE_CLAIM_PARAGRAPHS);
 
 	/** Creates a test instance. */
 	public BundledRuleAudienceTest()
@@ -1294,8 +1309,8 @@ public final class BundledRuleAudienceTest
 	 * Verifies the routed reply guidance of the clear-writing rule, which every reply follows, in the paragraph that
 	 * directly follows its guidance on what a reader-facing artifact names, has the writer of text that states a
 	 * condition for a reader to apply give a condition that selects a decision as the full condition that the reader
-	 * checks rather than a shorter label, so that the guidance to choose the shortest accurate name does not shorten such
-	 * a condition.
+	 * checks rather than a shorter label, so that the guidance to remove qualifiers from a name or description does not
+	 * shorten such a condition.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1347,9 +1362,10 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies the clear-writing rule is split by when each part applies: its reply guidance, its explanation guidance,
-	 * and the rest, which covers prompt files and names and descriptions in any text. Each paragraph is in exactly one
-	 * of the three routed files, and the rest ends by pointing to the other two.
+	 * Verifies the clear-writing rule is split by when each part applies: its reply guidance, its naming guidance, its
+	 * guidance on questions, its explanation guidance, its guidance on claims about a change, and the rest, which covers
+	 * prompt files. Each paragraph is in exactly one of the six routed files, and the rest ends by pointing to the reply
+	 * and explanation guidance.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1365,18 +1381,27 @@ public final class BundledRuleAudienceTest
 			Path include = plugin.resolve("rules/include/common");
 
 			String parent = oneLine(Files.readString(include.resolve("write-clearly.md"))).strip();
-			String replies = oneLine(Files.readString(include.resolve("write-clearly/replies.md")));
-			String explanations = oneLine(Files.readString(include.resolve("write-clearly/explanations.md")));
 			requireThat(parent, "parent").startsWith("# Clear Writing ## Design Goals");
-			requireThat(replies, "replies").startsWith("# Clear Writing: Replies ## Design Goals");
-			requireThat(explanations, "explanations").startsWith("# Clear Writing: Explanations ## Design Goals");
 			requireOnlyParagraphs(parent, "parent", PARENT_PARAGRAPHS);
-			requireOnlyParagraphs(replies, "replies", REPLY_PARAGRAPHS);
-			requireOnlyParagraphs(explanations, "explanations", EXPLANATION_PARAGRAPHS);
+			Map<String, List<String>> companions = new LinkedHashMap<>();
+			companions.put("replies", REPLY_PARAGRAPHS);
+			companions.put("naming", NAMING_PARAGRAPHS);
+			companions.put("questions", QUESTION_PARAGRAPHS);
+			companions.put("explanations", EXPLANATION_PARAGRAPHS);
+			companions.put("change-claims", CHANGE_CLAIM_PARAGRAPHS);
+			Map<String, String> titles = Map.of("replies", "Replies", "naming", "Naming", "questions", "Questions",
+				"explanations", "Explanations", "change-claims", "Claims About a Change");
+			for (Map.Entry<String, List<String>> companion : companions.entrySet())
+			{
+				String name = companion.getKey();
+				String rule = oneLine(Files.readString(include.resolve("write-clearly/" + name + ".md")));
+				requireThat(rule, name).startsWith("# Clear Writing: " + titles.get(name) + " ## Design Goals");
+				requireOnlyParagraphs(rule, name, companion.getValue());
+			}
 
 			String pointer = "Also apply `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`: the main " +
 				"agent receives it at session start, and any other agent reads it with this file. " + EXPLANATION_TRIGGER;
-			requireThat(parent, "parent").endsWith("instead of relying on structural jargon. " + pointer);
+			requireThat(parent, "parent").endsWith("behind language that only an agent can interpret. " + pointer);
 		}
 	}
 
@@ -1390,7 +1415,7 @@ public final class BundledRuleAudienceTest
 	 */
 	private static void requireOnlyParagraphs(String rule, String name, List<String> paragraphs)
 	{
-		for (List<String> part : List.of(REPLY_PARAGRAPHS, EXPLANATION_PARAGRAPHS, PARENT_PARAGRAPHS))
+		for (List<String> part : CLEAR_WRITING_PARTS)
 		{
 			for (String paragraph : part)
 			{
@@ -1436,21 +1461,24 @@ public final class BundledRuleAudienceTest
 				}
 				requireThat(occurrences(main, title), harness + "MainTitles").isEqualTo(1);
 				requireThat(subagent, harness + "Subagent").doesNotContain(title);
-				for (String paragraph : EXPLANATION_PARAGRAPHS)
-					requireThat(main, harness + "Main").doesNotContain(paragraph);
-				for (String paragraph : PARENT_PARAGRAPHS)
-					requireThat(main, harness + "Main").doesNotContain(paragraph);
+				for (List<String> part : CLEAR_WRITING_PARTS)
+				{
+					if (part.equals(REPLY_PARAGRAPHS))
+						continue;
+					for (String paragraph : part)
+						requireThat(main, harness + "Main").doesNotContain(paragraph);
+				}
 			}
 		}
 	}
 
 	/**
 	 * Verifies the routed rule routing reads the clear-writing rule before writing a prompt or rule file, another
-	 * document, a source comment, command help text, or an error message, and before naming a new concept or using a
-	 * name or description, new or existing, that has a qualifier or an internal structural term in any text; has an agent
-	 * other than the main agent read the reply guidance before a response or report; and adds the explanation guidance
-	 * when the writer does what {@link #EXPLANATION_TRIGGER} names. The unexpected-result route points to these routes
-	 * and keeps the reply guidance, which every response and report follows.
+	 * document, a source comment, command help text, or an error message; reads its naming guidance before naming a new
+	 * concept in any text; has an agent other than the main agent read the reply guidance before a response or report;
+	 * and adds the explanation guidance when the writer does what {@link #EXPLANATION_TRIGGER} names. The
+	 * unexpected-result route points to these routes and keeps the reply guidance, which every response and report
+	 * follows.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1468,9 +1496,8 @@ public final class BundledRuleAudienceTest
 			String route = "Before writing or editing a prompt or rule file, another document, a source comment or " +
 				"Javadoc, command help text, or an error message whose new evidence does not change the action the author " +
 				"planned to take, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md` after the task gives the " +
-				"reader-facing content and before drafting it. Before naming a new concept, or using a name or " +
-				"description, new or existing, that has a qualifier or an internal structural term, in any text, " +
-				"including a response, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md`. When you are not " +
+				"reader-facing content and before drafting it. Before naming a new concept in any text, including a " +
+				"response, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/naming.md`. When you are not " +
 				"the main agent, read " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md` before writing a response or a " +
 				"report. When a response, report or other reader-facing text reports a tool, skill, subagent, command, " +
@@ -1486,6 +1513,45 @@ public final class BundledRuleAudienceTest
 				contains(unexpected).
 				contains("Do not replace it with the general Clear Writing routes below. " + route + " Before ").
 				doesNotContain("one-file Clear Writing").doesNotContain("Before writing or editing another user response");
+		}
+	}
+
+	/**
+	 * Verifies each clear-writing companion other than the reply and explanation guidance loads through a route that the
+	 * agent already follows: the guidance on claims about a change after the design rules when recommending, designing,
+	 * implementing, or reviewing a change; the guidance on questions after the gap classification before asking the
+	 * user a question; and the naming guidance before the identifier-naming rule, which no longer needs the whole
+	 * clear-writing rule, while another rule that depends on that rule keeps it.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void companionsLoadWithTheirRoutes() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			String root = "${CAT_PLUGIN_ROOT}/rules/include/common/";
+
+			String routing = oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md")));
+			requireThat(routing, "routing").contains("lazy load `" + root + "backward-design.md`, then `" + root +
+				"design-quality.md`, then `" + root + "write-clearly/change-claims.md`. A local rename");
+
+			String questions = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/questions-for-the-user-content.md")));
+			requireThat(questions, "questions").contains("Before asking the user a question, lazy load `" + root +
+				"request-execution/gap-classification.md`, then `" + root + "write-clearly/questions.md` and apply " +
+				"its product-policy");
+
+			String dependencies = Files.readString(plugin.resolve("rules/common/lazy-rule-dependencies.md"));
+			requireThat(dependencies, "dependencies").
+				contains("When lazy loading `" + root + "identifier-naming.md`, first lazy load `" + root +
+					"write-clearly/naming.md`.\n").
+				contains("When lazy loading `" + root + "commit-messages.md`, first lazy load `" + root +
+					"write-clearly.md`.\n");
 		}
 	}
 

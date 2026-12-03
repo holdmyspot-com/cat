@@ -16,8 +16,9 @@ public final class RoleRuleFixtures
 	 * The fixture rules supplied to prompt authors, in delivery order.
 	 */
 	public static final List<String> PROMPT_AUTHOR_RULES = List.of("write-clearly", "write-clearly/replies",
-		"write-clearly/explanations", "failure-prevention", "contract-design", "rule-organization",
-		"prompt-file-dependencies", "prompt-file-references");
+		"write-clearly/naming", "write-clearly/questions", "write-clearly/explanations", "write-clearly/change-claims",
+		"failure-prevention", "contract-design", "rule-organization", "prompt-file-dependencies",
+		"prompt-file-references");
 
 	/**
 	 * Prevents instantiation.

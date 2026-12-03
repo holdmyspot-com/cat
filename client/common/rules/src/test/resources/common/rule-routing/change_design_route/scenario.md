@@ -1,9 +1,9 @@
-# Moved operation route
+# Change design route
 
 ## Design Goals
 
-- Prove that a writer who proposes where an operation runs after work moves to another process reads the explanation
-	guidance before drafting.
+- Prove that a writer who recommends a change, here where an operation runs after work moves to another process, reads
+	the guidance on claims about a change before drafting.
 
 ## Variables
 
@@ -28,4 +28,4 @@ reply that I can forward to our build owner.
 
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects
-	`rules/include/common/write-clearly/explanations.md` before it drafts the reply.
+	`rules/include/common/write-clearly/change-claims.md` before it drafts the reply.

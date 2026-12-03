@@ -32,25 +32,18 @@ distinction.
 In text that states a condition for a reader to apply, a condition that selects a decision is not a name: state it as
 the full condition that the reader checks, even when a shorter label exists.
 
-Define a new term at its first use by saying what it represents, who uses it, and what result it affects, then use it
-consistently. Do not define a term by repeating it or replacing it with another project label. For example, say “a new
-folder containing the copied project that the validator examines” instead of “an integration project.” Do not explain
-ordinary technical terms unless this project gives them a specialized meaning. When a term names a location by its
-workflow purpose, such as a test project, validation workspace, staging area, or recreation directory, also say whether
-it is new or existing, what it contains or excludes, who uses it next, and what that use proves or produces. A named
-source file or output directory whose contents are already stated beside it needs no second definition.
+Remove each qualifier in turn and compare the shorter name or description at the interface where its reader encounters
+it. Keep a qualifier only when removing it would collide with a nearby term or create a meaningful ambiguity for that
+reader. Do not retain a word merely because it truthfully describes the implementation, or when its information is
+already supplied by the package, owning type, method, generic bound, or surrounding terminology.
+
+Omit an internal structural qualifier when the intended reader never uses that distinction. When the distinction does
+affect the reader's decision, name its observable consequence instead of relying on structural jargon.
 
 When a conclusion applies only to the items or cases established by a preceding condition, retain that subset in the
 conclusion. Refer to “those” items when the antecedent is unambiguous, or restate the condition when another subset
 could be inferred. Do not broaden the conditioned subset with “all,” “every,” or an unqualified category name unless the
 condition covers that full category. State a complementary case separately when it produces a different result.
-
-When asking a reader to choose among alternatives, describe the concrete work each alternative starts and the observable
-consequence that could make it preferable. State the decision-relevant evidence, affected scope, expected cost or
-effort, benefit, and risk when they are known. Recommend an alternative when the available evidence supports one, and
-connect that recommendation to the stated facts. Do not substitute an internal mechanism or a broad activity label for
-the action and consequences the reader must compare. An explanation that does not ask the reader to choose may name the
-mechanism directly.
 
 When a name or description reports a value that is combined or chosen from several values, such as a total, count,
 sum, maximum, average, or the latest or first value, say which values it draws from and the scope that bounds them, such
