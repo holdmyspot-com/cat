@@ -14038,38 +14038,6 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
-### WI-237 — Every response says what each project label it names covers (rule fix, 2026-12-03)
-
-- **Problem:** in status updates, the orchestrator named work items by their labels alone, such as "WI-230 is still
-	running", and the user could not tell what each was about. `write-clearly.md` already asks for a short gloss of each
-	project label at its first use in a reply, and its prompt test `labels_defined_in_reply` checks a status update.
-	But that rule is loaded on demand, and the orchestrator did not load it before short status replies. User request,
-	2026-12-03: "when referencing plan labels like WI-230 in user-facing output, you need to remind the user what it is
-	about. they will not remember based on that label."
-- **Scope:** a new direct rule `client/common/rules/src/main/resources/rules/common/project-labels.md`, injected into
-	the main agent at session start as `file-links.md` is (front matter `agents: ["main"]`), with this text under the
-	title "# Project Labels" and a "## Guidance" heading: "When a response that the user reads names a project label,
-	such as a work-item, requirement, decision, gate, scenario or test-case identifier, say in a few words what it
-	covers at its first use in that response, for example "WI-230 (lint in the campaign flow)". A description in an
-	earlier response does not count, because the user does not remember what a label stands for from one response to
-	the next. This applies to every response, including a one-line status update. When the description alone
-	identifies the item, leave the label out."; the tests that list the rules injected at session start; a structural
-	test; a prompt test. `write-clearly.md` is unchanged.
-- **Change:** as the scope states.
-- **Verification:**
-	- a structural test, failing first: the session-start rules of both harnesses hold the paragraph for the main agent
-		only;
-	- prompt test `status_update_glosses_labels` under
-		`client/common/rules/src/test/resources/common/project-labels/` (or the directory that the other injected rules'
-		prompt tests use), recorded and not run as a screening batch: earlier in the conversation the user was told what
-		two work items cover; the trial agent writes a one- or two-sentence status update naming both and says what each
-		covers in that update; a guard: an identifier the user already knows from outside the project, such as a JDK
-		version or a Git commit hash given as evidence, gets no gloss.
-- **Tier and dependencies:** `executor-xhigh` (the prompt test's scenario is wording a model follows, and no trial runs
-	it). Nothing. Until a release with the new names is installed, launch it as `plan-executor-xhigh`.
-- **Exit:** the tests pass, the structural one failed before; gate 1 passes; no planning ID appears in code, apart
-	from the rule's example label and requirement tags.
-
 ### WI-237 — Clear writing splits by when it applies, and its reply guidance reaches the main agent at session start (rule fix, 2026-12-03)
 
 - **Problem:** in status updates, the orchestrator named work items by their labels alone, such as "WI-230 is still
@@ -14088,8 +14056,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		Shortest Complete Response", "Show the Text You Refer To" and "Write Accurate Status Updates", the paragraph
 		that begins "When asking a reader to choose among alternatives", and the section "Review the Draft";
 	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
-		section "Explain Decisions From Observable Facts" without that alternatives paragraph, the section "Explain Causes
-		and Evidence", and the paragraph that begins "When reporting an implementation decision that the user did not
+		section "Explain Decisions From Observable Facts" without that alternatives paragraph, the section "Explain
+		Causes and Evidence", and the paragraph that begins "When reporting an implementation decision that the user did not
 		need to approve";
 	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming, qualifiers, new
 		terms, combined values, conditions stated in full and product names. It gains, as the last paragraph of its
@@ -14110,8 +14078,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
 		claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
-		a case inside a category, threshold, or decision setting, also read `../include/common/write-clearly/explanations.md`.
-		Do not load these routes merely because a task mentions prose that the reader will not receive."; the
+		a case inside a category, threshold, or decision setting, also read
+		`../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task mentions prose that the reader will not receive."; the
 		unexpected-result paragraph's last sentence names "the general Clear Writing routes below" in place of "the
 		later general one-file Clear Writing route";
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
