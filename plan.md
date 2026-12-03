@@ -14078,8 +14078,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	tests). Nothing; it may run beside WI-230. Until a release with these names is installed, launch it as
 	`plan-executor-medium`.
 - **Exit:** the tests pass and failed before; gate 1 (uncached clean verify) and the 8 Linux Bats files pass;
-	`rg -n 'feasibility-|feasibility\.md|# Feasibility' client docs -g '!*.jsonl'` finds nothing; no design or plan ID
-	appears in code, tests or scenarios, apart from requirement tags. Closes R-I105.
+	`rg -nP '(?<!design-)feasibility(-|\.md)|# Feasibility' client docs -g '!*.jsonl'` finds nothing; no design or
+	plan ID appears in code, tests or scenarios, apart from requirement tags. Closes R-I105.
 
 ### WI-235 — A check that cannot run is never a pass, and options for a blocked step include correcting its cause (rule fix, 2026-12-03)
 
