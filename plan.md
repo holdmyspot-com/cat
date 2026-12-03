@@ -10287,9 +10287,10 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	exception or boundary, an operation after work moves, and an enforcement boundary no longer reach text that only
 	states such a thing (2026-12-03, "Accept the narrower reach"). The user then approved, with "yes", a reorganization
 	in which each companion loads through a route the agent already follows: naming with naming a new concept, the
-	alternatives paragraph with asking the user a question, and the three claims about a change with recommending,
-	designing or reviewing one, which restores those three paragraphs' reach; the reply guidance at session start loses
-	the naming and alternatives paragraphs (2026-12-03, within the user's choice to widen the triggers).
+	alternatives paragraph with writing text that asks a reader to choose, and the three claims about a change with
+	recommending, designing or reviewing one and with explaining a cause or diagnosis, which restores those three
+	paragraphs' reach for those texts; the reply guidance at session start loses the naming and alternatives paragraphs
+	(2026-12-03, within the user's choice to widen the triggers).
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`, the paragraphs of the former
 	`write-clearly.md` move word for word, except the stated new sentences, into the parent and five companions, each
 	loaded by a route the agent already follows (user ruling 2026-12-03, "yes", on the reorganization that ties each
@@ -10321,7 +10322,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		`write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with this
 		file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
 		a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
-		states being different, also read `write-clearly/explanations.md`.";
+		states being different, also read `write-clearly/explanations.md` and `write-clearly/change-claims.md`.";
 	- each file's Design Goals are the goals of `write-clearly.md` that its paragraphs serve, unchanged in wording;
 	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
 		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
@@ -10337,20 +10338,21 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
 		claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
 		a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
-		states being different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes
-		merely because a task mentions prose that the reader will not receive."; the unexpected-result paragraph's last
-		sentence names "the general Clear Writing routes below" in place of "the later general one-file Clear Writing
-		route", and its sentence "This is the complete route for that update" continues ", apart from
-		`write-clearly/replies.md`, which every response and report follows"; the paragraph that begins "Before
-		recommending, designing, implementing, or reviewing a change" ends its read list with ", then
-		`../include/common/write-clearly/change-claims.md`";
-	- in `questions-for-the-user-content.md`, the paragraph that begins "Before asking the user a question" gains, after
-		the sentence that ends "that rule decides which decisions the user must settle.", the sentence "Then lazy load
-		`write-clearly/questions.md` before writing the question.", with the path in the form that file uses for its
-		other reads, so that "its" and "that rule" still refer to the gap classification;
-	- `identifier-naming.md`, whose prerequisite `write-clearly.md` serves its naming guidance, lists
-		`write-clearly/naming.md` as its prerequisite in its place; every other rule that lazy loads `write-clearly.md`
-		first keeps it;
+		states being different, also read `../include/common/write-clearly/explanations.md` and
+		`../include/common/write-clearly/change-claims.md`. Before writing text that asks a reader to choose among
+		alternatives, including a question to the user, a report to a delegating agent or a document, read
+		`../include/common/write-clearly/questions.md`. Do not load these routes merely because a task mentions prose
+		that the reader will not receive."; the unexpected-result paragraph's last sentence names "the general Clear
+		Writing routes below" in place of "the later general one-file Clear Writing route", and its sentence "This is
+		the complete route for that update" continues ", apart from `write-clearly/replies.md`, which every response and
+		report follows"; the paragraph that begins "Before recommending, designing, implementing, or reviewing a change"
+		ends its read list with ", then `../include/common/write-clearly/change-claims.md`";
+	- `questions-for-the-user-content.md` is unchanged: the writing route above reads `write-clearly/questions.md` for
+		every agent;
+	- `identifier-naming.md`, whose prerequisite `write-clearly.md` serves its naming, qualifier and product-name
+		guidance, lists `write-clearly/naming.md`, `write-clearly/replies.md` and `write-clearly/explanations.md` as its
+		prerequisites in its place, and `BundledRuleAudienceTest` checks that each rule that refers to Clear Writing
+		guidance lists the file that holds it; every other rule that lazy loads `write-clearly.md` first keeps it;
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
 		whose `guidance_selection` names `write-clearly.md`;
