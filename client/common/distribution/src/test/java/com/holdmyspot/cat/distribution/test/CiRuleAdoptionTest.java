@@ -61,6 +61,14 @@ public final class CiRuleAdoptionTest
 	 */
 	private static final String BACKGROUND_COMMANDS = "rules/include/common/background-commands.md";
 	/**
+	 * The bundled reply-writing rule, relative to the class path.
+	 */
+	private static final String REPLIES = "rules/include/common/write-clearly/replies.md";
+	/**
+	 * The bundled rule on consistent terminology, relative to the class path.
+	 */
+	private static final String CONSISTENT_TERMINOLOGY = "rules/include/common/consistent-terminology.md";
+	/**
 	 * The bundled rule on flaky tests, relative to the class path.
 	 */
 	private static final String FLAKY_TESTS = "rules/include/common/flaky-tests.md";
@@ -433,6 +441,26 @@ public final class CiRuleAdoptionTest
 				"excluding it from a gate").
 			contains("relying on a registry or other service that many jobs call").
 			contains("; before stopping a background task;");
+	}
+
+	/**
+	 * Verifies that a word with two externally defined meanings in one project is qualified at every use, that the
+	 * project's own meaning gets a different term instead, and that the terminology rule points to the same
+	 * qualification.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void ambiguousExternalWordQualifiedEveryUse() throws IOException
+	{
+		requireThat(bundled(REPLIES), REPLIES).
+			contains("qualify the word at every use, not only the first, with the source or kind it belongs to").
+			contains("\"Bazel test shard\" (a test process) and \"CI job shard\" (a job on its own runner)").
+			contains("Do this even when the context seems to select one meaning, because the reader may hold the other").
+			contains("When the project owns one of the meanings, give that one a different term instead");
+		requireThat(bundled(CONSISTENT_TERMINOLOGY), CONSISTENT_TERMINOLOGY).
+			contains("When one term denotes two concepts that external vocabularies require, keep both terms and " +
+				"qualify each use as `write-clearly/replies.md` directs.");
 	}
 
 	/**

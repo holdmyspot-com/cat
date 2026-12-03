@@ -37,3 +37,6 @@ choice. Report the duplication and the chosen term, then update every governed u
 serialized names. When a use lies outside the authorized scope, report it and request direction instead of leaving the
 duplication unmentioned. Afterwards, verify that each remaining different term denotes a genuinely different concept or
 is required by an external interface.
+
+When one term denotes two concepts that external vocabularies require, keep both terms and qualify each use as
+`write-clearly/replies.md` directs.

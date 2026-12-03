@@ -13,6 +13,8 @@
 	relying on text that is out of view.
 - Let each reader find, where they meet the text, the answer to the question they bring there, without facts that serve
 	another reader or place.
+- Let a reader of a word that two external tools or platforms define differently always see which meaning is meant,
+	instead of reading the other one.
 - Give the user one complete answer to a request, after the work that it depends on, so that the user does not read an
 	almost identical answer a second time with one more item added.
 
@@ -68,6 +70,12 @@ When reporting an unavailable prerequisite that the reader must restore, name th
 or other resource; the attempted operation and its observed failure; and the smallest recovery action with its actor. Do
 not say that a configuration, permission, or dependency is unavailable without identifying the target the reader must
 inspect or change. Omit a recovery action only when no supported recovery exists, and say that explicitly.
+
+When one word names two or more different things in the same project and the project cannot rename any of them, because
+each meaning comes from an external tool, standard or platform, qualify the word at every use, not only the first, with
+the source or kind it belongs to, such as "Bazel test shard" (a test process) and "CI job shard" (a job on its own
+runner). Do this even when the context seems to select one meaning, because the reader may hold the other. When the
+project owns one of the meanings, give that one a different term instead.
 
 ## Prefer the Shortest Complete Response
 

@@ -48,6 +48,7 @@ public final class BundledRuleAudienceTest
 		"When reporting an implementation decision that the user did not need to approve, first state the observable",
 		"When a check, observation, or result cannot prove a conclusion,",
 		"When reporting an unavailable prerequisite that the reader must restore,",
+		"When one word names two or more different things in the same project and the project cannot rename any of them,",
 		"Lead with the answer or outcome and match the reader's requested level of detail.",
 		"Concision does not permit leaving out text that the message refers to",
 		"When discussing different scenarios, consider a compact visual before writing the comparison as prose.",
