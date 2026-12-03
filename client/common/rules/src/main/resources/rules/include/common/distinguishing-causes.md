@@ -4,6 +4,8 @@
 
 - Reach each verdict of a test, a check, or a cause analysis only on evidence that rules out the other causes of the
 	same observation, so that a broken setup or a wrong diagnosis is not reported as an expected outcome.
+- A script that chooses between behaviours from a probe command decides from what the probe reports, so that an exit
+	status that means something else does not pick the branch.
 - Repair a test or other check that gives a wrong verdict so that its verdict depends on the behavior it is meant to
 	prove, shown by the repaired check passing with the input that misled it and failing when that behavior is broken, not
 	by keeping that input away from the check.
@@ -27,6 +29,10 @@ and it fails; it skips only when they grant none, and then names the privilege a
 that failed can reflect a bad credential, a DNS error, or an outage. Saying that the server is down needs evidence that
 excludes the others, such as the name resolving and the connection being refused or timing out while other hosts
 respond; when none separates these causes, report the cause as unknown.
+
+When a script chooses between behaviours from a probe command, decide from what the probe reports, not from its exit
+status, unless the probe's documentation defines that status for this question. Check both outcomes on the real target
+before relying on the script.
 
 When a test or other check that you can change gives a wrong verdict on every run with some input, failing although the
 behavior it is meant to prove is correct or passing although that behavior is broken, repair the check. First state

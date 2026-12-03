@@ -45,6 +45,8 @@
 	the agent needs, such as a cache that does not yet exist, and is cancelled at once otherwise, when the agent started
 	it.
 
+- A change that CI will verify is pushed only after every check CI would run on it that needs no unavailable platform
+	has passed locally, so that a hosted run does not report what a local run shows at once.
 - Code that only consumes the outputs of earlier runs, a changed CI definition, and a workflow's own planning or
 	reporting logic are each tested at the cheapest boundary that can show their defects, so that a defect in them costs
 	a local run and not a hosted one.
@@ -69,6 +71,11 @@ run. Start a run only for what needs the runner's environment.
 Before you start a run to test a changed CI definition, run locally every static check that the definition has. For a
 GitHub Actions workflow, run `actionlint`, which also runs `shellcheck` on the workflow's scripts. A run that fails on
 a mistake that such a check reports spends runner time to learn what the local check shows at once.
+
+Before pushing a change that CI will verify, run locally every check CI would run on it that needs no unavailable
+platform: the full tests of each changed module with the build profile and properties CI uses, each changed script's
+tests, and the workflow and shell linters. Compiling is not a substitute for running the tests: a fixture the change
+invalidates fails only when its tests run.
 
 When a workflow's own planning, selection or reporting logic needs repeated testing, give it a mode that runs that
 logic without the expensive steps that it coordinates, such as a dry-run input that prints the plan or the report and

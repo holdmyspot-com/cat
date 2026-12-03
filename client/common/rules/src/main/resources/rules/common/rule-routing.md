@@ -142,8 +142,9 @@ one, whatever the task is called, including a release step; when running a build
 starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live check, end-to-end
 run or probe whose setup or execution takes many minutes or draws on shared capacity, before pushing integrated work
 that needs a slow or queued hosted run, or before starting a run that publishes; selecting, configuring, or reusing a
-build or workflow cache, building a dependency once for a workflow's jobs to share, or running such a workflow on a
-remote runner; or when introducing or repairing an expensive many-unit workflow, lazy load
+build or workflow cache, building a dependency once for a workflow's jobs to share, relying on a registry or other
+service that many jobs call, or running such a workflow on a remote runner; or when introducing or repairing an
+expensive many-unit workflow, lazy load
 `../include/common/rule-routing/testing-and-builds.md`.
 
 Before counting a conclusion drawn from two or more separate runs, such as a resumed run compared with the run it
@@ -157,8 +158,9 @@ When a failure, a compiler, linter, or static-analysis warning or finding, a sco
 an apparently absent condition or apparent limitation, a restriction, refusal or failed precondition that stops an
 attempted path, an incorrect or unavailable workflow dependency, a validator or
 other workflow gate rejecting generated output, or a required gate that is skipped or substituted arises or is
-reported; when an external defect makes you consider a workaround or an upstream fix for a defect that a `WORKAROUND:` marker
-names is adopted; when adding, catching, translating, reporting,
+reported; before classifying a failure as an external or upstream defect, accepting it in a baseline, or excluding it
+from a gate; when an external defect makes you consider a workaround or an upstream fix for a defect that a
+`WORKAROUND:` marker names is adopted; when adding, catching, translating, reporting,
 analyzing, preventing, suppressing, or working around one, or disabling, excluding, or relaxing a check; or before
 invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
 `../include/common/rule-routing/failures.md`.
@@ -180,7 +182,8 @@ applying a skill would cause you to ask for permission or confirmation, pause, l
 diverge from the user's intent; when creating, using, or handing off temporary files or directories; when creating or
 receiving a clone, worktree, or branch for your own work; while you have a temporary file or directory, clone, worktree,
 or branch for your own work, after merging a clone's or worktree's changes, when a step or work item finishes, when
-abandoning work, and before handing back your result or sending your final reply; or when a task needs a state change
+abandoning work, and before handing back your result or sending your final reply; before stopping a background task;
+or when a task needs a state change
 that something else produces, lazy load `../include/common/rule-routing/workflows.md`.
 
 When locating or selecting a Git commit, file history, or change to amend, backport, or replay, creating or revising

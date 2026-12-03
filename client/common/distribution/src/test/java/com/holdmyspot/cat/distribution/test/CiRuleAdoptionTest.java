@@ -33,6 +33,34 @@ public final class CiRuleAdoptionTest
 	 */
 	private static final String EXPENSIVE_RUNS = "rules/include/common/expensive-verification-runs.md";
 	/**
+	 * The bundled main routing rule, relative to the class path.
+	 */
+	private static final String MAIN_ROUTING = "rules/common/rule-routing.md";
+	/**
+	 * The bundled routing index for failures and workarounds, relative to the class path.
+	 */
+	private static final String FAILURE_ROUTING = "rules/include/common/rule-routing/failures.md";
+	/**
+	 * The bundled routing index for writing code, relative to the class path.
+	 */
+	private static final String CODE_ROUTING = "rules/include/common/rule-routing/code.md";
+	/**
+	 * The bundled routing index for workflows, relative to the class path.
+	 */
+	private static final String WORKFLOW_ROUTING = "rules/include/common/rule-routing/workflows.md";
+	/**
+	 * The bundled rule on external bug workarounds, relative to the class path.
+	 */
+	private static final String EXTERNAL_WORKAROUNDS = "rules/include/common/external-workarounds.md";
+	/**
+	 * The bundled rule on distinguishing causes, relative to the class path.
+	 */
+	private static final String DISTINGUISHING_CAUSES = "rules/include/common/distinguishing-causes.md";
+	/**
+	 * The bundled rule on background commands, relative to the class path.
+	 */
+	private static final String BACKGROUND_COMMANDS = "rules/include/common/background-commands.md";
+	/**
 	 * The bundled rule on flaky tests, relative to the class path.
 	 */
 	private static final String FLAKY_TESTS = "rules/include/common/flaky-tests.md";
@@ -119,11 +147,151 @@ public final class CiRuleAdoptionTest
 		String rule = bundled(FLAKY_TESTS);
 		requireThat(rule, FLAKY_TESTS).
 			contains("failed the same gate in two consecutive runs on unchanged code").
-			contains("does not clear it").
+			contains("does not clear it");
+		String upstream = bundled(EXTERNAL_WORKAROUNDS);
+		requireThat(upstream, EXTERNAL_WORKAROUNDS).
 			contains("do not call the failure upstream's until you show how its configuration ignored that failure").
 			contains("`continue-on-error`").
 			contains("cite the workflow file, line and run").
 			contains("When upstream's history or logs are no longer available, say so");
+	}
+
+	/**
+	 * Verifies that the check of how an upstream project's CI treats a failing test lives in the external-defect rule,
+	 * that the flaky-test rule keeps only a pointer to it, and that the failure index loads it before a failure is
+	 * classified as upstream's, accepted in a baseline or excluded from a gate.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void upstreamClassificationReachable() throws IOException
+	{
+		requireThat(bundled(EXTERNAL_WORKAROUNDS), EXTERNAL_WORKAROUNDS).
+			contains("Before you classify a failure as an upstream project's own, accept it in a baseline, or exclude it " +
+				"from a gate");
+		String flaky = bundled(FLAKY_TESTS);
+		requireThat(flaky, FLAKY_TESTS).
+			contains("`external-workarounds.md`").
+			doesNotContain("check how that project's CI treats the test at the same commit or tag").
+			doesNotContain("compare the two workflows for runner type and size");
+		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).
+			contains("Before classifying a failure or other behavior as an external or upstream defect, accepting it in a " +
+				"baseline, or excluding it from a gate, when considering a workaround for an external defect").
+			contains("lazy load `../external-workarounds.md`");
+	}
+
+	/**
+	 * Verifies that a test that fails under load is fixed by changing how it waits, and that the paragraph is in the
+	 * flaky-test rule that the testing index loads.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void loadFailureFixesReadinessNotTimeout() throws IOException
+	{
+		requireThat(bundled(FLAKY_TESTS), FLAKY_TESTS).
+			contains("fix how it waits rather than how long").
+			contains("several times the slowest observed passing time").
+			contains("Raising a timeout or lowering parallelism does not fix a race").
+			contains("Sample memory and swap during those runs").
+			contains("is no evidence against the fix");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).contains("lazy load `../flaky-tests.md`");
+	}
+
+	/**
+	 * Verifies that a change that CI will verify is first checked locally with every check CI would run, and that the
+	 * paragraph is in the rule that the index loads before such a push.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void localChecksMatchCiBeforePush() throws IOException
+	{
+		requireThat(bundled(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
+			contains("Before pushing a change that CI will verify, run locally every check CI would run on it").
+			contains("Compiling is not a substitute for running the tests");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("lazy load `../expensive-verification-runs.md`");
+	}
+
+	/**
+	 * Verifies that a CI job runs its cheap independent checks before its expensive steps.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void cheapChecksRunFirst() throws IOException
+	{
+		requireThat(bundled(BUILD_WORKFLOW), BUILD_WORKFLOW).
+			contains("Order each CI job so that its cheap, independent checks").
+			contains("so a defect they catch fails the run in minutes");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).contains("lazy load `../build-workflow.md`");
+	}
+
+	/**
+	 * Verifies that a registry or other service that many jobs call is checked against its limits before it is relied
+	 * on, and that the caching index trigger covers it.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void sharedServiceCheckedAtFullScale() throws IOException
+	{
+		requireThat(bundled(BUILD_CACHING), BUILD_CACHING).
+			contains("compare its request rate (concurrent jobs times per-job parallelism times requests per transfer)").
+			contains("backoff that honours `retry-after`").
+			contains("as a warning that never fails the job");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("or a registry or other service that many jobs call, lazy load `../build-caching.md`");
+	}
+
+	/**
+	 * Verifies that a change to the environment every test shares is treated as suite-wide.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void sharedEnvironmentChangeIsSuiteWide() throws IOException
+	{
+		requireThat(bundled(CI_DEBUGGING), CI_DEBUGGING).
+			contains("fixes or breaks the whole suite, not only the failing test").
+			contains("confirm its premise on each runner type it affects").
+			contains("compare one full-suite run on each affected platform with the baseline");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).contains("lazy load `../ci-debugging.md`");
+	}
+
+	/**
+	 * Verifies that code that chooses between behaviors from a probe's result is routed to the rule that says to decide
+	 * from what the probe reports.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void probeResultDecidesNotExitStatus() throws IOException
+	{
+		requireThat(bundled(DISTINGUISHING_CAUSES), DISTINGUISHING_CAUSES).
+			contains("decide from what the probe reports, not from its exit status").
+			contains("Check both outcomes on the real target before relying on the script");
+		requireThat(bundled(CODE_ROUTING), CODE_ROUTING).
+			contains("When writing or changing code that chooses between behaviours from a probe command's result, " +
+				"lazy load `../distinguishing-causes.md`.");
+	}
+
+	/**
+	 * Verifies that an agent confirms that it owns a background task before stopping it, and that stopping one is a
+	 * trigger of the background-command rule.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void backgroundTaskOwnerConfirmed() throws IOException
+	{
+		requireThat(bundled(BACKGROUND_COMMANDS), BACKGROUND_COMMANDS).
+			contains("Before stopping a background task, confirm that you started it and no longer need it").
+			contains("ask that subagent instead of stopping them").
+			contains("Never judge a task stale from its output file's timestamp alone");
+		requireThat(bundled(WORKFLOW_ROUTING), WORKFLOW_ROUTING).
+			contains("or before stopping a background task, lazy load `../background-commands.md`");
 	}
 
 	/**
@@ -213,6 +381,23 @@ public final class CiRuleAdoptionTest
 			contains("Split a job that exceeds it, up to the cap").
 			contains("estimating from a recent comparable run's step durations").
 			contains("Cap the count at the platform's concurrent runner limit");
+	}
+
+	/**
+	 * Verifies that the main routing paragraphs that lead to the failure, caching and workflow indexes cover the
+	 * added triggers, so that a task reaches each index before it acts.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void mainRoutingReachesAddedTriggers() throws IOException
+	{
+		String routing = bundled(MAIN_ROUTING);
+		requireThat(routing, MAIN_ROUTING).
+			contains("before classifying a failure as an external or upstream defect, accepting it in a baseline, or " +
+				"excluding it from a gate").
+			contains("relying on a registry or other service that many jobs call").
+			contains("; before stopping a background task;");
 	}
 
 	/**

@@ -14,6 +14,8 @@
 	results.
 - Speed up a slow build with the build tool's build cache and incremental compilation, which leave the clean acceptance
 	run unchanged.
+- Rely on a cache, registry or other service that many jobs share only after its request rate at full scale has been
+	checked against its limits, and keep a failed optimization from failing a job.
 - Make a diagnostic run execute its tests again without discarding the build outputs that are still valid, and judge a
 	run's duration against the cache state that it actually had.
 
@@ -75,6 +77,11 @@ When you create the cache or change its key, run the workflow once from the cach
 revision. Before comparing their results, lazy load `run-comparisons.md`. Rely on the cache for later runs only when
 both give the same results; when they differ, the key lacks an input, so add it or stop using the cache. A cache that
 the build tool keys and validates itself needs no such comparison.
+
+Before relying on a cache, registry or other service that many jobs share, compare its request rate (concurrent jobs
+times per-job parallelism times requests per transfer) with the service's published limits. Retry reads and writes with
+backoff that honours `retry-after`. Treat the failure of an optimization, such as a cache save, as a warning that never
+fails the job.
 
 When many jobs of a workflow, such as every shard, platform or build configuration, each build the same expensive
 dependency, build it once per platform instead:

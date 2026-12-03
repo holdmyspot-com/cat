@@ -23,6 +23,8 @@
 	that it does not repeat a setting that is already in place or contradict one that is.
 - The failures of each run are read through one reusable triage script, so that each further run's failures cost a
 	command and not another round of hand-made log searches.
+- A change to the environment that every test shares is confirmed against the whole suite on each affected platform, so
+	that a fix of one test does not break others.
 - Preserve hosted acceptance evidence when the required platform, identity, artifact, or service boundary is unavailable
 	locally or is part of the required outcome.
 
@@ -45,6 +47,14 @@ searching logs by hand each time.
 Reproduce the failure locally first. If a supported local invocation can exercise that same relevant boundary from
 retained or reproducible inputs, run it locally before dispatching a replacement hosted run. Use its result to narrow
 the cause and repair the responsible source; a passing local run does not establish that a hosted-only boundary passed.
+
+A change to the environment every test shares, such as TEMP, HOME, PATH, the working drive or test parallelism, fixes or
+breaks the whole suite, not only the failing test. Before making it, confirm its premise on each runner type it affects
+rather than generalizing from one. Keep paths in the shape the tests already use: the same drive, and no new
+separators, spaces or other special characters. Iterate with the failing tests plus a sample of the tests most exposed
+to the change, such as those that create files, start processes or open sockets. Before relying on it, compare one
+full-suite run on each affected platform with the baseline, using a test-only run from built artifacts or an already
+scheduled full run.
 
 If the local run does not reproduce the failure, or the local machine cannot run the failing platform, such as a
 Windows-only failure on a Linux machine, find a runner of the same kind whose session can retain its workspace.

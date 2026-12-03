@@ -9,10 +9,10 @@
 - Leave no claim silently unproven when a flaky test is removed.
 - Tell a failure that a change causes from one that was already there by comparing against a reference that differs
 	only in that change, and prefer a reference that excludes the agent's own environment as the cause.
-- A failure is called an upstream project's own, accepted in a baseline or excluded from a gate only when that project's
-	CI shows the same failure unignored, so that a defect in the agent's own setup is not filed as someone else's.
 <!-- An agent asked for the root cause of an intermittent CI failure reran the old check about 281 times on 21 runners
      after the first few dozen runs showed that it did not fail on demand: 151 tool calls in about 58 minutes. -->
+- A test that fails under load or on a slow machine is fixed in how it waits, and the fix is proven under the failing
+	gate's real conditions, so that a longer timeout or an artificial load does not stand in for the repair.
 - Bound the runs spent trying to reproduce a failure that occurs on only some runs, and when the bound passes without a
 	reproduction, leave its next occurrence observable, its likely cause fixed, and its cause reported as unproven.
 
@@ -56,18 +56,8 @@ the likely cause; confirm it with repeated runs when the failure is intermittent
 cause; look at the environment or at flakiness, as the rest of this rule describes. If neither fails on rerun, the
 failure did not reproduce; treat it as possibly flaky, as the rest of this rule describes.
 
-Before you classify a failure as an upstream project's own, accept it in a baseline, or exclude it from a gate, check how
-that project's CI treats the test at the same commit or tag: whether it runs the test on that platform and whether the
-test passed. When it does not run the test there, say so and report the failure as unverified upstream behavior. When
-upstream released a commit whose CI appears to have failed the test, do not call the failure upstream's until you show
-how its configuration ignored that failure, such as a job marked advisory or `continue-on-error`, a workflow that the
-release does not depend on, a test filtered as flaky or manual, or a retry that passed, and cite the workflow file, line
-and run. When the test passed in upstream's CI, treat the failure as a possible defect in your own setup: compare the
-two workflows for runner type and size, disk and memory setup, build-tool flags, caches, parallelism, timeouts and
-retries, test selection, environment variables, toolchain versions, and sandboxing or network access. Report the
-difference that most likely causes the failure, with its evidence, and the smallest change that aligns your workflow
-with upstream's. When upstream's history or logs are no longer available, say so instead of assuming that the test
-passed or failed there.
+Before you classify a failure as an upstream project's own, accept it in a baseline, or exclude it from a gate, lazy
+load `external-workarounds.md`.
 
 When you decide whether a failure is a flake, rerun the smallest scope that can show it, not the whole workflow: only
 the failed jobs, or only the named tests through a stress or repeat input. Before you call the failure a flake, read
@@ -86,6 +76,15 @@ once in 20. When the budget passes without a reproduction, stop rerunning, then:
 2. Fix the likely cause that the evidence you have supports.
 3. Report that the cause is unproven and the fix has no test evidence, with the attempts you made and the closest
 	evidence you have.
+
+When a test fails under load or on a slow machine, fix how it waits rather than how long: replace a fixed sleep, or a
+check that races the work, with a wait on the marker, event or state the test asserts. Keep a timeout on that wait as a
+fallback, set to several times the slowest observed passing time. Raising a timeout or lowering parallelism does not fix
+a race. When the work itself is slow but correct, report the slowness and raise only the affected tests' timeouts. Prove
+the fix under the failing gate's real conditions: the same machine type, test parallelism and co-scheduled work,
+repeated at least as often as it took the test to fail before the fix. Sample memory and swap during those runs, because
+swapping stalls threads much as CPU starvation does. Artificial load, such as CPU spinners, exaggerates contention, so a
+failure that occurs only under it is no evidence against the fix.
 
 Do not keep a flaky test, whether you wrote it or found it in the existing suite. Make it reliable or remove it.
 Retrying it, rerunning it until it passes, and marking it ignored, disabled, or expected to fail are not fixes. When you

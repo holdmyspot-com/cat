@@ -34,6 +34,9 @@ creates a resource that must be released, lazy load `../construction-failure-cle
 
 When creating, moving, or renaming a top-level implementation or test type, lazy load `../type-organization.md`.
 
+When writing or changing code that chooses between behaviours from a probe command's result, lazy load
+`../distinguishing-causes.md`.
+
 When accessing environment-dependent state, or writing an absolute path inside a user's home directory into code,
 configuration, or tests, lazy load `../environment.md`.
 

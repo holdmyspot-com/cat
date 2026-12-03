@@ -57,7 +57,8 @@ When a test creates or shares a fixture, lazy load `../temporary-resources.md`.
 
 When running a build, when a revision's tests are about to run again (a rerun, a filtered subset, a repeated stress run
 or a run on another machine), or when selecting, configuring, or reusing a build or workflow cache, or building a
-dependency once for the jobs of a workflow to share, lazy load `../build-caching.md`.
+dependency once for the jobs of a workflow to share, or a registry or other service that many jobs call, lazy load
+`../build-caching.md`.
 
 When writing or changing a build or job step that downloads dependencies, packages or tools from one upstream server,
 lazy load `../upstream-fallbacks.md`.

@@ -8,6 +8,7 @@
 - Follow incremental success with verification of the same revision from a clean start before claiming the build passes.
 - Let each run of a failing build show new information, by fixing every error that a run reports before the next run
 	and by collecting missing diagnostics once instead of guessing.
+- Fail a CI run in minutes on a defect that a cheap check catches, instead of after its expensive build steps.
 
 ## Guidance
 
@@ -24,6 +25,9 @@ When creating, updating, or debugging a build script, pipeline, or multi-step bu
 before changing the workflow or retrying it. Preserve outputs from successful steps while their determining inputs
 remain valid after the fix. Apply the focused fix and resume incrementally from the failed step; if the fix invalidates
 an earlier step's outputs, resume from that earliest affected step and rebuild its dependent outputs.
+
+Order each CI job so that its cheap, independent checks, such as unit tests and script tests, run before its expensive
+build steps, or in a fast job that the expensive jobs depend on, so a defect they catch fails the run in minutes.
 
 When a build run fails with errors, read every error that its output reports and fix all of them before running the
 build again; an error that only follows from an earlier one needs no fix of its own. A run after each single fix repeats
