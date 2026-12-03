@@ -676,11 +676,12 @@ public final class Markdown
 		Replaced replaced = derived.replaced().get(test.id());
 		if (replaced != null)
 		{
-			text.append("- Replaced held-out test cases: ").append(replaced.heldOut()).append(" held-out test case");
-			if (replaced.heldOut() != 1)
+			text.append("- Replaced held-out test cases: ").append(replaced.heldOut()).
+				append(", because lint trials ran them; the ").append(replaced.earlier().size()).
+				append(" earlier test case");
+			if (replaced.earlier().size() != 1)
 				text.append('s');
-			text.append(" that lint trials ran, replaced by new ones; the ").append(replaced.earlier().size()).
-				append(" earlier test cases are in the development part\n");
+			text.append(" now count as development\n");
 		}
 		int development = split.outcomeCount(test, Part.DEVELOPMENT);
 		int heldOut = split.outcomeCount(test, Part.HELD_OUT);

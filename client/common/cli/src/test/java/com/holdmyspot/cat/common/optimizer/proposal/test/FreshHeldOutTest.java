@@ -504,6 +504,32 @@ public final class FreshHeldOutTest
 	}
 
 	/**
+	 * Verifies that an earlier test case that the values file holds again under another boundary class is refused, with
+	 * a problem that names the class that it keeps and no part, and that the problem is the only one.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void refusesRetaggedEarlierTestCase() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-I97
+		Fresh fresh = fresh(proposal(), "formatting");
+		List<ObjectNode> added = formattingCases(1);
+		added.add(formattingCase("a formal", "an expert", "a formal summary shortened for an expert reader",
+			"terse_tone"));
+		Path project = session(fresh, Map.of("formatting", added));
+
+		List<String> problems = refusal(project, fresh);
+
+		requireThat(problems.size(), "problems").isEqualTo(1);
+		String problem = problems.getFirst();
+		requireThat(problem, "problem").contains("values.json").
+			contains("a formal summary shortened for an expert reader").contains("keeps its boundary class `formal_tone`");
+		assertNamesNoPart(problem);
+	}
+
+	/**
 	 * Verifies that a class without a new outcome is refused with a problem that names the class and no part.
 	 *
 	 * @throws IOException              if a file cannot be read or written

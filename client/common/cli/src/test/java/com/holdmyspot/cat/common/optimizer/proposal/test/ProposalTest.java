@@ -4800,8 +4800,8 @@ public final class ProposalTest
 		String text = Proposal.of(replaced, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 
-		requireThat(text, "text").contains("- Replaced held-out test cases: 2 held-out test cases that lint trials " +
-			"ran, replaced by new ones; the " + earlier.size() + " earlier test cases are in the development part\n");
+		requireThat(text, "text").contains("- Replaced held-out test cases: 2, because lint trials ran them; the " +
+			earlier.size() + " earlier test cases now count as development\n");
 	}
 
 	/**
