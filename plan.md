@@ -10279,32 +10279,35 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	every reply, no longer reached replies; the clause now covers any qualifier in a new or existing name, and that
 	paragraph moves to `replies.md`, where its opening "For every other reader-facing artifact" becomes "For every
 	reader-facing artifact other than a prompt file", because the prompt-file paragraph that "other" referred to stays
-	in the parent (2026-12-03, within the user's choice to widen the triggers).
+	in the parent. A fourth review found that the qualifier clause fires before nearly every reply, so the qualifier
+	guidance again depended on an on-demand read that short replies skip; the user chose to move the two qualifier
+	paragraphs into `replies.md` and return the naming route to new concepts (2026-12-03, "Move them to replies")
+	(2026-12-03, within the user's choice to widen the triggers).
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
 	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraphs
 		of `write-clearly.md` that begin "Before writing, identify the intended reader" and "For every other
-		reader-facing artifact", the sections "Prefer the Shortest Complete Response", "Show the Text You Refer To" and
-		"Write Accurate Status Updates", the paragraph that begins "When asking a reader to choose among alternatives",
-		the paragraphs that begin "In text that states a condition for a reader to apply", "Define a new term at its
-		first use" and "When a conclusion applies only to the items or cases established by a preceding condition",
-		"When a name or description reports a value that is combined or chosen from several values", "When reporting an
-		implementation decision that the user did not need to approve", "When a check, observation, or result cannot
-		prove a conclusion" and "When reporting an unavailable prerequisite that the reader must restore", and the
-		section "Review the Draft";
+		reader-facing artifact", "Remove each qualifier in turn" and "Omit an internal structural qualifier", the
+		sections "Prefer the Shortest Complete Response", "Show the Text You Refer To" and "Write Accurate Status
+		Updates", the paragraph that begins "When asking a reader to choose among alternatives", the paragraphs that
+		begin "In text that states a condition for a reader to apply", "Define a new term at its first use" and "When a
+		conclusion applies only to the items or cases established by a preceding condition", "When a name or description
+		reports a value that is combined or chosen from several values", "When reporting an implementation decision that
+		the user did not need to approve", "When a check, observation, or result cannot prove a conclusion" and "When
+		reporting an unavailable prerequisite that the reader must restore", and the section "Review the Draft";
 	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
 		section "Explain Decisions From Observable Facts" without the alternatives and conclusion-subset paragraphs, the
 		section "Explain Causes and Evidence" without the check-limits and unavailable-prerequisite paragraphs, and the
 		paragraph that begins "Use a product, framework, or implementation name only when it changes the explained
 		behavior";
-	- `write-clearly.md` keeps the rest: the prompt-file paragraph, naming and qualifiers. It gains, as the last
-		paragraph of its Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start,
-		and any other agent reads it with this file. When the text explains a cause, a diagnosis, or how something
-		behaves; states or depends on a behavior that its reader would not predict; introduces or states a category,
-		exception, boundary, threshold, decision setting, or conclusion that a case may fall inside; states an
-		instruction that depends on two inputs or states being different; claims that an operation changes a check,
-		comparison, or later decision, or that a change, rule, review, or check prevents or fixes a failure; or
-		describes, proposes, or rules out an operation that runs after work moves to another process, directory, or
-		other state, also read `write-clearly/explanations.md`.";
+	- `write-clearly.md` keeps the rest: the prompt-file paragraph and naming. It gains, as the last paragraph of its
+		Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other
+		agent reads it with this file. When the text explains a cause, a diagnosis, or how something behaves; states or
+		depends on a behavior that its reader would not predict; introduces or states a category, exception, boundary,
+		threshold, decision setting, or conclusion that a case may fall inside; states an instruction that depends on
+		two inputs or states being different; claims that an operation changes a check, comparison, or later decision,
+		or that a change, rule, review, or check prevents or fixes a failure; or describes, proposes, or rules out an
+		operation that runs after work moves to another process, directory, or other state, also read
+		`write-clearly/explanations.md`.";
 	- each file's Design Goals are the goals of `write-clearly.md` that its sections serve, unchanged in wording;
 	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
 		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
@@ -10313,9 +10316,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		writing or editing another user response" becomes: "Before writing or editing a prompt or rule file, another
 		document, a source comment or Javadoc, command help text, or an error message whose new evidence does not change
 		the action the author planned to take, read `../include/common/write-clearly.md` after the task gives the
-		reader-facing content and before drafting it. Before naming a new concept, or using a name or description, new
-		or existing, that has a qualifier or an internal structural term, in any text, including a response, read
-		`../include/common/write-clearly.md`. When you are not the main agent, read
+		reader-facing content and before drafting it. Before naming a new concept in any text, including a response,
+		read `../include/common/write-clearly.md`. When you are not the main agent, read
 		`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
 		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
@@ -10350,14 +10352,16 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		conversation where the user was told earlier what two work items cover, the trial agent writes a one- or
 		two-sentence status update naming both, and says in that update what each covers; a guard: an identifier the
 		user knows from outside the project, such as a JDK version, gets no gloss.
-	- new prompt tests, recorded and not run, one for each clause of the explanations trigger and for the qualifier and
-		structural-term clause of the naming route, in which the trial agent writes a reply or document that matches
-		only that clause, so that the test would fail if that clause were missing and its `guidance_selection` names the
-		file the clause loads; an existing prompt test may serve for a clause when its task matches only that clause.
+	- new prompt tests, recorded and not run, one for each clause of the explanations trigger, in which the trial agent
+		writes a reply or document that matches only that clause, so that the test would fail if that clause were
+		missing and its `guidance_selection` names the file the clause loads; an existing prompt test may serve for a
+		clause when its task matches only that clause. A task gives the trial agent every fact its clause depends on,
+		such as the unpredicted behavior an instruction relies on, without asking it to describe that fact. A prevention
+		claim almost always also says how something behaves, so the prevention clause's test may match that clause too.
 		Two near-miss tests check that a file is not loaded: a status update that reports results without a cause,
 		surprising behavior, category, two-input instruction, prevention claim or moved operation does not read
-		`explanations.md`, and a reply that names only existing unqualified things does not read `write-clearly.md`. If
-		the prompt-test format cannot score that a file is not read, report that instead of inventing a format.
+		`explanations.md`, and a reply that names no new concept and is not a document does not read `write-clearly.md`.
+		If the prompt-test format cannot score that a file is not read, report that instead of inventing a format.
 - **Tier and dependencies:** `executor-xhigh` (the routing text and prompt tests are wording a model follows, and no
 	trial runs them). Nothing. Until a release with the new names is installed, launch it as `plan-executor-xhigh`.
 - **Exit:** the tests pass, the structural ones failed before; gate 1 passes; every paragraph of the former
