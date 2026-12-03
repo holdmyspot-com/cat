@@ -122,6 +122,11 @@ public class FakeSessionPort implements SessionPort
 	 * reports; none unless the test says otherwise.
 	 */
 	private volatile List<Path> deniedReads = List.of();
+	/**
+	 * The directory that {@link #heldOutResultsFolder()} reports: the last of {@link #resultsFolders()} unless the
+	 * test says otherwise.
+	 */
+	private volatile Path heldOutResultsFolder;
 
 	/**
 	 * Creates a port that has started no sessions and whose host login is not identified.
@@ -159,7 +164,8 @@ public class FakeSessionPort implements SessionPort
 	 *
 	 * @param login the login that {@link #hostLogin()} reports
 	 * @param heldOutExposure the value that {@link #findHeldOutExposure(Path)} reports, or null if it reports none
-	 * @param resultsFolders the directories that {@link #resultsFolders()} reports
+	 * @param resultsFolders the directories that {@link #resultsFolders()} reports, the last of which is the held-out
+	 *   results folder unless the list is empty
 	 * @throws NullPointerException if {@code login} or {@code resultsFolders} are null
 	 */
 	public FakeSessionPort(HostLogin login, String heldOutExposure, List<Path> resultsFolders)
@@ -169,6 +175,10 @@ public class FakeSessionPort implements SessionPort
 		this.login = login;
 		this.heldOutExposure = heldOutExposure;
 		this.resultsFolders = List.copyOf(resultsFolders);
+		if (resultsFolders.isEmpty())
+			this.heldOutResultsFolder = DEFAULT_RESULTS_FOLDERS.getLast();
+		else
+			this.heldOutResultsFolder = resultsFolders.getLast();
 	}
 
 	@Override
@@ -218,6 +228,24 @@ public class FakeSessionPort implements SessionPort
 	public List<Path> resultsFolders()
 	{
 		return resultsFolders;
+	}
+
+	@Override
+	public Path heldOutResultsFolder()
+	{
+		return heldOutResultsFolder;
+	}
+
+	/**
+	 * Sets the directory that {@link #heldOutResultsFolder()} reports.
+	 *
+	 * @param folder the absolute directory
+	 * @throws NullPointerException if {@code folder} is null
+	 */
+	public void heldOutResultsFolder(Path folder)
+	{
+		requireThat(folder, "folder").isNotNull();
+		heldOutResultsFolder = folder;
 	}
 
 	@Override

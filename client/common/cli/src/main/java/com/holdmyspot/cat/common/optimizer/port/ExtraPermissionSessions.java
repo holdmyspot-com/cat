@@ -191,6 +191,12 @@ public final class ExtraPermissionSessions implements SessionPort
 	}
 
 	@Override
+	public Path heldOutResultsFolder()
+	{
+		return delegate.heldOutResultsFolder();
+	}
+
+	@Override
 	public String toString()
 	{
 		return "ExtraPermissionSessions[" + delegate + "]";

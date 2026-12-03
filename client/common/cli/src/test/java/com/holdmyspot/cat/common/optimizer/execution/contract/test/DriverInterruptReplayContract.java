@@ -367,5 +367,11 @@ public final class DriverInterruptReplayContract
 		{
 			return scripted.resultsFolders();
 		}
+
+		@Override
+		public Path heldOutResultsFolder()
+		{
+			return scripted.heldOutResultsFolder();
+		}
 	}
 }

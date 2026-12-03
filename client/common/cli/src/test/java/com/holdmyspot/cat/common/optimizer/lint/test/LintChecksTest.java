@@ -592,6 +592,31 @@ public final class LintChecksTest
 	}
 
 	/**
+	 * Verifies that a launch that denies the campaign's held-out directory but not the held-out results folder breaches
+	 * secrecy, naming the folder.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void undeniedHeldOutResultsBreachSecrecy() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path heldOut = directory(scope);
+			Path results = directory(scope);
+			HeldOutLayout layout = new HeldOutLayout(Set.of(heldOut, results), Set.of(heldOut.resolve("values.json")));
+			HeldOutSecrecy secrecy = new HeldOutSecrecy(_ -> Set.of(heldOut));
+
+			Optional<SecrecyBreach> breach = secrecy.check(layout);
+
+			requireThat(breach, "breach").isEqualTo(Optional.of(new SecrecyBreach(DevelopmentSession.DEVELOPMENT_TRIAL,
+				results)));
+			requireThat(new HeldOutSecrecy(_ -> Set.of(heldOut, results)).check(layout), "denied").isEmpty();
+		}
+	}
+
+	/**
 	 * Runs the checks with the layout that every launch denies, and returns the failures.
 	 *
 	 * @param checks   the checks and the layout that they run with

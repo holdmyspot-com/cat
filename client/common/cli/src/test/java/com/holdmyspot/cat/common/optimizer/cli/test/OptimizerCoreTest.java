@@ -10684,6 +10684,34 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that lint pauses, naming the held-out results folder, when a development session's launch denies the
+	 * campaign's directory but not the folder that holds the held-out part's nested sessions.
+	 */
+	@Test
+	public void undeniedHeldOutResultsPauseLint() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			Path results = scope.add(Files.createTempDirectory("held-out-results")).toRealPath();
+			repository.sessions().port().heldOutResultsFolder(results);
+
+			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
+
+			String id = paused.status().campaignId();
+			requireThat(paused.proposalFile(), "proposalFile").isNull();
+			Campaign campaign = repository.load(id);
+			requireThat(campaign.choices(), "choices").contains(Choice.RETRY).contains(Choice.STOP);
+			PendingDecision.LintPaused pending = (PendingDecision.LintPaused) campaign.pending();
+			requireThat(pending.detail(), "detail").contains(results.toString());
+			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
+		}
+	}
+
+	/**
 	 * Returns a repository whose lint trials flag the effect assertion {@code uses_requested_tone}, which passes
 	 * without the target prompt too, and whose contract author reports the flagged test sound in its first lint repair
 	 * round.

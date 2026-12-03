@@ -477,6 +477,12 @@ public final class SliceTest
 		}
 
 		@Override
+		public Path heldOutResultsFolder()
+		{
+			return delegate.heldOutResultsFolder();
+		}
+
+		@Override
 		public LoadedSources loadedSources(Path project, List<PluginBase> plugins) throws IOException
 		{
 			return delegate.loadedSources(project, plugins);

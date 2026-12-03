@@ -240,9 +240,13 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		this.directory = directory;
 		this.forks = forks;
 		this.sessions = sessions.apply(clock);
-		// The project holds the CAT session directory, so a launch that denies it keeps every held-out file secret
+		// The project holds the CAT session directory and the held-out results folder, so a launch that denies it keeps
+		// every held-out file secret
 		if (this.sessions instanceof FakeSessionPort fake)
+		{
 			fake.deniedReads(List.of(directory));
+			fake.heldOutResultsFolder(directory.resolve("held-out-results"));
+		}
 	}
 
 

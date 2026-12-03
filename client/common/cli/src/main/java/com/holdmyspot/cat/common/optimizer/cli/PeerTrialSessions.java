@@ -202,6 +202,12 @@ public final class PeerTrialSessions implements SessionPort
 		return List.of(results, resultsFor(results, Part.HELD_OUT));
 	}
 
+	@Override
+	public Path heldOutResultsFolder()
+	{
+		return resultsFor(results, Part.HELD_OUT);
+	}
+
 	/**
 	 * Returns the same per-part results directory as the native session adapter.
 	 *

@@ -4735,19 +4735,21 @@ public final class OptimizerCore implements Core
 			return trialPorts.getOrDefault(harness, owner).judgeVersion();
 		};
 		return new LintFlow(new LintFlow.Inputs(scope.json(), schema, contractAuthor(root, campaign, evaluators),
-			store, id, root, relative, staging, profiles, checks, heldOutLayout(id), trials, sources,
+			store, id, root, relative, staging, profiles, checks, heldOutLayout(id, owner), trials, sources,
 			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), judgeVersions, blocked,
 			sessions, proposals, again));
 	}
 
 	/**
-	 * Returns where a campaign keeps held-out content: its held-out directory and every file in it.
+	 * Returns where a campaign keeps held-out content: its held-out directory and every file in it, and the folder
+	 * that holds the held-out part's nested sessions.
 	 *
-	 * @param id the campaign's identifier
+	 * @param id    the campaign's identifier
+	 * @param owner the port that starts the campaign's sessions
 	 * @return the layout
 	 * @throws IOException if the directory cannot be listed
 	 */
-	private HeldOutLayout heldOutLayout(String id) throws IOException
+	private HeldOutLayout heldOutLayout(String id, SessionPort owner) throws IOException
 	{
 		Path heldOut = heldOutDirectory(id).toRealPath();
 		Set<Path> files = new HashSet<>();
@@ -4755,7 +4757,12 @@ public final class OptimizerCore implements Core
 		{
 			paths.filter(Files::isRegularFile).forEach(files::add);
 		}
-		return new HeldOutLayout(Set.of(heldOut), files);
+		Path results = owner.heldOutResultsFolder();
+		if (Files.exists(results))
+			results = results.toRealPath();
+		else
+			results = results.toAbsolutePath().normalize();
+		return new HeldOutLayout(new HashSet<>(List.of(heldOut, results)), files);
 	}
 
 	/**

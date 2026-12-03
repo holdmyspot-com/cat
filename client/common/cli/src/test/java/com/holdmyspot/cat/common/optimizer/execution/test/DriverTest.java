@@ -7721,6 +7721,12 @@ public final class DriverTest
 		}
 
 		@Override
+		public Path heldOutResultsFolder()
+		{
+			return delegate.heldOutResultsFolder();
+		}
+
+		@Override
 		public Optional<AuthenticationEvidence> authentication() throws IOException
 		{
 			return delegate.authentication();
@@ -7848,6 +7854,12 @@ public final class DriverTest
 			public List<Path> resultsFolders()
 			{
 				return delegate.resultsFolders();
+			}
+
+			@Override
+			public Path heldOutResultsFolder()
+			{
+				return delegate.heldOutResultsFolder();
 			}
 
 			@Override
@@ -8011,6 +8023,12 @@ public final class DriverTest
 			public List<Path> resultsFolders()
 			{
 				return delegate.resultsFolders();
+			}
+
+			@Override
+			public Path heldOutResultsFolder()
+			{
+				return delegate.heldOutResultsFolder();
 			}
 
 			@Override

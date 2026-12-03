@@ -317,4 +317,12 @@ public interface SessionPort
 	 * @return the absolute directories, which may not exist yet
 	 */
 	List<Path> resultsFolders();
+
+	/**
+	 * Returns the held-out results folder: the directory of {@link #resultsFolders()} that holds the nested sessions
+	 * of the held-out part, which every session whose output reaches development must not read.
+	 *
+	 * @return the absolute directory, which may not exist yet
+	 */
+	Path heldOutResultsFolder();
 }

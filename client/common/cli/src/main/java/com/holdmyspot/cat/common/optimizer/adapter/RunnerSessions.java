@@ -1070,6 +1070,12 @@ public abstract class RunnerSessions implements SessionPort
 		return List.of(settings.resultsFolder(), settings.heldOutResultsFolder());
 	}
 
+	@Override
+	public final Path heldOutResultsFolder()
+	{
+		return settings.heldOutResultsFolder();
+	}
+
 	/**
 	 * {@inheritDoc}
 	 * <p>
