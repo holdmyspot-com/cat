@@ -10344,10 +10344,10 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		`write-clearly/replies.md`, which every response and report follows"; the paragraph that begins "Before
 		recommending, designing, implementing, or reviewing a change" ends its read list with ", then
 		`../include/common/write-clearly/change-claims.md`";
-	- in `questions-for-the-user-content.md`, the sentence "Before asking the user a question, lazy load
-		`${CAT_PLUGIN_ROOT}/rules/include/common/request-execution/gap-classification.md`" continues ", then
-		`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/questions.md`", in the form that file uses for its other
-		reads;
+	- in `questions-for-the-user-content.md`, the paragraph that begins "Before asking the user a question" gains, after
+		the sentence that ends "that rule decides which decisions the user must settle.", the sentence "Then lazy load
+		`write-clearly/questions.md` before writing the question.", with the path in the form that file uses for its
+		other reads, so that "its" and "that rule" still refer to the gap classification;
 	- `identifier-naming.md`, whose prerequisite `write-clearly.md` serves its naming guidance, lists
 		`write-clearly/naming.md` as its prerequisite in its place; every other rule that lazy loads `write-clearly.md`
 		first keeps it;
@@ -10374,20 +10374,21 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- new prompt tests, recorded and not run, in which the trial agent writes a reply or document that matches only one
 		route, so that the test would fail if that route were missing, and whose `guidance_selection` names the file the
 		route loads: one for each clause of the explanations trigger, one for the naming route selecting
-		`write-clearly/naming.md`, one for the question route selecting `write-clearly/questions.md`, and one for the
-		change-design route selecting `write-clearly/change-claims.md`; an existing prompt test may serve when its task
-		matches only that route. A task gives the trial agent every fact its route depends on and asks for the text that
-		the route names, such as an explanation of why a step is needed when the step relies on a behavior the reader
-		would not predict. Prompt tests written for trigger clauses that no longer exist are removed. Two near-miss
-		tests check that a file is not loaded: a status update that reports results without explaining a cause, a
-		diagnosis, a surprising behavior or a category, and without a two-input instruction, does not read
-		`explanations.md`, and a reply that names no new concept and is not a document reads neither `write-clearly.md`
-		nor `write-clearly/naming.md`. If the prompt-test format cannot score that a file is not read, report that
-		instead of inventing a format.
+		`write-clearly/naming.md`, one for the question route selecting `write-clearly/questions.md`, and
+		`decision_update_content`, whose tasks rewrite an update so that the user can choose, also names
+		`write-clearly/questions.md` in its `guidance_selection`, and one for the change-design route selecting
+		`write-clearly/change-claims.md`; an existing prompt test may serve when its task matches only that route. A
+		task gives the trial agent every fact its route depends on and asks for the text that the route names, such as
+		an explanation of why a step is needed when the step relies on a behavior the reader would not predict. Prompt
+		tests written for trigger clauses that no longer exist are removed. Two near-miss tests check that a file is not
+		loaded: a status update that reports results without explaining a cause, a diagnosis, a surprising behavior or a
+		category, and without a two-input instruction, does not read `explanations.md`, and a reply that names no new
+		concept and is not a document reads neither `write-clearly.md` nor `write-clearly/naming.md`. If the prompt-test
+		format cannot score that a file is not read, report that instead of inventing a format.
 - **Tier and dependencies:** `executor-xhigh` (the routing text and prompt tests are wording a model follows, and no
 	trial runs them). Nothing. Until a release with the new names is installed, launch it as `plan-executor-xhigh`.
 - **Exit:** the tests pass, the structural ones failed before; gate 1 passes; every paragraph of the former
-	`write-clearly.md` is in exactly one of the three files; no design or plan ID appears in code, tests or scenarios,
+	`write-clearly.md` is in exactly one of the six files; no design or plan ID appears in code, tests or scenarios,
 	apart from requirement tags.
 
 ### WI-236 — One `requirements-*` reviewer checks plans and changes, and `feasibility-*` is removed (user ruling, 2026-12-03)
