@@ -79,20 +79,25 @@ change an action, read `../include/common/write-clearly/unexpected-result.md`.
 
 This includes a failed test, review, or observed result that requires a corrective action even when the task never
 states an earlier plan. Do this after the task gives the update's facts and before drafting it. This is the complete
-route for that update: do not add a general reporting or failure-analysis rule merely because the update names a
-failure. Add a failure-analysis route only when the task also asks to investigate its cause, determine why it occurred,
-or design its prevention. Do not replace it with the general Clear Writing routes below.
+route for that update, apart from `../include/common/write-clearly/replies.md`, which every response and report follows:
+do not add a general reporting or failure-analysis rule merely because the update names a failure. Add a
+failure-analysis route only when the task also asks to investigate its cause, determine why it occurred, or design its
+prevention. Do not replace it with the general Clear Writing routes below.
 
 Before writing or editing a prompt or rule file, another document, a source comment or Javadoc, command help text, or an
 error message whose new evidence does not change the action the author planned to take, read
 `../include/common/write-clearly.md` after the task gives the reader-facing content and before drafting it. Before
-naming a new concept in any text, including a response, read `../include/common/write-clearly.md`. When you are not the
-main agent, read `../include/common/write-clearly/replies.md` before writing a response or a report. When a response,
-report or other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed,
-failed, or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
-claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a case
-inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states being
-different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task
+naming a new concept, or naming or describing something with stacked qualifiers or an internal structural term, in any
+text, including a response, read `../include/common/write-clearly.md`. When you are not the main agent, read
+`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or other
+reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed, or
+unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported claim. When
+the text explains a cause, a diagnosis, or how something behaves; states or depends on a behavior that its reader would
+not predict; introduces or states a category, exception, boundary, threshold, decision setting, or conclusion that a
+case may fall inside; states an instruction that depends on two inputs or states being different; claims that an
+operation changes a check, comparison, or later decision, or that a change, rule, review, or check prevents or fixes a
+failure; or describes, proposes, or rules out an operation that runs after work moves to another process, directory, or
+other state, also read `../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task
 mentions prose that the reader will not receive.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a

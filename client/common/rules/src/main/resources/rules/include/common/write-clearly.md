@@ -37,6 +37,9 @@ Omit an internal structural qualifier when the intended reader never uses that d
 affect the reader's decision, name its observable consequence instead of relying on structural jargon.
 
 Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with
-this file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a
-case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states
-being different, also read `write-clearly/explanations.md`.
+this file. When the text explains a cause, a diagnosis, or how something behaves; states or depends on a behavior that
+its reader would not predict; introduces or states a category, exception, boundary, threshold, decision setting, or
+conclusion that a case may fall inside; states an instruction that depends on two inputs or states being different;
+claims that an operation changes a check, comparison, or later decision, or that a change, rule, review, or check
+prevents or fixes a failure; or describes, proposes, or rules out an operation that runs after work moves to another
+process, directory, or other state, also read `write-clearly/explanations.md`.

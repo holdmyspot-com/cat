@@ -52,9 +52,20 @@ public final class BundledRuleAudienceTest
 		"Give an answer once, complete, after your last tool call.",
 		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
 	/**
-	 * The start of each paragraph of the clear-writing rule that applies when text explains a cause, a diagnosis, an
-	 * unexpected behavior, or what places a case inside a category, threshold, or decision setting, or states an
-	 * instruction that depends on two inputs or states being different.
+	 * The condition, on one line, under which both the rule routing and the rest of the clear-writing rule have the
+	 * writer read the explanation guidance. It names what the writer does rather than what kind of text results, so
+	 * that each paragraph of that guidance reaches every text whose writer does what the paragraph governs.
+	 */
+	private static final String EXPLANATION_TRIGGER = "When the text explains a cause, a diagnosis, or how something " +
+		"behaves; states or depends on a behavior that its reader would not predict; introduces or states a category, " +
+		"exception, boundary, threshold, decision setting, or conclusion that a case may fall inside; states an " +
+		"instruction that depends on two inputs or states being different; claims that an operation changes a check, " +
+		"comparison, or later decision, or that a change, rule, review, or check prevents or fixes a failure; or " +
+		"describes, proposes, or rules out an operation that runs after work moves to another process, directory, or " +
+		"other state, also read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
+	/**
+	 * The start of each paragraph of the clear-writing rule that applies when the writer does what
+	 * {@link #EXPLANATION_TRIGGER} names.
 	 */
 	private static final List<String> EXPLANATION_PARAGRAPHS = List.of(
 		"Use a product, framework, or implementation name only when it changes the explained behavior.",
@@ -1362,10 +1373,7 @@ public final class BundledRuleAudienceTest
 			requireOnlyParagraphs(explanations, "explanations", EXPLANATION_PARAGRAPHS);
 
 			String pointer = "Also apply `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`: the main " +
-				"agent receives it at session start, and any other agent reads it with this file. When the text explains " +
-				"a cause, a diagnosis, a behavior that its reader would not predict, or what places a case inside a " +
-				"category, threshold, or decision setting, or states an instruction that depends on two inputs or states " +
-				"being different, also read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
+				"agent receives it at session start, and any other agent reads it with this file. " + EXPLANATION_TRIGGER;
 			requireThat(parent, "parent").endsWith("instead of relying on structural jargon. " + pointer);
 		}
 	}
@@ -1436,11 +1444,11 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the routed rule routing reads the clear-writing rule before writing a prompt or rule file, another
-	 * document, a source comment, command help text, or an error message, and before naming a new concept in any text;
-	 * has an agent other than the main agent read the reply guidance before a response or report; and adds the
-	 * explanation guidance when the text explains a cause, a diagnosis, an unexpected behavior, or what places a case
-	 * inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states
-	 * being different. The unexpected-result route points to these routes.
+	 * document, a source comment, command help text, or an error message, and before naming a new concept or naming or
+	 * describing something with stacked qualifiers or an internal structural term in any text; has an agent other than
+	 * the main agent read the reply guidance before a response or report; and adds the explanation guidance when the
+	 * writer does what {@link #EXPLANATION_TRIGGER} names. The unexpected-result route points to these routes and keeps
+	 * the reply guidance, which every response and report follows.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1458,18 +1466,21 @@ public final class BundledRuleAudienceTest
 			String route = "Before writing or editing a prompt or rule file, another document, a source comment or " +
 				"Javadoc, command help text, or an error message whose new evidence does not change the action the author " +
 				"planned to take, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md` after the task gives the " +
-				"reader-facing content and before drafting it. Before naming a new concept in any text, including a " +
-				"response, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md`. When you are not the main " +
-				"agent, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md` before writing a response " +
-				"or a report. When a response, report or other reader-facing text reports a tool, skill, subagent, " +
-				"command, test, or investigation as completed, failed, or unavailable, also read " +
+				"reader-facing content and before drafting it. Before naming a new concept, or naming or describing " +
+				"something with stacked qualifiers or an internal structural term, in any text, including a response, " +
+				"read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md`. When you are not the main agent, read " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md` before writing a response or a " +
+				"report. When a response, report or other reader-facing text reports a tool, skill, subagent, command, " +
+				"test, or investigation as completed, failed, or unavailable, also read " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/check-assumptions.md`; a task-supplied result is still a " +
-				"reported claim. When the text explains a cause, a diagnosis, a behavior that its reader would not " +
-				"predict, or what places a case inside a category, threshold, or decision setting, or states an " +
-				"instruction that depends on two inputs or states being different, also read " +
-				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`. Do not load these routes merely " +
-				"because a task mentions prose that the reader will not receive.";
+				"reported claim. " + EXPLANATION_TRIGGER + " Do not load these routes merely because a task mentions " +
+				"prose that the reader will not receive.";
+			String unexpected = "This is the complete route for that update, apart from " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`, which every response and report " +
+				"follows: do not add a general reporting or failure-analysis rule merely because the update names a " +
+				"failure.";
 			requireThat(routing, "routing").
+				contains(unexpected).
 				contains("Do not replace it with the general Clear Writing routes below. " + route + " Before ").
 				doesNotContain("one-file Clear Writing").doesNotContain("Before writing or editing another user response");
 		}
