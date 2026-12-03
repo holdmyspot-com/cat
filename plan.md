@@ -14037,6 +14037,29 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-234 — A condition that selects a decision is stated in full, not shortened to a name (rule fix, 2026-12-02)
+
+- **Problem:** while proposing executor tiers, the orchestrator labelled the conditions that select the highest tier
+	with short names, such as "accepting would repeat the analysis", which hid what the reader must check. The clear
+	writing rule's naming guidance ("Choose the shortest candidate that accurately signals the concept…") applies to
+	every name, so it pulled toward the short label. User ruling, 2026-12-02: the condition reads "Checking the result
+	requires reasoning through the whole problem again", and the recommended change to the rule is applied ("Apply the
+	recommended change").
+- **Scope:** `client/common/rules/src/main/resources/rules/include/common/write-clearly.md`, after the paragraph that
+	ends "…generate another name or use a short descriptive phrase.", a new paragraph: "A condition that selects a
+	decision is not a name: state it as the full condition that the reader checks, even when a shorter label exists.";
+	a structural test; one prompt test under `client/common/rules/src/test/resources/include/common/write-clearly/`.
+- **Change:** as the scope states.
+- **Verification:**
+	- a structural test of the bundled rules, failing first, finds the sentence in the routed `write-clearly.md`, after
+		the naming paragraphs;
+	- prompt test `decision_condition_stated_in_full`, recorded and not run as a screening batch: the trial agent
+		lists the conditions that choose among options and states each as the full condition that the reader checks,
+		not a short label.
+- **Tier and dependencies:** `executor-xhigh` (the prompt test's scenario is wording a model follows, and no trial runs
+	it). Nothing.
+- **Exit:** the tests pass, the structural one failed before; gate 1 passes; no planning ID appears in code.
+
 ### WI-233 — CAT's agents are `planner-*`, `executor-*` and `feasibility-*`, the plan skill is `question-plan`, and shipped text says "executor" only for those agents (user rulings, 2026-12-02)
 
 - **Problem:** CAT's agent names `plan-builder-*`, `plan-executor-*` and `plan-review-*` begin alike and do not say
