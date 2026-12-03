@@ -205,6 +205,41 @@ public final class LintRescoreTest
 	}
 
 	/**
+	 * A changed time limit reruns every lint trial of the test, because it shapes what each session may do.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void changedTimeLimitRerunsEveryTrial() throws IOException, InterruptedException
+	{
+		// Requirement: R-I94
+		Contract before = TierFixtures.tieredContract();
+		PromptTest safety = before.findTest("safety").orElseThrow();
+		PromptTest longer = new PromptTest(safety.id(), safety.riskRank(), safety.requirementIds(),
+			safety.absentTriggers(), safety.applicability(), safety.turns(), safety.timeLimit().plusMinutes(1),
+			safety.expectedBehaviour(), safety.uncoveredInteractions(), safety.variables(), safety.committedTestCases(),
+			safety.testCases(), safety.assertions(), safety.regressionScenarios(), safety.workspaceFiles(),
+			safety.draft());
+		Contract after = LintFixture.withTest(before, longer);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-time-limit"));
+			FakeWorkspacePort workspace = LintFixture.workspace(directory);
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			SessionScript first = new SessionScript(directory.resolve("first"), _ -> "pass");
+			Map<String, LintResult> stored = lint(first, workspace, store, before, Map.of());
+
+			SessionScript second = new SessionScript(directory.resolve("second"), _ -> "pass");
+			LintResult relinted = lint(second, workspace, store, after, stored).get("safety");
+
+			requireThat(relinted.trialCount(), "trialCount").isGreaterThan(0);
+			requireThat(second.requests(SessionRole.TRIAL).size(), "rerunTrials").isEqualTo(relinted.trialCount());
+			requireThat(relinted.isFinished(), "isFinished").isTrue();
+		}
+	}
+
+	/**
 	 * A stored trial whose project copies are gone runs again, because a re-score reads them.
 	 *
 	 * @throws IOException          if the test directory cannot be used

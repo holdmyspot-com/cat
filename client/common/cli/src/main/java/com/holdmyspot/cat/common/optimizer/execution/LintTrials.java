@@ -348,7 +348,7 @@ public final class LintTrials
 			LintRole role = LintPlan.role(position);
 			plan.add(LintKeys.reuseKey(conditions.sources().get(role), role, cell.id(), cell.profile(),
 				test.expandTurns(testCase), testCase, TestWorkspace.of(test, testCase), conditions.plugins().get(role),
-				conditions.measurement()));
+				test.timeLimit(), conditions.measurement()));
 		}
 		Map<Integer, PilotTrialRecovery> pending = new LinkedHashMap<>();
 		Map<Integer, LintTrial> reused = new HashMap<>();

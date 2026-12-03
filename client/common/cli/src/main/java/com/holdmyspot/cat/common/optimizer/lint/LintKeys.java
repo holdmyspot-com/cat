@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,9 +23,9 @@ import java.util.TreeMap;
  * Decides which parts of an earlier lint trial a later lint of its test reuses.
  * <p>
  * A trial's <b>reuse key</b> covers everything that its session receives: its source, cell, turns, test case values,
- * workspace files, trial plugins and the measurement identity. A trial whose key is unchanged starts no session, and
- * its stored record is decided again. Assertions, built-in tools, examples, the rubric and the judge are not part of
- * it, because they decide a record and do not shape it.
+ * workspace files, trial plugins, time limit and the measurement identity. A trial whose key is unchanged starts no
+ * session, and its stored record is decided again. Assertions, built-in tools, examples, the rubric and the judge are
+ * not part of it, because they decide a record and do not shape it.
  * <p>
  * A judged assertion's <b>judging digest</b> covers everything that its judge receives besides the trial's record: the
  * judge, the test case and the assertion. A verdict whose digest is unchanged on a reused record is kept; the judge
@@ -55,13 +56,14 @@ public final class LintKeys
 	 * @param workspace   the files that the trial's workspace receives for the test case
 	 * @param plugins     the identity of the trial plugins that the trial installs, and of what a control trial removes
 	 *                    from them
+	 * @param timeLimit   the time that the trial's session may take
 	 * @param measurement the identity of the conditions that the trial's session runs in, such as the harness and its
 	 *                    session environment version
 	 * @return the key
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static Sha256 reuseKey(Sha256 source, LintRole role, String cellId, TrialProfile profile, List<String> turns,
-		TestCase testCase, TestWorkspace workspace, String plugins, String measurement)
+		TestCase testCase, TestWorkspace workspace, String plugins, Duration timeLimit, String measurement)
 	{
 		requireThat(source, "source").isNotNull();
 		requireThat(role, "role").isNotNull();
@@ -71,6 +73,7 @@ public final class LintKeys
 		requireThat(testCase, "testCase").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		requireThat(plugins, "plugins").isNotNull();
+		requireThat(timeLimit, "timeLimit").isNotNull();
 		requireThat(measurement, "measurement").isNotNull();
 		DigestEncoder encoder = new DigestEncoder().text(REUSE_FORMAT).digest(source).
 			text(role.name().toLowerCase(Locale.ROOT)).text(cellId).text(profile.model()).text(profile.effort()).
@@ -88,7 +91,8 @@ public final class LintKeys
 			encoder.text(file.getKey()).text(kind).text(file.getValue().content());
 		}
 		// A workspace file can name the expected outcome, so it shapes what the session receives only through them
-		return encoder.text(workspace.expectedOutcome()).text(plugins).text(measurement).digest();
+		return encoder.text(workspace.expectedOutcome()).text(plugins).number(timeLimit.toMillis()).text(measurement).
+			digest();
 	}
 
 	/**
