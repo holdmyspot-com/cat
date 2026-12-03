@@ -14046,10 +14046,10 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	route already fires before every user response, but it asks for the whole 228-line file before each reply, and the
 	orchestrator skipped it before short ones. User requests, 2026-12-03: "when referencing plan labels like WI-230 in
 	user-facing output, you need to remind the user what it is about. they will not remember based on that label.";
-	then: split the rule "into different files depending on when it needs to be loaded (e.g. every reply vs when
-	writing documents or rules). Then, eagerly load the portion that is needed on every reply and lazy-load the
-	remaining portions. But the sections should be companions of the write-clearly rule to keep related rules
-	together."; the proposed split was approved with "yes".
+	then: split the rule "into different files depending on when it needs to be loaded (e.g. every reply vs when writing
+	documents or rules). Then, eagerly load the portion that is needed on every reply and lazy-load the remaining
+	portions. But the sections should be companions of the write-clearly rule to keep related rules together."; the
+	proposed split was approved with "yes".
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
 	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraph
 		of `write-clearly.md` that begins "Before writing, identify the intended reader", the sections "Prefer the
@@ -14057,8 +14057,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		that begins "When asking a reader to choose among alternatives", and the section "Review the Draft";
 	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
 		section "Explain Decisions From Observable Facts" without that alternatives paragraph, the section "Explain
-		Causes and Evidence", and the paragraph that begins "When reporting an implementation decision that the user did not
-		need to approve";
+		Causes and Evidence", and the paragraph that begins "When reporting an implementation decision that the user did
+		not need to approve";
 	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming, qualifiers, new
 		terms, combined values, conditions stated in full and product names. It gains, as the last paragraph of its
 		Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other
@@ -14079,9 +14079,9 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
 		claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
 		a case inside a category, threshold, or decision setting, also read
-		`../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task mentions prose that the reader will not receive."; the
-		unexpected-result paragraph's last sentence names "the general Clear Writing routes below" in place of "the
-		later general one-file Clear Writing route";
+		`../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task mentions prose
+		that the reader will not receive."; the unexpected-result paragraph's last sentence names "the general Clear
+		Writing routes below" in place of "the later general one-file Clear Writing route";
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
 		whose `guidance_selection` names `write-clearly.md`.
