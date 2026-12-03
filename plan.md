@@ -14070,6 +14070,74 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass, the structural one failed before; gate 1 passes; no planning ID appears in code, apart
 	from the rule's example label and requirement tags.
 
+### WI-237 — Clear writing splits by when it applies, and its reply guidance reaches the main agent at session start (rule fix, 2026-12-03)
+
+- **Problem:** in status updates, the orchestrator named work items by their labels alone, such as "WI-230 is still
+	running", and the user could not tell what each was about. `write-clearly.md` already asks for a short gloss of each
+	project label at its first use in a reply, and its prompt test `labels_defined_in_reply` checks a status update. Its
+	route already fires before every user response, but it asks for the whole 228-line file before each reply, and the
+	orchestrator skipped it before short ones. User requests, 2026-12-03: "when referencing plan labels like WI-230 in
+	user-facing output, you need to remind the user what it is about. they will not remember based on that label.";
+	then: split the rule "into different files depending on when it needs to be loaded (e.g. every reply vs when
+	writing documents or rules). Then, eagerly load the portion that is needed on every reply and lazy-load the
+	remaining portions. But the sections should be companions of the write-clearly rule to keep related rules
+	together."; the proposed split was approved with "yes".
+- **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
+	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraph
+		of `write-clearly.md` that begins "Before writing, identify the intended reader", the sections "Prefer the
+		Shortest Complete Response", "Show the Text You Refer To" and "Write Accurate Status Updates", the paragraph
+		that begins "When asking a reader to choose among alternatives", and the section "Review the Draft";
+	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
+		section "Explain Decisions From Observable Facts" without that alternatives paragraph, the section "Explain Causes
+		and Evidence", and the paragraph that begins "When reporting an implementation decision that the user did not
+		need to approve";
+	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming, qualifiers, new
+		terms, combined values, conditions stated in full and product names. It gains, as the last paragraph of its
+		Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other
+		agent reads it with this file. When the text explains a cause, a diagnosis, a behavior that its reader would not
+		predict, or what places a case inside a category, threshold, or decision setting, also read
+		`write-clearly/explanations.md`.";
+	- each file's Design Goals are the goals of `write-clearly.md` that its sections serve, unchanged in wording;
+	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
+		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
+		content;
+	- in `client/common/rules/src/main/resources/rules/common/rule-routing.md`, the paragraph that begins "Before
+		writing or editing another user response" becomes: "Before writing or editing a prompt or rule file, another
+		document, a source comment or Javadoc, command help text, or an error message whose new evidence does not change
+		the action the author planned to take, read `../include/common/write-clearly.md` after the task gives the
+		reader-facing content and before drafting it. When you are not the main agent, read
+		`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
+		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
+		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
+		claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
+		a case inside a category, threshold, or decision setting, also read `../include/common/write-clearly/explanations.md`.
+		Do not load these routes merely because a task mentions prose that the reader will not receive."; the
+		unexpected-result paragraph's last sentence names "the general Clear Writing routes below" in place of "the
+		later general one-file Clear Writing route";
+	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
+		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
+		whose `guidance_selection` names `write-clearly.md`.
+	- `write-clearly/unexpected-result.md` and the rules that lazy load `write-clearly.md` first are unchanged.
+- **Change:** as the scope states; no sentence is reworded except the stated new ones.
+- **Verification:**
+	- structural tests, failing first: the session-start rules of both harnesses hold `replies.md`'s text for the main
+		agent only; the routed `write-clearly.md` holds none of the moved paragraphs and holds the pointer paragraph;
+		each moved paragraph is in its companion; the routing paragraph reads as stated; every existing check that reads
+		a moved sentence reads it from its new file;
+	- each prompt test whose `guidance_selection` names `write-clearly.md` names the file whose text its assertions
+		depend on; one whose assertions depend only on `replies.md`, such as `labels_defined_in_reply`, drops
+		`guidance_selection`, as the prompt tests of other rules injected at session start do; the prompt tests stay
+		recorded and are not run as a screening batch;
+	- a new prompt test `status_update_glosses_labels` beside `labels_defined_in_reply`, recorded and not run: in a
+		conversation where the user was told earlier what two work items cover, the trial agent writes a one- or
+		two-sentence status update naming both, and says in that update what each covers; a guard: an identifier the
+		user knows from outside the project, such as a JDK version, gets no gloss.
+- **Tier and dependencies:** `executor-xhigh` (the routing text and prompt tests are wording a model follows, and no
+	trial runs them). Nothing. Until a release with the new names is installed, launch it as `plan-executor-xhigh`.
+- **Exit:** the tests pass, the structural ones failed before; gate 1 passes; every paragraph of the former
+	`write-clearly.md` is in exactly one of the three files; no design or plan ID appears in code, tests or scenarios,
+	apart from requirement tags.
+
 ### WI-236 — One `requirements-*` reviewer checks plans and changes, and `feasibility-*` is removed (user ruling, 2026-12-03)
 
 - **Problem:** `feasibility-*` and `requirements-*` repeated most of each other's checks on a plan: both reported a
