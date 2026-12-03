@@ -4802,7 +4802,8 @@ public final class ProposalTest
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(plainProposal.render(), "plain").doesNotContain("Replaced held-out test cases");
 
-		DerivedProposal replaced = derived.withReplaced(Map.of("plain_list", new Replaced(earlier, 2)));
+		DerivedProposal replaced = derived.withReplaced(Map.of("plain_list",
+			new Replaced(earlier, 2, Optional.of(List.of()))));
 		String text = Proposal.of(replaced, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 

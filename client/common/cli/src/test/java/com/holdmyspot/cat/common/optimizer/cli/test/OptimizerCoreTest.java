@@ -4592,6 +4592,62 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that a stored proposal records the test cases that a new held-out set wrote, and that a proposal stored
+	 * without them counts every test case besides the earlier ones as written by a new set: when the next
+	 * {@code start} lints every prompt test again, no lint trial runs one of them.
+	 *
+	 * @throws Exception if the campaign cannot be started or the proposal file cannot be rewritten
+	 */
+	@Test
+	public void storedWithoutWrittenCasesSkipsThem() throws Exception
+	{
+		// Requirement: R-I97
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			Path file = repository.directory(id).resolve("held_out/proposal.json");
+			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
+			JsonNode replaced = stored.path("replaced_test_cases");
+			requireThat(replaced.isObject(), "replaced").isTrue();
+			List<String> written = new ArrayList<>();
+			for (Map.Entry<String, JsonNode> test : replaced.properties())
+			{
+				JsonNode added = test.getValue().path("added");
+				requireThat(added.isArray() && !added.isEmpty(), "added").withContext(test.getKey(), "test").isTrue();
+				for (JsonNode testCase : added)
+				{
+					for (JsonNode value : testCase.get("values"))
+					{
+						if (value.path("text").isString())
+							written.add(value.get("text").asString());
+					}
+				}
+				((ObjectNode) test.getValue()).remove("added");
+			}
+			requireThat(written, "written").isNotEmpty();
+			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
+			removeLint(repository, id);
+			int before = repository.sessions().requests().size();
+
+			repository.core().start(Path.of("CLAUDE.md"));
+
+			List<SessionRequest> requests = repository.sessions().requests();
+			List<SessionRequest> lintTrials = requests.subList(before, requests.size()).stream().
+				filter(OptimizerCoreTest::isLintTrial).toList();
+			requireThat(lintTrials, "lintTrials").isNotEmpty();
+			for (SessionRequest trial : lintTrials)
+			{
+				String turns = String.join("\n", trial.turns());
+				for (String text : written)
+					requireThat(turns, "turns").doesNotContain(text);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that confirmation refuses the proposal format that predates the stored capability ranking.
 	 * <p>
 	 * Uses one persisted campaign with a usable fork and a proposal produced by scripted sessions. Confirmation

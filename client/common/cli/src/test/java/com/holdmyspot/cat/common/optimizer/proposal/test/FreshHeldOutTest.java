@@ -4,7 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
+import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -44,12 +47,15 @@ import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.Repair;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.Round;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TestRepair;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
+import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
+import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol.Examination;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ContractToolSessions.Report;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,6 +68,7 @@ import java.util.function.Consumer;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -89,6 +96,8 @@ public final class FreshHeldOutTest
 	private final FreshHeldOutProtocol protocol = new FreshHeldOutProtocol(json, new ProposalSchema(json),
 		contractAuthor);
 	private final LintRepairProtocol repairProtocol = new LintRepairProtocol(json, new ProposalSchema(json),
+		contractAuthor);
+	private final TestRevisionProtocol revisionProtocol = new TestRevisionProtocol(json, new ProposalSchema(json),
 		contractAuthor);
 
 	/**
@@ -425,8 +434,9 @@ public final class FreshHeldOutTest
 				isEqualTo(Part.DEVELOPMENT);
 		requireThat(test.allTestCases().size(), "testCases").isEqualTo(earlierCases.size() + 3);
 		requireThat(test.committedTestCases(), "committed").isEqualTo(earlierCases);
+		List<TestCase> written = test.allTestCases().subList(earlierCases.size(), test.allTestCases().size());
 		requireThat(result.proposal().replaced(), "replaced").
-			isEqualTo(Map.of("formatting", new Replaced(earlierCases, heldOut)));
+			isEqualTo(Map.of("formatting", new Replaced(earlierCases, heldOut, Optional.of(written))));
 		requireThat(result.proposal().contract().findTest("safety"), "safety").
 			isEqualTo(before.contract().findTest("safety"));
 		requireThat(result.proposal().derivation(), "derivation").isEqualTo(before.derivation());
@@ -751,46 +761,11 @@ public final class FreshHeldOutTest
 		List<TestCase> earlierCases = before.contract().findTest("formatting").orElseThrow().allTestCases();
 		Fresh fresh = fresh(before, "formatting");
 		DerivedProposal fresher = result(session(fresh, Map.of("formatting", formattingCases(1))), fresh).proposal();
-
-		LintFailure failure = new LintFailure("formatting", LintCheck.SUFFICIENCY, "Boundary class `formal_tone` has " +
-			"too few test cases for a verdict.");
-		Repair repair = new Repair(fresher, PROFILES, 1, List.of(new TestRepair("formatting", List.of(failure),
-			List.of())), List.of(), "");
-		Path project = directories.add(Files.createTempDirectory("lint-repair-"));
-		repairProtocol.request(ContractToolSessions.PROMPT_SYSTEM, repair).files().write(project);
-		ContractContext context = ContractContext.read(json, contextFile(project));
-		ObjectNode revised = (ObjectNode) json.readTree(ContractToolSessions.derivation(json, _ ->
-		{
-		})).get("tests").get(0);
+		ObjectNode revised = formattingItem(formattingCases(1));
 		((ObjectNode) revised.get("assertions").get(0)).put("statement",
 			"The summary's first sentence shows the requested tone.");
-		ArrayNode testCases = (ArrayNode) revised.get("test_cases");
-		for (ObjectNode added : formattingCases(1))
-		{
-			ObjectNode testCase = testCases.addObject();
-			ArrayNode values = testCase.putArray("values");
-			for (Map.Entry<String, tools.jackson.databind.JsonNode> value : added.get("values").properties())
-				values.addObject().put("variable", value.getKey()).put("text", value.getValue().asString());
-			testCase.put("expected_outcome", added.get("expected_outcome").asString());
-			testCase.put("boundary_class", added.get("boundary_class").asString());
-		}
-		ObjectNode entry = json.createObjectNode();
-		entry.put("id", "formatting");
-		entry.put("result", "revised");
-		entry.put("reasons", "The assertion now names the tone.");
-		entry.set("test", revised);
-		entry.putNull("proposed_change");
-		ObjectNode output = json.createObjectNode();
-		output.putArray("tests").add(entry);
-		String roundResult = DraftFixtures.writeLintRound(json, json.writeValueAsString(output),
-			project.resolve(context.draft()), Path.of("CLAUDE.md"), Map.of());
-		Files.writeString(project.resolve(context.proposalFile()), roundResult, UTF_8);
 
-		Round round = repairProtocol.result(completed(project), ContractToolSessions.PROMPT_SYSTEM, repair, _ ->
-		{
-		});
-
-		DerivedProposal proposal = round.proposal().orElseThrow();
+		DerivedProposal proposal = round(fresher, revised);
 		Contract contract = proposal.contract();
 		PromptTest test = contract.findTest("formatting").orElseThrow();
 		requireThat(test.assertions().getFirst().assertion().statement(), "statement").
@@ -833,5 +808,261 @@ public final class FreshHeldOutTest
 			requireThat(restored.contract().split().partOf(test, testCase), "part").
 				withContext(testCase, "testCase").isEqualTo(Part.DEVELOPMENT);
 		}
+	}
+
+	/**
+	 * Returns the item of the prompt test {@code formatting} that a lint repair round or a test revision returns: the
+	 * test of {@code derivation.json} with more test cases.
+	 *
+	 * @param more the test cases to add, as {@link #formattingCase} returns them
+	 * @return the item, whose test cases hold their values inline
+	 */
+	private ObjectNode formattingItem(List<ObjectNode> more)
+	{
+		ObjectNode item = (ObjectNode) json.readTree(ContractToolSessions.derivation(json, _ ->
+		{
+		})).get("tests").get(0);
+		ArrayNode testCases = (ArrayNode) item.get("test_cases");
+		for (ObjectNode added : more)
+		{
+			ObjectNode testCase = testCases.addObject();
+			ArrayNode values = testCase.putArray("values");
+			for (Map.Entry<String, JsonNode> value : added.get("values").properties())
+				values.addObject().put("variable", value.getKey()).put("text", value.getValue().asString());
+			testCase.put("expected_outcome", added.get("expected_outcome").asString());
+			testCase.put("boundary_class", added.get("boundary_class").asString());
+		}
+		return item;
+	}
+
+	/**
+	 * Returns the proposal of a lint repair round that returns the prompt test {@code formatting} as revised.
+	 *
+	 * @param current the proposal that the round repairs
+	 * @param item    the test's item that the round returns
+	 * @return the round's proposal
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the round's result is refused
+	 */
+	private DerivedProposal round(DerivedProposal current, ObjectNode item) throws IOException,
+		InvalidProposalException
+	{
+		LintFailure failure = new LintFailure("formatting", LintCheck.SUFFICIENCY, "Boundary class `formal_tone` has " +
+			"too few test cases for a verdict.");
+		Repair repair = new Repair(current, PROFILES, 1, List.of(new TestRepair("formatting", List.of(failure),
+			List.of())), List.of(), "");
+		Path project = directories.add(Files.createTempDirectory("lint-repair-"));
+		repairProtocol.request(ContractToolSessions.PROMPT_SYSTEM, repair).files().write(project);
+		ContractContext context = ContractContext.read(json, contextFile(project));
+		ObjectNode entry = json.createObjectNode();
+		entry.put("id", "formatting");
+		entry.put("result", "revised");
+		entry.put("reasons", "The test needed other test cases.");
+		entry.set("test", item);
+		entry.putNull("proposed_change");
+		ObjectNode output = json.createObjectNode();
+		output.putArray("tests").add(entry);
+		String roundResult = DraftFixtures.writeLintRound(json, json.writeValueAsString(output),
+			project.resolve(context.draft()), Path.of("CLAUDE.md"), Map.of());
+		Files.writeString(project.resolve(context.proposalFile()), roundResult, UTF_8);
+		Round round = repairProtocol.result(completed(project), ContractToolSessions.PROMPT_SYSTEM, repair, _ ->
+		{
+		});
+		return round.proposal().orElseThrow();
+	}
+
+	/**
+	 * Returns the expected outcomes of test cases.
+	 *
+	 * @param testCases the test cases
+	 * @return the expected outcomes
+	 */
+	private static Set<String> outcomes(Collection<TestCase> testCases)
+	{
+		Set<String> outcomes = new HashSet<>();
+		for (TestCase testCase : testCases)
+			outcomes.add(testCase.expectedOutcome());
+		return outcomes;
+	}
+
+	/**
+	 * Returns the expected outcomes of new test cases.
+	 *
+	 * @param testCases the test cases, as {@link #formattingCase} returns them
+	 * @return the expected outcomes
+	 */
+	private static Set<String> nodeOutcomes(List<ObjectNode> testCases)
+	{
+		Set<String> outcomes = new HashSet<>();
+		for (ObjectNode testCase : testCases)
+			outcomes.add(testCase.get("expected_outcome").asString());
+		return outcomes;
+	}
+
+	/**
+	 * Returns the test cases of a test that have some expected outcomes.
+	 *
+	 * @param test     the test
+	 * @param outcomes the expected outcomes
+	 * @return the test cases, in the order of the test
+	 */
+	private static List<TestCase> withOutcomes(PromptTest test, Set<String> outcomes)
+	{
+		return test.allTestCases().stream().filter(testCase -> outcomes.contains(testCase.expectedOutcome())).
+			toList();
+	}
+
+	/**
+	 * Verifies that a test case that a repair round changes or adds after a new set gets lint trials, while the new
+	 * set's unchanged test cases get none; that lint trials of a held-out one of them ask for another new set; and
+	 * that the next new set keeps the earlier set's unchanged test cases out of lint trials and adds the held-out test
+	 * cases that it replaced to the count.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void roundWrittenCasesGetLintTrials() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-I97
+		DerivedProposal before = proposal();
+		List<TestCase> earlierCases = before.contract().findTest("formatting").orElseThrow().allTestCases();
+		List<ObjectNode> set = new ArrayList<>(formattingCases(1));
+		set.add(formattingCase("a formal", "an intern", "a formal summary shortened for an intern reader",
+			"formal_tone"));
+		Fresh fresh = fresh(before, "formatting");
+		DerivedProposal fresher = result(session(fresh, Map.of("formatting", set)), fresh).proposal();
+		List<ObjectNode> written = List.of(
+			formattingCase("a terse", "a director", "a terse summary shortened for a director reader", "terse_tone"),
+			formattingCase("a casual", "a director", "a casual summary shortened for a director reader",
+				"casual_tone"));
+		List<ObjectNode> unchanged = new ArrayList<>(set);
+		unchanged.remove(2);
+		List<ObjectNode> after = new ArrayList<>(unchanged);
+		after.addAll(written);
+
+		DerivedProposal repaired = round(fresher, formattingItem(after));
+
+		Contract contract = repaired.contract();
+		PromptTest test = contract.findTest("formatting").orElseThrow();
+		Set<TestCase> added = FreshHeldOut.added(contract, repaired.replaced()).get("formatting");
+		requireThat(outcomes(added), "added").isEqualTo(nodeOutcomes(unchanged));
+		List<TestCase> writtenCases = withOutcomes(test, nodeOutcomes(written));
+		List<TestCase> lintTrials = new ArrayList<>(earlierCases);
+		lintTrials.addAll(writtenCases);
+		requireThat(LintPlan.testCases(test, added), "lintTrials").isEqualTo(lintTrials);
+		Split split = contract.split();
+		boolean anyHeldOut = false;
+		for (TestCase testCase : writtenCases)
+		{
+			boolean heldOut = split.partOf(test, testCase) == Part.HELD_OUT;
+			anyHeldOut |= heldOut;
+			List<String> affected = FreshHeldOut.affected(contract, Map.of("formatting",
+				lintTrials(test, List.of(testCase))));
+			requireThat(affected, "affected").withContext(testCase, "testCase").
+				isEqualTo(heldOut ? List.of("formatting") : List.of());
+		}
+		requireThat(anyHeldOut, "anyHeldOut").isTrue();
+
+		Fresh again = fresh(repaired, "formatting");
+		List<ObjectNode> second = new ArrayList<>();
+		for (String boundaryClass : CLASSES)
+		{
+			String tone = "a " + boundaryClass.substring(0, boundaryClass.indexOf('_'));
+			second.add(formattingCase(tone, "a client", tone + " summary shortened for a client reader",
+				boundaryClass));
+		}
+		DerivedProposal secondSet = result(session(again, Map.of("formatting", second)), again).proposal();
+
+		Set<String> stillAdded = new HashSet<>(nodeOutcomes(unchanged));
+		stillAdded.addAll(nodeOutcomes(second));
+		requireThat(outcomes(FreshHeldOut.added(secondSet.contract(), secondSet.replaced()).get("formatting")),
+			"secondAdded").isEqualTo(stillAdded);
+		int replacedBefore = repaired.replaced().get("formatting").heldOut();
+		requireThat(replacedBefore, "replacedBefore").isEqualTo(fresher.replaced().get("formatting").heldOut());
+		requireThat(secondSet.replaced().get("formatting").heldOut(), "heldOut").
+			isEqualTo(replacedBefore + split.testCases(test, Part.HELD_OUT).size());
+	}
+
+	/**
+	 * Verifies that the test cases that a test revision writes after a new set get lint trials: a revision replaces the
+	 * new set's test cases, so none of the test's test cases is one that a new set wrote.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void revisionWrittenCasesGetLintTrials() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-I97
+		DerivedProposal before = proposal();
+		List<TestCase> earlierCases = before.contract().findTest("formatting").orElseThrow().allTestCases();
+		List<ObjectNode> set = formattingCases(1);
+		Fresh fresh = fresh(before, "formatting");
+		DerivedProposal fresher = result(session(fresh, Map.of("formatting", set)), fresh).proposal();
+		PromptAuthorKind kind = new PromptAuthorKind("tone_named_in_turn", List.of("f1"), FailureKind.TEST_DEFECT,
+			List.of(), "The first turn names the tone that the assertion expects.");
+		Examination examined = new Examination(fresher, PROFILES, new TestRevisionRequest("formatting",
+			TestRevisionRequest.Trigger.TEST_DEFECT, List.of(kind), Map.of()), Map.of());
+		Path project = directories.add(Files.createTempDirectory("test-revision-"));
+		revisionProtocol.request(ContractToolSessions.PROMPT_SYSTEM, examined).files().write(project);
+		ContractContext context = ContractContext.read(json, contextFile(project));
+		List<ObjectNode> revisionWritten = new ArrayList<>();
+		for (String boundaryClass : CLASSES)
+		{
+			String tone = "a " + boundaryClass.substring(0, boundaryClass.indexOf('_'));
+			revisionWritten.add(formattingCase(tone, "a director", tone + " summary shortened for a director reader",
+				boundaryClass));
+		}
+		ObjectNode output = json.createObjectNode();
+		output.put("result", "revised");
+		output.put("reasons", "The test needed a test case for a director.");
+		output.set("test", formattingItem(revisionWritten));
+		output.putNull("proposed_change");
+		String written = DraftFixtures.writeRevision(json, json.writeValueAsString(output),
+			project.resolve(context.draft()), Path.of("CLAUDE.md"), Map.of());
+		Files.writeString(project.resolve(context.proposalFile()), written, UTF_8);
+
+		TestRevisionProtocol.Result result = revisionProtocol.result(completed(project),
+			ContractToolSessions.PROMPT_SYSTEM, examined);
+
+		DerivedProposal revised = ((TestRevisionProtocol.Result.Revised) result).proposal();
+		PromptTest test = revised.contract().findTest("formatting").orElseThrow();
+		Set<TestCase> added = FreshHeldOut.added(revised.contract(), revised.replaced()).get("formatting");
+		requireThat(added, "added").isEmpty();
+		List<TestCase> lintTrials = new ArrayList<>(earlierCases);
+		lintTrials.addAll(withOutcomes(test, nodeOutcomes(revisionWritten)));
+		requireThat(lintTrials.size(), "lintTrials").isEqualTo(earlierCases.size() + revisionWritten.size());
+		requireThat(LintPlan.testCases(test, added), "lintTrials").isEqualTo(lintTrials);
+	}
+
+	/**
+	 * Verifies that a proposal stored before the test cases that new sets wrote were recorded counts every test case
+	 * besides the earlier ones as written by a new set, so lint trials run none of them.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void storedWithoutWrittenCasesCountsLaterOnes() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-I97
+		DerivedProposal before = proposal();
+		List<TestCase> earlierCases = before.contract().findTest("formatting").orElseThrow().allTestCases();
+		List<ObjectNode> set = formattingCases(1);
+		Fresh fresh = fresh(before, "formatting");
+		DerivedProposal fresher = result(session(fresh, Map.of("formatting", set)), fresh).proposal();
+		List<ObjectNode> after = new ArrayList<>(set);
+		after.add(formattingCase("a casual", "a director", "a casual summary shortened for a director reader",
+			"casual_tone"));
+		DerivedProposal repaired = round(fresher, formattingItem(after));
+		Replaced stored = repaired.replaced().get("formatting");
+
+		Map<String, Set<TestCase>> added = FreshHeldOut.added(repaired.contract(), Map.of("formatting",
+			new Replaced(stored.earlier(), stored.heldOut(), Optional.empty())));
+
+		PromptTest test = repaired.contract().findTest("formatting").orElseThrow();
+		requireThat(outcomes(added.get("formatting")), "added").isEqualTo(nodeOutcomes(after));
+		requireThat(LintPlan.testCases(test, added.get("formatting")), "lintTrials").isEqualTo(earlierCases);
 	}
 }

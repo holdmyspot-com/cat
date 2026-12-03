@@ -298,7 +298,7 @@ final class ProposalFile
 	}
 
 	/**
-	 * Writes the test cases that a new held-out set replaced, if any.
+	 * Writes the test cases that new held-out sets replaced and wrote, if any.
 	 *
 	 * @param root the proposal document
 	 * @param replaced the replaced test cases by test identifier
@@ -312,19 +312,33 @@ final class ProposalFile
 		{
 			ObjectNode test = stored.putObject(entry.getKey());
 			test.put("held_out", entry.getValue().heldOut());
-			ArrayNode earlier = test.putArray("earlier");
-			for (TestCase testCase : entry.getValue().earlier())
-			{
-				ObjectNode item = earlier.addObject();
-				TestValueJson.write(testCase.values(), item.putArray("values"));
-				item.put(TestCase.EXPECTED_OUTCOME, testCase.expectedOutcome());
-				item.put("boundary_class", testCase.boundaryClass());
-			}
+			writeTestCases(entry.getValue().earlier(), test.putArray("earlier"));
+			Optional<List<TestCase>> added = entry.getValue().added();
+			if (added.isPresent())
+				writeTestCases(added.get(), test.putArray("added"));
 		}
 	}
 
 	/**
-	 * Reads the test cases that a new held-out set replaced. A proposal that no new set followed has none.
+	 * Writes test cases of the replaced test cases of a test.
+	 *
+	 * @param testCases the test cases
+	 * @param array     receives the test cases
+	 */
+	private static void writeTestCases(List<TestCase> testCases, ArrayNode array)
+	{
+		for (TestCase testCase : testCases)
+		{
+			ObjectNode item = array.addObject();
+			TestValueJson.write(testCase.values(), item.putArray("values"));
+			item.put(TestCase.EXPECTED_OUTCOME, testCase.expectedOutcome());
+			item.put("boundary_class", testCase.boundaryClass());
+		}
+	}
+
+	/**
+	 * Reads the test cases that new held-out sets replaced and wrote. A proposal that no new set followed has none. A
+	 * proposal stored before the written test cases were recorded has none of them.
 	 *
 	 * @param node the stored test cases, if present
 	 * @return the replaced test cases by test identifier
@@ -340,22 +354,45 @@ final class ProposalFile
 		for (Map.Entry<String, JsonNode> entry : node.properties())
 		{
 			JsonNode test = entry.getValue();
-			if (!test.path("held_out").isIntegralNumber() || !test.path("earlier").isArray())
-				throw new IllegalArgumentException("Invalid replaced test cases for " + entry.getKey());
-			List<TestCase> earlier = new ArrayList<>();
-			for (JsonNode item : test.get("earlier"))
+			JsonNode added = test.path("added");
+			if (!test.path("held_out").isIntegralNumber() || !test.path("earlier").isArray() ||
+				!(added.isMissingNode() || added.isArray()))
 			{
-				if (!item.path("values").isArray() || !item.path(TestCase.EXPECTED_OUTCOME).isString() ||
-					!item.path("boundary_class").isString())
-				{
-					throw new IllegalArgumentException("Invalid replaced test case for " + entry.getKey());
-				}
-				earlier.add(new TestCase(TestValueJson.read(item.get("values")),
-					item.get(TestCase.EXPECTED_OUTCOME).asString(), item.get("boundary_class").asString()));
+				throw new IllegalArgumentException("Invalid replaced test cases for " + entry.getKey());
 			}
-			replaced.put(entry.getKey(), new Replaced(earlier, test.get("held_out").asInt()));
+			Optional<List<TestCase>> written;
+			if (added.isMissingNode())
+				written = Optional.empty();
+			else
+				written = Optional.of(readTestCases(added, entry.getKey()));
+			replaced.put(entry.getKey(), new Replaced(readTestCases(test.get("earlier"), entry.getKey()),
+				test.get("held_out").asInt(), written));
 		}
 		return replaced;
+	}
+
+	/**
+	 * Reads test cases of the replaced test cases of a test.
+	 *
+	 * @param array the stored test cases
+	 * @param test  the test's identifier
+	 * @return the test cases
+	 * @throws IllegalArgumentException if a stored test case is malformed
+	 */
+	private static List<TestCase> readTestCases(JsonNode array, String test)
+	{
+		List<TestCase> testCases = new ArrayList<>();
+		for (JsonNode item : array)
+		{
+			if (!item.path("values").isArray() || !item.path(TestCase.EXPECTED_OUTCOME).isString() ||
+				!item.path("boundary_class").isString())
+			{
+				throw new IllegalArgumentException("Invalid replaced test case for " + test);
+			}
+			testCases.add(new TestCase(TestValueJson.read(item.get("values")),
+				item.get(TestCase.EXPECTED_OUTCOME).asString(), item.get("boundary_class").asString()));
+		}
+		return testCases;
 	}
 
 	/**

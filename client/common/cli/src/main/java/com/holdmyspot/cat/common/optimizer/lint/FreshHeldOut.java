@@ -79,12 +79,15 @@ public final class FreshHeldOut
 	}
 
 	/**
-	 * Returns the test cases that new sets added, which lint trials never run.
+	 * Returns the test cases that new sets wrote and that the tests still hold unchanged, which lint trials never run.
+	 * A test case that a repair round or a test revision wrote after a new set is not one of them, so it gets lint
+	 * trials. When a proposal stored before the written test cases were recorded holds none, every test case of the
+	 * test besides its earlier ones counts as written by a new set.
 	 *
 	 * @param contract the contract
-	 * @param replaced the earlier test cases that each new set replaced, by test identifier
-	 * @return the test cases that each of those tests holds besides its earlier ones, by test identifier. Pass each
-	 *   set to {@link LintPlan#testCases}.
+	 * @param replaced the test cases that new sets replaced and wrote, by test identifier
+	 * @return the test cases of each of those tests that new sets wrote, in the order of the test, by test identifier.
+	 *   Pass each set to {@link LintPlan#testCases}.
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code replaced} holds a test that {@code contract} does not
 	 */
@@ -98,12 +101,24 @@ public final class FreshHeldOut
 			Replaced entry = replaced.get(test.id());
 			if (entry == null)
 				continue;
-			Set<TestCase> earlier = new HashSet<>(entry.earlier());
 			Set<TestCase> testCases = new LinkedHashSet<>();
-			for (TestCase testCase : test.allTestCases())
+			if (entry.added().isPresent())
 			{
-				if (!earlier.contains(testCase))
-					testCases.add(testCase);
+				Set<TestCase> written = new HashSet<>(entry.added().get());
+				for (TestCase testCase : test.allTestCases())
+				{
+					if (written.contains(testCase))
+						testCases.add(testCase);
+				}
+			}
+			else
+			{
+				Set<TestCase> earlier = new HashSet<>(entry.earlier());
+				for (TestCase testCase : test.allTestCases())
+				{
+					if (!earlier.contains(testCase))
+						testCases.add(testCase);
+				}
 			}
 			added.put(test.id(), testCases);
 		}

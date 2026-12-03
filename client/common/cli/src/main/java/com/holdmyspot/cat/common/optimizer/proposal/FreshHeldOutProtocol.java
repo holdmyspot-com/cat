@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.ValueGenerators;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.FreshHeldOut;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -21,6 +22,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -250,7 +253,9 @@ public final class FreshHeldOutProtocol
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param fresh        what the session wrote new test cases for
 	 * @return the proposal, whose affected tests hold their earlier test cases as committed ones and whose
-	 *   {@link DerivedProposal#replaced() replaced} map has an entry for each affected test
+	 *   {@link DerivedProposal#replaced() replaced} map has an entry for each affected test. The entry counts the
+	 *   held-out test cases that this set and every earlier set of the test replaced, and holds the test cases that
+	 *   this set wrote and those of earlier sets that the test still held unchanged.
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws InvalidProposalException if the result is invalid: it changes a file other than the affected tests'
 	 *                                  values files, gives a boundary class that the test had no test case with a
@@ -273,7 +278,10 @@ public final class FreshHeldOutProtocol
 		{
 			PromptTest test = current.contract().findTest(id).orElseThrow();
 			int heldOut = current.contract().split().testCases(test, Part.HELD_OUT).size();
-			replaced.put(id, new Replaced(check.earlier().get(id), heldOut));
+			Replaced previous = current.replaced().get(id);
+			if (previous != null)
+				heldOut += previous.heldOut();
+			replaced.put(id, new Replaced(check.earlier().get(id), heldOut, Optional.empty()));
 		}
 		ProposalCheck proposalCheck = contractAuthor.check();
 		DerivedProposal proposal;
@@ -288,8 +296,39 @@ public final class FreshHeldOutProtocol
 		{
 			throw new UncheckedIOException(e);
 		}
-		return new Result(proposal.withDerivedSources(current.derivedSources()).
-			withExampleChecks(current.exampleChecks()).withJudgedReports(current.judgedReports()));
+		return new Result(proposal.withReplaced(withWritten(current, proposal, replaced, fresh.tests())).
+			withDerivedSources(current.derivedSources()).withExampleChecks(current.exampleChecks()).
+			withJudgedReports(current.judgedReports()));
+	}
+
+	/**
+	 * Records the test cases that new sets wrote in each test that receives a new set: those of earlier sets that the
+	 * test still holds unchanged, and those of the new set.
+	 *
+	 * @param current  the proposal before the new set
+	 * @param proposal the proposal that holds the new set
+	 * @param replaced the replaced test cases of {@code proposal}, by test identifier
+	 * @param tests    the identifiers of the tests that receive the new set
+	 * @return the replaced test cases with the written ones, by test identifier
+	 */
+	private static Map<String, Replaced> withWritten(DerivedProposal current, DerivedProposal proposal,
+		Map<String, Replaced> replaced, List<String> tests)
+	{
+		Map<String, Set<TestCase>> stillWritten = FreshHeldOut.added(current.contract(), current.replaced());
+		Map<String, Replaced> withWritten = new LinkedHashMap<>(replaced);
+		for (String id : tests)
+		{
+			Replaced entry = replaced.get(id);
+			List<TestCase> written = new ArrayList<>(stillWritten.getOrDefault(id, Set.of()));
+			Set<TestCase> earlier = new HashSet<>(entry.earlier());
+			for (TestCase testCase : proposal.contract().findTest(id).orElseThrow().allTestCases())
+			{
+				if (!earlier.contains(testCase))
+					written.add(testCase);
+			}
+			withWritten.put(id, new Replaced(entry.earlier(), entry.heldOut(), Optional.of(written)));
+		}
+		return withWritten;
 	}
 
 	/**
