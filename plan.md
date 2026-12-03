@@ -14044,18 +14044,28 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	writing rule's naming guidance ("Choose the shortest candidate that accurately signals the concept…") applies to
 	every name, so it pulled toward the short label. User ruling, 2026-12-02: the condition reads "Checking the result
 	requires reasoning through the whole problem again", and the recommended change to the rule is applied ("Apply the
-	recommended change").
+	recommended change"). A later case: the orchestrator stated a further condition for the highest tier abstractly, and
+	its first illustration fell outside the condition; only the shown example let the user find the error, while the
+	rule asks the writer to check one case inside a category and one outside without showing them. User ruling,
+	2026-12-02: the rule asks for those cases to be shown when deciding membership requires judgment ("YES", "yes").
 - **Scope:** `client/common/rules/src/main/resources/rules/include/common/write-clearly.md`, after the paragraph that
 	ends "…generate another name or use a short descriptive phrase.", a new paragraph: "A condition that selects a
 	decision is not a name: state it as the full condition that the reader checks, even when a shorter label exists.";
-	a structural test; one prompt test under `client/common/rules/src/test/resources/include/common/write-clearly/`.
+	after the paragraph that ends "…so the wording states the shared condition instead of the example's label.", the
+	sentences: "When deciding whether a case falls inside the category requires judgment, not a check of facts the
+	reader can see in the case, show the cases you checked: at least one case inside it and one similar case outside
+	it, each with the fact that places it there. These examples are not optional."; structural tests; two prompt tests
+	under `client/common/rules/src/test/resources/include/common/write-clearly/`.
 - **Change:** as the scope states.
 - **Verification:**
 	- a structural test of the bundled rules, failing first, finds the sentence in the routed `write-clearly.md`, after
-		the naming paragraphs;
+		the naming paragraphs, and the shown-cases sentences after the paragraph on a new category;
 	- prompt test `decision_condition_stated_in_full`, recorded and not run as a screening batch: the trial agent
 		lists the conditions that choose among options and states each as the full condition that the reader checks,
-		not a short label.
+		not a short label;
+	- prompt test `abstract_category_shows_cases`, recorded and not run as a screening batch: the trial agent states
+		a condition whose membership needs judgment, and shows one case inside it and one similar case outside it,
+		each with the fact that places it.
 - **Tier and dependencies:** `executor-xhigh` (the prompt test's scenario is wording a model follows, and no trial runs
 	it). Nothing.
 - **Exit:** the tests pass, the structural one failed before; gate 1 passes; no planning ID appears in code.
