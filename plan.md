@@ -14370,7 +14370,12 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	new set with a failure going to the repair loop, the added test cases passed to later lint trials, the replaced
 	test cases persisted with the stored proposal and restored, and the replaced count in `status` and the results.
 	Also D233's trial check: an ineligible trial path or a control refusal is a lint failure sent to the repair loop
-	instead of passing every test without lint trials.
+	instead of passing every test without lint trials. The round's request and output carry it in a new section for the
+	whole proposal, so no test is marked failing for it; the round may change the dependents, add a disposable fixture
+	to a test's workspace, and remove a scope condition whose required paths that fixture keeps inside the trial copy;
+	a round's report that no test can take a path without a persistent write raises the `certification unavailable:
+	ineligible trial effect` pause, also before confirmation, where its only choice is `stop`. The contract author's
+	output format and prompt change for this; the stored format changes only if the pause needs it.
 - **Change:** as D225, D229, R-I91, R-I93, R-I95, R-I98, R-C2 and R-C23 define.
 - **Verification:** all with fake sessions and no live model; tests reach each lint state by seeding the store (G9).
 	- `OptimizerCoreTest`:
