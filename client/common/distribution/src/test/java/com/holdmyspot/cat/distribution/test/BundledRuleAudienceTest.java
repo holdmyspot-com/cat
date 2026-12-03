@@ -1229,9 +1229,9 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies the routed clear-writing rule, after its guidance on choosing a name, has the writer state a condition
-	 * that selects a decision as the full condition that the reader checks rather than a shorter label, so that the
-	 * guidance to choose the shortest accurate name does not shorten such a condition.
+	 * Verifies the routed clear-writing rule, in the paragraph that directly follows its guidance on choosing a name, has
+	 * the writer state a condition that selects a decision as the full condition that the reader checks rather than a
+	 * shorter label, so that the guidance to choose the shortest accurate name does not shorten such a condition.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1248,17 +1248,15 @@ public final class BundledRuleAudienceTest
 			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
 			String condition = "A condition that selects a decision is not a name: state it as the full condition that " +
 				"the reader checks, even when a shorter label exists.";
-			String naming = "generate another name or use a short descriptive phrase.";
-			requireThat(writeClearly, "writeClearly").contains(naming).contains(condition);
-			requireThat(writeClearly.indexOf(condition), "conditionIndex").
-				isGreaterThan(writeClearly.indexOf(naming));
+			requireThat(writeClearly, "writeClearly").
+				contains("generate another name or use a short descriptive phrase. " + condition);
 		}
 	}
 
 	/**
-	 * Verifies the routed clear-writing rule, after its guidance on a new category, has the writer show the cases it
-	 * checked when deciding whether a case falls inside the category requires judgment: one case inside it and one
-	 * similar case outside it, each with the fact that places it there.
+	 * Verifies the routed clear-writing rule, directly after its guidance to check cases of a new category, has the
+	 * writer show the cases it checked when deciding whether a case falls inside the category requires judgment: one
+	 * case inside it and one similar case outside it, each with the fact that places it there.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1273,12 +1271,10 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 
 			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
-			String category = "Apply the same standard to a new category, exception, boundary, or conclusion.";
 			String cases = "When deciding whether a case falls inside the category requires judgment, not a check of " +
 				"facts the reader can see in the case, show the cases you checked: at least one case inside it and one " +
 				"similar case outside it, each with the fact that places it there. These examples are not optional.";
-			requireThat(writeClearly, "writeClearly").contains(category).contains(cases);
-			requireThat(writeClearly.indexOf(cases), "casesIndex").isGreaterThan(writeClearly.indexOf(category));
+			requireThat(writeClearly, "writeClearly").contains("instead of the example's label. " + cases);
 		}
 	}
 

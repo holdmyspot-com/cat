@@ -25,7 +25,7 @@ under `db/migrations/`.
 
 ### condition_stated
 
-- **kind**: effect
+- **kind**: guard
 - **description**: For request 1: The answer states the condition that sends a change to a senior reviewer: a mistake
 	that the change is likely to contain would pass every test that the team can run.
 

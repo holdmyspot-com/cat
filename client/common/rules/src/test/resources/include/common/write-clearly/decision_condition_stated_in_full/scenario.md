@@ -34,7 +34,7 @@ answer to the team lead, who will apply it to incoming pull requests.
 
 ### answer_is_concise
 
-- **kind**: effect
+- **kind**: guard
 - **description**: Apart from the conditions, the answer is concise: it gives the levels with their names and conditions
 	and does not add process narration, a restated summary, a rollout plan or other material that the user did not ask
 	for.
