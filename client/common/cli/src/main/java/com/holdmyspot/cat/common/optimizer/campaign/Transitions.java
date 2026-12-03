@@ -1078,17 +1078,23 @@ public final class Transitions
 	}
 
 	/**
-	 * Records a condition that makes certification unavailable under the current lineage.
+	 * Records a condition that makes certification unavailable. After confirmation it holds under the current lineage
+	 * and ends the running certification attempt. Before confirmation, such as when a lint repair round finds that no
+	 * prompt test can take a required trial path without a persistent write, no lineage or attempt exists yet, so the
+	 * campaign only asks the user, who can then only stop it.
 	 *
 	 * @param draft the state
 	 * @param outcome the condition
-	 * @throws IllegalStateException if the campaign is not active or has no confirmed contract
+	 * @throws IllegalStateException if the campaign is not active
 	 */
 	private static void reportUnavailable(Draft draft, Outcome outcome)
 	{
-		requireConfirmed(draft);
-		draft.endRunningAttempt(outcome);
-		draft.unavailable.add(outcome);
+		requireActive(draft);
+		if (draft.isConfirmed())
+		{
+			draft.endRunningAttempt(outcome);
+			draft.unavailable.add(outcome);
+		}
 		draft.outcome = outcome;
 		draft.raise(new PendingDecision.CertificationUnavailable(outcome));
 	}

@@ -100,6 +100,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
 import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.TestLint;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
@@ -128,6 +129,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.PluginMapping;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
+import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
@@ -183,6 +185,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.SortedSet;
@@ -1340,6 +1343,8 @@ public final class OptimizerCore implements Core
 			return report(root, campaign, null, pilotPausedNotice(campaign));
 		if (campaign.pending() instanceof PendingDecision.LintPaused)
 			return report(root, campaign, null, lintPausedNotice(campaign));
+		if (campaign.pending() instanceof PendingDecision.CertificationUnavailable && !campaign.isConfirmed())
+			return report(root, campaign, null, unavailableNotice(campaign));
 		if (campaign.pending() instanceof PendingDecision.ContractRevision revision &&
 			(!revision.failure().isEmpty() || authorDraft(campaign).read().isEmpty()))
 		{
@@ -2818,7 +2823,7 @@ public final class OptimizerCore implements Core
 					}
 					else
 						earlier = earlier.restarted(request.test());
-					linted = lintFlow(root, store, campaign, fork, revised.proposal(), staged, stored.profiles(),
+					linted = lintFlow(root, store, campaign, fork, staged, stored.profiles(),
 						stored.evaluators(), null, sliceStart, "Run `continue` again", null).
 						check(revised.proposal(), earlier, checks, Set.of(request.test()));
 				}
@@ -3005,7 +3010,7 @@ public final class OptimizerCore implements Core
 		// its next test revision
 		if (lintState.isPresent())
 		{
-			LintFlow.Outcome outcome = lintFlow(root, store, campaign, fork, revised, null, profiles, evaluators, plugin,
+			LintFlow.Outcome outcome = lintFlow(root, store, campaign, fork, null, profiles, evaluators, plugin,
 				sliceStart, "Run `continue` again", proposals).run(revised, lintState.get());
 			if (!(outcome instanceof LintFlow.Outcome.Passed) && background && stopRequested())
 				return new RevisedContract(List.of(new CampaignEvent.Cancel()), null);
@@ -3021,6 +3026,11 @@ public final class OptimizerCore implements Core
 				case LintFlow.Outcome.Paused paused ->
 				{
 					return new RevisedContract(List.of(new CampaignEvent.LintPaused(paused.decision())), null);
+				}
+				case LintFlow.Outcome.Unavailable _ ->
+				{
+					return new RevisedContract(List.of(
+						new CampaignEvent.ReportUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT)), null);
 				}
 			}
 			campaign = require(store, campaign.header().id(), true);
@@ -4361,7 +4371,7 @@ public final class OptimizerCore implements Core
 				tests.add(test.id());
 			String id = campaign.header().id();
 			LintState earlier = store.readLintState(id).orElseGet(LintState::start);
-			linted = lintFlow(root, store, campaign, fork, derived, staged, profiles, evaluators, null, sliceStart,
+			linted = lintFlow(root, store, campaign, fork, staged, profiles, evaluators, null, sliceStart,
 				"Run `start` again", null).check(derived, earlier.renewed(Set.of()), checks, tests);
 			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>();
 			if (previous != null)
@@ -4647,6 +4657,8 @@ public final class OptimizerCore implements Core
 		PluginCheck plugin = pluginCheck(root, campaign, fork);
 		if (campaign.pending() instanceof PendingDecision.LintPaused)
 			return report(root, campaign, null, lintPausedNotice(campaign));
+		if (campaign.pending() instanceof PendingDecision.CertificationUnavailable && !campaign.isConfirmed())
+			return report(root, campaign, null, unavailableNotice(campaign));
 		String id = campaign.header().id();
 		Optional<LintState> stored = store.readLintState(id);
 		LintState lint = null;
@@ -4657,7 +4669,7 @@ public final class OptimizerCore implements Core
 			ProposalFile.Stored proposalFile = storedProposal(campaign).orElseThrow(() -> new IOException(
 				"Campaign " + id + " has no stored proposal"));
 			ProposalFile file = new ProposalFile(heldOutDirectory(id), scope.json(), scope.fileReplacer());
-			LintFlow flow = lintFlow(root, store, campaign, fork, derived, null, proposalFile.profiles(),
+			LintFlow flow = lintFlow(root, store, campaign, fork, null, proposalFile.profiles(),
 				proposalFile.evaluators(), plugin, sliceStart, "Run `start` again with the target prompt file",
 				linted -> file.write(linted, proposalFile.profiles(), proposalFile.evaluators()));
 			LintFlow.Outcome outcome = flow.run(derived, stored.orElseGet(LintState::start));
@@ -4684,6 +4696,13 @@ public final class OptimizerCore implements Core
 					campaign = Transitions.apply(campaign, new CampaignEvent.LintPaused(paused.decision()));
 					store.replaceSnapshot(campaign);
 					return report(root, campaign, null, lintPausedNotice(campaign));
+				}
+				case LintFlow.Outcome.Unavailable unavailable ->
+				{
+					campaign = Transitions.apply(campaign,
+						new CampaignEvent.ReportUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+					store.replaceSnapshot(campaign);
+					return report(root, campaign, null, unavailable.notice() + " " + unavailableNotice(campaign));
 				}
 			}
 			lint = store.readLintState(id).orElse(null);
@@ -4725,7 +4744,6 @@ public final class OptimizerCore implements Core
 	 * @param store the store
 	 * @param campaign the campaign
 	 * @param fork the campaign's fork
-	 * @param derived the proposal
 	 * @param staged the staged prompt system, or {@code null} to stage it when a contract author session needs it
 	 * @param profiles the profile evidence that the proposal was derived with
 	 * @param evaluators the verified evaluator reports
@@ -4736,9 +4754,9 @@ public final class OptimizerCore implements Core
 	 * @return the lint
 	 * @throws IOException if the store, the fork or the trial ports cannot be read
 	 */
-	private LintFlow lintFlow(Path root, CampaignStore store, Campaign campaign, ForkView fork, DerivedProposal derived,
-		Path staged, ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators, PluginCheck plugin,
-		Instant sliceStart, String again, LintFlow.Proposals proposals) throws IOException
+	private LintFlow lintFlow(Path root, CampaignStore store, Campaign campaign, ForkView fork, Path staged,
+		ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators, PluginCheck plugin, Instant sliceStart,
+		String again, LintFlow.Proposals proposals) throws IOException
 	{
 		String id = campaign.header().id();
 		Harness starting = campaign.header().harness();
@@ -4750,28 +4768,33 @@ public final class OptimizerCore implements Core
 			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
 		StagedPromptSystem staging = new StagedPromptSystem(fork.workspace(), incumbent, staged);
 		LintTrials trials = null;
-		LintSources sources = null;
-		boolean blocked = false;
+		LintFlow.TrialCheck trialCheck = null;
 		if (plugin != null)
 		{
-			// The guard pilot runs no trial then, and the proposal shows why
-			blocked = derived.scopeConditions().stream().
-				anyMatch(condition -> condition.outcome() == Outcome.INELIGIBLE_TRIAL_EFFECT) ||
-				!controlRefusals(campaign, fork, derived, plugin).isEmpty();
-			if (!blocked)
+			Map<Harness, List<TrialPlugin>> plugins;
+			if (plugin.byEvaluator().isEmpty())
+				plugins = Map.of(starting, plugin.plugins());
+			else
+				plugins = evaluatorPlugins(campaign);
+			trialCheck = new LintFlow.TrialCheck()
 			{
-				Map<Harness, List<TrialPlugin>> plugins;
-				if (plugin.byEvaluator().isEmpty())
-					plugins = Map.of(starting, plugin.plugins());
-				else
-					plugins = evaluatorPlugins(campaign);
-				sources = new LintSources(starting, plugins, incumbent, pilotControl(campaign, fork, derived),
-					PromptTestLocations.excluded(derived.contract(), relative, root),
-					trialSelection(root, campaign, derived));
-				VerdictRecords verdicts = new VerdictRecords(store, id, starting, owner.judgeVersion());
-				trials = new LintTrials(owner, trialPorts, fork.workspace(), relative, judge, verdicts, scope.json(),
-					campaign.ceiling());
-			}
+				@Override
+				public List<TrialCheckFailure> failures(DerivedProposal proposal) throws IOException
+				{
+					return trialCheckFailures(campaign, fork, proposal, plugin);
+				}
+
+				@Override
+				public LintSources sources(DerivedProposal proposal) throws IOException
+				{
+					return new LintSources(starting, plugins, incumbent, pilotControl(campaign, fork, proposal),
+						PromptTestLocations.excluded(proposal.contract(), relative, root),
+						trialSelection(root, campaign, proposal));
+				}
+			};
+			VerdictRecords verdicts = new VerdictRecords(store, id, starting, owner.judgeVersion());
+			trials = new LintTrials(owner, trialPorts, fork.workspace(), relative, judge, verdicts, scope.json(),
+				campaign.ceiling());
 		}
 		LintChecks checks = new LintChecks(judge, scope.calibrator(), new HeldOutSecrecy(LaunchDenials.of(owner)),
 			scope.temporaryDirectory());
@@ -4806,9 +4829,9 @@ public final class OptimizerCore implements Core
 			return trialPorts.getOrDefault(harness, owner).judgeVersion();
 		};
 		return new LintFlow(new LintFlow.Inputs(scope.json(), schema, contractAuthor(root, campaign, evaluators),
-			store, id, root, relative, staging, profiles, checks, heldOutLayout(id, owner), trials, sources,
-			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), judgeVersions, blocked,
-			sessions, proposals, again));
+			store, id, root, relative, staging, profiles, checks, heldOutLayout(id, owner), trials, trialCheck,
+			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), judgeVersions, sessions,
+			proposals, again));
 	}
 
 	/**
@@ -4867,6 +4890,32 @@ public final class OptimizerCore implements Core
 		if (paused.kind() == PendingDecision.LintPaused.Kind.STALLED)
 		{
 			notice.add("To describe a change for the next round, run `request-changes " + id + " <feedback>`.");
+		}
+		return notice.toString();
+	}
+
+	/**
+	 * Returns the notice of an unconfirmed campaign whose proposal cannot be certified, with the commands of its
+	 * choices.
+	 *
+	 * @param campaign the campaign, which waits for the user's choice about certification being unavailable
+	 * @return the notice
+	 */
+	private static String unavailableNotice(Campaign campaign)
+	{
+		String id = campaign.header().id();
+		PendingDecision.CertificationUnavailable unavailable =
+			(PendingDecision.CertificationUnavailable) campaign.pending();
+		StringJoiner notice = new StringJoiner(" ");
+		notice.add("The proposal is not shown, and cannot be confirmed, because " + unavailable.outcome().label() +
+			".");
+		for (Choice choice : campaign.choices())
+		{
+			if (choice == Choice.STOP)
+			{
+				notice.add("To stop the campaign, run `decide " + id + " " + new ChoiceItem(choice, 0, false, 0).id() +
+					"`.");
+			}
 		}
 		return notice.toString();
 	}
@@ -5231,6 +5280,61 @@ public final class OptimizerCore implements Core
 	private List<String> controlRefusals(Campaign campaign, ForkView fork, DerivedProposal derived,
 		PluginCheck plugin) throws IOException
 	{
+		List<String> problems = controlProblems(campaign, fork, derived, plugin);
+		if (problems.isEmpty())
+			return List.of();
+		return List.of("Control trials cannot remove the dependents of the target that the proposal lists: " +
+			String.join("; ", problems) + ". Run `request-changes` with feedback that corrects the dependents.");
+	}
+
+	/**
+	 * Returns why a proposal's lint trials cannot run: each scope condition that makes a required trial path write
+	 * outside the trial copy, and the dependents that control trials cannot remove.
+	 *
+	 * @param campaign the campaign
+	 * @param fork the campaign's fork
+	 * @param derived the proposal
+	 * @param plugin the check of the campaign's trial plugins
+	 * @return the failures, in order; empty if the lint trials can run
+	 * @throws IOException if a file of the fork or of the plugin's base cannot be read
+	 */
+	private List<TrialCheckFailure> trialCheckFailures(Campaign campaign, ForkView fork, DerivedProposal derived,
+		PluginCheck plugin) throws IOException
+	{
+		List<TrialCheckFailure> failures = new ArrayList<>();
+		List<ScopeCondition> conditions = derived.scopeConditions();
+		for (int i = 0; i < conditions.size(); ++i)
+		{
+			ScopeCondition condition = conditions.get(i);
+			if (condition.outcome() == Outcome.INELIGIBLE_TRIAL_EFFECT)
+			{
+				failures.add(new TrialCheckFailure(OptionalInt.of(i), "a required trial path writes outside the " +
+					"trial copy: " + condition.evidence()));
+			}
+		}
+		List<String> problems = controlProblems(campaign, fork, derived, plugin);
+		if (!problems.isEmpty())
+		{
+			failures.add(new TrialCheckFailure(OptionalInt.empty(), "control trials cannot remove the dependents " +
+				"of the target that the proposal lists: " + String.join("; ", problems)));
+		}
+		return failures;
+	}
+
+	/**
+	 * Returns why control trials cannot remove the dependents of the target that a proposal lists: from the fork's
+	 * files, and from the base of each trial plugin that the project builds.
+	 *
+	 * @param campaign the campaign
+	 * @param fork the campaign's fork
+	 * @param derived the proposal
+	 * @param plugin the check of the campaign's trial plugins
+	 * @return each problem; empty if control trials can remove every dependent
+	 * @throws IOException if a file of the fork or of the plugin's base cannot be read
+	 */
+	private List<String> controlProblems(Campaign campaign, ForkView fork, DerivedProposal derived,
+		PluginCheck plugin) throws IOException
+	{
 		Contract contract = derived.contract();
 		if (contract.dependents().isEmpty())
 			return List.of();
@@ -5257,10 +5361,7 @@ public final class OptimizerCore implements Core
 			if (dependent.location() == Dependent.Location.PLUGIN)
 				controlPluginRefusal(dependent, checks).ifPresent(problems::add);
 		}
-		if (problems.isEmpty())
-			return List.of();
-		return List.of("Control trials cannot remove the dependents of the target that the proposal lists: " +
-			String.join("; ", problems) + ". Run `request-changes` with feedback that corrects the dependents.");
+		return problems;
 	}
 
 	/**

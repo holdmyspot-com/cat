@@ -394,11 +394,35 @@ public final class DraftDirectory
 	 */
 	public static Path revise(Path stored, Collection<Path> testDirectories, Path revision) throws IOException
 	{
+		return revise(stored, testDirectories, revision, List.of());
+	}
+
+	/**
+	 * Creates a draft directory beside a stored one that holds the result of a lint repair round: a copy of the stored
+	 * draft directory in which each revised prompt test's directory holds the files that the session left, with each
+	 * disposable fixture that the round added to a test's workspace. The stored draft directory lies in the held-out
+	 * directory, so the new one does too, and it stays unchanged.
+	 *
+	 * @param stored          the stored draft directory that holds the confirmed prompt tests
+	 * @param testDirectories the revised prompt tests' directories, relative to the draft directories
+	 * @param revision        the session's draft directory
+	 * @param fixtures        the regular files that the session added, relative to the draft directories
+	 * @return the new draft directory
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a directory of {@code testDirectories} or a fixture is absolute
+	 * @throws IOException              if a file cannot be read or written
+	 */
+	public static Path revise(Path stored, Collection<Path> testDirectories, Path revision,
+		Collection<Path> fixtures) throws IOException
+	{
 		requireThat(stored, "stored").isNotNull();
 		requireThat(testDirectories, "testDirectories").isNotNull();
 		for (Path testDirectory : testDirectories)
 			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
 		requireThat(revision, "revision").isNotNull();
+		requireThat(fixtures, "fixtures").isNotNull();
+		for (Path fixture : fixtures)
+			requireThat(PortablePaths.isRooted(fixture), "isRooted(fixture)").isFalse();
 		Path revised = unused(stored.getParent());
 		List<Path> replaced = new ArrayList<>();
 		for (Path testDirectory : testDirectories)
@@ -407,6 +431,8 @@ public final class DraftDirectory
 			replaced.add(stored.resolve(testDirectory));
 		}
 		copyTree(stored, revised, path -> replaced.stream().anyMatch(path::startsWith));
+		for (Path fixture : fixtures)
+			copyEntry(revision.resolve(fixture.toString()), revised.resolve(fixture.toString()));
 		return revised;
 	}
 

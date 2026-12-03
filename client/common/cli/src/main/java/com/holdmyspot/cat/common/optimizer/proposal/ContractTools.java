@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile.DraftTestCase;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -279,19 +280,20 @@ public final class ContractTools
 			}
 			ContractContext.Revision revision = context.revision().get();
 			TestRevisionCheck check = new TestRevisionCheck(session.check(), revision.proposalFile(),
-				revision.tests(), revision.kind(), revision.examined());
+				revision.tests(), revision.kind(), revision.examined(), revision.failures());
 			if (revision.kind() == ContractContext.Revision.Kind.LINT_REPAIR)
 			{
 				return check.validateRound(file, session.project(), session.project(), session.draft(),
-					NO_OBSERVED_SOURCES, context.profiles(), SALT, false, Set.of(), (directories, _) ->
-						outsideProblems(check, session, directories)).proposal().map(DerivedProposal::contract);
+					NO_OBSERVED_SOURCES, context.profiles(), SALT, false, Set.of(), (files, _) ->
+						outsideProblems(check, session, files)).proposal().map(DerivedProposal::contract);
 			}
 			if (!(check.validate(file, session.project(), session.draft(), NO_OBSERVED_SOURCES, context.profiles(),
 				SALT, false) instanceof TestRevisionProtocol.Result.Revised revised))
 			{
 				return Optional.empty();
 			}
-			List<String> outside = outsideProblems(check, session, List.of(check.directory()));
+			List<String> outside = outsideProblems(check, session,
+				new TestRevisionCheck.RoundFiles(List.of(check.directory()), Set.of()));
 			if (!outside.isEmpty())
 			{
 				problems.addAll(outside);
@@ -338,26 +340,28 @@ public final class ContractTools
 	 * Returns the problems of the files that a test revision or a lint repair round changed outside the directories
 	 * of the tests that it corrected.
 	 *
-	 * @param check       the session's validator
-	 * @param session     what the tools work on
-	 * @param directories the directories of the corrected tests, relative to the draft directory
-	 * @return a problem for each changed file
+	 * @param check   the session's validator
+	 * @param session what the tools work on
+	 * @param files   the directories of the corrected tests and the disposable fixtures that a lint repair round
+	 *                added, relative to the draft directory
+	 * @return a problem for each changed file other than a fixture, and for each fixture that the session received
 	 * @throws UncheckedIOException if a file cannot be read
 	 */
-	private static List<String> outsideProblems(TestRevisionCheck check, Session session, List<Path> directories)
+	private static List<String> outsideProblems(TestRevisionCheck check, Session session,
+		TestRevisionCheck.RoundFiles files)
 	{
 		ContractContext context = session.context();
+		Map<Path, Sha256> received = context.revision().orElseThrow().receivedFiles();
 		List<Path> changed;
 		try
 		{
-			changed = DraftDirectory.changedOutside(session.draft(), directories,
-				context.revision().orElseThrow().receivedFiles());
+			changed = DraftDirectory.changedOutside(session.draft(), files.corrected(), received);
 		}
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
 		}
-		return check.outsideProblems(context.draft(), changed, directories);
+		return check.outsideProblems(context.draft(), changed, received, files);
 	}
 
 	/**

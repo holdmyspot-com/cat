@@ -34,12 +34,14 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.TestLint;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.FreshHeldOutProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.FindingEvidence;
+import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.ProposalResult;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TestRepair;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TrialEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
@@ -145,7 +147,8 @@ final class LintFlow
 		Work work = new Work(state);
 		DerivedProposal derived = proposal;
 		work.retain(derived.contract());
-		boolean done = work.pending.isEmpty();
+		List<TrialCheckFailure> blocked = inputs.trialCheck().failures(derived);
+		boolean done = work.pending.isEmpty() && blocked.isEmpty();
 		for (PromptTest test : derived.contract().tests())
 		{
 			if (!work.passed.contains(test.id()))
@@ -162,22 +165,27 @@ final class LintFlow
 				Optional<Outcome> paused = check(derived, work, null, Set.of());
 				if (paused.isPresent())
 					return save(work, paused.get());
-				Optional<Outcome> trialed = trials(derived, work);
-				if (trialed.isPresent())
-					return trialed.get();
-				Set<String> passing = new LinkedHashSet<>();
-				for (PromptTest test : contract.tests())
+				// While the proposal's lint trials cannot run, no test gets a lint trial, passes lint or gets a record
+				if (blocked.isEmpty())
 				{
-					String id = test.id();
-					if (!work.passed.contains(id) && work.failures.containsKey(id) &&
-						(work.matched.contains(id) || work.findings.containsKey(id)) && work.state().open(id).isEmpty())
+					Optional<Outcome> trialed = trials(derived, work);
+					if (trialed.isPresent())
+						return trialed.get();
+					Set<String> passing = new LinkedHashSet<>();
+					for (PromptTest test : contract.tests())
 					{
-						work.passed.add(id);
-						passing.add(id);
+						String id = test.id();
+						if (!work.passed.contains(id) && work.failures.containsKey(id) &&
+							(work.matched.contains(id) || work.findings.containsKey(id)) &&
+							work.state().open(id).isEmpty())
+						{
+							work.passed.add(id);
+							passing.add(id);
+						}
 					}
+					// A test's record is written as soon as it passes, while other tests may still be repaired
+					record(derived, work, passing);
 				}
-				// A test's record is written as soon as it passes, while other tests may still be repaired
-				record(derived, work, passing);
 				List<TestLint> open = open(contract, work);
 				if (!work.pending.isEmpty())
 				{
@@ -193,16 +201,19 @@ final class LintFlow
 							failing.add(round.test());
 						}
 					}
+					if (!blocked.isEmpty())
+						failing.add(LintRound.PROPOSAL);
 					work.repair = work.repair.ended(work.pending, failing);
 					work.pending = List.of();
 					save(work);
 				}
-				if (!open.isEmpty())
+				if (!open.isEmpty() || !blocked.isEmpty())
 				{
-					Object repaired = repair(derived, open, work);
+					Object repaired = repair(derived, open, blocked, work);
 					if (repaired instanceof Outcome outcome)
 						return outcome;
 					derived = (DerivedProposal) repaired;
+					blocked = inputs.trialCheck().failures(derived);
 					continue;
 				}
 				Object fresh = freshHeldOut(derived, work);
@@ -358,7 +369,7 @@ final class LintFlow
 	/**
 	 * Runs the lint trials of every test that passed the checks, has no matching lint record and has no findings yet.
 	 *
-	 * @param derived the proposal
+	 * @param derived the proposal, whose lint trials can run
 	 * @param work    the lint state, which this method updates
 	 * @return the outcome if the trials paused, the slice ended or the trials were interrupted; empty if every test's
 	 *   trials ended
@@ -382,15 +393,8 @@ final class LintFlow
 		}
 		if (due.isEmpty())
 			return Optional.empty();
-		if (inputs.trialsBlocked())
-		{
-			// Control trials cannot run, so the proposal shows why and no lint trial runs
-			for (String id : due.keySet())
-				work.findings.put(id, List.of());
-			save(work);
-			return Optional.empty();
-		}
-		Map<String, LintResult> results = inputs.trials().run(contract, inputs.sources(), due, work.trials,
+		LintSources sources = inputs.trialCheck().sources(derived);
+		Map<String, LintResult> results = inputs.trials().run(contract, sources, due, work.trials,
 			kept ->
 			{
 				work.trials = new LinkedHashMap<>(kept);
@@ -472,14 +476,15 @@ final class LintFlow
 	/**
 	 * Announces the due repair round or runs it.
 	 *
-	 * @param derived the proposal
-	 * @param open    what lint found about each failing test
-	 * @param work    the lint state, which this method updates
+	 * @param derived  the proposal
+	 * @param open     what lint found about each failing test
+	 * @param failures why the proposal's lint trials cannot run; empty if they can run
+	 * @param work     the lint state, which this method updates
 	 * @return the outcome that ends the call, or the proposal after the round
 	 * @throws IOException          if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
 	 */
-	private Object repair(DerivedProposal derived, List<TestLint> open, Work work)
+	private Object repair(DerivedProposal derived, List<TestLint> open, List<TrialCheckFailure> failures, Work work)
 		throws IOException, InterruptedException
 	{
 		if (work.repair.state() == LintRepair.State.PASSED)
@@ -522,7 +527,7 @@ final class LintFlow
 		{
 			// The user sees why the contract author revises the tests before the round starts
 			work.announced = true;
-			return save(work, new Outcome.Running(work.repair.notice(open) + " " + inputs.again() +
+			return save(work, new Outcome.Running(work.repair.notice(open, failures) + " " + inputs.again() +
 				" to start the round."));
 		}
 		// A pause in the round's own checks restores the state before the round, so that the next call runs it again
@@ -536,7 +541,7 @@ final class LintFlow
 				work.trials.get(lint.test()))));
 		}
 		LintRepairProtocol.Repair repair = new LintRepairProtocol.Repair(derived, inputs.profiles(), number, tests,
-			work.repair.rounds(), work.repair.feedback());
+			work.repair.rounds(), work.repair.feedback(), failures);
 		SessionRequest request = repairProtocol.request(promptSystem(), repair);
 		SessionResult result = inputs.sessions().author(request, derived, REPAIR_SESSION, Integer.toString(number));
 		if (!(result instanceof SessionResult.Completed completed))
@@ -556,12 +561,17 @@ final class LintFlow
 		AssertionCheckRun checks = inputs.sessions().checks();
 		List<LintRound> endings;
 		DerivedProposal revised = derived;
+		List<String> fixtureTests = List.of();
 		try
 		{
 			LintRepairProtocol.Round round = repairProtocol.result(completed, promptSystem(), repair, checks);
+			Optional<ProposalResult> proposalResult = round.proposalResult();
+			if (proposalResult.isPresent() && proposalResult.get().outcome() == ProposalResult.Outcome.NO_SAFE_PATH)
+				return unavailable(completed, proposalResult.get(), work);
 			endings = round.endings(number);
 			if (round.proposal().isPresent())
 				revised = round.proposal().get();
+			fixtureTests = proposalResult.map(ProposalResult::fixtureTests).orElse(List.of());
 		}
 		catch (InvalidProposalException e)
 		{
@@ -570,6 +580,8 @@ final class LintFlow
 		Set<String> revisedTests = new LinkedHashSet<>();
 		for (LintRound ending : endings)
 		{
+			if (ending.test().equals(LintRound.PROPOSAL))
+				continue;
 			switch (ending.outcome())
 			{
 				case REVISED -> revisedTests.add(ending.test());
@@ -585,6 +597,16 @@ final class LintFlow
 			TestLint cause = open.stream().filter(lint -> lint.test().equals(test)).findFirst().orElseThrow();
 			work.revisions.add(new LintRevision(number, test, cause(cause), difference(derived, revised, test)));
 		}
+		for (String test : fixtureTests)
+		{
+			if (revisedTests.contains(test))
+				continue;
+			// The fixture changes the test's workspace, so its lint starts again; its check failures stay
+			work.findings.remove(test);
+			work.sound.remove(test);
+			work.passed.remove(test);
+			work.revisions.add(new LintRevision(number, test, cause(failures), difference(derived, revised, test)));
+		}
 		if (!revisedTests.isEmpty())
 		{
 			// The corrected tests' judged checks run while this call still holds them, before the proposal is kept
@@ -595,6 +617,10 @@ final class LintFlow
 				// replays the round and runs the judged checks that the pause held back
 				return save(new Work(before), pause.get());
 			}
+		}
+		if (revised != derived)
+		{
+			// A test that the round did not revise keeps its judged report, such as one that received a fixture
 			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>(derived.judgedReports());
 			for (Map.Entry<String, DerivedProposal.TestReport> entry : checks.reports().entrySet())
 			{
@@ -609,6 +635,26 @@ final class LintFlow
 		work.announced = false;
 		save(work);
 		return revised;
+	}
+
+	/**
+	 * Ends a round that found that no test can take a required trial path without a persistent write, which makes
+	 * certification unavailable. The round leaves no ending, and its session's result is discarded.
+	 *
+	 * @param completed the round's session
+	 * @param result    the round's result for the proposal
+	 * @param work      the lint state, which this method updates
+	 * @return the outcome
+	 * @throws IOException if the session's usage or the state cannot be stored
+	 */
+	private Outcome unavailable(SessionResult.Completed completed, ProposalResult result, Work work)
+		throws IOException
+	{
+		inputs.sessions().ended(completed);
+		work.announced = false;
+		save(work);
+		return new Outcome.Unavailable("Lint: no prompt test can take a required trial path without a persistent " +
+			"write outside the trial copy, so certification is unavailable: " + sentence(result.reasons()));
 	}
 
 	/**
@@ -661,6 +707,21 @@ final class LintFlow
 			cause.add(sentence("The " + failure.check() + " check failed: " + failure.evidence()));
 		for (LintFinding finding : lint.findings())
 			cause.add(sentence("Lint trials showed: " + finding.reason()));
+		return cause.toString();
+	}
+
+	/**
+	 * Returns why the proposal's lint trials could not run, as the revision of a test that received a disposable
+	 * fixture lists it.
+	 *
+	 * @param failures the failures of the proposal's trial check
+	 * @return the failures with their evidence
+	 */
+	private static String cause(List<TrialCheckFailure> failures)
+	{
+		StringJoiner cause = new StringJoiner(" ");
+		for (TrialCheckFailure failure : failures)
+			cause.add(sentence("The proposal's lint trials could not run: " + failure.evidence()));
 		return cause.toString();
 	}
 
@@ -1001,6 +1062,31 @@ final class LintFlow
 	}
 
 	/**
+	 * Checks that a proposal's lint trials can run, and returns what they run on.
+	 */
+	interface TrialCheck
+	{
+		/**
+		 * Returns why a proposal's lint trials cannot run: each scope condition that makes a required trial path
+		 * write outside the trial copy, and the dependents that control trials cannot remove.
+		 *
+		 * @param proposal the proposal
+		 * @return the failures, in order; empty if the lint trials can run
+		 * @throws IOException if a file that the check reads cannot be read
+		 */
+		List<TrialCheckFailure> failures(DerivedProposal proposal) throws IOException;
+
+		/**
+		 * Returns what a proposal's lint trials run on.
+		 *
+		 * @param proposal a proposal whose lint trials can run
+		 * @return the sources
+		 * @throws IOException if a source cannot be read
+		 */
+		LintSources sources(DerivedProposal proposal) throws IOException;
+	}
+
+	/**
 	 * What the flow works with.
 	 *
 	 * @param json           the JSON mapper
@@ -1015,10 +1101,9 @@ final class LintFlow
 	 * @param checks         the checks that run no trial
 	 * @param layout         where the campaign keeps held-out content
 	 * @param trials         runs the lint trials
-	 * @param sources        what the lint trials run on
+	 * @param trialCheck     checks that a proposal's lint trials can run, and returns what they run on
 	 * @param slice          the command's time bound, or {@code null} if lint runs until it ends
 	 * @param judgeVersions  returns the judge version of the harness that lints a test
-	 * @param trialsBlocked  {@code true} if control trials cannot run, so that no lint trial runs
 	 * @param sessions       runs the contract author's sessions
 	 * @param proposals      keeps a proposal that lint changed
 	 * @param again          the instruction that runs the command again, without the final period
@@ -1026,8 +1111,8 @@ final class LintFlow
 	record Inputs(JsonMapper json, com.holdmyspot.cat.common.optimizer.contract.ProposalSchema schema,
 		com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol contractAuthor, CampaignStore store,
 		String campaign, Path root, Path target, Staging staging, ProfileEvidence profiles, LintChecks checks,
-		HeldOutLayout layout, LintTrials trials, LintSources sources, PilotSlice slice, JudgeVersions judgeVersions,
-		boolean trialsBlocked, Sessions sessions, Proposals proposals, String again)
+		HeldOutLayout layout, LintTrials trials, TrialCheck trialCheck, PilotSlice slice, JudgeVersions judgeVersions,
+		Sessions sessions, Proposals proposals, String again)
 	{
 	}
 
@@ -1070,6 +1155,16 @@ final class LintFlow
 		 * @param decision the pause
 		 */
 		record Paused(PendingDecision.LintPaused decision) implements Outcome
+		{
+		}
+
+		/**
+		 * A repair round found that no test can take a required trial path without a persistent write, so
+		 * certification is unavailable.
+		 *
+		 * @param notice what the user is told
+		 */
+		record Unavailable(String notice) implements Outcome
 		{
 		}
 	}

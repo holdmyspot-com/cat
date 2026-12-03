@@ -27,7 +27,8 @@ import java.util.TreeSet;
  *
  * @param rounds         how each earlier round ended for each test that it repaired, in order
  * @param failingRounds  for each test that the latest round left failing, the number of consecutive rounds since the
- *                       loop started or the user's latest choice that left it failing
+ *                       loop started or the user's latest choice that left it failing; {@link LintRound#PROPOSAL}
+ *                       counts the rounds that left the proposal's lint trials unable to run
  * @param failedSessions the number of times that the due round's session failed
  * @param sessionFailure why the due round's session last failed, or an empty string if it has not failed
  * @param feedback       the user's feedback for the due round, or an empty string if there is none
@@ -132,8 +133,36 @@ public record LintRepair(List<LintRound> rounds, Map<String, Integer> failingRou
 	public String notice(List<TestLint> tests)
 	{
 		requireThat(tests, "tests").isNotEmpty();
+		return notice(tests, List.of());
+	}
+
+	/**
+	 * Returns the summary that CAT returns before the next round starts.
+	 *
+	 * @param tests    what lint found about each test that the round repairs, in order
+	 * @param failures why the proposal's lint trials cannot run, in order
+	 * @return the summary, which names each failure of the trial check with its evidence, each test, each failed check
+	 *   or finding with its evidence, and that the contract author is revising the proposal or the tests
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code tests} and {@code failures} are both empty
+	 */
+	public String notice(List<TestLint> tests, List<TrialCheckFailure> failures)
+	{
+		requireThat(tests, "tests").isNotNull();
+		requireThat(failures, "failures").isNotNull();
+		if (tests.isEmpty() && failures.isEmpty())
+			throw new IllegalArgumentException("The round repairs nothing");
 		StringJoiner summary = new StringJoiner(" ", "Lint: ", "");
 		boolean first = true;
+		for (TrialCheckFailure failure : failures)
+		{
+			String opening = "the proposal's lint trials cannot run: " + failure.evidence();
+			if (first)
+				summary.add(sentence(opening));
+			else
+				summary.add(sentence(capitalized(opening)));
+			first = false;
+		}
 		for (TestLint test : tests)
 		{
 			List<String> items = new ArrayList<>();
@@ -150,9 +179,15 @@ public record LintRepair(List<LintRound> rounds, Map<String, Integer> failingRou
 				summary.add(sentence(capitalized(item)));
 			first = false;
 		}
-		String revised = "the test";
-		if (tests.size() > 1)
+		String revised;
+		if (tests.isEmpty())
+			revised = "the proposal";
+		else if (tests.size() > 1)
 			revised = "the tests";
+		else
+			revised = "the test";
+		if (!failures.isEmpty() && !tests.isEmpty())
+			revised = "the proposal and " + revised;
 		summary.add("The contract author is revising " + revised + " (round " + nextRound() + ").");
 		return summary.toString();
 	}
@@ -220,7 +255,8 @@ public record LintRepair(List<LintRound> rounds, Map<String, Integer> failingRou
 	 * Returns the loop after the due round ended.
 	 *
 	 * @param results how the round ended for each test that it repaired
-	 * @param failing the tests that fail lint after the round
+	 * @param failing the tests that fail lint after the round, with {@link LintRound#PROPOSAL} if the proposal's lint
+	 *                trials still cannot run
 	 * @return the loop: done when no test fails, waiting for the user when the round reported that a requirement must
 	 *   change or when a test failed {@value #ROUNDS_BEFORE_PAUSE} consecutive rounds since the loop started or the
 	 *   user's latest choice, and otherwise with the next round due
@@ -334,15 +370,24 @@ public record LintRepair(List<LintRound> rounds, Map<String, Integer> failingRou
 			case STALLED ->
 			{
 				List<String> stalled = new ArrayList<>();
+				boolean proposal = false;
 				for (String test : new TreeSet<>(failingRounds.keySet()))
 				{
-					if (failingRounds.get(test) >= ROUNDS_BEFORE_PAUSE)
+					if (failingRounds.get(test) < ROUNDS_BEFORE_PAUSE)
+						continue;
+					if (test.equals(LintRound.PROPOSAL))
+						proposal = true;
+					else
 						stalled.add("`" + test + "`");
 				}
-				String tests = "prompt test " + stalled.getFirst() + " still fails";
-				if (stalled.size() > 1)
-					tests = "prompt tests " + String.join(", ", stalled) + " still fail";
-				yield "Lint paused: " + tests + " lint after " + ROUNDS_BEFORE_PAUSE + " consecutive repair " +
+				StringJoiner failing = new StringJoiner(" and ");
+				if (proposal)
+					failing.add("the proposal's lint trials still cannot run");
+				if (stalled.size() == 1)
+					failing.add("prompt test " + stalled.getFirst() + " still fails lint");
+				else if (stalled.size() > 1)
+					failing.add("prompt tests " + String.join(", ", stalled) + " still fail lint");
+				yield "Lint paused: " + failing + " after " + ROUNDS_BEFORE_PAUSE + " consecutive repair " +
 					"rounds. Continue for " + ROUNDS_BEFORE_PAUSE + " more rounds, describe a change with " +
 					"`request-changes`, which becomes the next round's feedback, or `stop`.";
 			}

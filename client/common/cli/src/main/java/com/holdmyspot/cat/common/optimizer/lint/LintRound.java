@@ -6,13 +6,21 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * How one lint repair round ended for one prompt test that it repaired, as the test's later rounds receive it.
  *
  * @param number  the round's number among the loop's rounds, from 1
- * @param test    the prompt test
+ * @param test    the prompt test, or {@value #PROPOSAL} for the failure of the trial check, which concerns the whole
+ *                proposal
  * @param outcome how the round ended for the test
  * @param detail  the contract author's reasons for a revised or sound test or for a requirement change, or the
  *                problems of a refused round
  */
 public record LintRound(int number, String test, Outcome outcome, String detail)
 {
+	/**
+	 * The key that stands for the whole proposal where a round's ending or a failing count names a prompt test: the
+	 * ending of a round that repaired the failure of the trial check. No prompt test's identifier, which is snake
+	 * case, equals it.
+	 */
+	public static final String PROPOSAL = "(proposal)";
+
 	/**
 	 * Creates a round's ending for a test.
 	 *

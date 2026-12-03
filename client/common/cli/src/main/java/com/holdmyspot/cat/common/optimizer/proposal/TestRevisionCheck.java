@@ -8,19 +8,31 @@ import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext.Revision.Kind;
+import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.ProposalResult;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.Round;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TestResult;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol.Result;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +77,15 @@ final class TestRevisionCheck
 	 * The result of a session that found that a requirement must change.
 	 */
 	static final String REQUIREMENT_CHANGE = "requirement_change";
+	/**
+	 * The result of a lint repair round that repaired the failure of the trial check of the whole proposal.
+	 */
+	static final String REPAIRED = "repaired";
+	/**
+	 * The result of a lint repair round that found that no test can take a required trial path without a persistent
+	 * write.
+	 */
+	static final String NO_SAFE_PATH = "no_safe_path";
 	private final ProposalCheck check;
 	private final ObjectNode proposalFile;
 	/**
@@ -76,6 +97,11 @@ final class TestRevisionCheck
 	 * The examined prompt tests, by identifier, in order.
 	 */
 	private final Map<String, Examined> examined = new LinkedHashMap<>();
+	/**
+	 * Why the proposal's lint trials cannot run, which a lint repair round repairs in its section for the whole
+	 * proposal.
+	 */
+	private final List<TrialCheckFailure> failures;
 
 	/**
 	 * Creates the validator of a test revision.
@@ -109,13 +135,40 @@ final class TestRevisionCheck
 	TestRevisionCheck(ProposalCheck check, ObjectNode proposalFile, ArrayNode tests, Kind kind,
 		List<String> examined)
 	{
+		this(check, proposalFile, tests, kind, examined, List.of());
+	}
+
+	/**
+	 * Creates a validator.
+	 *
+	 * @param check        validates proposal files against the target's recorded prompt tests
+	 * @param proposalFile the confirmed proposal file
+	 * @param tests        the confirmed prompt tests, each in the form that a completed proposal holds it
+	 * @param kind         the kind of session
+	 * @param examined     the identifiers of the examined prompt tests, in order
+	 * @param failures     why the proposal's lint trials cannot run; empty unless a lint repair round repairs them
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code examined} repeats a test, names a test that the confirmed tests do
+	 *                                  not hold, or is empty although the proposal's lint trials can run, a test
+	 *                                  revision examines more than one test, a session other than a lint repair
+	 *                                  round has failures, or {@code tests} holds a test without a draft directory
+	 */
+	TestRevisionCheck(ProposalCheck check, ObjectNode proposalFile, ArrayNode tests, Kind kind,
+		List<String> examined, List<TrialCheckFailure> failures)
+	{
 		requireThat(check, "check").isNotNull();
 		requireThat(proposalFile, "proposalFile").isNotNull();
 		requireThat(tests, "tests").isNotNull();
 		requireThat(kind, "kind").isNotNull();
-		requireThat(examined, "examined").isNotEmpty().doesNotContainDuplicates();
+		requireThat(examined, "examined").doesNotContainDuplicates();
+		requireThat(failures, "failures").isNotNull();
+		if (kind != Kind.LINT_REPAIR)
+			requireThat(failures, "failures").isEmpty();
+		if (failures.isEmpty())
+			requireThat(examined, "examined").isNotEmpty();
 		if (kind == Kind.TEST_REVISION)
 			requireThat(examined, "examined").size().isEqualTo(1);
+		this.failures = List.copyOf(failures);
 		this.check = check;
 		this.proposalFile = proposalFile.deepCopy();
 		this.kind = kind;
@@ -175,6 +228,20 @@ final class TestRevisionCheck
 	}
 
 	/**
+	 * Returns the directories of the prompt tests whose files the session's draft directory receives: the examined
+	 * tests', or every test's when the proposal's lint trials cannot run, since a round may then add a disposable
+	 * fixture to any test's workspace.
+	 *
+	 * @return the directories, relative to the draft directories, in order
+	 */
+	List<Path> received()
+	{
+		if (failures.isEmpty())
+			return directories();
+		return confirmed.keySet().stream().sorted().toList();
+	}
+
+	/**
 	 * Returns the directory of an examined prompt test.
 	 *
 	 * @param test the test's identifier
@@ -199,6 +266,55 @@ final class TestRevisionCheck
 	 */
 	List<String> outsideProblems(String draftName, List<Path> changed, List<Path> corrected)
 	{
+		return outsideProblems(draftName, changed, Map.of(), new RoundFiles(corrected, Set.of()));
+	}
+
+	/**
+	 * Returns the problems of a lint repair round that changed files outside the directories of the tests that it
+	 * corrected, other than the disposable fixtures that it added, or that names as a fixture a file that it did not
+	 * add.
+	 *
+	 * @param draftName the name of the session's draft directory, relative to its project
+	 * @param changed   the changed files, relative to the draft directory
+	 * @param received  the hash of each file that the draft directory received, by its path relative to it
+	 * @param files     the directories of the tests that the round corrected and the fixtures that it added
+	 * @return a problem for each file
+	 */
+	List<String> outsideProblems(String draftName, List<Path> changed, Map<Path, Sha256> received,
+		RoundFiles files)
+	{
+		List<String> problems = new ArrayList<>();
+		for (Path fixture : files.fixtures())
+		{
+			if (received.containsKey(fixture))
+			{
+				problems.add(draftName + "/" + PortablePaths.text(fixture) + ": the session received this file, " +
+					"and a disposable fixture is a file that the round adds; name a new file, or keep the scope " +
+					"condition");
+			}
+		}
+		List<Path> outside = new ArrayList<>();
+		for (Path file : changed)
+		{
+			if (!files.fixtures().contains(file))
+				outside.add(file);
+		}
+		problems.addAll(outsideProblems(draftName, outside, files.corrected(), !files.fixtures().isEmpty()));
+		return problems;
+	}
+
+	/**
+	 * Returns the problems of files that a session changed outside the directories of the tests that it corrected.
+	 *
+	 * @param draftName the name of the session's draft directory, relative to its project
+	 * @param changed   the changed files, relative to the draft directory
+	 * @param corrected the directories of the tests that the result corrected, relative to the draft directory
+	 * @param fixtures  {@code true} if the round added disposable fixtures, which it may
+	 * @return a problem for each file
+	 */
+	private List<String> outsideProblems(String draftName, List<Path> changed, List<Path> corrected,
+		boolean fixtures)
+	{
 		String allowed;
 		if (kind == Kind.TEST_REVISION)
 		{
@@ -214,6 +330,8 @@ final class TestRevisionCheck
 				directories.add(draftName + "/" + PortablePaths.text(directory));
 			allowed = "a round changes only the files in the directories of the tests that it revises: " + directories;
 		}
+		if (kind == Kind.LINT_REPAIR && (fixtures || !failures.isEmpty()))
+			allowed += ", apart from the disposable fixtures that its removed scope conditions name";
 		List<String> problems = new ArrayList<>();
 		for (Path file : changed)
 		{
@@ -296,8 +414,8 @@ final class TestRevisionCheck
 					Optional<Assessed> revised = Optional.empty();
 					if (keepsDirectory(item, test, "$.test", "revision", problems))
 					{
-						revised = revised(Map.of(test, item), Map.of(test.id(), "$.test"), project, authored, draft,
-							observedSources, profiles, salt, split, problems);
+						revised = revised(Map.of(test, item), Map.of(test.id(), "$.test"), null, project, authored,
+							draft, observedSources, profiles, salt, split, problems);
 					}
 					if (revised.isPresent() && problems.isEmpty())
 						problems.addAll(checkReadyTest.apply(revised.get().assessment()));
@@ -367,10 +485,10 @@ final class TestRevisionCheck
 	 * @param unsound         the tests that may not be reported sound, because they failed a lint check or have a
 	 *                        failure among their lint trial findings
 	 * @param checkReadyRound returns the additional problems of a round whose entries are valid, given the
-	 *                        directories of the tests that it revised and the assessment of its corrected contract,
-	 *                        which is empty if it revised no test
-	 * @return the round's outcome for each test; its proposal, if it revised a test, has the session's draft
-	 *   directory and no derived sources
+	 *                        directories of the tests that it revised with the disposable fixtures that it added, and
+	 *                        the assessment of its corrected contract, which is empty if it changed nothing
+	 * @return the round's outcome for each test and for the proposal; its proposal, if it revised a test or repaired
+	 *   the proposal, has the session's draft directory and no derived sources
 	 * @throws IllegalStateException    if the session is not a lint repair round
 	 * @throws InvalidProposalException if the object lacks an entry for a repaired test or has an entry for another
 	 *                                  test or a second one for a test, or an entry has a result other than
@@ -380,12 +498,14 @@ final class TestRevisionCheck
 	 *                                  corrected test changes its directory, requirements, absent triggers or the
 	 *                                  requirement of an assertion that it keeps, lacks
 	 *                                  distinct expected outcomes in a part of the split, or makes the contract
-	 *                                  invalid; or if {@code checkReadyRound} finds a problem. The exception lists
-	 *                                  every problem found.
+	 *                                  invalid; if its section for the proposal is present although the proposal's
+	 *                                  lint trials can run or absent although they cannot, or does not repair the
+	 *                                  proposal within its bounds; or if {@code checkReadyRound} finds a problem. The
+	 *                                  exception lists every problem found.
 	 */
 	Round validateRound(ObjectNode output, Path project, Path authored, Path draft, String observedSources,
 		ProfileEvidence profiles, long salt, boolean split, Set<String> unsound,
-		BiFunction<List<Path>, Optional<ProposalCheck.Assessment>, List<String>> checkReadyRound)
+		BiFunction<RoundFiles, Optional<ProposalCheck.Assessment>, List<String>> checkReadyRound)
 		throws InvalidProposalException
 	{
 		requireThat(unsound, "unsound").isNotNull();
@@ -433,29 +553,229 @@ final class TestRevisionCheck
 			if (!locations.containsKey(id))
 				problems.add("$.tests: has no entry for test `" + id + "`; give each test that the round repairs one entry");
 		}
+		ProposalRepair section = proposalRepair(output, draft, problems);
 		if (!problems.isEmpty())
 			throw new InvalidProposalException(problems);
 
 		Optional<Assessed> assessed = Optional.empty();
-		if (!corrected.isEmpty())
+		boolean repaired = section != null && section.result() == ProposalResult.Outcome.REPAIRED;
+		if (!corrected.isEmpty() || repaired)
 		{
 			Map<String, String> testLocations = new HashMap<>();
 			for (Examined test : corrected.keySet())
 				testLocations.put(test.id(), locations.get(test.id()) + ".test");
-			assessed = revised(corrected, testLocations, project, authored, draft, observedSources, profiles, salt,
-				split, problems);
+			assessed = revised(corrected, testLocations, section, project, authored, draft, observedSources, profiles,
+				salt, split, problems);
 		}
 		if (problems.isEmpty())
 		{
 			List<Path> directories = corrected.keySet().stream().map(Examined::directory).toList();
-			problems.addAll(checkReadyRound.apply(directories, assessed.map(Assessed::assessment)));
+			Set<Path> fixtures = Set.of();
+			if (section != null)
+				fixtures = section.fixtures().keySet();
+			problems.addAll(checkReadyRound.apply(new RoundFiles(directories, fixtures),
+				assessed.map(Assessed::assessment)));
 		}
 		if (!problems.isEmpty())
 			throw new InvalidProposalException(problems);
 		List<TestResult> ordered = new ArrayList<>();
 		for (String id : examined.keySet())
 			ordered.add(results.get(id));
-		return new Round(assessed.map(Assessed::proposal), ordered);
+		Optional<ProposalResult> proposalResult = Optional.empty();
+		if (section != null)
+		{
+			Set<Path> fixtureDirectories = new HashSet<>(section.fixtures().values());
+			List<String> fixtureTests = new ArrayList<>();
+			for (JsonNode item : proposalFile.path("tests"))
+			{
+				Path directory = Path.of(item.path("directory").asString());
+				if (fixtureDirectories.contains(directory))
+					fixtureTests.add(confirmed.get(directory).path("id").asString());
+			}
+			proposalResult = Optional.of(new ProposalResult(section.result(), section.reasons(),
+				List.copyOf(section.fixtures().keySet()), fixtureTests));
+		}
+		return new Round(assessed.map(Assessed::proposal), ordered, proposalResult);
+	}
+
+	/**
+	 * Validates a lint repair round's section for the whole proposal, which it gives when the proposal's lint trials
+	 * cannot run.
+	 *
+	 * @param output   the result file's object
+	 * @param draft    the session's draft directory
+	 * @param problems the problems found so far, which this method adds to
+	 * @return the section, or {@code null} if the proposal's lint trials can run or the section has a problem
+	 */
+	private ProposalRepair proposalRepair(ObjectNode output, Path draft, List<String> problems)
+	{
+		JsonNode node = output.get("proposal");
+		boolean absent = node == null || node.isNull();
+		if (failures.isEmpty())
+		{
+			if (!absent)
+			{
+				problems.add("$.proposal: must be null, because the proposal's lint trials can run; a round gives a " +
+					"result for the proposal only when its request lists failures for the proposal");
+			}
+			return null;
+		}
+		if (!(node instanceof ObjectNode section))
+		{
+			problems.add("$.proposal: the proposal's lint trials cannot run, so give the proposal's result: " +
+				REPAIRED + " or " + NO_SAFE_PATH);
+			return null;
+		}
+		List<String> found = new ArrayList<>();
+		String result = text(section, "result");
+		String reasons = text(section, "reasons");
+		if (reasons == null)
+		{
+			found.add("$.proposal.reasons: state why the proposal's lint trials cannot run, and how the result " +
+				"addresses it");
+		}
+		JsonNode dependents = section.get("dependents");
+		if (dependents != null && dependents.isNull())
+			dependents = null;
+		if (dependents != null && !dependents.isArray())
+		{
+			found.add("$.proposal.dependents: must be null to keep the dependents, or the corrected list of " +
+				"every dependent");
+		}
+		Set<Integer> failing = new HashSet<>();
+		for (TrialCheckFailure failure : failures)
+			failure.scopeCondition().ifPresent(failing::add);
+		List<Integer> removed = new ArrayList<>();
+		Map<Path, Path> fixtures = new LinkedHashMap<>();
+		JsonNode removals = section.get("removed_scope_conditions");
+		if (removals != null && !removals.isNull() && !removals.isArray())
+			found.add("$.proposal.removed_scope_conditions: must be a list");
+		else if (removals != null)
+		{
+			for (int i = 0; i < removals.size(); ++i)
+			{
+				String location = "$.proposal.removed_scope_conditions[" + i + "]";
+				JsonNode removal = removals.get(i);
+				JsonNode condition = removal.get("scope_condition");
+				if (condition == null || !condition.isInt() || !failing.contains(condition.asInt()))
+				{
+					found.add(location + ".scope_condition: name, by its position in the proposal file's " +
+						"scope_conditions, an ineligible_trial_effect scope condition that the request lists among the " +
+						"proposal's failures");
+				}
+				else if (removed.contains(condition.asInt()))
+				{
+					found.add(location + ".scope_condition: scope condition " + condition.asInt() + " is already " +
+						"removed; remove each scope condition once");
+				}
+				else
+					removed.add(condition.asInt());
+				JsonNode names = removal.path("fixtures");
+				if (!names.isArray() || names.isEmpty())
+				{
+					found.add(location + ".fixtures: a round removes a scope condition only when a disposable " +
+						"fixture that it adds keeps every required trial path of the condition inside the trial copy; " +
+						"name each such fixture, or keep the scope condition");
+					continue;
+				}
+				for (int j = 0; j < names.size(); ++j)
+					fixture(names.get(j), location + ".fixtures[" + j + "]", draft, fixtures, found);
+			}
+		}
+		switch (result)
+		{
+			case REPAIRED ->
+			{
+				if (dependents == null && removed.isEmpty() && found.isEmpty())
+				{
+					found.add("$.proposal: a repaired result corrects the dependents, removes a scope condition " +
+						"with the disposable fixture that resolves it, or both");
+				}
+			}
+			case NO_SAFE_PATH ->
+			{
+				if (dependents != null)
+					found.add("$.proposal.dependents: must be null when the result is " + NO_SAFE_PATH);
+				if (removals != null && !removals.isNull() && !removals.isEmpty())
+				{
+					found.add("$.proposal.removed_scope_conditions: must be empty when the result is " +
+						NO_SAFE_PATH);
+				}
+			}
+			case null, default -> found.add("$.proposal.result: must be " + REPAIRED + ", when the round " +
+				"repaired why the proposal's lint trials cannot run, or " + NO_SAFE_PATH + ", when no test can take " +
+				"a required trial path without a persistent write");
+		}
+		problems.addAll(found);
+		if (!found.isEmpty())
+			return null;
+		ProposalResult.Outcome outcome = ProposalResult.Outcome.NO_SAFE_PATH;
+		if (result.equals(REPAIRED))
+			outcome = ProposalResult.Outcome.REPAIRED;
+		return new ProposalRepair(outcome, reasons, dependents, removed, fixtures);
+	}
+
+	/**
+	 * Validates the name of a disposable fixture that a round adds to a prompt test's workspace.
+	 *
+	 * @param name     the fixture's name in the result file
+	 * @param location the name's location in the result file
+	 * @param draft    the session's draft directory
+	 * @param fixtures receives the fixture's path with the directory of its test, both relative to the draft
+	 *                 directory
+	 * @param problems the problems found so far, which this method adds to
+	 * @throws UncheckedIOException if the draft directory cannot be read
+	 */
+	private void fixture(JsonNode name, String location, Path draft, Map<Path, Path> fixtures,
+		List<String> problems)
+	{
+		Path path = null;
+		if (name != null && name.isString() && !name.asString().isBlank())
+		{
+			try
+			{
+				path = Path.of(name.asString()).normalize();
+			}
+			catch (InvalidPathException _)
+			{
+				path = null;
+			}
+		}
+		Path test = null;
+		if (path != null && !path.isAbsolute() && !path.startsWith(".."))
+		{
+			for (Path directory : confirmed.keySet())
+			{
+				Path workspace = directory.resolve(PromptTestFiles.WORKSPACE);
+				if (path.startsWith(workspace) && !path.equals(workspace))
+					test = directory;
+			}
+		}
+		if (test == null)
+		{
+			problems.add(location + ": name a file in a prompt test's workspace directory, relative to the draft " +
+				"directory, such as `<test directory>/" + PromptTestFiles.WORKSPACE + "/<file>`");
+			return;
+		}
+		Path file = draft.resolve(path.toString());
+		boolean regular;
+		try
+		{
+			// A fixture reached through a link would place another directory's file in the trial's workspace
+			regular = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) &&
+				file.toRealPath().equals(draft.toRealPath().resolve(path.toString()));
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		if (!regular)
+		{
+			problems.add(location + ": the draft directory has no regular file `" + PortablePaths.text(path) +
+				"` outside a link; write the fixture there");
+			return;
+		}
+		fixtures.put(path, test);
 	}
 
 	/**
@@ -587,6 +907,8 @@ final class TestRevisionCheck
 	 *
 	 * @param corrected       the corrected item of each corrected test
 	 * @param locations       the location of each corrected test's item in the result file, by the test's identifier
+	 * @param section         a lint repair round's section for the whole proposal, whose dependents, removed scope
+	 *                        conditions and fixtures the result also holds, or {@code null} if there is none
 	 * @param project         the session's project
 	 * @param authored        the directory that held the project's files, with each symbolic link intact, when the
 	 *                        contract author ran, in which the declared referenced files are read
@@ -599,13 +921,26 @@ final class TestRevisionCheck
 	 * @return the revised proposal with its assessment, or empty if it has a problem
 	 */
 	private Optional<Assessed> revised(Map<Examined, ObjectNode> corrected, Map<String, String> locations,
-		Path project, Path authored, Path draft, String observedSources, ProfileEvidence profiles, long salt,
-		boolean split, List<String> problems)
+		ProposalRepair section, Path project, Path authored, Path draft, String observedSources,
+		ProfileEvidence profiles, long salt, boolean split, List<String> problems)
 	{
 		ObjectNode spliced = proposalFile.deepCopy();
 		ArrayNode items = (ArrayNode) spliced.get("tests");
 		Map<String, String> itemLocations = new HashMap<>();
 		Map<Path, ObjectNode> fixed = new HashMap<>(confirmed);
+		if (section != null)
+		{
+			if (section.dependents() != null)
+			{
+				spliced.set("dependents", section.dependents().deepCopy());
+				itemLocations.put("$.dependents", "$.proposal.dependents");
+			}
+			ArrayNode conditions = (ArrayNode) spliced.get("scope_conditions");
+			List<Integer> removed = new ArrayList<>(section.removed());
+			removed.sort(Comparator.reverseOrder());
+			for (int position : removed)
+				conditions.remove(position);
+		}
 		for (Map.Entry<Examined, ObjectNode> entry : corrected.entrySet())
 		{
 			Examined test = entry.getKey();
@@ -632,6 +967,8 @@ final class TestRevisionCheck
 			if (!committed.isEmpty())
 				earlier.put(test.id(), committed);
 		}
+		if (section != null && !withFixtures(fixed, section.fixtures(), draft, problems))
+			return Optional.empty();
 		ProposalCheck.Assessment assessment = check.inspect(spliced, project, authored, draft, observedSources,
 			profiles, salt, fixed, earlier);
 		if (!assessment.problems().isEmpty())
@@ -670,6 +1007,74 @@ final class TestRevisionCheck
 	}
 
 	/**
+	 * Adds each disposable fixture to the workspace files of its test, when the round did not revise the test: the
+	 * test keeps its completed form, whose assertion examples the session's draft directory lacks. A revised test's
+	 * directory is read from the draft directory, which holds the fixture.
+	 *
+	 * @param fixed    the completed form of each test that the draft directory need not hold, by its directory, which
+	 *                 this method updates
+	 * @param fixtures the directory of the test of each fixture, by the fixture's path; both relative to the draft
+	 *                 directory
+	 * @param draft    the session's draft directory
+	 * @param problems the problems found so far, which this method adds to
+	 * @return {@code false} if a fixture is not a valid workspace file
+	 * @throws UncheckedIOException if a fixture cannot be read
+	 */
+	private static boolean withFixtures(Map<Path, ObjectNode> fixed, Map<Path, Path> fixtures, Path draft,
+		List<String> problems)
+	{
+		boolean valid = true;
+		Map<Path, ObjectNode> updated = new HashMap<>();
+		for (Map.Entry<Path, Path> entry : fixtures.entrySet())
+		{
+			Path fixture = entry.getKey();
+			Path directory = entry.getValue();
+			ObjectNode completed = fixed.get(directory);
+			if (completed == null)
+				continue;
+			String path = PortablePaths.text(directory.resolve(PromptTestFiles.WORKSPACE).relativize(fixture));
+			WorkspaceFile workspaceFile;
+			try
+			{
+				workspaceFile = WorkspaceFile.copied(path, Files.readAllBytes(draft.resolve(fixture.toString())),
+					PortablePaths.text(fixture));
+			}
+			catch (IllegalArgumentException e)
+			{
+				problems.add(PortablePaths.text(fixture) + ": " + e.getMessage());
+				valid = false;
+				continue;
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+			ObjectNode test = updated.computeIfAbsent(directory, _ -> completed.deepCopy());
+			ArrayNode workspaceFiles;
+			if (test.get(ProposalSchema.RECORDED_WORKSPACE_FILES) instanceof ArrayNode existing)
+				workspaceFiles = existing;
+			else
+				workspaceFiles = test.putArray(ProposalSchema.RECORDED_WORKSPACE_FILES);
+			ObjectNode node = workspaceFiles.objectNode();
+			node.put("path", workspaceFile.path());
+			node.put("content", workspaceFile.content());
+			node.put("source", workspaceFile.source());
+			if (workspaceFile.binary())
+				node.put(ProposalSchema.BINARY, true);
+			// The workspace files stay sorted by path, as reading the test's directory lists them
+			int position = 0;
+			while (position < workspaceFiles.size() &&
+				workspaceFiles.get(position).path("path").asString().compareTo(workspaceFile.path()) < 0)
+			{
+				++position;
+			}
+			workspaceFiles.insert(position, node);
+		}
+		fixed.putAll(updated);
+		return valid;
+	}
+
+	/**
 	 * Returns a problem of the spliced proposal file with the location of a corrected item replaced by its location
 	 * in the result file.
 	 *
@@ -699,6 +1104,45 @@ final class TestRevisionCheck
 	 * @param assessment the assessment
 	 */
 	private record Assessed(DerivedProposal proposal, ProposalCheck.Assessment assessment)
+	{
+	}
+
+	/**
+	 * The files that a lint repair round may change: the directories of the tests that it revised, and the disposable
+	 * fixtures that it added for the scope conditions that it removed.
+	 *
+	 * @param corrected the directories of the tests that the round revised, relative to the draft directory
+	 * @param fixtures  the fixtures, relative to the draft directory
+	 */
+	record RoundFiles(List<Path> corrected, Set<Path> fixtures)
+	{
+		/**
+		 * Creates the files that a round may change.
+		 *
+		 * @param corrected the directories of the tests that the round revised, relative to the draft directory
+		 * @param fixtures  the fixtures, relative to the draft directory
+		 * @throws NullPointerException if any of the arguments are null
+		 */
+		RoundFiles
+		{
+			corrected = List.copyOf(corrected);
+			fixtures = Set.copyOf(fixtures);
+		}
+	}
+
+	/**
+	 * A lint repair round's valid section for the whole proposal.
+	 *
+	 * @param result     the round's result for the proposal
+	 * @param reasons    the contract author's reasons
+	 * @param dependents the corrected dependents, or {@code null} to keep them
+	 * @param removed    the positions of the scope conditions that the round removes, in the proposal file's
+	 *                   {@code scope_conditions}
+	 * @param fixtures   the directory of the test of each disposable fixture that the round adds, by the fixture's
+	 *                   path; both relative to the draft directory
+	 */
+	private record ProposalRepair(ProposalResult.Outcome result, String reasons, JsonNode dependents,
+		List<Integer> removed, Map<Path, Path> fixtures)
 	{
 	}
 

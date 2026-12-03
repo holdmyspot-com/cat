@@ -121,8 +121,9 @@ public final class DraftFixtures
 	 * Converts a lint repair round's output.
 	 *
 	 * @param json     the JSON mapper
-	 * @param output   the output, whose revised prompt tests may hold their scenarios inline
-	 * @param draft    the draft directory that receives the revised tests' files
+	 * @param output   the output, whose revised prompt tests may hold their scenarios inline, and whose removed scope
+	 *                 conditions name the disposable fixtures that the round adds
+	 * @param draft    the draft directory that receives the revised tests' files and the fixtures
 	 * @param target   the campaign's target, relative to the project
 	 * @param recorded the directory of each recorded prompt test, by the citation that a prompt test's
 	 *                 {@code regression_scenarios} names; a test that cites one is written to its directory
@@ -149,6 +150,16 @@ public final class DraftFixtures
 				test.has("turns"))
 			{
 				entryNode.set("test", write(json, test, draft, directory(test, target, recorded)));
+			}
+		}
+		// A disposable fixture that the round adds for a scope condition that it removes is a new workspace file
+		for (JsonNode removal : result.path("proposal").path("removed_scope_conditions"))
+		{
+			for (JsonNode fixture : removal.path("fixtures"))
+			{
+				Path file = draft.resolve(fixture.asString());
+				Files.createDirectories(file.getParent());
+				Files.writeString(file, "A disposable database that the trial creates and removes.\n", UTF_8);
 			}
 		}
 		return json.writerWithDefaultPrettyPrinter().writeValueAsString(result);

@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.RecordedTest;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
@@ -23,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.TreeMap;
 
 import tools.jackson.core.JacksonException;
@@ -111,9 +113,11 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	 *                      leaves unchanged, by its path relative to the draft directory: for a test revision, each
 	 *                      file outside the examined test's directory; for a lint repair round, each file, since a
 	 *                      round changes only the directories of the tests that it revises
+	 * @param failures      why the proposal's lint trials cannot run, which a lint repair round repairs in its section
+	 *                      for the whole proposal; empty for another session
 	 */
 	public record Revision(Kind kind, List<String> examined, ObjectNode proposalFile, ArrayNode tests,
-		Map<Path, Sha256> receivedFiles)
+		Map<Path, Sha256> receivedFiles, List<TrialCheckFailure> failures)
 	{
 		/**
 		 * Creates the revision of a test revision session.
@@ -132,7 +136,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 		}
 
 		/**
-		 * Creates a revision.
+		 * Creates a revision whose proposal's lint trials can run.
 		 *
 		 * @param kind          the kind of session
 		 * @param examined      the identifiers of the prompt tests that the session examines, in order
@@ -144,11 +148,38 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 		 * @throws IllegalArgumentException if {@code examined} is empty or holds a blank or repeated identifier, or a
 		 *                                  test revision examines more than one test
 		 */
+		public Revision(Kind kind, List<String> examined, ObjectNode proposalFile, ArrayNode tests,
+			Map<Path, Sha256> receivedFiles)
+		{
+			this(kind, examined, proposalFile, tests, receivedFiles, List.of());
+		}
+
+		/**
+		 * Creates a revision.
+		 *
+		 * @param kind          the kind of session
+		 * @param examined      the identifiers of the prompt tests that the session examines, in order
+		 * @param proposalFile  the confirmed proposal file
+		 * @param tests         the confirmed prompt tests, each in the form that a completed proposal holds it
+		 * @param receivedFiles the hash of each file that the session's draft directory received and that a
+		 *                      correction leaves unchanged, by its path relative to the draft directory
+		 * @param failures      why the proposal's lint trials cannot run; empty unless the session is a lint repair
+		 *                      round
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code examined} holds a blank or repeated identifier, is empty although
+		 *                                  {@code failures} is empty, a test revision examines more than one test, or
+		 *                                  a session other than a lint repair round has failures
+		 */
 		public Revision
 		{
 			requireThat(kind, "kind").isNotNull();
 			examined = List.copyOf(examined);
-			requireThat(examined, "examined").isNotEmpty().doesNotContainDuplicates();
+			failures = List.copyOf(failures);
+			if (kind != Kind.LINT_REPAIR)
+				requireThat(failures, "failures").isEmpty();
+			if (failures.isEmpty())
+				requireThat(examined, "examined").isNotEmpty();
+			requireThat(examined, "examined").doesNotContainDuplicates();
 			for (String test : examined)
 				requireThat(test, "test").isNotBlank();
 			if (kind == Kind.TEST_REVISION)
@@ -262,6 +293,16 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 				receivedNodes.addObject().put("path", PortablePaths.text(entry.getKey())).
 					put("sha256", entry.getValue().hex());
 			}
+			ArrayNode failureNodes = revisionNode.putArray("trial_check_failures");
+			for (TrialCheckFailure failure : revision.get().failures())
+			{
+				ObjectNode failureNode = failureNodes.addObject();
+				if (failure.scopeCondition().isPresent())
+					failureNode.put("scope_condition", failure.scopeCondition().getAsInt());
+				else
+					failureNode.putNull("scope_condition");
+				failureNode.put("evidence", failure.evidence());
+			}
 		}
 		Files.writeString(file, json.writerWithDefaultPrettyPrinter().writeValueAsString(root), UTF_8,
 			StandardOpenOption.CREATE_NEW);
@@ -336,8 +377,16 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 				List<String> examined = new ArrayList<>();
 				for (JsonNode test : revisionNode.path("examined"))
 					examined.add(test.asString());
+				List<TrialCheckFailure> failures = new ArrayList<>();
+				for (JsonNode failure : revisionNode.path("trial_check_failures"))
+				{
+					OptionalInt scopeCondition = OptionalInt.empty();
+					if (failure.path("scope_condition").isInt())
+						scopeCondition = OptionalInt.of(failure.path("scope_condition").asInt());
+					failures.add(new TrialCheckFailure(scopeCondition, failure.path("evidence").asString()));
+				}
 				revision = Optional.of(new Revision(EnumNames.parse(revisionNode.path("kind").asString(),
-					Revision.Kind.class), examined, proposalFile, tests, receivedFiles));
+					Revision.Kind.class), examined, proposalFile, tests, receivedFiles, failures));
 			}
 			return new ContractContext(root.path("proposal_file").asString(), root.path("draft").asString(),
 				Path.of(root.path("target").asString()), root.path("reports_exit_status").asBoolean(),

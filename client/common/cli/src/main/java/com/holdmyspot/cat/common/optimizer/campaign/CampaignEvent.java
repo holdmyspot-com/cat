@@ -1136,7 +1136,8 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * CAT found a condition that makes certification unavailable under the current lineage.
+	 * CAT found a condition that makes certification unavailable: under the current lineage after confirmation, or for
+	 * the proposal before it.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *

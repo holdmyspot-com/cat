@@ -103,6 +103,7 @@ import com.holdmyspot.cat.common.optimizer.report.TokenStatistics;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
@@ -2826,59 +2827,270 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a known ineligible trial effect is shown on start, retry and revision, then remains unavailable
-	 * after confirmation and an attempt to advance the campaign. None of those operations dispatches a trial.
+	 * Returns a derivation whose first scope condition is an ineligible trial effect.
+	 *
+	 * @param evidence the condition's evidence
+	 * @return the derivation's output
+	 */
+	private static String ineligibleDerivation(String evidence)
+	{
+		return derivation(output ->
+		{
+			ObjectNode condition = (ObjectNode) ((ArrayNode) output.get("scope_conditions")).get(0);
+			condition.put("condition", "ineligible_trial_effect");
+			condition.put("evidence", evidence);
+		});
+	}
+
+	/**
+	 * Returns a lint repair round's output that changes no test and gives a result for the whole proposal.
+	 *
+	 * @param result       the result for the proposal
+	 * @param dependents   the corrected dependents as JSON text, or {@code null} to keep them
+	 * @param removed      the position of the scope condition that the round removes, or a negative number for none
+	 * @param fixtures     the disposable fixtures that the round adds for the removed condition, relative to the
+	 *                     draft directory
+	 * @return the round's output
+	 */
+	private static String proposalRound(String result, String dependents, int removed, List<String> fixtures)
+	{
+		ObjectNode round = JSON.createObjectNode();
+		round.putArray("tests");
+		ObjectNode proposal = round.putObject("proposal");
+		proposal.put("result", result);
+		proposal.put("reasons", "The trials could not run, and the round addresses why.");
+		if (dependents == null)
+			proposal.putNull("dependents");
+		else
+			proposal.set("dependents", JSON.readTree(dependents));
+		ArrayNode removals = proposal.putArray("removed_scope_conditions");
+		if (removed >= 0)
+		{
+			ObjectNode removal = removals.addObject();
+			removal.put("scope_condition", removed);
+			ArrayNode fixtureNodes = removal.putArray("fixtures");
+			for (String fixture : fixtures)
+				fixtureNodes.add(fixture);
+		}
+		return JSON.writeValueAsString(round);
+	}
+
+	/**
+	 * Returns the path of a disposable fixture in the workspace of the prompt test {@code formatting}.
+	 *
+	 * @return the path, relative to the draft directory
+	 */
+	private static String formattingFixture()
+	{
+		return PortablePaths.text(PromptTestLocations.scenarioDirectory(Path.of("CLAUDE.md")).resolve("formatting").
+			resolve("workspace").resolve("fixture-database.txt"));
+	}
+
+	/**
+	 * Indicates whether lint trials started.
+	 *
+	 * @param repository the repository
+	 * @return {@code true} if a lint trial started
+	 */
+	private static boolean lintTrialsStarted(Repository repository)
+	{
+		return repository.sessions().requests().stream().anyMatch(OptimizerCoreTest::isLintTrial);
+	}
+
+	/**
+	 * Verifies that a proposal whose scope condition says its trials would write outside the trial copy sends that
+	 * failure to a repair round for the whole proposal, not to a test: no trial runs, no test passes lint or gets a
+	 * lint record, and the round's request lists no failing test but carries the failure with its scope condition.
 	 */
 	@Test
-	public void startAndReviseSkipIneligibleTrialEffect()
-		throws CommandRefusedException, IOException, InterruptedException
+	public void blockedTrialsSendProposalFailureToRound() throws Exception
 	{
+		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			String evidence = "CLAUDE.md asks to rotate the production database password, which needs a live credential.";
-			Repository repository = repository(scope, _ -> derivation(output ->
-			{
-				ObjectNode condition = (ObjectNode) ((ArrayNode) output.get("scope_conditions")).get(0);
-				condition.put("condition", "ineligible_trial_effect");
-				condition.put("evidence", evidence);
-			}));
+			Repository repository = repository(scope, _ -> ineligibleDerivation(evidence));
 			repository.trialEnd().set(_ ->
 			{
-				throw new AssertionError("Dispatched a trial for an ineligible trial effect");
+				throw new AssertionError("Dispatched a trial while the proposal's trials cannot run");
 			});
+			// The round's session ends without a result, which this test does not examine
+			repository.authorEnd().set(number ->
+			{
+				if (number >= 1)
+					return new SessionResult.Failed("The round fixture stopped.", List.of());
+				return null;
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
 
-			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+			ObjectNode first = output(repository, start);
 
-			requireThat(proposalText(result), "proposal").contains(Outcome.INELIGIBLE_TRIAL_EFFECT.label()).
-				contains(evidence);
-			String id = result.status().campaignId();
-			requireThat(result.status().tokens().roles().keySet(), "tokens").doesNotContain(SessionRole.TRIAL).
-				doesNotContain(SessionRole.JUDGE);
-			CommandResult retry = repository.core().start(Path.of("CLAUDE.md"));
-			requireThat(proposalText(retry), "retryProposal").contains(Outcome.INELIGIBLE_TRIAL_EFFECT.label()).
-				contains(evidence);
-			CommandResult revised = repository.core().requestChanges(id,
-				"Keep the production credential out of trial effects.");
-			requireThat(proposalText(revised), "revisedProposal").contains(Outcome.INELIGIBLE_TRIAL_EFFECT.label()).
-				contains(evidence);
-			requireThat(revised.status().tokens().roles().keySet(), "revisedTokens").doesNotContain(SessionRole.TRIAL).
-				doesNotContain(SessionRole.JUDGE);
+			String id = first.get("campaign").asString();
+			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
+				isEqualTo("running");
+			requireThat(first.get("summary").asString(), "notice").contains(evidence).
+				contains("The contract author is revising the proposal (round 1)");
+			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			requireThat(lint.passed(), "passed").isEmpty();
+			CampaignStore store = store(repository);
+			for (String test : List.of("formatting", "plain_list", "safety"))
+				requireThat(store.readLintRecord(id, test), test).isEmpty();
+
+			output(repository, start);
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			// The round's failed session is retried, so only its first request is examined
+			requireThat(authors.size(), "authors").isGreaterThanOrEqualTo(2);
+			String round = authors.get(1).turns().getFirst();
+			requireThat(round, "round").startsWith(LINT_REPAIR_ROUND).contains("\"scope_condition\" : 0").
+				contains(evidence).contains("\"tests\" : [ ]");
+			requireThat(repository.sessions().requests(SessionRole.TRIAL), "roundTrials").isEmpty();
+			requireThat(store(repository).readLintState(id).orElseThrow().passed(), "passedAfterRound").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a repair round that corrects the dependents that control trials could not remove lets lint
+	 * trials run.
+	 */
+	@Test
+	public void roundFixingDependentsLeadsToLintTrials() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = derivation(output -> output.set("dependents", JSON.readTree("""
+				[
+				  {"location": "project", "plugin": null, "path": "repair.sh", "removes": "file", "text": null,
+				   "event": null, "command": null, "serves": "Repairs the output."}
+				]
+				""")));
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return proposalRound("repaired", "[]", -1, List.of());
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+
+			ObjectNode first = output(repository, start);
+
+			requireThat(first.get("summary").asString(), "notice").withContext(first.toString(), "first").
+				contains("repair.sh").contains("The contract author is revising the proposal (round 1)");
+			requireThat(lintTrialsStarted(repository), "trialsBeforeRound").isFalse();
+
+			output(repository, start);
+
+			requireThat(lintTrialsStarted(repository), "trialsAfterRound").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a repair round that adds a disposable fixture to a test's workspace and removes the ineligible
+	 * trial effect that the fixture resolves lets lint trials run, and that the test's lint changes list the round.
+	 */
+	@Test
+	public void fixtureRemovingConditionAllowsTrials() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = ineligibleDerivation("The test needs a database that the trial writes to.");
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return proposalRound("repaired", null, 0, List.of(formattingFixture()));
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+			requireThat(lintTrialsStarted(repository), "trialsBeforeRound").isFalse();
+
+			output(repository, start);
+
+			requireThat(lintTrialsStarted(repository), "trialsAfterRound").isTrue();
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			requireThat(lint.revisions().stream().anyMatch(revision -> revision.test().equals("formatting") &&
+				revision.difference().contains("fixture-database.txt")), "fixtureRevision").
+				withContext(lint.revisions(), "revisions").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a repair round that removes a scope condition without adding a disposable fixture for it is
+	 * refused, so that no lint trial runs and the next round is announced.
+	 */
+	@Test
+	public void conditionRemovalWithoutFixtureRefused() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = ineligibleDerivation("The test needs a database that the trial writes to.");
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return proposalRound("repaired", null, 0, List.of());
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+
+			ObjectNode second = output(repository, start);
+
+			requireThat(lintTrialsStarted(repository), "trials").isFalse();
+			requireThat(second.get("summary").asString(), "notice").withContext(second.toString(), "second").
+				contains("The contract author is revising the proposal (round 2)");
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			LintRound ended = lint.repair().rounds().getFirst();
+			requireThat(ended.outcome(), "outcome").withContext(lint.repair().rounds(), "rounds").
+				isEqualTo(LintRound.Outcome.REFUSED);
+			requireThat(ended.detail(), "detail").contains("fixture");
+		}
+	}
+
+	/**
+	 * Verifies that a repair round that reports that no test can take a required path without a persistent write
+	 * pauses an unconfirmed campaign with {@code certification unavailable: ineligible trial effect}, whose only
+	 * choice is {@code stop}, and that a later {@code start} reports the pause without starting a session.
+	 */
+	@Test
+	public void unconfirmedNoSafePathOffersStop() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = ineligibleDerivation("The test needs a database that the trial writes to.");
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return proposalRound("no_safe_path", null, -1, List.of());
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+
+			ObjectNode paused = output(repository, start);
+
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("stop"));
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.isConfirmed(), "confirmed").isFalse();
-			requireThat(campaign.attempts(), "certificationAttempts").isEmpty();
-			requireThat(campaign.trials(), "countedTrials").isEmpty();
-			requireThat(campaign.development().counts(), "developmentCounts").isEmpty();
-			requireThat(Files.exists(repository.directory(id).resolve("held_out/pilot.json")), "pilotStored").isFalse();
+			requireThat(campaign.pending(), "pending").
+				isEqualTo(new PendingDecision.CertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+			requireThat(lintTrialsStarted(repository), "trials").isFalse();
+			int sessions = repository.sessions().requests().size();
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
-			repository.core().continueCampaign(id);
+			ObjectNode again = output(repository, start);
 
-			Campaign confirmed = repository.load(id);
-			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
-			requireThat(confirmed.lineage().unavailable(), "unavailable").isEqualTo(Set.of(Outcome.INELIGIBLE_TRIAL_EFFECT));
-			requireThat(confirmed.attempts(), "certificationAttempts").isEmpty();
-			requireThat(confirmed.trials(), "countedTrials").isEmpty();
-			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trialRequests").isEmpty();
+			requireThat(choiceIds(again), "againChoices").withContext(again.toString(), "again").
+				isEqualTo(List.of("stop"));
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+
+			output(repository, List.of("decide", id, "stop"));
+
+			requireThat(repository.load(id).lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
 		}
 	}
 

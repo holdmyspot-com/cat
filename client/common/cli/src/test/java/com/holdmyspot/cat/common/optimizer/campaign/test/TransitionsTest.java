@@ -503,6 +503,28 @@ public final class TransitionsTest
 	}
 
 	/**
+	 * Verifies that an ineligible trial effect found before confirmation asks the user, who can then only stop the
+	 * campaign, without a lineage to record it under.
+	 */
+	@Test
+	public void unconfirmedUnavailableOffersOnlyStop()
+	{
+		// Requirement: R-I96
+		Campaign campaign = new Builder().build();
+		campaign = Transitions.apply(campaign, new CampaignEvent.ReportUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+
+		requireThat(campaign.isConfirmed(), "confirmed").isFalse();
+		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.INELIGIBLE_TRIAL_EFFECT);
+		requireThat(campaign.pending(), "pending").
+			isEqualTo(new PendingDecision.CertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+		requireThat(campaign.attempts(), "attempts").isEmpty();
+		requireThat(campaign.choices(), "choices").containsExactly(List.of(Choice.STOP));
+
+		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.STOP));
+		requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
+	}
+
+	/**
 	 * Verifies that a certification-unavailable condition survives stop and resume, so freezing a certification
 	 * procedure remains unavailable.
 	 */

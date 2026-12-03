@@ -101,6 +101,28 @@ public record WorkspaceFile(String path, String content, String source, boolean 
 	}
 
 	/**
+	 * Returns a workspace file copied from a file: a text file if its content is UTF-8 text, as reading a prompt
+	 * test's {@value PromptTestFiles#WORKSPACE} directory takes it, and otherwise a file that trials receive unchanged.
+	 *
+	 * @param path   the path relative to the workspace root, with {@code /} separators
+	 * @param bytes  the file's content
+	 * @param source the file that CAT copied the content from
+	 * @return the workspace file
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code path} is blank, starts or ends with {@code /}, contains {@code \},
+	 *                                  has an empty, {@code .} or {@code ..} segment, or lies in the workspace's
+	 *                                  {@code .git} directory
+	 */
+	public static WorkspaceFile copied(String path, byte[] bytes, String source)
+	{
+		requireThat(bytes, "bytes").isNotNull();
+		String text = PromptTestFiles.utf8(bytes);
+		if (text == null)
+			return binary(path, bytes, source);
+		return new WorkspaceFile(path, text, source);
+	}
+
+	/**
 	 * Creates a workspace file or link.
 	 *
 	 * @param path    the path relative to the workspace root, with {@code /} separators, which may contain
