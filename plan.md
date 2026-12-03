@@ -10277,7 +10277,9 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	on-demand triggers"). A third review found that the naming clause missed a single unneeded qualifier and could be
 	read as covering only the writer's own wording, and that the reader-facing-artifact paragraph, which applies to
 	every reply, no longer reached replies; the clause now covers any qualifier in a new or existing name, and that
-	paragraph moves to `replies.md` (2026-12-03, within the user's choice to widen the triggers).
+	paragraph moves to `replies.md`, where its opening "For every other reader-facing artifact" becomes "For every
+	reader-facing artifact other than a prompt file", because the prompt-file paragraph that "other" referred to stays
+	in the parent (2026-12-03, within the user's choice to widen the triggers).
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
 	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraphs
 		of `write-clearly.md` that begin "Before writing, identify the intended reader" and "For every other
