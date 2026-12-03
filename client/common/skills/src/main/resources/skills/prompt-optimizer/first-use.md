@@ -169,11 +169,12 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	- The proposal's `Judged assertions` section explains why each assertion is left to the judge. If a built-in tool
 		could decide one, include that in the user's feedback for `request-changes`.
 	- When the result of `start`, `request-changes` or `decide <campaign> retry` has `status` `running` and no
-		`proposal_file`, the guard pilot is not finished: it runs in slices, and this result ends one. Show its
-		`summary`, which says how many of the pilot's trials are decided, then run `start <target>` again with the same
-		arguments and the same tool timeout as `continue`, and repeat this step with its result. The launcher keeps the trials that the
-		pilot decided and runs only the others. Do not run `continue` for it. Ask the user nothing while `status` is
-		`running`: the proposal is shown once the pilot ends.
+		`proposal_file`, lint or the guard pilot is not finished: each runs in slices, and this result ends one. Show its
+		`summary`, which says how many of their trials are decided or, before a lint repair round, which prompt test the
+		contract author is revising and why, then run `start <target>` again with the same arguments and the same tool
+		timeout as `continue`, and repeat this step with its result. The launcher keeps the trials that lint and the pilot
+		decided and runs only the others. Do not run `continue` for it. Ask the user nothing while `status` is `running`:
+		the proposal is shown once lint and the pilot end.
 	- If the proposal lists conflicts, confirmation is refused until each is resolved. After the proposal, for each
 		conflict, present the resolutions, name the recommended one and its reason, and invite another resolution.
 		Do not offer confirmation, the certification scopes or the confirmation question. End the reply with the

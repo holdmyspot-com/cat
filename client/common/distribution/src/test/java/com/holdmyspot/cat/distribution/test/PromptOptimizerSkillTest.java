@@ -159,4 +159,36 @@ public final class PromptOptimizerSkillTest
 			doesNotContain("new_identity").
 			doesNotContain("keep_identity");
 	}
+
+	/**
+	 * Verifies that the skill tells an agent whose {@code start} returns {@code running} before a lint repair round to
+	 * show the summary, which names the prompt test that the contract author is revising and why, and to run the same
+	 * command again, which starts the round, and to ask the user nothing until lint and the guard pilot end.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void relaysLintRepairNotice() throws IOException
+	{
+		// Requirement: R-I98
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		String body;
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			body = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+		int start = body.indexOf("2. **Confirm the contract.**");
+		requireThat(start, "confirmStart").isGreaterThanOrEqualTo(0);
+		int end = body.indexOf("3. **Run.**", start);
+		requireThat(end, "confirmEnd").isGreaterThan(start);
+		String confirm = body.substring(start, end);
+		requireThat(confirm, "confirm").
+			contains("has `status` `running` and no `proposal_file`").
+			contains("lint or the guard pilot is not finished").
+			contains("before a lint repair round, which prompt test the contract author is revising and why").
+			contains("then run `start <target>` again with the same arguments").
+			contains("the proposal is shown once lint and the pilot end");
+	}
 }
