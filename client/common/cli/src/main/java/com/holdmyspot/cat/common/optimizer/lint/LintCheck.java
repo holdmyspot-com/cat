@@ -18,7 +18,7 @@ public enum LintCheck
 	 */
 	ASSERTION_PREPARATION("assertion preparation"),
 	/**
-	 * Enough distinct expected outcomes and boundary classes for a verdict, and a trial cap that calibrates.
+	 * Enough distinct expected outcomes and boundary classes in the held-out part for a verdict.
 	 */
 	SUFFICIENCY("sufficiency");
 

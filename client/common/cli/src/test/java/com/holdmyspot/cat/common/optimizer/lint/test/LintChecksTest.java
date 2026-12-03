@@ -265,8 +265,8 @@ public final class LintChecksTest
 	}
 
 	/**
-	 * Verifies that a test whose only held-out outcome is one fails the sufficiency check, naming the boundary class and
-	 * no part.
+	 * Verifies that a test whose held-out part has one distinct outcome fails the sufficiency check, naming no class and
+	 * no part, so that the failure does not tell which classes the held-out part holds.
 	 *
 	 * @throws IOException if a directory cannot be created
 	 */
@@ -289,7 +289,8 @@ public final class LintChecksTest
 			requireThat(report.failedTests(), "failedTests").isEqualTo(Set.of("plain_list"));
 			LintFailure failure = report.failures("plain_list").getFirst();
 			requireThat(failure.check(), "check").isEqualTo(LintCheck.SUFFICIENCY);
-			requireThat(failure.evidence(), "evidence").contains("`boundary_one`").doesNotContain("held-out").
+			requireThat(failure.evidence(), "evidence").startsWith("The test has too few distinct expected outcomes").
+				doesNotContain("boundary_one").doesNotContain("class").doesNotContain("held-out").
 				doesNotContain("development").doesNotContain("part");
 			requireThat(String.join(", ", judged.tests), "judged").isEqualTo("formatting, safety");
 		}
@@ -327,6 +328,87 @@ public final class LintChecksTest
 	}
 
 	/**
+	 * Verifies that each boundary class without a held-out test case fails on its own, and that no evidence names two
+	 * classes.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void failsEachClassWithoutHeldOutCaseAlone() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract base = contract();
+			String lonelyB = outcomeIn(base, Part.DEVELOPMENT, "lonely b");
+			String lonelyC = outcomeIn(base, Part.DEVELOPMENT, "lonely c");
+			Contract contract = withTestCases(base, "plain_list", List.of(
+				ContractFixtures.testCase("first a", "boundary_a", Map.of("kind", "colors")),
+				ContractFixtures.testCase("second a", "boundary_a", Map.of("kind", "fruits")),
+				ContractFixtures.testCase("first d", "boundary_d", Map.of("kind", "stones")),
+				ContractFixtures.testCase("second d", "boundary_d", Map.of("kind", "rivers")),
+				ContractFixtures.testCase(lonelyB, "boundary_b", Map.of("kind", "animals")),
+				ContractFixtures.testCase(lonelyC, "boundary_c", Map.of("kind", "trees"))));
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = run(checks, contract, Set.of(), new Judged());
+
+			List<LintFailure> failures = report.failures("plain_list");
+			List<String> named = new ArrayList<>();
+			for (LintFailure failure : failures)
+			{
+				requireThat(failure.check(), "check").isEqualTo(LintCheck.SUFFICIENCY);
+				List<String> classes = new ArrayList<>();
+				for (String boundaryClass : List.of("boundary_a", "boundary_b", "boundary_c", "boundary_d"))
+				{
+					if (failure.evidence().contains(boundaryClass))
+						classes.add(boundaryClass);
+				}
+				requireThat(classes, "classes").size().isLessThanOrEqualTo(1);
+				requireThat(failure.evidence(), "evidence").startsWith("Boundary class `").
+					doesNotContain("held-out").doesNotContain("development").doesNotContain("part");
+				named.addAll(classes);
+			}
+			requireThat(named, "named").containsExactly(List.of("boundary_b", "boundary_c"));
+		}
+	}
+
+	/**
+	 * Verifies that a test without a held-out test case fails once for its outcomes, naming no class, and once for each
+	 * class, naming that class only.
+	 *
+	 * @throws IOException if a directory cannot be created
+	 */
+	@Test
+	public void namesOneClassPerEmptyHeldOutFailure() throws IOException
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract base = contract();
+			Contract contract = withTestCases(base, "plain_list", List.of(
+				ContractFixtures.testCase(outcomeIn(base, Part.DEVELOPMENT, "lonely b"), "boundary_b",
+					Map.of("kind", "animals")),
+				ContractFixtures.testCase(outcomeIn(base, Part.DEVELOPMENT, "lonely c"), "boundary_c",
+					Map.of("kind", "trees"))));
+			Fixture checks = checks(scope, new JudgePrompt(JsonMapper.builder().build(), directory(scope)), CALIBRATOR);
+
+			LintReport report = run(checks, contract, Set.of(), new Judged());
+
+			List<String> evidence = new ArrayList<>();
+			for (LintFailure failure : report.failures("plain_list"))
+				evidence.add(failure.evidence());
+			requireThat(evidence, "evidence").size().isEqualTo(3);
+			requireThat(evidence.getFirst(), "outcomes").startsWith("The test has too few distinct expected outcomes").
+				doesNotContain("boundary_");
+			requireThat(evidence.get(1), "firstClass").startsWith("Boundary class `boundary_b` ").
+				doesNotContain("boundary_c");
+			requireThat(evidence.get(2), "secondClass").startsWith("Boundary class `boundary_c` ").
+				doesNotContain("boundary_b");
+		}
+	}
+
+	/**
 	 * Verifies that a test whose boundary classes each have two outcomes meets the sufficiency check.
 	 *
 	 * @throws IOException if a directory cannot be created
@@ -351,13 +433,14 @@ public final class LintChecksTest
 	}
 
 	/**
-	 * Verifies that a minimum pass rate whose first-attempt cap does not calibrate fails every test, and that the
-	 * calibration is of the first attempt's level at the contract's minimum pass rate.
+	 * Verifies that a minimum pass rate whose first-attempt cap does not calibrate pauses the whole pass once, as CAT's
+	 * defect and no test's: the pause names the minimum pass rate, offers retry and stop, fails no test and judges
+	 * nothing. The calibration is of the first attempt's level at the contract's minimum pass rate.
 	 *
 	 * @throws IOException if a directory cannot be created
 	 */
 	@Test
-	public void failsACapThatDoesNotCalibrate() throws IOException
+	public void pausesOnACapThatDoesNotCalibrate() throws IOException
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -373,15 +456,14 @@ public final class LintChecksTest
 			});
 			Judged judged = new Judged();
 
-			LintReport report = run(failing, contract(), Set.of(), judged);
+			LintOutcome outcome = failing.checks().run(contract(), Set.of(), judged, failing.layout());
 
-			requireThat(report.failedTests().size(), "failedTests").isEqualTo(3);
-			for (LintFailure failure : report.failures())
-			{
-				requireThat(failure.check(), "check").isEqualTo(LintCheck.SUFFICIENCY);
-				requireThat(failure.evidence(), "evidence").contains("first certification attempt").contains("0.95").
-					contains("No cap reaches the required power.");
-			}
+			LintOutcome.Uncalibrated paused = (LintOutcome.Uncalibrated) outcome;
+			requireThat(paused.minimumPassRate(), "minimumPassRate").isEqualTo(contract().minimumPassRate());
+			requireThat(paused.choices(), "choices").isEqualTo(List.of(LintOutcome.Choice.RETRY,
+				LintOutcome.Choice.STOP));
+			requireThat(paused.message(), "message").contains("p_min").contains("0.95").
+				contains("No cap reaches the required power.").doesNotContain("Prompt test");
 			requireThat(levels, "levels").isEqualTo(List.of(ErrorBudget.certificationLevel(1)));
 			requireThat(rates, "rates").isEqualTo(List.of(contract().minimumPassRate()));
 			requireThat(judged.tests, "judged").isEmpty();
@@ -468,7 +550,7 @@ public final class LintChecksTest
 
 			LintOutcome outcome = checks.run(contract(), Set.of("formatting", "plain_list", "safety"), judged, layout);
 
-			LintOutcome.Paused paused = (LintOutcome.Paused) outcome;
+			LintOutcome.Exposed paused = (LintOutcome.Exposed) outcome;
 			requireThat(paused.breach(), "breach").isEqualTo(new SecrecyBreach(DevelopmentSession.TRIAGE, heldOut));
 			requireThat(paused.choices(), "choices").isEqualTo(List.of(LintOutcome.Choice.RETRY,
 				LintOutcome.Choice.STOP));
@@ -500,11 +582,11 @@ public final class LintChecksTest
 
 			LintOutcome outcome = exposed.run(contract(), Set.of(), new Judged(), layout);
 
-			requireThat(((LintOutcome.Paused) outcome).breach(), "breach").
+			requireThat(((LintOutcome.Exposed) outcome).breach(), "breach").
 				isEqualTo(new SecrecyBreach(DevelopmentSession.DEVELOPMENT_TRIAL, stray));
 			LintOutcome deniedOutcome = denied.run(contract(), Set.of(), new Judged(), layout);
 
-			requireThat(((LintOutcome.Paused) deniedOutcome).breach(), "deniedBreach").
+			requireThat(((LintOutcome.Exposed) deniedOutcome).breach(), "deniedBreach").
 				isEqualTo(new SecrecyBreach(DevelopmentSession.DEVELOPMENT_TRIAL, stray));
 		}
 	}

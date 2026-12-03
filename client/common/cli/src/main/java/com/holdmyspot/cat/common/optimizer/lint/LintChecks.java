@@ -37,10 +37,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Runs the checks of lint that run no trial, in one pass: held-out secrecy, and then, for every prompt test of a
- * contract, staging, assertion preparation and sufficiency, and then the judged checks of the tests that passed
- * them and have no matching lint record. A test that fails a check gets no judged check, and the other tests are
- * still checked.
+ * Runs the checks of lint that run no trial, in one pass: held-out secrecy and the calibration of the first
+ * certification attempt's cap, once for the pass, and then, for every prompt test of a contract, staging, assertion
+ * preparation and sufficiency, and then the judged checks of the tests that passed them and have no matching lint
+ * record. A test that fails a check gets no judged check, and the other tests are still checked.
  * <p>
  * No evidence that a check returns names a part of the split, because the contract author reads it.
  * <p>
@@ -97,15 +97,17 @@ public final class LintChecks
 	}
 
 	/**
-	 * Checks held-out secrecy and then every prompt test of a contract. A test with a matching lint record still gets
-	 * every check but the judged ones. If a development session could read held-out content, which is CAT's defect and
-	 * no test's, nothing else is checked.
+	 * Checks held-out secrecy and the cap's calibration, and then every prompt test of a contract. A test with a
+	 * matching lint record still gets every check but the judged ones. If a development session could read held-out
+	 * content, or the cap does not calibrate at the contract's minimum pass rate, which is CAT's defect and no test's,
+	 * nothing else is checked.
 	 *
 	 * @param contract the contract that the proposal would freeze
 	 * @param matched  the tests whose lint record matches, which get no judged check
 	 * @param judged   runs the judged checks of a test
 	 * @param layout   where the campaign keeps held-out content
-	 * @return a pause if held-out content is exposed; otherwise the failures of every test
+	 * @return a pause if held-out content is exposed or the cap does not calibrate; otherwise the failures of every
+	 *   test
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws UncheckedIOException if a directory cannot be created or removed
 	 */
@@ -116,8 +118,10 @@ public final class LintChecks
 		requireThat(judged, "judged").isNotNull();
 		Optional<SecrecyBreach> breach = secrecy.check(layout);
 		if (breach.isPresent())
-			return new LintOutcome.Paused(breach.get());
-		Optional<String> calibration = calibration(contract);
+			return new LintOutcome.Exposed(breach.get());
+		Optional<LintOutcome.Uncalibrated> uncalibrated = calibration(contract);
+		if (uncalibrated.isPresent())
+			return uncalibrated.get();
 		List<LintFailure> failures = new ArrayList<>();
 		try (TemporaryDirectories directories = new TemporaryDirectories())
 		{
@@ -127,7 +131,6 @@ public final class LintChecks
 				staging(test, directories, own);
 				preparation(contract, test, directories, own);
 				sufficiency(contract, test, own);
-				calibration.ifPresent(evidence -> own.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, evidence)));
 				if (own.isEmpty() && !matched.contains(test.id()))
 				{
 					for (String refusal : judged.refusals(test))
@@ -147,9 +150,9 @@ public final class LintChecks
 	 * Calibrates the cap of the first certification attempt at the contract's minimum pass rate.
 	 *
 	 * @param contract the contract
-	 * @return the evidence of a cap that does not calibrate, or empty if it does
+	 * @return the pause of a cap that does not calibrate, or empty if it does
 	 */
-	private Optional<String> calibration(Contract contract)
+	private Optional<LintOutcome.Uncalibrated> calibration(Contract contract)
 	{
 		try
 		{
@@ -158,9 +161,7 @@ public final class LintChecks
 		}
 		catch (CapCalibrationException e)
 		{
-			return Optional.of("The trial cap of the first certification attempt does not calibrate at the minimum " +
-				"pass rate " + contract.minimumPassRate().toPlainString() + ": " + e.getMessage() +
-				" Propose a lower minimum pass rate.");
+			return Optional.of(new LintOutcome.Uncalibrated(contract.minimumPassRate(), e.getMessage()));
 		}
 	}
 
@@ -287,7 +288,8 @@ public final class LintChecks
 	/**
 	 * Checks that the test's held-out part supports a verdict: it has at least
 	 * {@value Proposal#MINIMUM_OUTCOMES} distinct expected outcomes and a test case of every boundary class. A
-	 * failure names the boundary class and no part.
+	 * failure names no part. Only the failure of a class without a held-out test case names a class, that class
+	 * alone, so that no failure tells which classes the held-out part holds.
 	 *
 	 * @param contract the contract, whose salt splits the test cases
 	 * @param test     the test
@@ -310,21 +312,9 @@ public final class LintChecks
 		}
 		if (split.outcomeCount(test, Part.HELD_OUT) < Proposal.MINIMUM_OUTCOMES)
 		{
-			Set<String> named = heldOutClasses;
-			if (named.isEmpty())
-				named = classes;
-			if (named.isEmpty())
-			{
-				failures.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, "The test has too few distinct " +
-					"expected outcomes to reach a verdict. Add test cases whose expected outcomes differ from every " +
-					"other test case's, ignoring case and spacing."));
-			}
-			else
-			{
-				failures.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, "Boundary class " + names(named) +
-					" has too few distinct expected outcomes for the test to reach a verdict. Add test cases of the " +
-					"class whose expected outcomes differ from every other test case's, ignoring case and spacing."));
-			}
+			failures.add(new LintFailure(test.id(), LintCheck.SUFFICIENCY, "The test has too few distinct " +
+				"expected outcomes to reach a verdict. Add test cases whose expected outcomes differ from every " +
+				"other test case's, ignoring case and spacing."));
 		}
 		for (String boundaryClass : classes)
 		{
@@ -336,24 +326,6 @@ public final class LintChecks
 					"spacing."));
 			}
 		}
-	}
-
-	/**
-	 * Returns boundary classes as a notice names them.
-	 *
-	 * @param classes the classes
-	 * @return the classes in backticks, separated by commas
-	 */
-	private static String names(Set<String> classes)
-	{
-		StringBuilder names = new StringBuilder();
-		for (String boundaryClass : classes)
-		{
-			if (!names.isEmpty())
-				names.append(", ");
-			names.append('`').append(boundaryClass).append('`');
-		}
-		return names.toString();
 	}
 
 	/**

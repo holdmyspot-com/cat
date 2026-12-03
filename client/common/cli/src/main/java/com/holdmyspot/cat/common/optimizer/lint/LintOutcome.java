@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.lint;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -44,12 +45,35 @@ public sealed interface LintOutcome
 	}
 
 	/**
-	 * CAT's own defect keeps held-out content from being safe, so no test was checked, no judge ran and no contract
-	 * author is started. The user chooses to retry or to stop.
+	 * CAT's own defect stopped the pass before it checked any test, so no test was checked, no judge ran and no
+	 * contract author is started. The user chooses to retry or to stop.
+	 */
+	sealed interface Paused extends LintOutcome
+	{
+		/**
+		 * Returns what the user may choose.
+		 *
+		 * @return retry and stop
+		 */
+		default List<Choice> choices()
+		{
+			return List.of(Choice.RETRY, Choice.STOP);
+		}
+
+		/**
+		 * Returns the notice that tells the user what CAT found.
+		 *
+		 * @return the notice
+		 */
+		String message();
+	}
+
+	/**
+	 * A development session could read held-out content.
 	 *
 	 * @param breach the location that a development session could read
 	 */
-	record Paused(SecrecyBreach breach) implements LintOutcome
+	record Exposed(SecrecyBreach breach) implements Paused
 	{
 		/**
 		 * Creates an outcome.
@@ -57,19 +81,47 @@ public sealed interface LintOutcome
 		 * @param breach the location that a development session could read
 		 * @throws NullPointerException if {@code breach} is null
 		 */
-		public Paused
+		public Exposed
 		{
 			requireThat(breach, "breach").isNotNull();
 		}
 
-		/**
-		 * Returns what the user may choose.
-		 *
-		 * @return retry and stop
-		 */
-		public List<Choice> choices()
+		@Override
+		public String message()
 		{
-			return List.of(Choice.RETRY, Choice.STOP);
+			return breach.message();
+		}
+	}
+
+	/**
+	 * The cap of the first certification attempt does not calibrate at the contract's minimum pass rate. Validation
+	 * keeps the minimum pass rate within the range in which the cap calibrates, so this is CAT's defect.
+	 *
+	 * @param minimumPassRate the contract's minimum pass rate
+	 * @param reason          why the calibration failed
+	 */
+	record Uncalibrated(BigDecimal minimumPassRate, String reason) implements Paused
+	{
+		/**
+		 * Creates an outcome.
+		 *
+		 * @param minimumPassRate the contract's minimum pass rate
+		 * @param reason          why the calibration failed
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code reason} is blank
+		 */
+		public Uncalibrated
+		{
+			requireThat(minimumPassRate, "minimumPassRate").isNotNull();
+			requireThat(reason, "reason").isNotBlank();
+		}
+
+		@Override
+		public String message()
+		{
+			return "Lint paused: the trial cap of the first certification attempt does not calibrate at p_min " +
+				minimumPassRate.toPlainString() + ". " + reason + " This is a defect of CAT, not of a prompt test. " +
+				"Choose `retry` to check again, or `stop`.";
 		}
 	}
 }
