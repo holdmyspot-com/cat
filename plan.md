@@ -10256,6 +10256,79 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-238 — Guidance adopted from a sibling project's rules: waits instead of timeouts, CI checks before a push, and six more (rule fix, 2026-12-03)
+
+- **Problem:** the user asked on 2026-12-03 to review the project rules of codex-unleashed
+	(`/home/gili/codex-unleashed/workspace/.cat/rules`, 37 files) and adopt as plugin rules those that should be, then
+	narrowed it: "we don't want to adopt all its rules, only ones that would help end-users." A research review compared
+	each paragraph with the bundled rules and skills. Most files are older copies of CAT's project rules or govern that
+	repository's Rust build, CI, patch queue and `config.toml`; the remote-runner, job-sizing, run-cancelling,
+	live-session, bisecting, evidence-directory and cleanup-ownership guidance is already bundled. Eight pieces change
+	what an agent does in a user's own project and are missing or reached through the wrong route; this item adopts
+	them, reworded to be harness- and language-neutral. Excluded because they conflict with bundled rules: starting the
+	next full run before the current fix's proof passes, relying on test retries, keeping parallelism until retries
+	fail, and removing a shared cache that only possible reuse justifies.
+- **Scope:** bundled rules under `client/common/rules/src/main/resources/rules/include/common/` and its `rule-routing/`
+	index; their routing and audience tests; one prompt test per new or extended route. No skill, agent, design.md
+	section or code changes.
+- **Change:**
+	- **Upstream classification:** the paragraph of `flaky-tests.md` that begins "Before you classify a failure as an
+		upstream project's own" moves to `external-workarounds.md`, and `flaky-tests.md` keeps a one-sentence pointer to
+		it. The `rule-routing/failures.md` trigger becomes "Before classifying a failure or other behavior as an
+		external or upstream defect, accepting it in a baseline, or excluding it from a gate, when considering a
+		workaround …", so a deterministic failure on one platform reaches the check, not only a failure whose outcome
+		varies.
+	- **Readiness, not the timeout** (`flaky-tests.md`, through its existing route): "When a test fails under load or on
+		a slow machine, fix how it waits rather than how long: replace a fixed sleep, or a check that races the work,
+		with a wait on the marker, event or state the test asserts. Keep a timeout on that wait as a fallback, set to
+		several times the slowest observed passing time. Raising a timeout or lowering parallelism does not fix a race.
+		When the work itself is slow but correct, report the slowness and raise only the affected tests' timeouts. Prove
+		the fix under the failing gate's real conditions: the same machine type, test parallelism and co-scheduled work,
+		repeated at least as often as it took the test to fail before the fix. Sample memory and swap during those runs,
+		because swapping stalls threads much as CPU starvation does. Artificial load, such as CPU spinners, exaggerates
+		contention, so a failure that occurs only under it is no evidence against the fix."
+	- **CI's checks before a push** (`expensive-verification-runs.md`, after the paragraph on checking output-consuming
+		code and workflow linters, through the existing route "before pushing integrated work that needs a slow or
+		queued hosted run"): "Before pushing a change that CI will verify, run locally every check CI would run on it
+		that needs no unavailable platform: the full tests of each changed module with the build profile and properties
+		CI uses, each changed script's tests, and the workflow and shell linters. Compiling is not a substitute for
+		running the tests: a fixture the change invalidates fails only when its tests run."
+	- **Cheap checks first** (`build-workflow.md`, through the existing build-script and pipeline route): "Order each CI
+		job so that its cheap, independent checks, such as unit tests and script tests, run before its expensive build
+		steps, or in a fast job that the expensive jobs depend on, so a defect they catch fails the run in minutes."
+	- **Shared services at full scale** (`build-caching.md`; the `rule-routing/testing-and-builds.md` cache trigger adds
+		"or a registry or other service that many jobs call"): "Before relying on a cache, registry or other service
+		that many jobs share, compare its request rate (concurrent jobs times per-job parallelism times requests per
+		transfer) with the service's published limits. Retry reads and writes with backoff that honours `retry-after`.
+		Treat the failure of an optimization, such as a cache save, as a warning that never fails the job."
+	- **A shared test-environment change is suite-wide** (`ci-debugging.md`, after its focused-run paragraph, through
+		its existing route): "A change to the environment every test shares, such as TEMP, HOME, PATH, the working drive
+		or test parallelism, fixes or breaks the whole suite, not only the failing test. Before making it, confirm its
+		premise on each runner type it affects rather than generalizing from one. Keep paths in the shape the tests
+		already use: the same drive, and no new separators, spaces or other special characters. Iterate with the failing
+		tests plus a sample of the tests most exposed to the change, such as those that create files, start processes or
+		open sockets. Before relying on it, compare one full-suite run on each affected platform with the baseline,
+		using a test-only run from built artifacts or an already scheduled full run."
+	- **Decide from what a probe reports** (`distinguishing-causes.md`; `rule-routing/code.md` adds "When writing or
+		changing code that chooses between behaviours from a probe command's result, lazy load
+		`../distinguishing-causes.md`."): "When a script chooses between behaviours from a probe command, decide from
+		what the probe reports, not from its exit status, unless the probe's documentation defines that status for this
+		question. Check both outcomes on the real target before relying on the script."
+	- **Who owns a background task** (`background-commands.md`; the `rule-routing/workflows.md` trigger that routes to
+		it adds ", or before stopping a background task"): "Before stopping a background task, confirm that you started
+		it and no longer need it: match its ID or command to one you launched. A task list may also show tasks that a
+		running subagent started; ask that subagent instead of stopping them. Never judge a task stale from its output
+		file's timestamp alone: file times may be local while logs use UTC, and a quiet output file may belong to a wait
+		still in progress."
+	- The executor places each paragraph within its file, adjusts wording only to fit the file's terms, and adds no
+		other guidance.
+- **Verification:** one prompt test per new or extended route (the failures, cache, code and workflows triggers), each
+	with a near miss that must not select the file, failing before the route change; the routing and audience tests
+	reach each added paragraph through its route; uncached clean verify.
+- **Tier and dependencies:** `executor-medium`; independent of other items; integrated before the next release so gate 4
+	runs once.
+- **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
+
 ### WI-237 — Clear writing splits by when it applies, and its reply guidance reaches the main agent at session start (rule fix, 2026-12-03)
 
 - **Problem:** in status updates, the orchestrator named work items by their labels alone, such as "WI-230 is still
