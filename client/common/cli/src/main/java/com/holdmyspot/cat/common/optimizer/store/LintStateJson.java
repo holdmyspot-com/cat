@@ -28,6 +28,8 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintRole;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -47,6 +49,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
@@ -129,6 +132,29 @@ final class LintStateJson
 			revisions.addObject().put("round", revision.round()).put("test", revision.test()).
 				put("cause", revision.cause()).put("difference", revision.difference());
 		}
+		ArrayNode trialCheck = root.putArray("trial_check");
+		for (TrialCheckFailure failure : state.trialCheck())
+		{
+			ObjectNode node = trialCheck.addObject();
+			if (failure.scopeCondition().isPresent())
+				node.put("scope_condition", failure.scopeCondition().getAsInt());
+			else
+				node.putNull("scope_condition");
+			node.put("evidence", failure.evidence());
+		}
+		ArrayNode proposalRevisions = root.putArray("proposal_revisions");
+		for (ProposalRevision revision : state.proposalRevisions())
+		{
+			ObjectNode node = proposalRevisions.addObject().put("round", revision.round()).
+				put("cause", revision.cause()).put("dependents", revision.dependents());
+			ArrayNode removed = node.putArray("removed_scope_conditions");
+			for (ProposalRevision.RemovedCondition condition : revision.removed())
+			{
+				ObjectNode removal = removed.addObject().put("condition", condition.condition());
+				ArrayNode fixtures = removal.putArray("fixtures");
+				condition.fixtures().forEach(fixtures::add);
+			}
+		}
 		return root;
 	}
 
@@ -190,8 +216,31 @@ final class LintStateJson
 			revisions.add(new LintRevision(integer(node, "round"), text(node, "test"), text(node, "cause"),
 				text(node, "difference")));
 		}
+		List<TrialCheckFailure> trialCheck = new ArrayList<>();
+		for (JsonNode node : elements(root, "trial_check"))
+		{
+			JsonNode condition = nullable(node, "scope_condition");
+			OptionalInt scopeCondition = OptionalInt.empty();
+			if (condition != null)
+				scopeCondition = OptionalInt.of(intValue(condition, "scope_condition"));
+			trialCheck.add(new TrialCheckFailure(scopeCondition, text(node, "evidence")));
+		}
+		List<ProposalRevision> proposalRevisions = new ArrayList<>();
+		for (JsonNode node : elements(root, "proposal_revisions"))
+		{
+			List<ProposalRevision.RemovedCondition> removed = new ArrayList<>();
+			for (JsonNode removal : elements(node, "removed_scope_conditions"))
+			{
+				List<String> fixtures = new ArrayList<>();
+				for (JsonNode fixture : elements(removal, "fixtures"))
+					fixtures.add(stringValue(fixture, "fixtures"));
+				removed.add(new ProposalRevision.RemovedCondition(text(removal, "condition"), fixtures));
+			}
+			proposalRevisions.add(new ProposalRevision(integer(node, "round"), text(node, "cause"),
+				text(node, "dependents"), removed));
+		}
 		return new LintState(changed, failures, trials, findings, sound, passed, readRepair(field(root, "repair")),
-			bool(root, "announced"), pending, revisions);
+			bool(root, "announced"), pending, revisions, trialCheck, proposalRevisions);
 	}
 
 	/**

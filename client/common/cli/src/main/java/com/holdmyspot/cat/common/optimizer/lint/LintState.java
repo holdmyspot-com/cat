@@ -19,39 +19,50 @@ import java.util.Set;
  * <p>
  * <b>Thread Safety:</b> This class is immutable.
  *
- * @param changed   for each test that had a lint record when lint started on it, the components that changed since
- *                  that record, by name; an empty list says that the test was unchanged since it
- * @param failures  for each test that lint checked, the failures of its latest checks that run no trial; an empty
- *                  list says that the test passed them
- * @param trials    the lint trials of each test that has them, by test
- * @param findings  for each test whose lint trials all ended, the failures and flags that they show
- * @param sound     for each test that the contract author reported sound, its reasons, which clear the test's flags
- * @param passed    the tests that passed lint
- * @param repair    the repair loop
- * @param announced {@code true} if the command that last ran lint announced the repair round that is due, so that
- *                  the next command starts it
- * @param pending   how the latest round ended for each test that it repaired, which the loop records once lint has
- *                  checked those tests again; empty if no round waits for that
- * @param revisions each change that a round made to a test, in order
+ * @param changed           for each test that had a lint record when lint started on it, the components that
+ *                          changed since that record, by name; an empty list says that the test was unchanged since
+ *                          it
+ * @param failures          for each test that lint checked, the failures of its latest checks that run no trial; an
+ *                          empty list says that the test passed them
+ * @param trials            the lint trials of each test that has them, by test
+ * @param findings          for each test whose lint trials all ended, the failures and flags that they show
+ * @param sound             for each test that the contract author reported sound, its reasons, which clear the
+ *                          test's flags
+ * @param passed            the tests that passed lint
+ * @param repair            the repair loop
+ * @param announced         {@code true} if the command that last ran lint announced the repair round that is due, so
+ *                          that the next command starts it
+ * @param pending           how the latest round ended for each test that it repaired, which the loop records once
+ *                          lint has checked those tests again; empty if no round waits for that
+ * @param revisions         each change that a round made to a test, in order
+ * @param trialCheck        why the proposal's lint trials cannot run, as the latest trial check found it, in order;
+ *                          empty if they can run or the check has not run
+ * @param proposalRevisions each change that a round made to the whole proposal so that its lint trials can run, in
+ *                          order
  */
 public record LintState(Map<String, List<String>> changed, Map<String, List<LintFailure>> failures,
 	Map<String, LintResult> trials, Map<String, List<LintFinding>> findings, Map<String, String> sound,
-	Set<String> passed, LintRepair repair, boolean announced, List<LintRound> pending, List<LintRevision> revisions)
+	Set<String> passed, LintRepair repair, boolean announced, List<LintRound> pending, List<LintRevision> revisions,
+	List<TrialCheckFailure> trialCheck, List<ProposalRevision> proposalRevisions)
 {
 	/**
 	 * Creates a state.
 	 *
-	 * @param changed   for each test that had a lint record when lint started on it, the components that changed
-	 *                  since that record
-	 * @param failures  for each test that lint checked, the failures of its latest checks that run no trial
-	 * @param trials    the lint trials of each test that has them, by test
-	 * @param findings  for each test whose lint trials all ended, the failures and flags that they show
-	 * @param sound     for each test that the contract author reported sound, its reasons
-	 * @param passed    the tests that passed lint
-	 * @param repair    the repair loop
-	 * @param announced {@code true} if the repair round that is due was announced
-	 * @param pending   how the latest round ended for each test that it repaired, until lint checked them again
-	 * @param revisions each change that a round made to a test, in order
+	 * @param changed           for each test that had a lint record when lint started on it, the components that
+	 *                          changed since that record
+	 * @param failures          for each test that lint checked, the failures of its latest checks that run no trial
+	 * @param trials            the lint trials of each test that has them, by test
+	 * @param findings          for each test whose lint trials all ended, the failures and flags that they show
+	 * @param sound             for each test that the contract author reported sound, its reasons
+	 * @param passed            the tests that passed lint
+	 * @param repair            the repair loop
+	 * @param announced         {@code true} if the repair round that is due was announced
+	 * @param pending           how the latest round ended for each test that it repaired, until lint checked them
+	 *                          again
+	 * @param revisions         each change that a round made to a test, in order
+	 * @param trialCheck        why the proposal's lint trials cannot run, in order; empty if they can run or the check
+	 *                          has not run
+	 * @param proposalRevisions each change that a round made to the whole proposal, in order
 	 * @throws NullPointerException     if any of the arguments or their elements are null
 	 * @throws IllegalArgumentException if a test's trials are stored under another test, or a sound report is blank
 	 */
@@ -79,6 +90,8 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 		passed = Collections.unmodifiableSet(new LinkedHashSet<>(passed));
 		pending = List.copyOf(pending);
 		revisions = List.copyOf(revisions);
+		trialCheck = List.copyOf(trialCheck);
+		proposalRevisions = List.copyOf(proposalRevisions);
 	}
 
 	/**
@@ -89,7 +102,7 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	public static LintState start()
 	{
 		return new LintState(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), LintRepair.start(), false,
-			List.of(), List.of());
+			List.of(), List.of(), List.of(), List.of());
 	}
 
 	/**
@@ -103,7 +116,7 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	public LintState renewed(Set<String> passed)
 	{
 		return new LintState(Map.of(), Map.of(), trials, Map.of(), Map.of(), passed, LintRepair.start(), false,
-			List.of(), List.of());
+			List.of(), List.of(), List.of(), List.of());
 	}
 
 	/**
@@ -116,7 +129,7 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	public LintState withTrials(Map<String, LintResult> trials)
 	{
 		return new LintState(changed, failures, trials, findings, sound, passed, repair, announced, pending,
-			revisions);
+			revisions, trialCheck, proposalRevisions);
 	}
 
 	/**
@@ -129,7 +142,7 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	public LintState withRepair(LintRepair repair)
 	{
 		return new LintState(changed, failures, trials, findings, sound, passed, repair, announced, pending,
-			revisions);
+			revisions, trialCheck, proposalRevisions);
 	}
 
 	/**
@@ -224,6 +237,6 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 		Set<String> keptPassed = new LinkedHashSet<>(passed);
 		keptPassed.remove(test);
 		return new LintState(changed, keptFailures, trials, keptFindings, keptSound, keptPassed, repair, announced,
-			pending, revisions);
+			pending, revisions, trialCheck, proposalRevisions);
 	}
 }

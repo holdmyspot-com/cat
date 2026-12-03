@@ -26,7 +26,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -793,8 +795,13 @@ public final class LintRepairProtocol
 	 * @param reasons      the contract author's reasons
 	 * @param fixtures     the disposable fixtures that the round added, relative to the draft directory, in order
 	 * @param fixtureTests the tests to whose workspace the round added a disposable fixture, in contract order
+	 * @param dependents   the round's change to the proposal file's dependents as a unified diff, empty if it kept
+	 *                     them
+	 * @param removed      the disposable fixtures that resolve each scope condition that the round removed, by the
+	 *                     condition's position in the proposal file's {@code scope_conditions}, in the round's order
 	 */
-	public record ProposalResult(Outcome outcome, String reasons, List<Path> fixtures, List<String> fixtureTests)
+	public record ProposalResult(Outcome outcome, String reasons, List<Path> fixtures, List<String> fixtureTests,
+		String dependents, Map<Integer, List<Path>> removed)
 	{
 		/**
 		 * Creates the result.
@@ -803,6 +810,10 @@ public final class LintRepairProtocol
 		 * @param reasons      the contract author's reasons
 		 * @param fixtures     the disposable fixtures that the round added, relative to the draft directory, in order
 		 * @param fixtureTests the tests to whose workspace the round added a disposable fixture, in contract order
+		 * @param dependents   the round's change to the proposal file's dependents as a unified diff, empty if it
+		 *                     kept them
+		 * @param removed      the disposable fixtures that resolve each scope condition that the round removed, by
+		 *                     the condition's position in the proposal file's {@code scope_conditions}
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code reasons} is blank, {@code fixtures} or {@code fixtureTests}
 		 *                                  repeats an element, a fixture is absolute, or {@code fixtures} is empty
@@ -821,6 +832,11 @@ public final class LintRepairProtocol
 			requireThat(fixtureTests, "fixtureTests").doesNotContainDuplicates();
 			requireThat(fixtures.isEmpty(), "fixtures.isEmpty()").isEqualTo(fixtureTests.isEmpty(),
 				"fixtureTests.isEmpty()");
+			requireThat(dependents, "dependents").isNotNull();
+			Map<Integer, List<Path>> copy = new LinkedHashMap<>();
+			for (Map.Entry<Integer, List<Path>> entry : removed.entrySet())
+				copy.put(entry.getKey(), List.copyOf(entry.getValue()));
+			removed = Collections.unmodifiableMap(copy);
 			if (outcome == Outcome.NO_SAFE_PATH)
 				requireThat(fixtures, "fixtures").isEmpty();
 		}

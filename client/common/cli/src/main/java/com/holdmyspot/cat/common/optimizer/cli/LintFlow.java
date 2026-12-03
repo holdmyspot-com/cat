@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.cli;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.PendingDecision;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
@@ -33,6 +34,8 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
 import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision.RemovedCondition;
 import com.holdmyspot.cat.common.optimizer.lint.TestLint;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -45,6 +48,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.ProposalR
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TestRepair;
 import com.holdmyspot.cat.common.optimizer.proposal.LintRepairProtocol.TrialEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
+import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -148,6 +152,7 @@ final class LintFlow
 		DerivedProposal derived = proposal;
 		work.retain(derived.contract());
 		List<TrialCheckFailure> blocked = inputs.trialCheck().failures(derived);
+		work.trialCheck = blocked;
 		boolean done = work.pending.isEmpty() && blocked.isEmpty();
 		for (PromptTest test : derived.contract().tests())
 		{
@@ -214,6 +219,8 @@ final class LintFlow
 						return outcome;
 					derived = (DerivedProposal) repaired;
 					blocked = inputs.trialCheck().failures(derived);
+					work.trialCheck = blocked;
+					save(work);
 					continue;
 				}
 				Object fresh = freshHeldOut(derived, work);
@@ -562,6 +569,7 @@ final class LintFlow
 		List<LintRound> endings;
 		DerivedProposal revised = derived;
 		List<String> fixtureTests = List.of();
+		Optional<ProposalRevision> proposalRevision = Optional.empty();
 		try
 		{
 			LintRepairProtocol.Round round = repairProtocol.result(completed, promptSystem(), repair, checks);
@@ -572,6 +580,8 @@ final class LintFlow
 			if (round.proposal().isPresent())
 				revised = round.proposal().get();
 			fixtureTests = proposalResult.map(ProposalResult::fixtureTests).orElse(List.of());
+			if (proposalResult.isPresent())
+				proposalRevision = proposalRevision(number, failures, derived, proposalResult.get());
 		}
 		catch (InvalidProposalException e)
 		{
@@ -607,6 +617,7 @@ final class LintFlow
 			work.passed.remove(test);
 			work.revisions.add(new LintRevision(number, test, cause(failures), difference(derived, revised, test)));
 		}
+		proposalRevision.ifPresent(work.proposalRevisions::add);
 		if (!revisedTests.isEmpty())
 		{
 			// The corrected tests' judged checks run while this call still holds them, before the proposal is kept
@@ -723,6 +734,31 @@ final class LintFlow
 		for (TrialCheckFailure failure : failures)
 			cause.add(sentence("The proposal's lint trials could not run: " + failure.evidence()));
 		return cause.toString();
+	}
+
+	/**
+	 * Returns the change that a round made to the whole proposal, as the proposal lists it.
+	 *
+	 * @param number   the round's number
+	 * @param failures the failures of the proposal's trial check that the round repaired
+	 * @param derived  the proposal before the round
+	 * @param result   the round's result for the proposal
+	 * @return the change, or empty if the round changed neither the dependents nor the scope conditions
+	 */
+	private static Optional<ProposalRevision> proposalRevision(int number, List<TrialCheckFailure> failures,
+		DerivedProposal derived, ProposalResult result)
+	{
+		List<RemovedCondition> removed = new ArrayList<>();
+		for (Map.Entry<Integer, List<Path>> entry : result.removed().entrySet())
+		{
+			ScopeCondition condition = derived.scopeConditions().get(entry.getKey());
+			String shown = condition.outcome().label() + " (requirements " +
+				String.join(", ", condition.requirementIds()) + "): " + condition.evidence();
+			removed.add(new RemovedCondition(shown, entry.getValue().stream().map(PortablePaths::text).toList()));
+		}
+		if (result.dependents().isEmpty() && removed.isEmpty())
+			return Optional.empty();
+		return Optional.of(new ProposalRevision(number, cause(failures), result.dependents(), removed));
 	}
 
 	/**
@@ -1217,6 +1253,8 @@ final class LintFlow
 		private boolean announced;
 		private List<LintRound> pending;
 		private final List<LintRevision> revisions;
+		private List<TrialCheckFailure> trialCheck;
+		private final List<ProposalRevision> proposalRevisions;
 		private Set<String> matched = Set.of();
 
 		/**
@@ -1236,6 +1274,8 @@ final class LintFlow
 			this.announced = state.announced();
 			this.pending = state.pending();
 			this.revisions = new ArrayList<>(state.revisions());
+			this.trialCheck = state.trialCheck();
+			this.proposalRevisions = new ArrayList<>(state.proposalRevisions());
 		}
 
 		/**
@@ -1276,7 +1316,7 @@ final class LintFlow
 		LintState state()
 		{
 			return new LintState(changed, failures, trials, findings, sound, passed, repair, announced, pending,
-				revisions);
+				revisions, trialCheck, proposalRevisions);
 		}
 	}
 }

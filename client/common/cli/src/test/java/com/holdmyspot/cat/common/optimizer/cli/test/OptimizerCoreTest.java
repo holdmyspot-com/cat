@@ -105,6 +105,9 @@ import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision.RemovedCondition;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
@@ -2952,12 +2955,13 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a repair round that corrects the dependents that control trials could not remove lets lint
-	 * trials run.
+	 * trials run, and that the lint state keeps the trial check's failure until the round, and then the round as the
+	 * difference of the dependents with the failure that caused it.
 	 */
 	@Test
 	public void roundFixingDependentsLeadsToLintTrials() throws Exception
 	{
-		// Requirement: R-I96
+		// Requirement: R-I96, R-I98
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			String derivation = derivation(output -> output.set("dependents", JSON.readTree("""
@@ -2979,21 +2983,35 @@ public final class OptimizerCoreTest
 			requireThat(first.get("summary").asString(), "notice").withContext(first.toString(), "first").
 				contains("repair.sh").contains("The contract author is revising the proposal (round 1)");
 			requireThat(lintTrialsStarted(repository), "trialsBeforeRound").isFalse();
+			String id = first.get("campaign").asString();
+			List<TrialCheckFailure> blocked = store(repository).readLintState(id).orElseThrow().trialCheck();
+			requireThat(blocked.size(), "blocked").withContext(blocked, "trialCheck").isEqualTo(1);
+			requireThat(blocked.getFirst().evidence(), "blockedEvidence").contains("repair.sh");
 
 			output(repository, start);
 
 			requireThat(lintTrialsStarted(repository), "trialsAfterRound").isTrue();
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			requireThat(lint.trialCheck(), "trialCheck").isEmpty();
+			List<ProposalRevision> revisions = lint.proposalRevisions();
+			requireThat(revisions.size(), "revisions").withContext(revisions, "proposalRevisions").isEqualTo(1);
+			ProposalRevision revision = revisions.getFirst();
+			requireThat(revision.round(), "round").isEqualTo(1);
+			requireThat(revision.cause(), "cause").contains("repair.sh");
+			requireThat(revision.dependents(), "dependents").contains("-").contains("repair.sh");
+			requireThat(revision.removed(), "removed").isEmpty();
 		}
 	}
 
 	/**
 	 * Verifies that a repair round that adds a disposable fixture to a test's workspace and removes the ineligible
-	 * trial effect that the fixture resolves lets lint trials run, and that the test's lint changes list the round.
+	 * trial effect that the fixture resolves lets lint trials run, that the test's lint changes list the round, and that
+	 * the lint state keeps the round's change to the proposal as the removed condition with its fixture.
 	 */
 	@Test
 	public void fixtureRemovingConditionAllowsTrials() throws Exception
 	{
-		// Requirement: R-I96
+		// Requirement: R-I96, R-I98
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			String derivation = ineligibleDerivation("The test needs a database that the trial writes to.");
@@ -3014,6 +3032,15 @@ public final class OptimizerCoreTest
 			requireThat(lint.revisions().stream().anyMatch(revision -> revision.test().equals("formatting") &&
 				revision.difference().contains("fixture-database.txt")), "fixtureRevision").
 				withContext(lint.revisions(), "revisions").isTrue();
+			List<ProposalRevision> revisions = lint.proposalRevisions();
+			requireThat(revisions.size(), "proposalRevisions").withContext(revisions, "revisions").isEqualTo(1);
+			requireThat(revisions.getFirst().dependents(), "dependents").isEmpty();
+			List<RemovedCondition> removed = revisions.getFirst().removed();
+			requireThat(removed.size(), "removed").withContext(removed, "removedConditions").isEqualTo(1);
+			requireThat(removed.getFirst().condition(), "condition").
+				startsWith("certification unavailable: ineligible trial effect (requirements ").
+				endsWith("): The test needs a database that the trial writes to.");
+			requireThat(removed.getFirst().fixtures(), "fixtures").isEqualTo(List.of(formattingFixture()));
 		}
 	}
 

@@ -7,24 +7,60 @@ import java.util.List;
 /**
  * How far lint got with each prompt test of a campaign before confirmation.
  *
- * @param tests    each prompt test's lint, in the contract's order of tests
- * @param replaced the number of held-out test cases that new ones replaced, over every test
+ * @param tests      each prompt test's lint, in the contract's order of tests
+ * @param trialCheck the state of the check that the proposal's lint trials can run
+ * @param replaced   the number of held-out test cases that new ones replaced, over every test
  */
-public record LintReport(List<Test> tests, int replaced)
+public record LintReport(List<Test> tests, TrialCheck trialCheck, int replaced)
 {
 	/**
 	 * Creates a report.
 	 *
-	 * @param tests    each prompt test's lint, in the contract's order of tests
-	 * @param replaced the number of held-out test cases that new ones replaced
-	 * @throws NullPointerException     if {@code tests} is null
+	 * @param tests      each prompt test's lint, in the contract's order of tests
+	 * @param trialCheck the state of the check that the proposal's lint trials can run
+	 * @param replaced   the number of held-out test cases that new ones replaced
+	 * @throws NullPointerException     if {@code tests} or {@code trialCheck} are null
 	 * @throws IllegalArgumentException if {@code replaced} is negative
 	 */
 	public LintReport
 	{
 		requireThat(tests, "tests").isNotNull();
+		requireThat(trialCheck, "trialCheck").isNotNull();
 		requireThat(replaced, "replaced").isNotNegative();
 		tests = List.copyOf(tests);
+	}
+
+	/**
+	 * The state of the check, for the whole proposal, that its lint trials can run: no scope condition makes a
+	 * required trial path write outside the trial copy, and control trials can remove every dependent that the
+	 * proposal lists. While it fails, no prompt test gets a lint trial.
+	 *
+	 * @param failures each failure of the check, with its evidence; empty if the check did not fail
+	 * @param round    the number of the announced repair round that repairs the failures, or 0 if none is announced
+	 */
+	public record TrialCheck(List<String> failures, int round)
+	{
+		/**
+		 * The state of a check that did not fail.
+		 */
+		public static final TrialCheck PASSED = new TrialCheck(List.of(), 0);
+
+		/**
+		 * Creates the state.
+		 *
+		 * @param failures each failure of the check, with its evidence
+		 * @param round    the number of the announced repair round that repairs the failures, or 0 if none is
+		 *                 announced
+		 * @throws NullPointerException     if {@code failures} is null
+		 * @throws IllegalArgumentException if {@code round} is negative, or positive although no failure stands
+		 */
+		public TrialCheck
+		{
+			failures = List.copyOf(failures);
+			requireThat(round, "round").isNotNegative();
+			if (failures.isEmpty())
+				requireThat(round, "round").isZero();
+		}
 	}
 
 	/**

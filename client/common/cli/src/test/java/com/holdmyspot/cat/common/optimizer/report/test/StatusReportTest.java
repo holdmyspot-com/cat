@@ -70,6 +70,11 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.LintStatus;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -111,6 +116,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -2621,7 +2627,8 @@ public final class StatusReportTest
 				List.of(new LintReport.Change(1, "the staging check failed: `notes.md` does not stage",
 					"--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-old\n+new\n"))),
 			new LintReport.Test("paused_test", LintReport.Stage.PAUSED, 0, 0, 0, List.of(), List.of()),
-			new LintReport.Test("passed_test", LintReport.Stage.PASSED, 0, 8, 8, List.of(), List.of())), 3);
+			new LintReport.Test("passed_test", LintReport.Stage.PASSED, 0, 8, 8, List.of(), List.of())),
+			LintReport.TrialCheck.PASSED, 3);
 		StatusReport report = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withLint(lint));
 
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
@@ -2653,5 +2660,50 @@ public final class StatusReportTest
 		StatusReport without = StatusReport.of(new Builder().build(), ReportEvidence.NONE);
 		requireThat(without.summary(ZoneOffset.UTC), "withoutLint").doesNotContain("Lint (");
 		requireThat(without.toJson(JsonMapper.builder().build()).get("lint").isNull(), "lintNull").isTrue();
+	}
+
+	/**
+	 * Before confirmation, while the trial check for the whole proposal fails, the text and JSON status show that
+	 * failure with its evidence, and, once a repair round is announced, that the round repairs it.
+	 */
+	@Test
+	public void reportsFailedTrialCheck()
+	{
+		// Requirement: R-I98
+		Map<String, List<LintFailure>> failures = Map.of("formatting", List.of());
+		List<TrialCheckFailure> trialCheck = List.of(new TrialCheckFailure(OptionalInt.of(0),
+			"a required trial path writes outside the trial copy: the test writes to the live database"));
+		LintState blocked = new LintState(Map.of(), failures, Map.of(), Map.of(), Map.of(), Set.of(),
+			LintRepair.start(), false, List.of(), List.of(), trialCheck, List.of());
+
+		StatusReport report = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withLint(LintStatus.of(blocked, false, 0)));
+
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains("Lint (each prompt test passes lint before its guard pilot):\n" +
+				"  whole proposal: trial check failed\n" +
+				"    a required trial path writes outside the trial copy: the test writes to the live database\n" +
+				"  test formatting: checking\n");
+		JsonNode json = report.toJson(JsonMapper.builder().build()).get("lint").get("trial_check");
+		requireThat(json.get("failures").get(0).asString(), "failure").contains("live database");
+		requireThat(json.get("round").asInt(), "round").isEqualTo(0);
+
+		LintState announced = new LintState(Map.of(), failures, Map.of(), Map.of(), Map.of(), Set.of(),
+			LintRepair.start(), true, List.of(), List.of(), trialCheck, List.of());
+		StatusReport repairing = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withLint(LintStatus.of(announced, false, 0)));
+
+		requireThat(repairing.summary(ZoneOffset.UTC), "repairingSummary").
+			contains("  whole proposal: trial check failed, repairing in round 1\n" +
+				"    a required trial path writes outside the trial copy: the test writes to the live database\n");
+		requireThat(repairing.toJson(JsonMapper.builder().build()).get("lint").get("trial_check").get("round").
+			asInt(), "repairingRound").isEqualTo(1);
+
+		StatusReport passing = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withLint(LintStatus.of(
+			new LintState(Map.of(), failures, Map.of(), Map.of(), Map.of(), Set.of(), LintRepair.start(), false,
+				List.of(), List.of(), List.of(), List.of()), false, 0)));
+		requireThat(passing.summary(ZoneOffset.UTC), "passingSummary").doesNotContain("whole proposal");
+		requireThat(passing.toJson(JsonMapper.builder().build()).get("lint").get("trial_check").get("failures").
+			isEmpty(), "noFailures").isTrue();
 	}
 }

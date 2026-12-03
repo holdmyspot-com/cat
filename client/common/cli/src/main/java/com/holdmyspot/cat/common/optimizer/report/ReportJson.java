@@ -169,7 +169,8 @@ final class ReportJson
 	}
 
 	/**
-	 * Adds how far lint got with each prompt test before confirmation.
+	 * Adds how far lint got with each prompt test and with the trial check of the whole proposal before
+	 * confirmation.
 	 *
 	 * @param root the report's object
 	 * @param lint how far lint got, or {@code null} if the report shows no lint
@@ -199,6 +200,9 @@ final class ReportJson
 					put("difference", change.difference());
 			}
 		}
+		ObjectNode trialCheck = node.putObject("trial_check");
+		strings(trialCheck.putArray("failures"), lint.trialCheck().failures());
+		trialCheck.put("round", lint.trialCheck().round());
 		node.put("replaced_held_out_test_cases", lint.replaced());
 	}
 

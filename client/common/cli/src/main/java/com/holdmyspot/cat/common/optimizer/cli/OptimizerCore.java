@@ -76,7 +76,6 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
 import com.holdmyspot.cat.common.optimizer.execution.TrialSelection;
 import com.holdmyspot.cat.common.optimizer.execution.LintSources;
-import com.holdmyspot.cat.common.optimizer.execution.LintResult;
 import com.holdmyspot.cat.common.optimizer.execution.LintTrials;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
@@ -94,12 +93,9 @@ import com.holdmyspot.cat.common.optimizer.lint.HeldOutLayout;
 import com.holdmyspot.cat.common.optimizer.lint.HeldOutSecrecy;
 import com.holdmyspot.cat.common.optimizer.lint.LaunchDenials;
 import com.holdmyspot.cat.common.optimizer.lint.LintChecks;
-import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
-import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
-import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
-import com.holdmyspot.cat.common.optimizer.lint.TestLint;
+import com.holdmyspot.cat.common.optimizer.lint.LintStatus;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
@@ -6276,66 +6272,6 @@ public final class OptimizerCore implements Core
 			scope.fileReplacer()).readLintState(id);
 		if (stored.isEmpty())
 			return null;
-		LintState lint = stored.get();
-		boolean paused = campaign.pending() instanceof PendingDecision.LintPaused;
-		Set<String> ids = new TreeSet<>(lint.failures().keySet());
-		ids.addAll(lint.trials().keySet());
-		ids.addAll(lint.passed());
-		ids.addAll(lint.changed().keySet());
-		List<LintReport.Test> tests = new ArrayList<>();
-		for (String test : ids)
-		{
-			List<String> issues = new ArrayList<>();
-			Optional<TestLint> open = lint.open(test);
-			if (open.isPresent())
-			{
-				for (LintFailure failure : open.get().failures())
-					issues.add("the " + failure.check() + " check failed: " + failure.evidence());
-				for (LintFinding finding : open.get().findings())
-				{
-					String kind = "flag";
-					if (finding.isFailure())
-						kind = "failure";
-					issues.add("lint trials " + kind + " on assertion `" + finding.assertionId() + "`: " +
-						finding.reason());
-				}
-			}
-			LintResult trials = lint.trials().get(test);
-			int decided = 0;
-			int total = 0;
-			if (trials != null)
-			{
-				decided = trials.decided();
-				total = trials.trialCount();
-			}
-			int round = 0;
-			LintReport.Stage stage;
-			if (lint.passed().contains(test) && lint.pending().stream().noneMatch(ended -> ended.test().equals(test)))
-			{
-				if (List.of().equals(lint.changed().get(test)))
-					stage = LintReport.Stage.UNCHANGED;
-				else
-					stage = LintReport.Stage.PASSED;
-			}
-			else if (paused)
-				stage = LintReport.Stage.PAUSED;
-			else if (open.isPresent())
-			{
-				stage = LintReport.Stage.REPAIRING;
-				round = lint.repair().nextRound();
-			}
-			else if (trials != null && !trials.isFinished())
-				stage = LintReport.Stage.TRIALS;
-			else
-				stage = LintReport.Stage.CHECKING;
-			List<LintReport.Change> changes = new ArrayList<>();
-			for (LintRevision revision : lint.revisions())
-			{
-				if (revision.test().equals(test))
-					changes.add(new LintReport.Change(revision.round(), revision.cause(), revision.difference()));
-			}
-			tests.add(new LintReport.Test(test, stage, round, decided, total, issues, changes));
-		}
 		int replaced = 0;
 		Optional<ProposalFile.Stored> proposal = new ProposalFile(heldOutDirectory(id), scope.json(),
 			scope.fileReplacer()).read();
@@ -6344,7 +6280,7 @@ public final class OptimizerCore implements Core
 			for (Replaced testCases : proposal.get().replaced().values())
 				replaced += testCases.heldOut();
 		}
-		return new LintReport(tests, replaced);
+		return LintStatus.of(stored.get(), campaign.pending() instanceof PendingDecision.LintPaused, replaced);
 	}
 
 	/**

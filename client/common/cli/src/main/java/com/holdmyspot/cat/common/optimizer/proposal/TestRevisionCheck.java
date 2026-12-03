@@ -14,7 +14,10 @@ import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
+import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.inventory.UnifiedDiff;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext.Revision.Kind;
@@ -25,6 +28,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol.Result;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -593,9 +597,29 @@ final class TestRevisionCheck
 					fixtureTests.add(confirmed.get(directory).path("id").asString());
 			}
 			proposalResult = Optional.of(new ProposalResult(section.result(), section.reasons(),
-				List.copyOf(section.fixtures().keySet()), fixtureTests));
+				List.copyOf(section.fixtures().keySet()), fixtureTests, dependentsDifference(section),
+				section.removed()));
 		}
 		return new Round(assessed.map(Assessed::proposal), ordered, proposalResult);
+	}
+
+	/**
+	 * Returns the change that a round's section for the whole proposal makes to the proposal file's dependents.
+	 *
+	 * @param section the section
+	 * @return the change as a unified diff of the dependents' JSON, empty if the round keeps them
+	 */
+	private String dependentsDifference(ProposalRepair section)
+	{
+		if (section.dependents() == null)
+			return "";
+		String before = proposalFile.path("dependents").toPrettyString() + "\n";
+		String after = section.dependents().toPrettyString() + "\n";
+		if (before.equals(after))
+			return "";
+		return UnifiedDiff.of(List.of(new FileDelta(Path.of("dependents"),
+			new FileContent(before.getBytes(StandardCharsets.UTF_8)),
+			new FileContent(after.getBytes(StandardCharsets.UTF_8)), Set.of())));
 	}
 
 	/**
@@ -645,7 +669,7 @@ final class TestRevisionCheck
 		Set<Integer> failing = new HashSet<>();
 		for (TrialCheckFailure failure : failures)
 			failure.scopeCondition().ifPresent(failing::add);
-		List<Integer> removed = new ArrayList<>();
+		Map<Integer, List<Path>> removed = new LinkedHashMap<>();
 		Map<Path, Path> fixtures = new LinkedHashMap<>();
 		JsonNode removals = section.get("removed_scope_conditions");
 		if (removals != null && !removals.isNull() && !removals.isArray())
@@ -657,19 +681,20 @@ final class TestRevisionCheck
 				String location = "$.proposal.removed_scope_conditions[" + i + "]";
 				JsonNode removal = removals.get(i);
 				JsonNode condition = removal.get("scope_condition");
+				Integer position = null;
 				if (condition == null || !condition.isInt() || !failing.contains(condition.asInt()))
 				{
 					found.add(location + ".scope_condition: name, by its position in the proposal file's " +
 						"scope_conditions, an ineligible_trial_effect scope condition that the request lists among the " +
 						"proposal's failures");
 				}
-				else if (removed.contains(condition.asInt()))
+				else if (removed.containsKey(condition.asInt()))
 				{
 					found.add(location + ".scope_condition: scope condition " + condition.asInt() + " is already " +
 						"removed; remove each scope condition once");
 				}
 				else
-					removed.add(condition.asInt());
+					position = condition.asInt();
 				JsonNode names = removal.path("fixtures");
 				if (!names.isArray() || names.isEmpty())
 				{
@@ -678,8 +703,12 @@ final class TestRevisionCheck
 						"name each such fixture, or keep the scope condition");
 					continue;
 				}
+				Map<Path, Path> named = new LinkedHashMap<>();
 				for (int j = 0; j < names.size(); ++j)
-					fixture(names.get(j), location + ".fixtures[" + j + "]", draft, fixtures, found);
+					fixture(names.get(j), location + ".fixtures[" + j + "]", draft, named, found);
+				fixtures.putAll(named);
+				if (position != null)
+					removed.put(position, List.copyOf(named.keySet()));
 			}
 		}
 		switch (result)
@@ -936,7 +965,7 @@ final class TestRevisionCheck
 				itemLocations.put("$.dependents", "$.proposal.dependents");
 			}
 			ArrayNode conditions = (ArrayNode) spliced.get("scope_conditions");
-			List<Integer> removed = new ArrayList<>(section.removed());
+			List<Integer> removed = new ArrayList<>(section.removed().keySet());
 			removed.sort(Comparator.reverseOrder());
 			for (int position : removed)
 				conditions.remove(position);
@@ -1136,13 +1165,14 @@ final class TestRevisionCheck
 	 * @param result     the round's result for the proposal
 	 * @param reasons    the contract author's reasons
 	 * @param dependents the corrected dependents, or {@code null} to keep them
-	 * @param removed    the positions of the scope conditions that the round removes, in the proposal file's
+	 * @param removed    the disposable fixtures that resolve each scope condition that the round removes, relative to
+	 *                   the draft directory, by the condition's position in the proposal file's
 	 *                   {@code scope_conditions}
 	 * @param fixtures   the directory of the test of each disposable fixture that the round adds, by the fixture's
 	 *                   path; both relative to the draft directory
 	 */
 	private record ProposalRepair(ProposalResult.Outcome result, String reasons, JsonNode dependents,
-		List<Integer> removed, Map<Path, Path> fixtures)
+		Map<Integer, List<Path>> removed, Map<Path, Path> fixtures)
 	{
 	}
 

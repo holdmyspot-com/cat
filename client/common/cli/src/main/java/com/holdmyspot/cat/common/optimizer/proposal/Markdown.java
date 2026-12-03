@@ -40,6 +40,8 @@ import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
@@ -185,6 +187,7 @@ public final class Markdown
 		loading();
 		referencedFiles();
 		tests();
+		proposalLint();
 		trialProfiles();
 		judge();
 		controlSource();
@@ -654,6 +657,62 @@ public final class Markdown
 	}
 
 	/**
+	 * Shows lint's results for the whole proposal, once its trial check failed: each failure that stands with its
+	 * evidence, and each repair round that changed the proposal, as the difference of its dependents and each scope
+	 * condition that it removed with the disposable fixtures that resolve it, with the failure that caused it.
+	 */
+	private void proposalLint()
+	{
+		// The check-only lint paths never run the trial check, so the section appears only once it failed
+		if (lint == null || (lint.trialCheck().isEmpty() && lint.proposalRevisions().isEmpty()))
+			return;
+		heading("Lint of the whole proposal");
+		if (lint.trialCheck().isEmpty())
+			text.append("- Trial check: passed\n");
+		for (TrialCheckFailure failure : lint.trialCheck())
+			text.append("- Trial check failed: ").append(failure.evidence()).append('\n');
+		for (ProposalRevision revision : lint.proposalRevisions())
+		{
+			text.append("- Repair round ").append(revision.round()).append(", because: ").append(revision.cause()).
+				append('\n');
+			for (ProposalRevision.RemovedCondition removed : revision.removed())
+			{
+				text.append("  - Removed scope condition: ").append(removed.condition()).
+					append("; resolved by the disposable fixtures ").
+					append(removed.fixtures().stream().map(fixture -> "`" + fixture + "`").
+						collect(Collectors.joining(", "))).
+					append('\n');
+			}
+			if (!revision.dependents().isEmpty())
+			{
+				text.append("  - Changed the dependents:\n");
+				difference(revision.dependents());
+			}
+		}
+	}
+
+	/**
+	 * Shows a unified diff as a block inside a nested list item.
+	 *
+	 * @param difference the diff
+	 */
+	private void difference(String difference)
+	{
+		// A unified diff ends with a line break, which is not a line of its own
+		String lines = difference;
+		if (lines.endsWith("\n"))
+			lines = lines.substring(0, lines.length() - 1);
+		text.append("\n    ```diff\n");
+		for (String line : lines.split("\n", -1))
+		{
+			if (!line.isEmpty())
+				text.append("    ").append(line);
+			text.append('\n');
+		}
+		text.append("    ```\n\n");
+	}
+
+	/**
 	 * Shows lint's results for a prompt test: whether it changed since its lint record, each check's outcome, what
 	 * its lint trials showed, each flag reported sound with its reasons, and each repair round as a difference with
 	 * the failure that caused it.
@@ -727,20 +786,7 @@ public final class Markdown
 			text.append("  - Repair round ").append(revision.round()).append(", because: ").append(revision.cause()).
 				append('\n');
 			if (!revision.difference().isEmpty())
-			{
-				// A unified diff ends with a line break, which is not a line of its own
-				String difference = revision.difference();
-				if (difference.endsWith("\n"))
-					difference = difference.substring(0, difference.length() - 1);
-				text.append("\n    ```diff\n");
-				for (String line : difference.split("\n", -1))
-				{
-					if (!line.isEmpty())
-						text.append("    ").append(line);
-					text.append('\n');
-				}
-				text.append("    ```\n\n");
-			}
+				difference(revision.difference());
 		}
 	}
 

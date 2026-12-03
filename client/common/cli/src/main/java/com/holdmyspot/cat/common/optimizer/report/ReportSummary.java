@@ -65,7 +65,8 @@ final class ReportSummary
 	}
 
 	/**
-	 * Lists how far lint got with each prompt test before confirmation.
+	 * Lists how far lint got with each prompt test and with the trial check of the whole proposal before
+	 * confirmation.
 	 *
 	 * @param lines receives the text's lines
 	 * @param lint how far lint got, or {@code null} if the report shows no lint
@@ -75,6 +76,17 @@ final class ReportSummary
 		if (lint == null)
 			return;
 		lines.add("Lint (each prompt test passes lint before its guard pilot):");
+		LintReport.TrialCheck trialCheck = lint.trialCheck();
+		if (!trialCheck.failures().isEmpty())
+		{
+			// While the check fails, no prompt test gets a lint trial
+			String state = "  whole proposal: trial check failed";
+			if (trialCheck.round() > 0)
+				state += ", repairing in round " + trialCheck.round();
+			lines.add(state);
+			for (String failure : trialCheck.failures())
+				lines.add("    " + failure);
+		}
 		for (LintReport.Test test : lint.tests())
 		{
 			String stage = switch (test.stage())

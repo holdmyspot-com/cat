@@ -56,6 +56,8 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintRole;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
@@ -129,6 +131,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -2900,7 +2903,8 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 	/**
 	 * Returns a lint state that holds every kind of entry: a changed component, a check failure, a finding, a sound
-	 * report, a passed test, an ended and a pending lint trial, and a repair round.
+	 * report, a passed test, an ended and a pending lint trial, a repair round, the trial check's failures and a change
+	 * to the whole proposal.
 	 *
 	 * @param session the directory that holds the trial's records
 	 * @return the state
@@ -2937,7 +2941,13 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Map.of("plain_list", "The test is sound."), Set.of("plain_list"), repair, true,
 			List.of(new LintRound(2, "formatting", LintRound.Outcome.REFUSED, "The result file is missing.")),
 			List.of(new LintRevision(1, "formatting", "The staging check failed: the file is missing.",
-				"--- a/formatting\n+++ b/formatting\n")));
+				"--- a/formatting\n+++ b/formatting\n")),
+			List.of(new TrialCheckFailure(OptionalInt.of(0), "A required trial path writes to the live database."),
+				new TrialCheckFailure(OptionalInt.empty(), "Control trials cannot remove `repair.sh`.")),
+			List.of(new ProposalRevision(1, "The proposal's lint trials could not run.",
+				"--- a/dependents\n+++ b/dependents\n", List.of(new ProposalRevision.RemovedCondition(
+				"ineligible trial effect: the test writes to the live database",
+				List.of(".cat/tests/CLAUDE/formatting/workspace/sample.db"))))));
 	}
 
 	/**

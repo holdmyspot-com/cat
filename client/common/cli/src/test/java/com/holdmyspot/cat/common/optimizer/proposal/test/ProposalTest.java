@@ -62,6 +62,9 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
 import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
+import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision.RemovedCondition;
+import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -112,6 +115,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -5070,7 +5074,8 @@ public final class ProposalTest
 			Map.of("formatting", "The model keeps a requested tone without the prompt."),
 			Set.of("formatting", "plain_list"), LintRepair.start(), false, List.of(),
 			List.of(new LintRevision(1, "formatting", "a flag on assertion `uses_requested_tone`",
-				"--- a/turns\n+++ b/turns\n@@ -1 +1 @@\n-Summarize the notes.\n+Summarize the notes in a tone.\n")));
+				"--- a/turns\n+++ b/turns\n@@ -1 +1 @@\n-Summarize the notes.\n+Summarize the notes in a tone.\n")),
+			List.of(), List.of());
 
 		String text = proposal.withLint(lint).render();
 
@@ -5095,6 +5100,80 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the proposal's lint section for the whole proposal shows a repair round that changed only the
+	 * proposal's dependents as the difference of its dependents, with the trial-check failure that caused it, and that
+	 * the trial check passed after it.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void rendersDependentsRepairOfProposal() throws InvalidProposalException
+	{
+		// Requirement: R-I98
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			SALT);
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		String cause = "The proposal's lint trials could not run: control trials cannot remove the dependents of the " +
+			"target that the proposal lists: `hooks/repair.sh` does not exist.";
+		ProposalRevision revision = new ProposalRevision(1, cause,
+			"--- a/dependents\n+++ b/dependents\n@@ -1 +1 @@\n-hooks/repair.sh\n+hooks/fix.sh\n", List.of());
+		LintState lint = new LintState(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), LintRepair.start(),
+			false, List.of(), List.of(), List.of(), List.of(revision));
+
+		String text = proposal.withLint(lint).render();
+
+		requireThat(text, "text").contains("\n## Lint of the whole proposal\n\n" +
+			"- Trial check: passed\n" +
+			"- Repair round 1, because: " + cause + "\n" +
+			"  - Changed the dependents:\n\n" +
+			"    ```diff\n    --- a/dependents\n    +++ b/dependents\n    @@ -1 +1 @@\n    -hooks/repair.sh\n" +
+			"    +hooks/fix.sh\n    ```\n\n").
+			doesNotContain("Removed scope condition");
+		requireThat(proposal.withLint(new LintState(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(),
+			LintRepair.start(), false, List.of(), List.of(), List.of(), List.of())).render(), "withoutRepair").
+			doesNotContain("Lint of the whole proposal");
+	}
+
+	/**
+	 * Verifies that the proposal's lint section for the whole proposal shows each failure of the trial check with its
+	 * evidence, and a repair round that removed a scope condition as the condition with the disposable fixtures that
+	 * resolve it, with the failure that caused it.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void rendersConditionRemovalOfProposal() throws InvalidProposalException
+	{
+		// Requirement: R-I98
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			SALT);
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		String cause = "The proposal's lint trials could not run: a required trial path writes outside the trial " +
+			"copy: the test writes to the live database.";
+		String condition = "certification unavailable: ineligible trial effect (requirements R1): the test writes " +
+			"to the live database";
+		ProposalRevision revision = new ProposalRevision(2, cause, "", List.of(new RemovedCondition(condition,
+			List.of(".cat/tests/formatting/workspace/sample.db", ".cat/tests/formatting/workspace/seed.sql"))));
+		List<TrialCheckFailure> trialCheck = List.of(new TrialCheckFailure(OptionalInt.empty(),
+			"control trials cannot remove the dependents of the target that the proposal lists: `hooks/repair.sh` " +
+				"does not exist"));
+		LintState lint = new LintState(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), LintRepair.start(),
+			false, List.of(), List.of(), trialCheck, List.of(revision));
+
+		String text = proposal.withLint(lint).render();
+
+		requireThat(text, "text").contains("\n## Lint of the whole proposal\n\n" +
+			"- Trial check failed: control trials cannot remove the dependents of the target that the proposal " +
+			"lists: `hooks/repair.sh` does not exist\n" +
+			"- Repair round 2, because: " + cause + "\n" +
+			"  - Removed scope condition: " + condition + "; resolved by the disposable fixtures " +
+			"`.cat/tests/formatting/workspace/sample.db`, `.cat/tests/formatting/workspace/seed.sql`\n").
+			doesNotContain("Changed the dependents");
+	}
+
+	/**
 	 * Verifies that the proposal shows the validation of a test's new test cases only when it refused them.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
@@ -5112,7 +5191,7 @@ public final class ProposalTest
 			"The new test cases have 1 distinct expected outcome(s)")));
 		failures.put("plain_list", List.of());
 		LintState lint = new LintState(Map.of(), failures, Map.of(), Map.of(), Map.of(), Set.of("plain_list"),
-			LintRepair.start(), false, List.of(), List.of());
+			LintRepair.start(), false, List.of(), List.of(), List.of(), List.of());
 
 		String text = proposal.withLint(lint).render();
 
