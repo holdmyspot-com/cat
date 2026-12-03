@@ -34,6 +34,7 @@ public final class BundledRuleAudienceTest
 	 */
 	private static final List<String> REPLY_PARAGRAPHS = List.of(
 		"Before writing, identify the intended reader, where they will read the text,",
+		"For every other reader-facing artifact, name the actor, input or state, action, result, and next decision",
 		"In text that states a condition for a reader to apply, a condition that selects a decision is not a name:",
 		"Define a new term at its first use by saying what it represents, who uses it, and what result it affects,",
 		"When a conclusion applies only to the items or cases established by a preceding condition, retain that subset",
@@ -77,12 +78,11 @@ public final class BundledRuleAudienceTest
 		"When claiming that an operation changes a check, comparison, or later decision,",
 		"When reporting that a rule, review, or check prevents a failure,");
 	/**
-	 * The start of each paragraph that the clear-writing rule keeps for prompt files, documents and other
-	 * reader-facing artifacts and for naming in any text.
+	 * The start of each paragraph that the clear-writing rule keeps for prompt files and for names and descriptions in
+	 * any text.
 	 */
 	private static final List<String> PARENT_PARAGRAPHS = List.of(
 		"For a prompt file, write first for the agent that executes it.",
-		"For every other reader-facing artifact, name the actor, input or state, action, result, and next decision",
 		"Before naming a concept, identify the established terms already used for the same subject.",
 		"Reuse an established term when it accurately denotes the same concept.",
 		"Remove each qualifier in turn and compare the shorter name or description",
@@ -1291,7 +1291,7 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the routed reply guidance of the clear-writing rule, which every reply follows, in the paragraph that
-	 * directly follows its guidance on the reader and the place they read, has the writer of text that states a
+	 * directly follows its guidance on what a reader-facing artifact names, has the writer of text that states a
 	 * condition for a reader to apply give a condition that selects a decision as the full condition that the reader
 	 * checks rather than a shorter label, so that the guidance to choose the shortest accurate name does not shorten such
 	 * a condition.
@@ -1314,7 +1314,8 @@ public final class BundledRuleAudienceTest
 				"decision is not a name: state it as the full condition that the reader checks, even when a shorter label " +
 				"exists.";
 			requireThat(replies, "replies").
-				contains("makes the reader look for a distinction that does not exist there. " + condition);
+				contains("Use common precise language unless a specialized term preserves a necessary distinction. " +
+					condition);
 		}
 	}
 
@@ -1444,11 +1445,11 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the routed rule routing reads the clear-writing rule before writing a prompt or rule file, another
-	 * document, a source comment, command help text, or an error message, and before naming a new concept or naming or
-	 * describing something with stacked qualifiers or an internal structural term in any text; has an agent other than
-	 * the main agent read the reply guidance before a response or report; and adds the explanation guidance when the
-	 * writer does what {@link #EXPLANATION_TRIGGER} names. The unexpected-result route points to these routes and keeps
-	 * the reply guidance, which every response and report follows.
+	 * document, a source comment, command help text, or an error message, and before naming a new concept or using a
+	 * name or description, new or existing, that has a qualifier or an internal structural term in any text; has an agent
+	 * other than the main agent read the reply guidance before a response or report; and adds the explanation guidance
+	 * when the writer does what {@link #EXPLANATION_TRIGGER} names. The unexpected-result route points to these routes
+	 * and keeps the reply guidance, which every response and report follows.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1466,9 +1467,10 @@ public final class BundledRuleAudienceTest
 			String route = "Before writing or editing a prompt or rule file, another document, a source comment or " +
 				"Javadoc, command help text, or an error message whose new evidence does not change the action the author " +
 				"planned to take, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md` after the task gives the " +
-				"reader-facing content and before drafting it. Before naming a new concept, or naming or describing " +
-				"something with stacked qualifiers or an internal structural term, in any text, including a response, " +
-				"read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md`. When you are not the main agent, read " +
+				"reader-facing content and before drafting it. Before naming a new concept, or using a name or " +
+				"description, new or existing, that has a qualifier or an internal structural term, in any text, " +
+				"including a response, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md`. When you are not " +
+				"the main agent, read " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md` before writing a response or a " +
 				"report. When a response, report or other reader-facing text reports a tool, skill, subagent, command, " +
 				"test, or investigation as completed, failed, or unavailable, also read " +

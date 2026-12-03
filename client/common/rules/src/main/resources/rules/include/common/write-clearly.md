@@ -13,9 +13,6 @@ the guidance applies, what it must do, and what result lets it continue or stop.
 able to check that trigger, action, and result without translating project shorthand. Do not replace an executable
 instruction with a friendly summary, and do not hide the instruction behind language that only an agent can interpret.
 
-For every other reader-facing artifact, name the actor, input or state, action, result, and next decision that its
-intended reader needs. Use common precise language unless a specialized term preserves a necessary distinction.
-
 Before naming a concept, identify the established terms already used for the same subject. For each candidate name,
 consider what the intended reader would infer before reading its definition. Do not assume that familiar words make a
 name intuitive. Reject a name that hides the concept's subject or purpose, suggests a false relationship, or is too

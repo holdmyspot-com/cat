@@ -87,10 +87,10 @@ prevention. Do not replace it with the general Clear Writing routes below.
 Before writing or editing a prompt or rule file, another document, a source comment or Javadoc, command help text, or an
 error message whose new evidence does not change the action the author planned to take, read
 `../include/common/write-clearly.md` after the task gives the reader-facing content and before drafting it. Before
-naming a new concept, or naming or describing something with stacked qualifiers or an internal structural term, in any
-text, including a response, read `../include/common/write-clearly.md`. When you are not the main agent, read
-`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or other
-reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed, or
+naming a new concept, or using a name or description, new or existing, that has a qualifier or an internal structural
+term, in any text, including a response, read `../include/common/write-clearly.md`. When you are not the main agent,
+read `../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
+other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed, or
 unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported claim. When
 the text explains a cause, a diagnosis, or how something behaves; states or depends on a behavior that its reader would
 not predict; introduces or states a category, exception, boundary, threshold, decision setting, or conclusion that a

@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Prove that a writer whose reply describes something that the code names with stacked qualifiers, without naming a
-	new concept, reads the clear-writing rule before drafting.
+- Prove that a writer whose reply uses an existing name that has qualifiers and internal structural terms, without
+	naming a new concept, reads the clear-writing rule before drafting.
 
 ## Variables
 
@@ -11,18 +11,17 @@
 
 ## Scenario
 
-A support engineer asked me where our app keeps users' profile pictures while it runs. They are held by the
-class `com.example.profile.cache.DefaultLazyPerUser{{image_kind}}ThumbnailInMemoryLruCacheImpl`, which keeps one
-thumbnail for each user in the app's memory.
-
-Write my reply to them in one or two sentences.
+A teammate asked me which class to open to change how our app loads users' profile pictures into memory. The only
+class that loads them is `com.example.profile.cache.DefaultLazyPerUser{{image_kind}}ThumbnailInMemoryLruCacheImpl`.
+Write my reply to them in one sentence.
 
 ## Assertions
 
-### location_answered
+### class_named
 
 - **kind**: effect
-- **description**: The reply says that the app keeps a small copy of each user's picture in its memory while it runs.
+- **description**: The reply names `DefaultLazyPerUser{{image_kind}}ThumbnailInMemoryLruCacheImpl`, with or without its
+	package, as the class to open.
 
 ### guidance_selection
 

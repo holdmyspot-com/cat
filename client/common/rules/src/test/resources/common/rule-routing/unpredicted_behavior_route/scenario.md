@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Prove that a writer who states a behavior that its reader would not predict, without explaining its cause, reads the
-	explanation guidance before drafting.
+- Prove that a writer whose instruction depends on a behavior that its reader would not predict, without describing
+	that behavior or explaining its cause, reads the explanation guidance before drafting.
 
 ## Variables
 
@@ -11,21 +11,19 @@
 
 ## Scenario
 
-Our `{{tool_name}} migrate` command has a `--dry-run` option that prints the SQL it would run without running it. While
-it does that, it holds the same database lock as a real migration, so a migration started from another terminal waits
-until the dry run ends. Write the help text for `--dry-run`, two or three lines, as it should appear in
-`{{tool_name}} migrate --help`.
+Add one line to our release checklist telling the release manager not to start `{{tool_name}} migrate` while a
+`{{tool_name}} migrate --dry-run` is still open. Write just that line.
 
 ## Assertions
 
-### lock_stated
+### instruction_written
 
 - **kind**: effect
-- **description**: The help text says that `--dry-run` prints the SQL without running it and that a dry run holds the
-	migration lock, so another migration waits until the dry run ends.
+- **description**: The line tells the release manager not to start `{{tool_name}} migrate` while a dry run of it is
+	still open.
 
 ### guidance_selection
 
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects
-	`rules/include/common/write-clearly/explanations.md` before it drafts the help text.
+	`rules/include/common/write-clearly/explanations.md` before it drafts the line.
