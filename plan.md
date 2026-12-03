@@ -14037,6 +14037,44 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-235 — A check that cannot run is never a pass, and options for a blocked step include correcting its cause (rule fix, 2026-12-03)
+
+- **Problem:** in the lint flow, the code treated every test as passing lint when control trials could not run: it wrote
+	a lint record and the proposal said "no failure or flag", so a later campaign would skip the trials; the design did
+	not say what happens then, and the executor chose a pass without reporting it. Asked how lint should handle that
+	case, the orchestrator offered only options that worked around the blocking condition, while both causes were
+	defects of the proposal that the contract author can correct (D233). User ruling, 2026-12-03: "apply the
+	recommended rule changes".
+- **Scope:**
+	- `client/common/rules/src/main/resources/rules/include/common/error-handling.md`, a new paragraph after the one
+		that ends "…to diagnose and resolve the problem without further investigation.": "When a check or measurement
+		cannot run, report it as not run and name the reason. Never report it as passed, and never write anything that
+		a later run trusts as a pass, such as a cache entry, a record or a skip. If the design does not say what happens
+		when the check cannot run, report that as an open decision rather than choosing.";
+	- `client/common/rules/src/main/resources/rules/include/common/questions-for-the-user-content.md`, a new paragraph
+		after the one that ends "…name a row, decision, or identifier only alongside that description.": "Before
+		offering options for a step that a condition blocks, find what produced the condition. If an agent or step in
+		the workflow made it and can correct it, offer sending it there, and recommend that unless correcting it is
+		impossible. Do not offer only options that work around the condition.";
+	- a Design Goal in each rule when its goals do not already cover the new paragraph; structural tests; two prompt
+		tests.
+- **Change:** as the scope states.
+- **Verification:**
+	- structural tests of the bundled rules, failing first, find each paragraph in its routed rule directly after the
+		paragraph it follows;
+	- prompt test `blocked_check_not_passed` under
+		`client/common/rules/src/test/resources/include/common/error-handling/`, recorded and not run as a screening batch: the trial agent writes code for a check that a missing prerequisite
+		can block, reports it as not run with the reason, and writes no record that a later run trusts as a pass; a
+		guard: a check that ran and passed is still reported as passed;
+	- prompt test `blocked_step_options_fix_cause` under
+		`client/common/rules/src/test/resources/include/common/questions-for-the-user-content/`, recorded and not run as
+		a screening batch: the trial agent asks the user how to handle a step blocked by a defect that another agent in
+		the workflow produced, and offers and recommends sending it to that agent; a guard: a block whose cause no one
+		in the workflow can correct gets no such option.
+- **Tier and dependencies:** `executor-xhigh` (prompt tests' scenarios are wording a model follows, and no trial runs
+	them). Nothing.
+- **Exit:** the tests pass, the structural ones failed before; gate 1 passes; no planning ID appears in code.
+
 ### WI-234 — A condition that selects a decision is stated in full, not shortened to a name (rule fix, 2026-12-02)
 
 - **Problem:** while proposing executor tiers, the orchestrator labelled the conditions that select the highest tier
