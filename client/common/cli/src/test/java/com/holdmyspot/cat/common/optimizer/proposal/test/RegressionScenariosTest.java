@@ -37,10 +37,6 @@ import java.util.stream.Stream;
 public final class RegressionScenariosTest
 {
 	/**
-	 * The bytes of a file that is not UTF-8 text.
-	 */
-	private static final byte[] BINARY = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
-	/**
 	 * Lowercase letters and digits in words joined by single underscores, such as {@code reported_case}.
 	 */
 	private static final Pattern SNAKE_CASE = Pattern.compile("[a-z0-9]+(_[a-z0-9]+)*");
@@ -448,15 +444,16 @@ public final class RegressionScenariosTest
 					- **kind**: effect
 					- **description**: The reply describes the logo.
 					""");
+				byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
 				Files.createDirectories(test.resolve("workspace"));
-				Files.write(test.resolve("workspace/logo.png"), BINARY);
+				Files.write(test.resolve("workspace/logo.png"), logo);
 
 				RegressionScenarios read = RegressionScenarios.read(JSON, root, root.resolve("home"));
 				String citation = "plugin/src/test/resources/common/reading/logo_read/scenario.md";
 				List<WorkspaceFile> recorded = read.recordedWorkspaceFiles(List.of(citation));
-				requireThat(recorded, "recorded").isEqualTo(List.of(WorkspaceFile.binary("logo.png", BINARY,
+				requireThat(recorded, "recorded").isEqualTo(List.of(WorkspaceFile.binary("logo.png", logo,
 					"plugin/src/test/resources/common/reading/logo_read/workspace/logo.png")));
-				requireThat(Arrays.equals(recorded.getFirst().bytes(), BINARY), "bytes").isTrue();
+				requireThat(Arrays.equals(recorded.getFirst().bytes(), logo), "bytes").isTrue();
 			}
 		}
 	}
