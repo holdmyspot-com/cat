@@ -77,7 +77,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private final ManualClock clock = new ManualClock(START);
 	private final RandomGenerator random = new Random(SEED);
 	private final FakeHostInterruptSignal interrupts = new FakeHostInterruptSignal();
-	private final FixedCalibrator calibrator = new FixedCalibrator(FixedCalibrator.STANDARD_CAP);
+	private volatile CapCalibrator calibrator = new FixedCalibrator(FixedCalibrator.STANDARD_CAP);
 	private final AtomicInteger versionReads = new AtomicInteger();
 	private final GitlessForks forks;
 	private final S sessions;
@@ -552,6 +552,18 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	void allowLaunches()
 	{
 		this.launchRefusal = null;
+	}
+
+	/**
+	 * Sets how this scope's commands calibrate a certification attempt's cap.
+	 *
+	 * @param calibrator the calibrator
+	 * @throws NullPointerException if {@code calibrator} is null
+	 */
+	void useCalibrator(CapCalibrator calibrator)
+	{
+		requireThat(calibrator, "calibrator").isNotNull();
+		this.calibrator = calibrator;
 	}
 
 	@Override

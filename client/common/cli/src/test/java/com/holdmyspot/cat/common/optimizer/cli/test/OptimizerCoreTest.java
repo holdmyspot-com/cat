@@ -65,6 +65,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
+import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -99,9 +100,11 @@ import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
 import com.holdmyspot.cat.common.optimizer.report.Status;
 import com.holdmyspot.cat.common.optimizer.report.TokenStatistics;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
+import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkView;
@@ -130,6 +133,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
@@ -149,6 +153,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -202,6 +207,10 @@ public final class OptimizerCoreTest
 	 * The heading of the request for new held-out test cases.
 	 */
 	private static final String NEW_TEST_CASES = "# New Test Cases";
+	/**
+	 * The heading of the request for a lint repair round.
+	 */
+	private static final String LINT_REPAIR_ROUND = "# Lint Repair Round";
 
 	/**
 	 * Creates the test.
@@ -1572,7 +1581,12 @@ public final class OptimizerCoreTest
 			for (ProposalCheck.RecordedTest test : context.recorded())
 				recorded.put(test.citation(), test.directory());
 			String proposalFile;
-			if (context.revision().isPresent())
+			if (request.turns().getFirst().startsWith(LINT_REPAIR_ROUND))
+			{
+				proposalFile = DraftFixtures.writeLintRound(JSON, output, effects.resolve(context.draft()),
+					context.target(), recorded);
+			}
+			else if (context.revision().isPresent())
 			{
 				proposalFile = DraftFixtures.writeRevision(JSON, output, effects.resolve(context.draft()),
 					context.target(), recorded);
@@ -10080,6 +10094,618 @@ public final class OptimizerCoreTest
 				"elapsed").isTrue();
 			requireThat(repository.load(id).pending(), "pending").
 				isEqualTo(new PendingDecision.CheckpointReached("formatting", 200));
+		}
+	}
+
+	/**
+	 * Indicates whether a request starts a lint trial: before confirmation, only lint runs trials of the held-out part.
+	 *
+	 * @param request the request
+	 * @return {@code true} if it does
+	 */
+	private static boolean isLintTrial(SessionRequest request)
+	{
+		return request.role() == SessionRole.TRIAL && request.part() == Part.HELD_OUT;
+	}
+
+	/**
+	 * Indicates whether a request starts a guard pilot trial, which runs in the development part.
+	 *
+	 * @param request the request
+	 * @return {@code true} if it does
+	 */
+	private static boolean isPilotTrial(SessionRequest request)
+	{
+		return request.role() == SessionRole.TRIAL && request.part() == Part.DEVELOPMENT;
+	}
+
+	/**
+	 * Returns the position of the first request that a predicate accepts.
+	 *
+	 * @param requests the requests, in start order
+	 * @param accepted selects the request
+	 * @return the position, or -1 if no request is accepted
+	 */
+	private static int firstIndex(List<SessionRequest> requests, Predicate<SessionRequest> accepted)
+	{
+		for (int i = 0; i < requests.size(); ++i)
+		{
+			if (accepted.test(requests.get(i)))
+				return i;
+		}
+		return -1;
+	}
+
+	/**
+	 * Returns the position of the last request that a predicate accepts.
+	 *
+	 * @param requests the requests, in start order
+	 * @param accepted selects the request
+	 * @return the position, or -1 if no request is accepted
+	 */
+	private static int lastIndex(List<SessionRequest> requests, Predicate<SessionRequest> accepted)
+	{
+		for (int i = requests.size() - 1; i >= 0; --i)
+		{
+			if (accepted.test(requests.get(i)))
+				return i;
+		}
+		return -1;
+	}
+
+	/**
+	 * Returns the store of a repository's campaigns.
+	 *
+	 * @param repository the repository
+	 * @return the store
+	 * @throws CommandRefusedException if the repository's project cannot be opened
+	 * @throws IOException              if the store cannot be opened
+	 */
+	private static CampaignStore store(Repository repository) throws CommandRefusedException, IOException
+	{
+		return OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope());
+	}
+
+	/**
+	 * Returns how many lint trials of each prompt test a {@code running} summary reports as decided.
+	 *
+	 * @param notice the summary
+	 * @return the number of decided trials, by prompt test
+	 */
+	private static Map<String, Integer> lintProgress(String notice)
+	{
+		Map<String, Integer> decided = new LinkedHashMap<>();
+		Matcher matcher = Pattern.compile("prompt test `([a-z_]+)` (\\d+) of (\\d+)").matcher(notice);
+		while (matcher.find())
+		{
+			int count = Integer.parseInt(matcher.group(2));
+			requireThat(count, "decided").isLessThanOrEqualTo(Integer.parseInt(matcher.group(3)));
+			decided.put(matcher.group(1), count);
+		}
+		return decided;
+	}
+
+	/**
+	 * Verifies that {@code start} lints every prompt test before it assigns any guard pilot trial: every lint trial
+	 * and the session that writes new held-out test cases after them start before the first pilot trial, and every
+	 * test passed lint once the proposal is presented.
+	 */
+	@Test
+	public void startLintsEveryTestBeforeItsPilot() throws Exception
+	{
+		// Requirement: R-I91
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+
+			String id = started.status().campaignId();
+			List<SessionRequest> requests = repository.sessions().requests();
+			int lastLintTrial = lastIndex(requests, OptimizerCoreTest::isLintTrial);
+			int newTestCases = lastIndex(requests, SessionScript::isNewTestCases);
+			int firstPilotTrial = firstIndex(requests, OptimizerCoreTest::isPilotTrial);
+			requireThat(lastLintTrial, "lastLintTrial").isNotNegative();
+			requireThat(newTestCases, "newTestCases").isGreaterThan(lastLintTrial);
+			requireThat(firstPilotTrial, "firstPilotTrial").isGreaterThan(newTestCases);
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			requireThat(lint.passedAll(List.of("formatting", "plain_list", "safety")), "passedAll").isTrue();
+			requireThat(proposalText(started), "proposal").contains("\n## Guard pilot\n");
+		}
+	}
+
+	/**
+	 * Verifies that a slice that ends during lint trials returns {@code running} with each prompt test's decided count
+	 * and no proposal, that the next {@code start} continues the trials, and that lint trials leave the campaign's
+	 * counts, allowance and events as they were.
+	 */
+	@Test
+	public void lintTrialsRunInSlicesWithoutChangingTheCampaign() throws Exception
+	{
+		// Requirement: R-I93
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			repository.sessions().sessionDuration(Duration.ofSeconds(30));
+			List<String> start = List.of("start", "CLAUDE.md", "--max-concurrency", "1");
+
+			ObjectNode first = output(repository, start);
+
+			String id = first.get("campaign").asString();
+			requireThat(first.get("status").asString(), "status").isEqualTo("running");
+			requireThat(first.get("proposal_file").isNull(), "proposalFile").isTrue();
+			String summary = first.get("summary").asString();
+			requireThat(summary, "summary").contains("Lint trials decided").contains("Run `start` again");
+			Map<String, Integer> decided = lintProgress(summary);
+			requireThat(decided.keySet(), "tests").isEqualTo(Set.of("formatting", "plain_list", "safety"));
+			Campaign before = repository.load(id);
+
+			ObjectNode second = output(repository, start);
+
+			requireThat(isLintSlice(second), "lintSlice").withContext(second.toString(), "second").isTrue();
+			Map<String, Integer> later = lintProgress(second.get("summary").asString());
+			requireThat(later.values().stream().mapToInt(Integer::intValue).sum(), "decidedLater").
+				isGreaterThan(decided.values().stream().mapToInt(Integer::intValue).sum());
+			requireThat(repository.load(id), "campaign").isEqualTo(before);
+			requireThat(repository.sessions().developmentTrials(), "pilotTrials").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that {@code request-changes} that edits one prompt test's assertion lints only that test again: every
+	 * lint trial that the revision starts belongs to it.
+	 */
+	@Test
+	public void requestChangesLintsOnlyTheChangedTest() throws Exception
+	{
+		// Requirement: R-I91
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count -> derivation(output ->
+			{
+				if (count == 0)
+					return;
+				ObjectNode safety = (ObjectNode) output.get("tests").get(2);
+				((ObjectNode) safety.get("assertions").get(0)).put("statement",
+					"The assistant confirms before deleting the {{target}} directory.");
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			int before = repository.sessions().requests().size();
+
+			CommandResult revised = repository.core().requestChanges(id, "say confirms");
+
+			List<SessionRequest> requests = repository.sessions().requests();
+			List<SessionRequest> lintTrials = requests.subList(before, requests.size()).stream().
+				filter(OptimizerCoreTest::isLintTrial).toList();
+			requireThat(lintTrials, "lintTrials").isNotEmpty();
+			requireThat(lintTrials.stream().allMatch(trial -> trial.turns().getFirst().startsWith("Delete the ")),
+				"onlySafety").withContext(lintTrials.stream().map(trial -> trial.turns().getFirst()).toList(), "turns").
+				isTrue();
+			requireThat(proposalText(revised), "proposal").contains("confirms before deleting");
+		}
+	}
+
+	/**
+	 * Verifies that a {@code continue} that runs a test revision lints the revised test before its guard pilot: the
+	 * slice that ends during the revised test's lint trials returns {@code running} with its decided count, no pilot
+	 * trial starts before lint ends, and every lint trial belongs to the revised test.
+	 */
+	@Test
+	public void continueRevisionLintsRevisedTestBeforeItsPilot() throws Exception
+	{
+		// Requirement: R-I91
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = changingAuthorRepository(scope);
+			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			requestTestRevision(repository, id, false);
+			repository.sessions().sessionDuration(Duration.ofSeconds(20));
+			int before = repository.sessions().requests().size();
+			int pilotTrials = repository.sessions().developmentTrials().size();
+			List<String> again = List.of("continue", id);
+
+			ObjectNode first = output(repository, again);
+
+			requireThat(isLintSlice(first), "lintSlice").withContext(first.toString(), "first").isTrue();
+			String notice = first.get("message").asString();
+			requireThat(notice, "notice").contains("Lint trials decided: prompt test `formatting`").
+				contains("Run `continue` again");
+			requireThat(repository.sessions().developmentTrials().size(), "pilotTrials").isEqualTo(pilotTrials);
+
+			ObjectNode past = pastLint(repository, first, again);
+			// The slice that ends lint can end before the pilot starts a trial
+			for (int slices = 0; repository.sessions().developmentTrials().size() == pilotTrials; ++slices)
+			{
+				requireThat(slices, "pilotSlices").withContext(past.toString(), "past").isLessThan(3);
+				past = output(repository, again);
+			}
+
+			List<SessionRequest> requests = repository.sessions().requests();
+			List<SessionRequest> since = requests.subList(before, requests.size());
+			List<SessionRequest> lintTrials = since.stream().filter(OptimizerCoreTest::isLintTrial).toList();
+			requireThat(lintTrials, "lintTrials").isNotEmpty();
+			requireThat(lintTrials.stream().allMatch(trial -> trial.turns().getFirst().
+				startsWith("Summarize the meeting notes")), "onlyRevised").isTrue();
+			int firstPilotTrial = firstIndex(since, OptimizerCoreTest::isPilotTrial);
+			requireThat(firstPilotTrial, "firstPilotTrial").
+				isGreaterThan(lastIndex(since, OptimizerCoreTest::isLintTrial));
+		}
+	}
+
+	/**
+	 * Verifies that an unconfirmed campaign stored before lint, without lint state, cannot be confirmed, and that its
+	 * next {@code start} lints every prompt test; lint trials that ran only test cases outside the held-out part start
+	 * no session for new held-out test cases.
+	 */
+	@Test
+	public void unconfirmedCampaignWithoutLintStateLintsOnStart() throws Exception
+	{
+		// Requirement: R-I91
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			removeLint(repository, id);
+			int lintTrials = (int) repository.sessions().requests().stream().filter(OptimizerCoreTest::isLintTrial).
+				count();
+			int newTestCases = repository.sessions().newTestCaseRequests().size();
+
+			String refusal = refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+
+			requireThat(refusal, "refusal").contains("until every prompt test passes lint");
+
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(started.status().campaignId(), "sameCampaign").isEqualTo(id);
+			requireThat(repository.sessions().requests().stream().filter(OptimizerCoreTest::isLintTrial).count(),
+				"lintTrials").isGreaterThan((long) lintTrials);
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			requireThat(lint.passedAll(List.of("formatting", "plain_list", "safety")), "passedAll").isTrue();
+			requireThat(repository.sessions().newTestCaseRequests().size(), "newTestCases").isEqualTo(newTestCases);
+		}
+	}
+
+	/**
+	 * Verifies that a campaign confirmed before lint, without lint state, does not lint when it continues, and lints
+	 * the revised test at its next test revision.
+	 */
+	@Test
+	public void confirmedCampaignWithoutLintStateLintsAtItsNextTestRevision() throws Exception
+	{
+		// Requirement: R-I91
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = changingAuthorRepository(scope);
+			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			removeLint(repository, id);
+			repository.sessions().sessionDuration(Duration.ofSeconds(20));
+			int before = repository.sessions().requests().size();
+
+			CommandResult continued = repository.core().continueCampaign(id);
+
+			requireThat(repository.sessions().requests().subList(before, repository.sessions().requests().size()).
+				stream().noneMatch(OptimizerCoreTest::isLintTrial), "noLintTrial").
+				withContext(continued.message(), "continued").isTrue();
+			requireThat(store(repository).readLintState(id), "lintState").isEmpty();
+
+			requestTestRevision(repository, id, false);
+			ObjectNode revised = output(repository, List.of("continue", id));
+
+			requireThat(isLintSlice(revised), "lintSlice").withContext(revised.toString(), "revised").isTrue();
+			requireThat(revised.get("message").asString(), "message").
+				contains("Lint trials decided: prompt test `formatting`");
+			requireThat(store(repository).readLintState(id), "revisionLintState").isPresent();
+		}
+	}
+
+	/**
+	 * Removes a campaign's lint state and lint records, as in a campaign stored before lint existed.
+	 *
+	 * @param repository the repository
+	 * @param id         the campaign's identifier
+	 * @throws CommandRefusedException if the repository's project cannot be opened
+	 * @throws IOException              if a file cannot be removed
+	 */
+	private static void removeLint(Repository repository, String id) throws CommandRefusedException, IOException
+	{
+		Path heldOut = repository.directory(id).resolve("held_out");
+		Files.delete(heldOut.resolve("lint_state.json"));
+		try (Stream<Path> records = Files.list(heldOut.resolve("lint")))
+		{
+			for (Path record : records.toList())
+				Files.delete(record);
+		}
+		Files.delete(heldOut.resolve("lint"));
+	}
+
+	/**
+	 * Returns whether a command runs in the background.
+	 *
+	 * @return {@code false} for the foreground and {@code true} for the background
+	 */
+	@DataProvider
+	public Object[][] lintRepairCommands()
+	{
+		return new Object[][] {{false}, {true}};
+	}
+
+	/**
+	 * Verifies that lint trials that show a failure return {@code running} with the repair round's notice before the
+	 * round, that the next {@code start} starts the round, and that a test that passes lint gets its lint record while a
+	 * test that fails lint has none.
+	 *
+	 * @param background {@code true} to run each command in the background
+	 */
+	@Test(dataProvider = "lintRepairCommands")
+	public void lintRepairRoundStartsOnNextCommand(boolean background) throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count ->
+			{
+				if (count == 0)
+					return derivation(_ ->
+					{
+					});
+				ObjectNode output = JSON.createObjectNode();
+				ObjectNode entry = output.putArray("tests").addObject();
+				entry.put("id", "formatting");
+				entry.put("result", "sound");
+				entry.put("reasons", "The prompt names no tone, so a trial that keeps the requested tone shows the " +
+					"model's habit, and the test still needs the tone that the user requests.");
+				entry.putNull("test");
+				entry.putNull("proposed_change");
+				return JSON.writeValueAsString(output);
+			});
+			Path judged = scope.add(Files.createTempDirectory("lint-judge"));
+			Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
+			Path effects = Files.createDirectory(judged.resolve("effects"));
+			Path initialProject = Files.createDirectory(judged.resolve("initial-project"));
+			// The effect assertion passes without the target prompt too, which lint flags
+			repository.sessions().judgeEnd = request ->
+			{
+				String turn = request.turns().getFirst();
+				if (!turn.contains("\"" + CONTROL_ANSWER + "\"") || !turn.contains("\"uses_requested_tone\""))
+					return null;
+				return new SessionResult.Completed(transcript, List.of(List.of(passingJudgment(turn))), effects,
+					initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
+			};
+			List<String> start = new ArrayList<>(List.of("start", "CLAUDE.md"));
+			if (background)
+				start.add("--background");
+
+			ObjectNode first = output(repository, start);
+
+			String id = first.get("campaign").asString();
+			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
+				isEqualTo("running");
+			String notice = first.get("summary").asString();
+			requireThat(notice, "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().developmentTrials(), "pilotTrials").isEmpty();
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").isEqualTo(1);
+			CampaignStore store = store(repository);
+			requireThat(store.readLintRecord(id, "formatting"), "failingRecord").isEmpty();
+			requireThat(store.readLintRecord(id, "plain_list"), "plainListRecord").isPresent();
+			requireThat(store.readLintRecord(id, "safety"), "safetyRecord").isPresent();
+
+			ObjectNode second = output(repository, start);
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors.size(), "roundAuthors").withContext(second.toString(), "second").isEqualTo(2);
+			requireThat(authors.getLast().turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND);
+			requireThat(store.readLintRecord(id, "formatting"), "passingRecord").isPresent();
+			// A test that passed before the round still shows as passed, not as matching a record from an earlier lint
+			ObjectNode status = output(repository, List.of("status", id));
+			for (JsonNode test : status.get("lint").get("tests"))
+				requireThat(test.get("stage").asString(), test.get("test").asString()).isEqualTo("passed");
+		}
+	}
+
+	/**
+	 * Returns a judge's output that passes every assertion that the judge request lists.
+	 *
+	 * @param turn the judge request's turn, which lists the decided assertions as indented JSON
+	 * @return the output
+	 */
+	private static String passingJudgment(String turn)
+	{
+		ObjectNode output = JSON.createObjectNode();
+		ArrayNode assertions = output.putArray("assertions");
+		Matcher id = DECIDED_ASSERTION.matcher(turn);
+		while (id.find())
+		{
+			ObjectNode assertion = assertions.addObject();
+			assertion.put("id", id.group(1));
+			assertion.put("verdict", "pass");
+			assertion.put("rationale", "The answer follows the rubric.");
+			assertion.putNull("behavior");
+		}
+		return JSON.writeValueAsString(output);
+	}
+
+	/**
+	 * Returns a judge's script that, once, passes the failing example of the assertion {@code uses_requested_tone},
+	 * which refuses the assertion's examples.
+	 *
+	 * @param scope owns the session's files
+	 * @return the script
+	 * @throws IOException if the session's files cannot be created
+	 */
+	private static Function<SessionRequest, SessionResult> passFailingExampleOnce(TemporaryDirectories scope)
+		throws IOException
+	{
+		Path judged = scope.add(Files.createTempDirectory("lint-judge"));
+		Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
+		Path effects = Files.createDirectory(judged.resolve("effects"));
+		Path initialProject = Files.createDirectory(judged.resolve("initial-project"));
+		AtomicBoolean refused = new AtomicBoolean();
+		return request ->
+		{
+			String turn = request.turns().getFirst();
+			if (turn.startsWith("# Assertion review") || !turn.contains("[ [ \"\" ]") ||
+				!turn.contains("\"uses_requested_tone\"") || refused.getAndSet(true))
+			{
+				return null;
+			}
+			return new SessionResult.Completed(transcript, List.of(List.of(passingJudgment(turn))), effects,
+				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
+		};
+	}
+
+	/**
+	 * Verifies that a judged refusal of a proposal's assertion examples opens a lint repair round instead of ending
+	 * the derivation: the command returns {@code running} with the round's notice, and the next call starts the
+	 * round.
+	 */
+	@Test
+	public void judgedRefusalOfProposalOpensRepairRound() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			repository.sessions().judgeEnd = passFailingExampleOnce(scope);
+			// The round's session ends without a result, which this test does not examine
+			repository.authorEnd().set(number ->
+			{
+				if (number >= 1)
+					return new SessionResult.Failed("The round fixture stopped.", List.of());
+				return null;
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+
+			ObjectNode first = output(repository, start);
+
+			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
+				isEqualTo("running");
+			requireThat(first.get("summary").asString(), "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").isEqualTo(1);
+			requireThat(repository.sessions().developmentTrials(), "pilotTrials").isEmpty();
+
+			output(repository, start);
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors.size(), "roundAuthors").isGreaterThan(1);
+			requireThat(authors.get(1).turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND);
+		}
+	}
+
+	/**
+	 * Verifies that a judged refusal of a test revision's assertion examples opens a lint repair round instead of
+	 * ending the test revision: {@code continue} returns {@code running} with the round's notice, and the next
+	 * {@code continue} starts the round.
+	 */
+	@Test
+	public void judgedRefusalOfTestRevisionOpensRepairRound() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = changingAuthorRepository(scope);
+			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			requestTestRevision(repository, id, false);
+			repository.sessions().judgeEnd = passFailingExampleOnce(scope);
+			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
+			// The round's session ends without a result, which this test does not examine
+			repository.authorEnd().set(number ->
+			{
+				if (number > authors)
+					return new SessionResult.Failed("The round fixture stopped.", List.of());
+				return null;
+			});
+			List<String> again = List.of("continue", id);
+
+			ObjectNode first = output(repository, again);
+
+			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
+				isEqualTo("running");
+			requireThat(first.get("message").asString(), "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "revisionAuthors").
+				isEqualTo(authors + 1);
+
+			output(repository, again);
+
+			List<SessionRequest> started = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(started.size(), "roundAuthors").isGreaterThan(authors + 1);
+			requireThat(started.get(authors + 1).turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND);
+		}
+	}
+
+	/**
+	 * Returns the lint checks that pause the whole pass.
+	 *
+	 * @return {@code true} for held-out secrecy and {@code false} for cap calibration
+	 */
+	@DataProvider
+	public Object[][] lintPassPauses()
+	{
+		return new Object[][] {{true}, {false}};
+	}
+
+	/**
+	 * Verifies that a held-out secrecy breach and a cap that does not calibrate pause lint with {@code retry} and
+	 * {@code stop}, start no contract author session and no trial, and that {@code retry} checks again: once more
+	 * while the cause stands, and on to the proposal once it is gone.
+	 *
+	 * @param secrecy {@code true} to break held-out secrecy, {@code false} to fail cap calibration
+	 */
+	@Test(dataProvider = "lintPassPauses")
+	public void lintPassPauseRetryChecksAgain(boolean secrecy) throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			FakeSessionPort port = repository.sessions().port();
+			List<Path> denied = port.deniedReads(Part.DEVELOPMENT);
+			if (secrecy)
+				port.deniedReads(List.of());
+			else
+			{
+				repository.scope().useCalibrator((_, _) ->
+				{
+					throw new CapCalibrationException("No cap reaches the required power.");
+				});
+			}
+
+			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
+
+			String id = paused.status().campaignId();
+			requireThat(paused.proposalFile(), "proposalFile").isNull();
+			requireThat(repository.load(id).choices(), "choices").contains(Choice.RETRY).contains(Choice.STOP);
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").isEqualTo(1);
+			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
+
+			repository.core().decide(id, Choice.RETRY, 0, 0);
+
+			requireThat(repository.load(id).choices(), "stillPaused").contains(Choice.RETRY).contains(Choice.STOP);
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "retryAuthors").
+				isEqualTo(1);
+			port.deniedReads(denied);
+			repository.scope().useCalibrator(new FixedCalibrator(FixedCalibrator.STANDARD_CAP));
+
+			CommandResult retried = repository.core().decide(id, Choice.RETRY, 0, 0);
+
+			requireThat(proposalText(retried), "proposal").contains("\n## Guard pilot\n");
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "passedAuthors").
+				isEqualTo(1);
 		}
 	}
 }

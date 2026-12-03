@@ -252,6 +252,11 @@ public final class OptimizerCore implements Core
 	}
 
 	private boolean background;
+	/**
+	 * {@code true} if lint returned {@code running} during the background command, such as before a repair round,
+	 * which the command reports as {@code running} instead of as a paused driver.
+	 */
+	private boolean lintRunning;
 	private Instant backgroundStart;
 	private final Map<String, BackgroundDriver> backgroundDrivers = new HashMap<>();
 	private final Map<String, CampaignLock> backgroundLocks = new HashMap<>();
@@ -265,11 +270,13 @@ public final class OptimizerCore implements Core
 		if (refusal.isPresent())
 			throw new CommandRefusedException(refusal.get());
 		background = true;
+		lintRunning = false;
 		backgroundStart = scope.clock().instant();
 		try
 		{
 			CommandResult result = operation.run();
-			if (result.status() != null && result.status().status().label().equals("running"))
+			// The user sees why the contract author revises a test, and the same command starts the round
+			if (result.status() != null && result.status().status().label().equals("running") && !lintRunning)
 				result = new CommandResult(SliceReports.awaiting(
 					result.status(), new ReportStatus.Active(
 						Status.AWAITING_USER),
@@ -2982,6 +2989,7 @@ public final class OptimizerCore implements Core
 				case LintFlow.Outcome.Passed passed -> revised = passed.proposal();
 				case LintFlow.Outcome.Running running ->
 				{
+					lintRunning = true;
 					return new RevisedContract(List.of(), running.notice());
 				}
 				case LintFlow.Outcome.Paused paused ->
@@ -4594,6 +4602,7 @@ public final class OptimizerCore implements Core
 				case LintFlow.Outcome.Passed passed -> derived = passed.proposal();
 				case LintFlow.Outcome.Running running ->
 				{
+					lintRunning = true;
 					return report(root, campaign, null, null, true).withNotices(List.of(running.notice() +
 						" The proposal is shown once lint and the guard pilot end."));
 				}

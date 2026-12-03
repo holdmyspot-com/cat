@@ -160,6 +160,7 @@ final class LintFlow
 				Optional<Outcome> trialed = trials(derived, work);
 				if (trialed.isPresent())
 					return trialed.get();
+				Set<String> passing = new LinkedHashSet<>();
 				for (PromptTest test : contract.tests())
 				{
 					String id = test.id();
@@ -167,8 +168,11 @@ final class LintFlow
 						(work.matched.contains(id) || work.findings.containsKey(id)) && work.state().open(id).isEmpty())
 					{
 						work.passed.add(id);
+						passing.add(id);
 					}
 				}
+				// A test's record is written as soon as it passes, while other tests may still be repaired
+				record(derived, work, passing);
 				List<TestLint> open = open(contract, work);
 				if (!work.pending.isEmpty())
 				{
@@ -204,7 +208,7 @@ final class LintFlow
 					derived = (DerivedProposal) fresh;
 					continue;
 				}
-				record(derived, work);
+				record(derived, work, work.passed);
 				save(work);
 				return new Outcome.Passed(derived);
 			}
@@ -290,6 +294,9 @@ final class LintFlow
 		Set<String> matched = new HashSet<>();
 		for (PromptTest test : contract.tests())
 		{
+			// A test that passed this lint wrote its own record, which is not the record that it was compared with
+			if (work.passed.contains(test.id()) && work.failures.containsKey(test.id()))
+				continue;
 			LintRecord current = record(contract, test, added.getOrDefault(test.id(), Set.of()));
 			Optional<LintMatch> match = inputs.store().readLintRecord(inputs.campaign(), test.id()).
 				map(stored -> stored.compare(current));
@@ -787,20 +794,24 @@ final class LintFlow
 	}
 
 	/**
-	 * Writes the lint record of each test that passed this lint, and deletes the project copies of its lint trials.
+	 * Writes the lint record of each of some tests that passed this lint, and deletes the project copies of its lint
+	 * trials.
 	 *
 	 * @param derived the proposal
 	 * @param work    the lint state
+	 * @param tests   the tests whose records to write
 	 * @throws IOException if a record cannot be written or a copy cannot be deleted
 	 */
-	private void record(DerivedProposal derived, Work work) throws IOException
+	private void record(DerivedProposal derived, Work work, Set<String> tests) throws IOException
 	{
+		if (tests.isEmpty())
+			return;
 		Contract contract = derived.contract();
 		Map<String, Set<TestCase>> added = FreshHeldOut.added(contract, derived.replaced());
 		for (PromptTest test : contract.tests())
 		{
 			String id = test.id();
-			if (!work.passed.contains(id) || !work.failures.containsKey(id))
+			if (!tests.contains(id) || !work.passed.contains(id) || !work.failures.containsKey(id))
 				continue;
 			inputs.store().writeLintRecord(inputs.campaign(), id, record(contract, test,
 				added.getOrDefault(id, Set.of())));
