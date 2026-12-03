@@ -36,16 +36,7 @@ already supplied by the package, owning type, method, generic bound, or surround
 Omit an internal structural qualifier when the intended reader never uses that distinction. When the distinction does
 affect the reader's decision, name its observable consequence instead of relying on structural jargon.
 
-When a name or description reports a value that is combined or chosen from several values, such as a total, count,
-sum, maximum, average, or the latest or first value, say which values it draws from and the scope that bounds them, such
-as one response, one turn, one session or one run. Place that scope directly beside the word for the value, not in a
-trailing clause that could attach to another phrase. Mention values that it leaves out only when a reader would
-otherwise expect them to be included. For example, write “The output tokens of the selected turn, summed over its
-responses” rather than “Total output tokens counted once per response in the selected turn.”
-
-Use a product, framework, or implementation name only when it changes the explained behavior. When an ordinary parent
-and child process would behave the same way, name those generic roles instead.
-
 Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with
 this file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a
-case inside a category, threshold, or decision setting, also read `write-clearly/explanations.md`.
+case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states
+being different, also read `write-clearly/explanations.md`.

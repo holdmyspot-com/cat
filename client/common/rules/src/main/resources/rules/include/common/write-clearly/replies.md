@@ -48,6 +48,30 @@ connect that recommendation to the stated facts. Do not substitute an internal m
 the action and consequences the reader must compare. An explanation that does not ask the reader to choose may name the
 mechanism directly.
 
+When a name or description reports a value that is combined or chosen from several values, such as a total, count,
+sum, maximum, average, or the latest or first value, say which values it draws from and the scope that bounds them, such
+as one response, one turn, one session or one run. Place that scope directly beside the word for the value, not in a
+trailing clause that could attach to another phrase. Mention values that it leaves out only when a reader would
+otherwise expect them to be included. For example, write “The output tokens of the selected turn, summed over its
+responses” rather than “Total output tokens counted once per response in the selected turn.”
+
+When reporting an implementation decision that the user did not need to approve, first state the observable behavior,
+then define any unfamiliar workflow term and the concrete problem it prevents. For example, explain that a release gate
+is a required release check and that a fresh evidence directory prevents a rerun from replacing an earlier check's
+receipts. Do not present an internal mechanism as an unexplained approval question.
+
+When a check, observation, or result cannot prove a conclusion, name the observation, the conclusion it might suggest,
+the inputs or cases it leaves unexamined, and the incorrect decision that could follow. Then give the replacement
+procedure: what to inspect, what comparison or decision to make, and what evidence completes it. When reporting a
+diagnosis, likewise name the producer, the artifact, the observed values, and the resulting behavior in causal order.
+State only what those facts establish. If the unobserved step is still unknown, say that it remains to be located and
+name the next check instead of assigning it to a component by guesswork.
+
+When reporting an unavailable prerequisite that the reader must restore, name the exact affected path, command, account,
+or other resource; the attempted operation and its observed failure; and the smallest recovery action with its actor. Do
+not say that a configuration, permission, or dependency is unavailable without identifying the target the reader must
+inspect or change. Omit a recovery action only when no supported recovery exists, and say that explicitly.
+
 ## Prefer the Shortest Complete Response
 
 Lead with the answer or outcome and match the reader's requested level of detail. Include only the content needed to

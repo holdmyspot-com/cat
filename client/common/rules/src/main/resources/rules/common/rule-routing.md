@@ -91,8 +91,9 @@ main agent, read `../include/common/write-clearly/replies.md` before writing a r
 report or other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed,
 failed, or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
 claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a case
-inside a category, threshold, or decision setting, also read `../include/common/write-clearly/explanations.md`. Do not
-load these routes merely because a task mentions prose that the reader will not receive.
+inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states being
+different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task
+mentions prose that the reader will not receive.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the

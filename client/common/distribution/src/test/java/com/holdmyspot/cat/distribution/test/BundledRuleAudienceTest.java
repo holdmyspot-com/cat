@@ -38,6 +38,10 @@ public final class BundledRuleAudienceTest
 		"Define a new term at its first use by saying what it represents, who uses it, and what result it affects,",
 		"When a conclusion applies only to the items or cases established by a preceding condition, retain that subset",
 		"When asking a reader to choose among alternatives, describe the concrete work each alternative starts",
+		"When a name or description reports a value that is combined or chosen from several values,",
+		"When reporting an implementation decision that the user did not need to approve, first state the observable",
+		"When a check, observation, or result cannot prove a conclusion,",
+		"When reporting an unavailable prerequisite that the reader must restore,",
 		"Lead with the answer or outcome and match the reader's requested level of detail.",
 		"Concision does not permit leaving out text that the message refers to",
 		"When discussing different scenarios, consider a compact visual before writing the comparison as prose.",
@@ -49,19 +53,18 @@ public final class BundledRuleAudienceTest
 		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
 	/**
 	 * The start of each paragraph of the clear-writing rule that applies when text explains a cause, a diagnosis, an
-	 * unexpected behavior, or what places a case inside a category, threshold, or decision setting.
+	 * unexpected behavior, or what places a case inside a category, threshold, or decision setting, or states an
+	 * instruction that depends on two inputs or states being different.
 	 */
 	private static final List<String> EXPLANATION_PARAGRAPHS = List.of(
+		"Use a product, framework, or implementation name only when it changes the explained behavior.",
 		"When the instruction depends on two inputs or states being different, name the concrete alternatives",
 		"Apply the same standard to a new category, exception, boundary, or conclusion.",
 		"When defining a threshold, probability, range, or other decision setting, state the boundary and the decision",
-		"When reporting an implementation decision that the user did not need to approve, first state the observable",
 		"When text states or depends on a behavior that its intended reader would not predict,",
 		"When an operation runs after work moves to another process, directory, or other state,",
 		"When claiming that an operation changes a check, comparison, or later decision,",
-		"When reporting that a rule, review, or check prevents a failure,",
-		"When a check, observation, or result cannot prove a conclusion,",
-		"When reporting an unavailable prerequisite that the reader must restore,");
+		"When reporting that a rule, review, or check prevents a failure,");
 	/**
 	 * The start of each paragraph that the clear-writing rule keeps for prompt files, documents and other
 	 * reader-facing artifacts and for naming in any text.
@@ -72,9 +75,7 @@ public final class BundledRuleAudienceTest
 		"Before naming a concept, identify the established terms already used for the same subject.",
 		"Reuse an established term when it accurately denotes the same concept.",
 		"Remove each qualifier in turn and compare the shorter name or description",
-		"Omit an internal structural qualifier when the intended reader never uses that distinction.",
-		"When a name or description reports a value that is combined or chosen from several values,",
-		"Use a product, framework, or implementation name only when it changes the explained behavior.");
+		"Omit an internal structural qualifier when the intended reader never uses that distinction.");
 
 	/** Creates a test instance. */
 	public BundledRuleAudienceTest()
@@ -1363,9 +1364,9 @@ public final class BundledRuleAudienceTest
 			String pointer = "Also apply `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`: the main " +
 				"agent receives it at session start, and any other agent reads it with this file. When the text explains " +
 				"a cause, a diagnosis, a behavior that its reader would not predict, or what places a case inside a " +
-				"category, threshold, or decision setting, also read " +
-				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
-			requireThat(parent, "parent").endsWith("name those generic roles instead. " + pointer);
+				"category, threshold, or decision setting, or states an instruction that depends on two inputs or states " +
+				"being different, also read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
+			requireThat(parent, "parent").endsWith("instead of relying on structural jargon. " + pointer);
 		}
 	}
 
@@ -1438,7 +1439,8 @@ public final class BundledRuleAudienceTest
 	 * document, a source comment, command help text, or an error message, and before naming a new concept in any text;
 	 * has an agent other than the main agent read the reply guidance before a response or report; and adds the
 	 * explanation guidance when the text explains a cause, a diagnosis, an unexpected behavior, or what places a case
-	 * inside a category, threshold, or decision setting. The unexpected-result route points to these routes.
+	 * inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states
+	 * being different. The unexpected-result route points to these routes.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1463,7 +1465,8 @@ public final class BundledRuleAudienceTest
 				"command, test, or investigation as completed, failed, or unavailable, also read " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/check-assumptions.md`; a task-supplied result is still a " +
 				"reported claim. When the text explains a cause, a diagnosis, a behavior that its reader would not " +
-				"predict, or what places a case inside a category, threshold, or decision setting, also read " +
+				"predict, or what places a case inside a category, threshold, or decision setting, or states an " +
+				"instruction that depends on two inputs or states being different, also read " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`. Do not load these routes merely " +
 				"because a task mentions prose that the reader will not receive.";
 			requireThat(routing, "routing").
