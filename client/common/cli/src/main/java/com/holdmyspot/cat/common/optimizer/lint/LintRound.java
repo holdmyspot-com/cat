@@ -3,33 +3,36 @@ package com.holdmyspot.cat.common.optimizer.lint;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * One lint repair round of a prompt test, as the test's later rounds receive it.
+ * How one lint repair round ended for one prompt test that it repaired, as the test's later rounds receive it.
  *
- * @param number  the round's number among the test's rounds, from 1
- * @param outcome how the round ended
- * @param detail  the contract author's reasons for a revised or sound test, or the problems of a refused round, or why
- *                the round's session failed
+ * @param number  the round's number among the loop's rounds, from 1
+ * @param test    the prompt test
+ * @param outcome how the round ended for the test
+ * @param detail  the contract author's reasons for a revised or sound test or for a requirement change, or the
+ *                problems of a refused round
  */
-public record LintRound(int number, Outcome outcome, String detail)
+public record LintRound(int number, String test, Outcome outcome, String detail)
 {
 	/**
-	 * Creates a round.
+	 * Creates a round's ending for a test.
 	 *
-	 * @param number  the round's number among the test's rounds, from 1
-	 * @param outcome how the round ended
-	 * @param detail  the reasons, the problems or why the session failed
+	 * @param number  the round's number among the loop's rounds, from 1
+	 * @param test    the prompt test
+	 * @param outcome how the round ended for the test
+	 * @param detail  the reasons or the problems
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code number} is not positive or {@code detail} is blank
+	 * @throws IllegalArgumentException if {@code number} is not positive, or {@code test} or {@code detail} are blank
 	 */
 	public LintRound
 	{
 		requireThat(number, "number").isPositive();
+		requireThat(test, "test").isNotBlank();
 		requireThat(outcome, "outcome").isNotNull();
 		requireThat(detail, "detail").isNotBlank();
 	}
 
 	/**
-	 * How a lint repair round ended.
+	 * How a lint repair round ended for a test.
 	 */
 	public enum Outcome
 	{

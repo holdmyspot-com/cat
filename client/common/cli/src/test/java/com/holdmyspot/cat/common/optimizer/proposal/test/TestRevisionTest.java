@@ -237,7 +237,7 @@ public final class TestRevisionTest
 		ContractContext context = ContractContext.read(json, contextFile(project));
 		requireThat(files(project.resolve(context.draft())), "draft").isEqualTo(new TreeSet<>(List.of(
 			FORMATTING + "/scenario.md", FORMATTING + "/values.json")));
-		requireThat(context.revision().orElseThrow().test(), "test").isEqualTo("formatting");
+		requireThat(context.revision().orElseThrow().examined(), "examined").isEqualTo(List.of("formatting"));
 		requireThat(request.turns().getFirst(), "turn").contains(context.draft()).contains(context.proposalFile()).
 			contains(ContractToolSessions.LAUNCHER.toString()).contains(contextFile(project).getFileName().toString());
 	}

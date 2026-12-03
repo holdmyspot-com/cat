@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.RecordedTest;
+import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -47,8 +48,8 @@ import tools.jackson.databind.node.ObjectNode;
  * @param toolOutputBytes   the number of bytes of each tool output that a trial receives whole, for each profile of
  *                          the inventory whose limit the harness states
  * @param recorded          the recorded prompt tests of the target
- * @param revision          the confirmed contract that a test revision session examines a prompt test of, or empty
- *                          for a session that writes a proposal
+ * @param revision          the confirmed contract whose prompt tests a test revision session or a lint repair round
+ *                          examines, or empty for a session that writes a proposal
  */
 public record ContractContext(String proposalFile, String draft, Path target, boolean reportsExitStatus,
 	TrialProfile role, ProfileEvidence profiles, Map<TrialProfile, Long> toolOutputBytes, List<RecordedTest> recorded,
@@ -79,8 +80,8 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	 * @param toolOutputBytes   the number of bytes of each tool output that a trial receives whole, for each profile
 	 *                          of the inventory whose limit the harness states
 	 * @param recorded          the recorded prompt tests of the target
-	 * @param revision          the confirmed contract that a test revision session examines a prompt test of, or
-	 *                          empty for a session that writes a proposal
+	 * @param revision          the confirmed contract whose prompt tests a test revision session or a lint repair
+	 *                          round examines, or empty for a session that writes a proposal
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code target} is absolute, or {@code proposalFile} or {@code draft} are
 	 *                                  blank
@@ -98,55 +99,78 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	}
 
 	/**
-	 * The confirmed contract that a test revision session examines a prompt test of. It holds the expected outcomes
-	 * of every confirmed test case but not the salt, so it reveals none of their parts.
+	 * The confirmed contract whose prompt tests a test revision session examines or a lint repair round repairs. It
+	 * holds the expected outcomes of every confirmed test case but not the salt, so it reveals none of their parts.
 	 *
-	 * @param test         the identifier of the prompt test that the session examines
-	 * @param proposalFile the confirmed proposal file
-	 * @param tests        the confirmed prompt tests, each in the form that a completed proposal holds it
-	 * @param sharedFiles  the hash of each file that the session's draft directory received outside the examined
-	 *                     test's directory, by its path relative to the draft directory, which a correction leaves
-	 *                     unchanged
-	 * @param freshTestCases {@code true} if no test case of a corrected test may repeat a confirmed one, as in a test
-	 *                     revision; {@code false} in a lint repair round
+	 * @param kind          the kind of session
+	 * @param examined      the identifiers of the prompt tests that the session examines, in order: one for a test
+	 *                      revision, and every test that lint failed for a lint repair round
+	 * @param proposalFile  the confirmed proposal file
+	 * @param tests         the confirmed prompt tests, each in the form that a completed proposal holds it
+	 * @param receivedFiles the hash of each file that the session's draft directory received and that a correction
+	 *                      leaves unchanged, by its path relative to the draft directory: for a test revision, each
+	 *                      file outside the examined test's directory; for a lint repair round, each file, since a
+	 *                      round changes only the directories of the tests that it revises
 	 */
-	public record Revision(String test, ObjectNode proposalFile, ArrayNode tests, Map<Path, Sha256> sharedFiles,
-		boolean freshTestCases)
+	public record Revision(Kind kind, List<String> examined, ObjectNode proposalFile, ArrayNode tests,
+		Map<Path, Sha256> receivedFiles)
 	{
 		/**
-		 * Creates the revision of a test revision session, whose corrected test cases may not repeat a confirmed one.
+		 * Creates the revision of a test revision session.
 		 *
-		 * @param test         the identifier of the prompt test that the session examines
-		 * @param proposalFile the confirmed proposal file
-		 * @param tests        the confirmed prompt tests, each in the form that a completed proposal holds it
-		 * @param sharedFiles  the hash of each file that the session's draft directory received outside the examined
-		 *                     test's directory, by its path relative to the draft directory
+		 * @param test          the identifier of the prompt test that the session examines
+		 * @param proposalFile  the confirmed proposal file
+		 * @param tests         the confirmed prompt tests, each in the form that a completed proposal holds it
+		 * @param receivedFiles the hash of each file that the session's draft directory received outside the examined
+		 *                      test's directory, by its path relative to the draft directory
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code test} is blank
 		 */
-		public Revision(String test, ObjectNode proposalFile, ArrayNode tests, Map<Path, Sha256> sharedFiles)
+		public Revision(String test, ObjectNode proposalFile, ArrayNode tests, Map<Path, Sha256> receivedFiles)
 		{
-			this(test, proposalFile, tests, sharedFiles, true);
+			this(Kind.TEST_REVISION, List.of(test), proposalFile, tests, receivedFiles);
 		}
 
 		/**
 		 * Creates a revision.
 		 *
-		 * @param test         the identifier of the prompt test that the session examines
-		 * @param proposalFile the confirmed proposal file
-		 * @param tests        the confirmed prompt tests, each in the form that a completed proposal holds it
-		 * @param sharedFiles  the hash of each file that the session's draft directory received outside the examined
-		 *                     test's directory, by its path relative to the draft directory
-		 * @param freshTestCases {@code true} if no test case of a corrected test may repeat a confirmed one
+		 * @param kind          the kind of session
+		 * @param examined      the identifiers of the prompt tests that the session examines, in order
+		 * @param proposalFile  the confirmed proposal file
+		 * @param tests         the confirmed prompt tests, each in the form that a completed proposal holds it
+		 * @param receivedFiles the hash of each file that the session's draft directory received and that a
+		 *                      correction leaves unchanged, by its path relative to the draft directory
 		 * @throws NullPointerException     if any of the arguments are null
-		 * @throws IllegalArgumentException if {@code test} is blank
+		 * @throws IllegalArgumentException if {@code examined} is empty or holds a blank or repeated identifier, or a
+		 *                                  test revision examines more than one test
 		 */
 		public Revision
 		{
-			requireThat(test, "test").isNotBlank();
+			requireThat(kind, "kind").isNotNull();
+			examined = List.copyOf(examined);
+			requireThat(examined, "examined").isNotEmpty().doesNotContainDuplicates();
+			for (String test : examined)
+				requireThat(test, "test").isNotBlank();
+			if (kind == Kind.TEST_REVISION)
+				requireThat(examined, "examined").size().isEqualTo(1);
 			requireThat(proposalFile, "proposalFile").isNotNull();
 			requireThat(tests, "tests").isNotNull();
-			sharedFiles = Map.copyOf(sharedFiles);
+			receivedFiles = Map.copyOf(receivedFiles);
+		}
+
+		/**
+		 * The kind of session that examines confirmed prompt tests.
+		 */
+		public enum Kind
+		{
+			/**
+			 * A test revision, which examines one test and whose corrected test cases may not repeat a confirmed one.
+			 */
+			TEST_REVISION,
+			/**
+			 * A lint repair round, which repairs every test that lint failed and may keep test cases.
+			 */
+			LINT_REPAIR
 		}
 	}
 
@@ -220,15 +244,17 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 		if (revision.isPresent())
 		{
 			ObjectNode revisionNode = root.putObject("revision");
-			revisionNode.put("test", revision.get().test());
-			revisionNode.put("fresh_test_cases", revision.get().freshTestCases());
+			revisionNode.put("kind", EnumNames.lowerCase(revision.get().kind()));
+			ArrayNode examinedNodes = revisionNode.putArray("examined");
+			for (String test : revision.get().examined())
+				examinedNodes.add(test);
 			revisionNode.set("confirmed_proposal", revision.get().proposalFile());
 			revisionNode.set("confirmed_tests", revision.get().tests());
-			ArrayNode sharedNodes = revisionNode.putArray("shared_files");
+			ArrayNode receivedNodes = revisionNode.putArray("received_files");
 			// Paths in order keep the file the same for the same draft directory
-			for (Map.Entry<Path, Sha256> entry : new TreeMap<>(revision.get().sharedFiles()).entrySet())
+			for (Map.Entry<Path, Sha256> entry : new TreeMap<>(revision.get().receivedFiles()).entrySet())
 			{
-				sharedNodes.addObject().put("path", PortablePaths.text(entry.getKey())).
+				receivedNodes.addObject().put("path", PortablePaths.text(entry.getKey())).
 					put("sha256", entry.getValue().hex());
 			}
 		}
@@ -296,14 +322,17 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 					throw new IOException(file + " is not a valid contract context file: its revision lacks the " +
 						"confirmed proposal or tests");
 				}
-				Map<Path, Sha256> sharedFiles = new HashMap<>();
-				for (JsonNode shared : revisionNode.path("shared_files"))
+				Map<Path, Sha256> receivedFiles = new HashMap<>();
+				for (JsonNode received : revisionNode.path("received_files"))
 				{
-					sharedFiles.put(Path.of(shared.path("path").asString()),
-						new Sha256(shared.path("sha256").asString()));
+					receivedFiles.put(Path.of(received.path("path").asString()),
+						new Sha256(received.path("sha256").asString()));
 				}
-				revision = Optional.of(new Revision(revisionNode.path("test").asString(), proposalFile, tests,
-					sharedFiles, revisionNode.path("fresh_test_cases").asBoolean(true)));
+				List<String> examined = new ArrayList<>();
+				for (JsonNode test : revisionNode.path("examined"))
+					examined.add(test.asString());
+				revision = Optional.of(new Revision(EnumNames.parse(revisionNode.path("kind").asString(),
+					Revision.Kind.class), examined, proposalFile, tests, receivedFiles));
 			}
 			return new ContractContext(root.path("proposal_file").asString(), root.path("draft").asString(),
 				Path.of(root.path("target").asString()), root.path("reports_exit_status").asBoolean(),

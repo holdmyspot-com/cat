@@ -3,36 +3,42 @@ package com.holdmyspot.cat.common.optimizer.lint;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.TreeSet;
 
 /**
- * The lint repair loop of one prompt test that fails lint: its rounds, and whether the next round is due or the loop
- * waits for the user.
+ * The lint repair loop of a campaign's prompt tests that fail lint: its rounds, and whether the next round is due or
+ * the loop waits for the user.
  * <p>
- * Each round is a contract author session. CAT announces a due round before it starts it. After
- * {@value #ROUNDS_BEFORE_PAUSE} consecutive rounds that leave the test failing, the loop pauses until the user
- * continues it for {@value #ROUNDS_BEFORE_PAUSE} more rounds, describes a change that becomes the next round's
- * feedback, or stops the campaign. A round's session that fails is started again up to
- * {@value #SESSION_RETRIES} more times; after that, the loop pauses until the user retries or stops. A round that
- * reports that a requirement must change pauses the loop as a test revision does.
+ * Each round is one contract author session for every test that fails lint. CAT announces a due round before it
+ * starts it. After {@value #ROUNDS_BEFORE_PAUSE} consecutive rounds that leave a test failing, the loop pauses until
+ * the user continues it, describes a change that becomes the next round's feedback, or stops the campaign; after
+ * either of the first two, rounds count again from the choice. A round's session that fails is started again up to
+ * {@value #SESSION_RETRIES} more times, and then the loop pauses until the user retries or stops; an interruption by
+ * CAT records no failure, and a failure that no new session can change pauses the loop at once. A round that reports
+ * that a requirement must change pauses the loop as a test revision does.
  * <p>
  * <b>Thread Safety:</b> This class is immutable.
  *
- * @param test           the prompt test
- * @param rounds         the test's earlier rounds, in order
- * @param failingRounds  the number of consecutive rounds, up to the latest, that left the test failing
- * @param allowedRounds  the number of consecutive failing rounds after which the loop pauses
+ * @param rounds         how each earlier round ended for each test that it repaired, in order
+ * @param failingRounds  for each test that the latest round left failing, the number of consecutive rounds since the
+ *                       loop started or the user's latest choice that left it failing
  * @param failedSessions the number of times that the due round's session failed
+ * @param sessionFailure why the due round's session last failed, or an empty string if it has not failed
  * @param feedback       the user's feedback for the due round, or an empty string if there is none
  * @param state          whether the next round is due or the loop waits for the user
  */
-public record LintRepair(String test, List<LintRound> rounds, int failingRounds, int allowedRounds,
-	int failedSessions, String feedback, State state)
+public record LintRepair(List<LintRound> rounds, Map<String, Integer> failingRounds, int failedSessions,
+	String sessionFailure, String feedback, State state)
 {
 	/**
 	 * The number of consecutive rounds that leave a test failing before the loop pauses, and the number of rounds that
-	 * continuing the loop allows.
+	 * each of the user's choices to go on allows.
 	 */
 	public static final int ROUNDS_BEFORE_PAUSE = 3;
 	/**
@@ -43,42 +49,50 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 	/**
 	 * Creates a loop.
 	 *
-	 * @param test           the prompt test
-	 * @param rounds         the test's earlier rounds, in order
-	 * @param failingRounds  the number of consecutive rounds, up to the latest, that left the test failing
-	 * @param allowedRounds  the number of consecutive failing rounds after which the loop pauses
+	 * @param rounds         how each earlier round ended for each test that it repaired, in order
+	 * @param failingRounds  for each test that the latest round left failing, the number of consecutive rounds since
+	 *                       the loop started or the user's latest choice that left it failing
 	 * @param failedSessions the number of times that the due round's session failed
+	 * @param sessionFailure why the due round's session last failed, or an empty string if it has not failed
 	 * @param feedback       the user's feedback for the due round, or an empty string if there is none
 	 * @param state          whether the next round is due or the loop waits for the user
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code test} is blank, a count is negative, {@code failingRounds} exceeds
-	 *                                  the number of rounds, or the rounds are not numbered 1, 2 and so on
+	 * @throws IllegalArgumentException if a count is negative, a failing round count is not positive or exceeds the
+	 *                                  number of rounds, or the rounds are not numbered 1, 2 and so on
 	 */
 	public LintRepair
 	{
-		requireThat(test, "test").isNotBlank();
 		rounds = List.copyOf(rounds);
-		requireThat(failingRounds, "failingRounds").isNotNegative().isLessThanOrEqualTo(rounds.size(),
-			"rounds.size()");
-		requireThat(allowedRounds, "allowedRounds").isPositive();
+		failingRounds = Map.copyOf(failingRounds);
 		requireThat(failedSessions, "failedSessions").isNotNegative();
+		requireThat(sessionFailure, "sessionFailure").isNotNull();
 		requireThat(feedback, "feedback").isNotNull();
 		requireThat(state, "state").isNotNull();
+		int number = 0;
 		for (int i = 0; i < rounds.size(); ++i)
-			requireThat(rounds.get(i).number(), "rounds[" + i + "].number()").isEqualTo(i + 1);
+		{
+			int current = rounds.get(i).number();
+			if (current != number)
+			{
+				requireThat(current, "rounds[" + i + "].number()").isEqualTo(number + 1);
+				number = current;
+			}
+		}
+		for (Map.Entry<String, Integer> entry : failingRounds.entrySet())
+		{
+			requireThat(entry.getKey(), "test").isNotBlank();
+			requireThat(entry.getValue(), "failingRounds").isPositive().isLessThanOrEqualTo(number, "rounds");
+		}
 	}
 
 	/**
-	 * Returns the loop of a test that has just failed lint, whose first round is due.
+	 * Returns the loop of a campaign whose tests have just failed lint, whose first round is due.
 	 *
-	 * @param test the prompt test
 	 * @return the loop
-	 * @throws NullPointerException     if {@code test} is null
-	 * @throws IllegalArgumentException if {@code test} is blank
 	 */
-	public static LintRepair start(String test)
+	public static LintRepair start()
 	{
-		return new LintRepair(test, List.of(), 0, ROUNDS_BEFORE_PAUSE, 0, "", State.DUE);
+		return new LintRepair(List.of(), Map.of(), 0, "", "", State.DUE);
 	}
 
 	/**
@@ -88,103 +102,187 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 	 */
 	public int nextRound()
 	{
-		return rounds.size() + 1;
+		if (rounds.isEmpty())
+			return 1;
+		return rounds.getLast().number() + 1;
+	}
+
+	/**
+	 * Returns a test's earlier rounds.
+	 *
+	 * @param test the prompt test
+	 * @return how each earlier round that repaired the test ended for it, in order
+	 * @throws NullPointerException if {@code test} is null
+	 */
+	public List<LintRound> earlier(String test)
+	{
+		requireThat(test, "test").isNotNull();
+		return rounds.stream().filter(round -> round.test().equals(test)).toList();
 	}
 
 	/**
 	 * Returns the summary that CAT returns before the next round starts.
 	 *
-	 * @param failures the test's lint check failures
-	 * @param findings the test's lint trial findings
-	 * @return the summary, which names the test, each failed check or finding with its evidence, and that the contract
-	 *   author is revising the test
-	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if both lists are empty
+	 * @param tests what lint found about each test that the round repairs, in order
+	 * @return the summary, which names each test, each failed check or finding with its evidence, and that the
+	 *   contract author is revising the tests
+	 * @throws NullPointerException     if {@code tests} is null
+	 * @throws IllegalArgumentException if {@code tests} is empty
 	 */
-	public String notice(List<LintFailure> failures, List<LintFinding> findings)
+	public String notice(List<TestLint> tests)
 	{
-		requireThat(failures, "failures").isNotNull();
-		requireThat(findings, "findings").isNotNull();
-		if (failures.isEmpty() && findings.isEmpty())
-			throw new IllegalArgumentException("The test has no failure or finding to repair");
-		StringJoiner evidence = new StringJoiner("; ");
-		for (LintFailure failure : failures)
-			evidence.add("the " + failure.check() + " check failed: " + failure.evidence());
-		for (LintFinding finding : findings)
+		requireThat(tests, "tests").isNotEmpty();
+		StringJoiner summary = new StringJoiner(" ", "Lint: ", "");
+		boolean first = true;
+		for (TestLint test : tests)
 		{
-			if (finding.assertionId().isEmpty())
-				evidence.add(finding.reason());
+			List<String> items = new ArrayList<>();
+			for (LintFailure failure : test.failures())
+				items.add("the " + failure.check() + " check failed: " + failure.evidence());
+			for (LintFinding finding : test.findings())
+				items.add("lint trials showed: " + finding.reason());
+			String opening = "in prompt test `" + test.test() + "`, " + items.getFirst();
+			if (first)
+				summary.add(sentence(opening));
 			else
-				evidence.add("assertion `" + finding.assertionId() + "`: " + finding.reason());
+				summary.add(sentence(capitalized(opening)));
+			for (String item : items.subList(1, items.size()))
+				summary.add(sentence(capitalized(item)));
+			first = false;
 		}
-		return "Lint: in prompt test `" + test + "`, " + evidence + " The contract author is revising the test " +
-			"(round " + nextRound() + ").";
+		String revised = "the test";
+		if (tests.size() > 1)
+			revised = "the tests";
+		summary.add("The contract author is revising " + revised + " (round " + nextRound() + ").");
+		return summary.toString();
 	}
 
 	/**
-	 * Returns the loop after the due round's session failed.
+	 * Returns text whose first letter is upper case.
 	 *
-	 * @return the loop, which waits for the user to retry or stop once the session failed
-	 *   {@value #SESSION_RETRIES} more times than its first start
-	 * @throws IllegalStateException if no round is due
+	 * @param text text that starts with one of this class's own lower-case words
+	 * @return the text
 	 */
-	public LintRepair sessionFailed()
+	private static String capitalized(String text)
 	{
+		return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+	}
+
+	/**
+	 * Returns text that ends a sentence.
+	 *
+	 * @param text the text
+	 * @return the text, with a period added unless it ends with one
+	 */
+	private static String sentence(String text)
+	{
+		String stripped = text.strip();
+		if (stripped.endsWith(".") || stripped.endsWith("?") || stripped.endsWith("!"))
+			return stripped;
+		return stripped + ".";
+	}
+
+	/**
+	 * Returns the loop after the due round's session ended without a result.
+	 *
+	 * @param failure how the session ended
+	 * @param reason  why the session ended without a result
+	 * @return the loop: unchanged after an interruption by CAT, whose round stays due; waiting for the user to retry
+	 *   or stop after a failure that no new session can change, or once the session failed
+	 *   {@value #SESSION_RETRIES} more times than its first start; and otherwise with the round due again
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code reason} is blank
+	 * @throws IllegalStateException    if no round is due
+	 */
+	public LintRepair sessionFailed(SessionFailure failure, String reason)
+	{
+		requireThat(failure, "failure").isNotNull();
+		requireThat(reason, "reason").isNotBlank();
 		requireDue();
 		int failed = failedSessions + 1;
-		State next = State.DUE;
-		if (failed > SESSION_RETRIES)
-			next = State.SESSION_FAILED;
-		return new LintRepair(test, rounds, failingRounds, allowedRounds, failed, feedback, next);
+		State next = switch (failure)
+		{
+			case INTERRUPTED -> null;
+			case FINAL -> State.SESSION_FAILED;
+			case REPEATABLE ->
+			{
+				if (failed > SESSION_RETRIES)
+					yield State.SESSION_FAILED;
+				yield State.DUE;
+			}
+		};
+		if (next == null)
+			return this;
+		return new LintRepair(rounds, failingRounds, failed, reason.strip(), feedback, next);
 	}
 
 	/**
 	 * Returns the loop after the due round ended.
 	 *
-	 * @param outcome how the round ended
-	 * @param detail  the contract author's reasons, or the problems of a refused round
-	 * @param failing {@code true} if the test still fails lint after the round
-	 * @return the loop: done when the test passes, waiting for the user when the round reported that a requirement must
-	 *   change or when the test failed {@link #allowedRounds()} consecutive rounds, and otherwise with the next round
-	 *   due
+	 * @param results how the round ended for each test that it repaired
+	 * @param failing the tests that fail lint after the round
+	 * @return the loop: done when no test fails, waiting for the user when the round reported that a requirement must
+	 *   change or when a test failed {@value #ROUNDS_BEFORE_PAUSE} consecutive rounds since the loop started or the
+	 *   user's latest choice, and otherwise with the next round due
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code detail} is blank, or the round was refused or reported a requirement
-	 *                                  change and {@code failing} is {@code false}
+	 * @throws IllegalArgumentException if {@code results} is empty, a result is not numbered {@link #nextRound()} or
+	 *                                  repeats a test, or a test that the round refused or for which it reported a
+	 *                                  requirement change is not failing
 	 * @throws IllegalStateException    if no round is due
 	 */
-	public LintRepair ended(LintRound.Outcome outcome, String detail, boolean failing)
+	public LintRepair ended(List<LintRound> results, Set<String> failing)
 	{
+		requireThat(results, "results").isNotEmpty();
+		requireThat(failing, "failing").isNotNull();
 		requireDue();
-		requireThat(outcome, "outcome").isNotNull();
-		if (outcome == LintRound.Outcome.REFUSED || outcome == LintRound.Outcome.REQUIREMENT_CHANGE)
-			requireThat(failing, "failing").isTrue();
+		Set<String> tests = new HashSet<>();
+		boolean requirementChange = false;
+		for (LintRound result : results)
+		{
+			requireThat(result.number(), "result.number()").isEqualTo(nextRound(), "nextRound()");
+			requireThat(tests.add(result.test()), "uniqueTest").isTrue();
+			if (result.outcome() == LintRound.Outcome.REFUSED ||
+				result.outcome() == LintRound.Outcome.REQUIREMENT_CHANGE)
+			{
+				requireThat(failing.contains(result.test()), "failing.contains(" + result.test() + ")").isTrue();
+			}
+			if (result.outcome() == LintRound.Outcome.REQUIREMENT_CHANGE)
+				requirementChange = true;
+		}
 		List<LintRound> after = new ArrayList<>(rounds);
-		after.add(new LintRound(nextRound(), outcome, detail));
-		if (!failing)
-			return new LintRepair(test, after, 0, allowedRounds, 0, "", State.PASSED);
-		int failed = failingRounds + 1;
+		after.addAll(results);
+		if (failing.isEmpty())
+			return new LintRepair(after, Map.of(), 0, "", "", State.PASSED);
+		Map<String, Integer> counts = new HashMap<>();
+		boolean stalled = false;
+		for (String test : failing)
+		{
+			int count = failingRounds.getOrDefault(test, 0) + 1;
+			counts.put(test, count);
+			if (count >= ROUNDS_BEFORE_PAUSE)
+				stalled = true;
+		}
 		State next;
-		if (outcome == LintRound.Outcome.REQUIREMENT_CHANGE)
+		if (requirementChange)
 			next = State.REQUIREMENT_CHANGE;
-		else if (failed >= allowedRounds)
+		else if (stalled)
 			next = State.STALLED;
 		else
 			next = State.DUE;
-		return new LintRepair(test, after, failed, allowedRounds, 0, "", next);
+		return new LintRepair(after, counts, 0, "", "", next);
 	}
 
 	/**
 	 * Returns the loop after the user chose to continue it.
 	 *
-	 * @return the loop, whose next round is due and which pauses again after {@value #ROUNDS_BEFORE_PAUSE} more
-	 *   consecutive rounds that leave the test failing
+	 * @return the loop, whose next round is due and which counts rounds again from the choice, so that it pauses
+	 *   again after {@value #ROUNDS_BEFORE_PAUSE} more consecutive rounds that leave a test failing
 	 * @throws IllegalStateException if the loop does not wait for the user after its failing rounds
 	 */
 	public LintRepair continueRounds()
 	{
 		requireState(State.STALLED);
-		return new LintRepair(test, rounds, failingRounds, failingRounds + ROUNDS_BEFORE_PAUSE, 0, feedback,
-			State.DUE);
+		return new LintRepair(rounds, Map.of(), 0, "", feedback, State.DUE);
 	}
 
 	/**
@@ -192,7 +290,7 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 	 *
 	 * @param change the user's feedback
 	 * @return the loop, whose next round is due and receives the feedback. When the loop waited after its failing
-	 *   rounds, it allows one more failing round before it pauses again.
+	 *   rounds, it counts rounds again from the choice, as {@link #continueRounds()} does.
 	 * @throws NullPointerException     if {@code change} is null
 	 * @throws IllegalArgumentException if {@code change} is blank
 	 * @throws IllegalStateException    if no round is due and the loop does not wait after its failing rounds
@@ -200,15 +298,15 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 	public LintRepair revise(String change)
 	{
 		requireThat(change, "change").isNotBlank();
-		int allowed = allowedRounds;
+		Map<String, Integer> counts = failingRounds;
 		if (state == State.STALLED)
-			allowed = failingRounds + 1;
+			counts = Map.of();
 		else
 			requireDue();
 		String combined = change.strip();
 		if (!feedback.isEmpty())
 			combined = feedback + "\n\n" + combined;
-		return new LintRepair(test, rounds, failingRounds, allowed, failedSessions, combined, State.DUE);
+		return new LintRepair(rounds, counts, failedSessions, sessionFailure, combined, State.DUE);
 	}
 
 	/**
@@ -220,29 +318,53 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 	public LintRepair retry()
 	{
 		requireState(State.SESSION_FAILED);
-		return new LintRepair(test, rounds, failingRounds, allowedRounds, 0, feedback, State.DUE);
+		return new LintRepair(rounds, failingRounds, 0, "", feedback, State.DUE);
 	}
 
 	/**
 	 * Returns the message that the pause of the loop shows.
 	 *
-	 * @return the message, which names the test and the choices
+	 * @return the message, which names the tests and the choices
 	 * @throws IllegalStateException if the loop does not wait for the user
 	 */
 	public String pauseMessage()
 	{
 		return switch (state)
 		{
-			case STALLED -> "Lint paused: prompt test `" + test + "` still fails lint after " + failingRounds +
-				" consecutive repair rounds. Continue for " + ROUNDS_BEFORE_PAUSE + " more rounds, describe a " +
-				"change with `request-changes`, which becomes the next round's feedback, or `stop`.";
+			case STALLED ->
+			{
+				List<String> stalled = new ArrayList<>();
+				for (String test : new TreeSet<>(failingRounds.keySet()))
+				{
+					if (failingRounds.get(test) >= ROUNDS_BEFORE_PAUSE)
+						stalled.add("`" + test + "`");
+				}
+				String tests = "prompt test " + stalled.getFirst() + " still fails";
+				if (stalled.size() > 1)
+					tests = "prompt tests " + String.join(", ", stalled) + " still fail";
+				yield "Lint paused: " + tests + " lint after " + ROUNDS_BEFORE_PAUSE + " consecutive repair " +
+					"rounds. Continue for " + ROUNDS_BEFORE_PAUSE + " more rounds, describe a change with " +
+					"`request-changes`, which becomes the next round's feedback, or `stop`.";
+			}
 			case SESSION_FAILED -> "Lint paused: the contract author's session for repair round " + nextRound() +
-				" of prompt test `" + test + "` failed " + failedSessions + " times. Choose `retry` to start it " +
+				" failed " + failedSessions + " times: " + sentence(sessionFailure) + " Choose `retry` to start it " +
 				"again, or `stop`.";
-			case REQUIREMENT_CHANGE -> "Lint paused: repair round " + rounds.size() + " of prompt test `" + test +
-				"` reports that a requirement must change: " + rounds.getLast().detail();
-			case DUE, PASSED -> throw new IllegalStateException("The loop of `" + test + "` does not wait for the " +
-				"user: " + state);
+			case REQUIREMENT_CHANGE ->
+			{
+				StringJoiner changes = new StringJoiner(" ");
+				for (LintRound round : rounds)
+				{
+					if (round.number() == rounds.getLast().number() &&
+						round.outcome() == LintRound.Outcome.REQUIREMENT_CHANGE)
+					{
+						changes.add("Prompt test `" + round.test() + "`: " + sentence(round.detail()));
+					}
+				}
+				yield "Lint paused: repair round " + rounds.getLast().number() + " reports that a requirement " +
+					"must change. " + changes;
+			}
+			case DUE, PASSED -> throw new IllegalStateException("The lint repair loop does not wait for the user: " +
+				state);
 		};
 	}
 
@@ -265,10 +387,27 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 	private void requireState(State expected)
 	{
 		if (state != expected)
-		{
-			throw new IllegalStateException("The lint repair loop of `" + test + "` is " + state + ", not " +
-				expected);
-		}
+			throw new IllegalStateException("The lint repair loop is " + state + ", not " + expected);
+	}
+
+	/**
+	 * How a round's session ended without a result.
+	 */
+	public enum SessionFailure
+	{
+		/**
+		 * CAT interrupted the session, which records no failure and starts no further session.
+		 */
+		INTERRUPTED,
+		/**
+		 * The session failed in a way that another session may not, such as a crash, a refusal by the provider or an
+		 * invalid result.
+		 */
+		REPEATABLE,
+		/**
+		 * The session failed in a way that no new session can change, such as an unsupported binding.
+		 */
+		FINAL
 	}
 
 	/**
@@ -281,17 +420,17 @@ public record LintRepair(String test, List<LintRound> rounds, int failingRounds,
 		 */
 		DUE,
 		/**
-		 * The test passed lint, which ends the loop.
+		 * No test fails lint, which ends the loop.
 		 */
 		PASSED,
 		/**
-		 * The test failed {@link LintRepair#allowedRounds()} consecutive rounds; the user continues the loop,
-		 * describes a change or stops.
+		 * A test failed {@value LintRepair#ROUNDS_BEFORE_PAUSE} consecutive rounds since the loop started or the
+		 * user's latest choice; the user continues the loop, describes a change or stops.
 		 */
 		STALLED,
 		/**
-		 * The due round's session failed more than {@value LintRepair#SESSION_RETRIES} times; the user retries or
-		 * stops.
+		 * The due round's session failed in a way that no new session can change, or more than
+		 * {@value LintRepair#SESSION_RETRIES} times; the user retries or stops.
 		 */
 		SESSION_FAILED,
 		/**

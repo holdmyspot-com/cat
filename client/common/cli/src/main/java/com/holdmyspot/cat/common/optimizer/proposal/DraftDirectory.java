@@ -19,6 +19,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -371,14 +372,81 @@ public final class DraftDirectory
 	 */
 	public static Path revise(Path stored, Path testDirectory, Path revision) throws IOException
 	{
-		requireThat(stored, "stored").isNotNull();
 		requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
+		return revise(stored, List.of(testDirectory), revision);
+	}
+
+	/**
+	 * Creates a draft directory beside a stored one that holds the result of a session that revised prompt tests: a
+	 * copy of the stored draft directory in which each revised prompt test's directory holds the files that the
+	 * session left. The stored draft directory lies in the held-out directory, so the new one does too, and it stays
+	 * unchanged.
+	 *
+	 * @param stored          the stored draft directory that holds the confirmed prompt tests
+	 * @param testDirectories the revised prompt tests' directories, relative to the draft directories
+	 * @param revision        the session's draft directory
+	 * @return the new draft directory
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
+	 * @throws IOException              if a file cannot be read or written
+	 */
+	public static Path revise(Path stored, Collection<Path> testDirectories, Path revision) throws IOException
+	{
+		requireThat(stored, "stored").isNotNull();
+		requireThat(testDirectories, "testDirectories").isNotNull();
+		for (Path testDirectory : testDirectories)
+			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
 		requireThat(revision, "revision").isNotNull();
 		Path revised = unused(stored.getParent());
-		copyTree(revision.resolve(testDirectory), revised.resolve(testDirectory));
-		Path replaced = stored.resolve(testDirectory);
-		copyTree(stored, revised, path -> path.startsWith(replaced));
+		List<Path> replaced = new ArrayList<>();
+		for (Path testDirectory : testDirectories)
+		{
+			copyTree(revision.resolve(testDirectory), revised.resolve(testDirectory));
+			replaced.add(stored.resolve(testDirectory));
+		}
+		copyTree(stored, revised, path -> replaced.stream().anyMatch(path::startsWith));
 		return revised;
+	}
+
+	/**
+	 * Returns the files that copying prompt tests into a lint repair round's draft directory places there: the files
+	 * of each test's directory that {@link #copyTestForRevision(Path, Path, Path)} copies, and the files of a test root
+	 * that the links of its {@value PromptTestFiles#WORKSPACE} directory reach.
+	 *
+	 * @param stored          the stored draft directory that holds the prompt tests
+	 * @param testDirectories the prompt tests' directories, relative to {@code stored}
+	 * @return the hash of each file, by its path relative to {@code stored}
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
+	 * @throws IOException              if a file cannot be read
+	 */
+	public static Map<Path, Sha256> receivedFiles(Path stored, Collection<Path> testDirectories) throws IOException
+	{
+		requireThat(stored, "stored").isNotNull();
+		requireThat(testDirectories, "testDirectories").isNotNull();
+		Map<Path, Sha256> files = new TreeMap<>();
+		for (Path testDirectory : testDirectories)
+		{
+			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
+			Path examples = testDirectory.resolve(PromptTestFiles.EXAMPLES);
+			Path examplesFile = testDirectory.resolve(ExamplesFile.NAME);
+			Path lintFile = testDirectory.resolve(LintRecordFile.NAME);
+			for (Path file : regularFiles(stored.resolve(testDirectory)))
+			{
+				Path path = testDirectory.resolve(file.toString()).normalize();
+				if (!path.startsWith(examples) && !path.equals(examplesFile) && !path.equals(lintFile))
+					files.put(path, Sha256.of(Files.readAllBytes(stored.resolve(path))));
+			}
+			for (Path shared : linkedTargets(stored, testDirectory))
+			{
+				for (Path file : regularFiles(stored.resolve(shared)))
+				{
+					Path path = shared.resolve(file.toString()).normalize();
+					files.put(path, Sha256.of(Files.readAllBytes(stored.resolve(path))));
+				}
+			}
+		}
+		return files;
 	}
 
 	/**
@@ -426,15 +494,38 @@ public final class DraftDirectory
 	public static List<Path> changedOutside(Path revision, Path testDirectory, Map<Path, Sha256> received)
 		throws IOException
 	{
-		requireThat(revision, "revision").isNotNull();
 		requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
+		return changedOutside(revision, List.of(testDirectory), received);
+	}
+
+	/**
+	 * Returns the files that a session changed outside the directories of the prompt tests that it revised: each file
+	 * of its draft directory there that it did not receive or holds with other content, and each file that it
+	 * received there and removed.
+	 *
+	 * @param revision        the session's draft directory
+	 * @param testDirectories the revised prompt tests' directories, relative to the draft directory
+	 * @param received        the files that the draft directory received outside those directories, such as
+	 *                        {@link #receivedFiles(Path, Collection)} returns them
+	 * @return the changed files, relative to the draft directory, sorted
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
+	 * @throws IOException              if a file cannot be read
+	 */
+	public static List<Path> changedOutside(Path revision, Collection<Path> testDirectories,
+		Map<Path, Sha256> received) throws IOException
+	{
+		requireThat(revision, "revision").isNotNull();
+		requireThat(testDirectories, "testDirectories").isNotNull();
+		for (Path testDirectory : testDirectories)
+			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
 		requireThat(received, "received").isNotNull();
 		Set<Path> paths = new TreeSet<>(regularFiles(revision));
 		paths.addAll(received.keySet());
 		List<Path> changed = new ArrayList<>();
 		for (Path path : paths)
 		{
-			if (path.startsWith(testDirectory))
+			if (testDirectories.stream().anyMatch(path::startsWith))
 				continue;
 			Sha256 expected = received.get(path);
 			Path file = revision.resolve(path);

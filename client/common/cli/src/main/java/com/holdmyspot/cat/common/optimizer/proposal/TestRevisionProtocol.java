@@ -425,7 +425,7 @@ public final class TestRevisionProtocol
 		{
 			throw new UncheckedIOException(e);
 		}
-		return check.outsideProblems(draftName, changed);
+		return check.outsideProblems(draftName, changed, List.of(check.directory()));
 	}
 
 	/**

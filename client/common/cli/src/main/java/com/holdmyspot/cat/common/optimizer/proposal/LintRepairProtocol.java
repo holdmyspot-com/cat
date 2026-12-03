@@ -12,20 +12,24 @@ import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRole;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
+import com.holdmyspot.cat.common.optimizer.lint.TestLint;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
-import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol.Result;
+import com.holdmyspot.cat.common.optimizer.proposal.ContractContext.Revision.Kind;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.Consumer;
 
@@ -35,14 +39,16 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Creates requests for a lint repair round of one prompt test, and validates the round's result.
+ * Creates requests for a lint repair round, and validates the round's result.
  * <p>
- * A round is a contract author session with the contract tools in a new draft directory. It receives the goal, the
- * contract, the test's files, each lint check failure and lint trial finding with its evidence, the test's earlier
- * rounds and the user's feedback. It may change the test's directory, which holds its test cases, rubric and decision
- * rule; it keeps the requirements, the requirement that each assertion proves, the minimum pass rate and every other
- * test. For a test that lint trials only flagged, it may instead report the test sound. CAT validates the result as it
- * validates a test revision, and returns the problems of a refused result to the session once.
+ * A round is one contract author session for every prompt test that lint failed, with the contract tools in a new
+ * draft directory. It receives the goal, the contract, each failing test's files, each lint check failure and lint
+ * trial finding with its evidence, each test's earlier rounds and the user's feedback. It may change the failing
+ * tests' directories, which hold their test cases, rubric and decision rule; it keeps the requirements, the
+ * requirement that each assertion proves, the minimum pass rate and every other test. For each failing test it gives
+ * one result: a revised test, a sound report for a test that lint trials only flagged, or a requirement that must
+ * change. CAT validates the result as it validates a test revision, and returns the problems of a refused result to
+ * the session once.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -85,18 +91,67 @@ public final class LintRepairProtocol
 		this.contractAuthor = contractAuthor;
 		this.outputFile = new OutputFile(json);
 		this.prompt = ContractAuthorProtocol.withPromptTests(PROMPT_RESOURCE);
-		this.outputSchema = TestRevisionProtocol.outputSchema(json, schema);
+		this.outputSchema = outputSchema(json, schema);
 		this.correction = PromptTemplate.load(CORRECTION_RESOURCE);
 	}
 
 	/**
-	 * Returns the request of a repair round. The session's draft directory starts with a copy of the test's files.
+	 * Returns the JSON schema of a round's result file.
+	 *
+	 * @param json   the JSON mapper
+	 * @param schema the proposal schema, whose prompt test items a revised entry holds
+	 * @return the schema, as JSON text
+	 */
+	private static String outputSchema(JsonMapper json, ProposalSchema schema)
+	{
+		ObjectNode proposalFile = schema.proposalFileSchema();
+		ObjectNode root = json.createObjectNode();
+		root.set("$schema", proposalFile.get("$schema"));
+		root.put("title", "Lint repair round result");
+		root.put("type", "object");
+		root.put("additionalProperties", false);
+		root.putArray("required").add("tests");
+		ObjectNode definitions = (ObjectNode) proposalFile.get("$defs");
+		definitions.set("prompt_test", proposalFile.get("properties").get("tests").get("items"));
+		root.set("$defs", definitions);
+
+		ObjectNode tests = root.putObject("properties").putObject("tests");
+		tests.put("description", "One entry for each test that the round repairs.");
+		tests.put("type", "array");
+		ObjectNode entry = tests.putObject("items");
+		entry.put("type", "object");
+		entry.put("additionalProperties", false);
+		entry.putArray("required").add("id").add("result").add("reasons").add("test").add("proposed_change");
+		ObjectNode properties = entry.putObject("properties");
+		properties.putObject("id").put("description", "The identifier of the repaired test.").put("type", "string");
+		properties.putObject("result").put("type", "string").putArray("enum").add(TestRevisionCheck.REVISED).
+			add(TestRevisionCheck.SOUND).add(TestRevisionCheck.REQUIREMENT_CHANGE);
+		properties.putObject("reasons").put("description", "What lint found, the cause in the test, and how the " +
+			"result addresses it.").put("type", "string").put("pattern", "\\S");
+		ObjectNode test = properties.putObject("test");
+		test.put("description", "The corrected test's item, as the proposal file's tests hold it, when the result " +
+			"is revised; otherwise null.");
+		ArrayNode testTypes = test.putArray("oneOf");
+		testTypes.addObject().put("$ref", "#/$defs/prompt_test");
+		testTypes.addObject().put("type", "null");
+		ObjectNode proposedChange = properties.putObject("proposed_change");
+		proposedChange.put("description", "The requirement change that would let a test prove the claim, as " +
+			"feedback on the contract, when the result is requirement_change; otherwise null.");
+		ArrayNode changeTypes = proposedChange.putArray("oneOf");
+		changeTypes.addObject().put("type", "string").put("pattern", "\\S");
+		changeTypes.addObject().put("type", "null");
+		return json.writerWithDefaultPrettyPrinter().writeValueAsString(root);
+	}
+
+	/**
+	 * Returns the request of a repair round. The session's draft directory starts with a copy of each failing test's
+	 * files.
 	 *
 	 * @param promptSystem the directory that holds the prompt system, which the session works in so that the harness
 	 *                     loads it as it would in a trial
 	 * @param repair       what the round repairs
-	 * @return a request whose role is {@link SessionRole#CONTRACT_AUTHOR}, which returns the problems of a refused
-	 *   result to the session once
+	 * @return a request whose role is {@link SessionRole#CONTRACT_AUTHOR} and whose part is
+	 *   {@link Part#DEVELOPMENT}, which returns the problems of a refused result to the session once
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws UncheckedIOException if a file cannot be read
 	 */
@@ -105,29 +160,36 @@ public final class LintRepairProtocol
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(repair, "repair").isNotNull();
 		DerivedProposal current = repair.current();
-		Path directory = check(repair).directory();
+		TestRevisionCheck check = check(repair);
+		List<Path> directories = check.directories();
 		Path currentDraft = current.draft();
-		Map<Path, Sha256> sharedFiles;
+		Map<Path, Sha256> receivedFiles;
 		try
 		{
-			sharedFiles = DraftDirectory.sharedFiles(currentDraft, directory);
+			receivedFiles = DraftDirectory.receivedFiles(currentDraft, directories);
 		}
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
 		}
-		ContractAuthorFiles files = contractAuthor.files(promptSystem, repair.profiles(),
-			draft -> DraftDirectory.copyTestForRevision(currentDraft, directory, draft),
-			Optional.of(revision(repair, sharedFiles)));
+		ContractAuthorFiles files = contractAuthor.files(promptSystem, repair.profiles(), draft ->
+		{
+			for (Path directory : directories)
+				DraftDirectory.copyTestForRevision(currentDraft, directory, draft);
+		}, Optional.of(revision(repair, receivedFiles)));
 		String feedback = repair.feedback();
 		if (feedback.isBlank())
 			feedback = "none";
+		StringJoiner tests = new StringJoiner("\n");
+		for (TestRepair test : repair.tests())
+		{
+			tests.add("- `" + test.test() + "`, in the directory `" +
+				PortablePaths.text(check.directory(test.test())) + "`");
+		}
 		String turn = prompt.fill(Map.ofEntries(Map.entry("target_prompt_file", contractAuthor.targetPromptFile()),
 			Map.entry("goal", contractAuthor.goal()), Map.entry("contract", current.derivation()),
-			Map.entry("test", repair.test()), Map.entry("examined_directory", PortablePaths.text(directory)),
+			Map.entry("round", String.valueOf(repair.round())), Map.entry("tests", tests.toString()),
 			Map.entry("evidence", json.writerWithDefaultPrettyPrinter().writeValueAsString(evidence(repair))),
-			Map.entry("earlier_rounds", json.writerWithDefaultPrettyPrinter().writeValueAsString(
-				earlierRounds(repair))),
 			Map.entry("feedback", feedback),
 			Map.entry("generators", ValueGenerators.describeAll()), Map.entry("output_schema", outputSchema),
 			Map.entry("output_file", files.context().proposalFile()), Map.entry("draft_directory", files.draft()),
@@ -138,79 +200,89 @@ public final class LintRepairProtocol
 	}
 
 	/**
-	 * Returns what lint found about the test, as the round's request holds it.
+	 * Returns what lint found about each test that the round repairs, with the test's earlier rounds, as the round's
+	 * request holds it.
 	 *
 	 * @param repair what the round repairs
-	 * @return the failures and findings, each with its evidence. A test case is named by its position in the values
-	 *   file and its expected outcome, never by part.
+	 * @return the failures, findings and earlier rounds of each test, each with its evidence. A test case is named by
+	 *   its position in the values file and its expected outcome, never by part.
 	 */
 	private ObjectNode evidence(Repair repair)
 	{
 		ObjectNode root = json.createObjectNode();
-		ArrayNode failures = root.putArray("failures");
-		for (LintFailure failure : repair.failures())
-			failures.addObject().put("check", failure.check().toString()).put("evidence", failure.evidence());
-		ArrayNode findings = root.putArray("findings");
-		for (FindingEvidence evidence : repair.findings())
+		ArrayNode tests = root.putArray("tests");
+		for (TestRepair test : repair.tests())
 		{
-			LintFinding finding = evidence.finding();
-			ObjectNode node = findings.addObject();
-			node.put("kind", EnumNames.lowerCase(finding.kind()));
-			if (finding.assertionId().isEmpty())
-				node.putNull("assertion");
-			else
-				node.put("assertion", finding.assertionId());
-			node.put("reason", finding.reason());
-			node.put("failure", finding.isFailure());
-			ArrayNode trials = node.putArray("trials");
-			for (TrialEvidence trial : evidence.trials())
+			ObjectNode testNode = tests.addObject();
+			testNode.put("id", test.test());
+			ArrayNode failures = testNode.putArray("failures");
+			for (LintFailure failure : test.failures())
+				failures.addObject().put("check", failure.check().toString()).put("evidence", failure.evidence());
+			ArrayNode findings = testNode.putArray("findings");
+			for (FindingEvidence evidence : test.findings())
+				findings.add(finding(evidence));
+			ArrayNode rounds = testNode.putArray("earlier_rounds");
+			for (LintRound round : repair.earlier())
 			{
-				ObjectNode trialNode = trials.addObject();
-				trialNode.put("test_case", trial.testCase());
-				trialNode.put("expected_outcome", trial.expectedOutcome());
-				trialNode.put("source", EnumNames.lowerCase(trial.role()));
-				ArrayNode replies = trialNode.putArray("replies");
-				for (String reply : trial.replies())
-					replies.add(reply);
-				trialNode.put("activity", trial.activity());
-				trialNode.put("rationale", trial.rationale());
+				if (round.test().equals(test.test()))
+				{
+					rounds.addObject().put("round", round.number()).
+						put("outcome", EnumNames.lowerCase(round.outcome())).put("detail", round.detail());
+				}
 			}
 		}
 		return root;
 	}
 
 	/**
-	 * Returns the test's earlier rounds, as the round's request holds them.
+	 * Returns a lint trial finding with its evidence, as the round's request holds it.
 	 *
-	 * @param repair what the round repairs
-	 * @return the rounds
+	 * @param evidence the finding with the trials that show it
+	 * @return the finding
 	 */
-	private ArrayNode earlierRounds(Repair repair)
+	private ObjectNode finding(FindingEvidence evidence)
 	{
-		ArrayNode rounds = json.createArrayNode();
-		for (LintRound round : repair.earlier())
+		LintFinding finding = evidence.finding();
+		ObjectNode node = json.createObjectNode();
+		node.put("kind", EnumNames.lowerCase(finding.kind()));
+		if (finding.assertionId().isEmpty())
+			node.putNull("assertion");
+		else
+			node.put("assertion", finding.assertionId());
+		node.put("reason", finding.reason());
+		node.put("failure", finding.isFailure());
+		ArrayNode trials = node.putArray("trials");
+		for (TrialEvidence trial : evidence.trials())
 		{
-			rounds.addObject().put("round", round.number()).put("outcome", EnumNames.lowerCase(round.outcome())).
-				put("detail", round.detail());
+			ObjectNode trialNode = trials.addObject();
+			trialNode.put("test_case", trial.testCase());
+			trialNode.put("expected_outcome", trial.expectedOutcome());
+			trialNode.put("source", EnumNames.lowerCase(trial.role()));
+			ArrayNode replies = trialNode.putArray("replies");
+			for (String reply : trial.replies())
+				replies.add(reply);
+			trialNode.put("activity", trial.activity());
+			trialNode.put("rationale", trial.rationale());
 		}
-		return rounds;
+		return node;
 	}
 
 	/**
 	 * Returns the contract that a round's session receives in its context file.
 	 *
-	 * @param repair      what the round repairs
-	 * @param sharedFiles the hash of each file that the session's draft directory receives outside the test's
-	 *                    directory, by its path relative to the draft directory
+	 * @param repair        what the round repairs
+	 * @param receivedFiles the hash of each file that the session's draft directory receives, by its path relative to
+	 *                      the draft directory
 	 * @return the proposal file, the prompt tests in the form that a completed proposal holds them, and the files that
-	 *   the draft directory receives outside the test's directory
+	 *   the draft directory receives
 	 */
-	private ContractContext.Revision revision(Repair repair, Map<Path, Sha256> sharedFiles)
+	private ContractContext.Revision revision(Repair repair, Map<Path, Sha256> receivedFiles)
 	{
 		ArrayNode tests = tests(repair.current());
 		for (JsonNode test : tests)
 			ProposalSchema.omitExamples((ObjectNode) test);
-		return new ContractContext.Revision(repair.test(), proposalFile(repair.current()), tests, sharedFiles, false);
+		return new ContractContext.Revision(Kind.LINT_REPAIR, repair.testIds(), proposalFile(repair.current()), tests,
+			receivedFiles);
 	}
 
 	/**
@@ -244,8 +316,8 @@ public final class LintRepairProtocol
 	private TestRevisionCheck check(Repair repair)
 	{
 		DerivedProposal current = repair.current();
-		return new TestRevisionCheck(contractAuthor.check(), proposalFile(current), tests(current), repair.test(),
-			false);
+		return new TestRevisionCheck(contractAuthor.check(), proposalFile(current), tests(current), Kind.LINT_REPAIR,
+			repair.testIds());
 	}
 
 	/**
@@ -277,46 +349,56 @@ public final class LintRepairProtocol
 	}
 
 	/**
-	 * Validates a round's result and hands the mechanically valid corrected test to an observer, which takes no part
-	 * in validation. A corrected test receives a new draft directory beside the current one, which holds the current
-	 * draft with the corrected test's files.
+	 * Validates a round's result and hands the mechanically valid corrected contract to an observer, which takes no
+	 * part in validation. A round that revised a test receives a new draft directory beside the current one, which
+	 * holds the current draft with each revised test's files.
 	 *
 	 * @param result       the round's session
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param repair       what the round repaired
-	 * @param accepted     receives the assessment of a corrected test that has no problems
-	 * @return the round's outcome; a corrected test's proposal has the new draft directory, each prompt test's change
-	 *   from the recorded one and the current proposal's derived sources
+	 * @param accepted     receives the assessment of a corrected contract that has no problems
+	 * @return the round's outcome for each test; if the round revised a test, its proposal has the new draft
+	 *   directory, each prompt test's change from the recorded one and the current proposal's derived sources
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws InvalidProposalException if the result is invalid, reports sound a test that failed a check or has a
-	 *                                  failure among its findings, or its corrected test changes a file outside its
-	 *                                  directory, its requirements or absent triggers, has fewer than 2 distinct
+	 * @throws InvalidProposalException if the result is invalid: it lacks a test's entry or has another, gives a
+	 *                                  result other than a revised test, a sound report or a requirement change,
+	 *                                  reports sound a test that failed a check or has a failure among its findings,
+	 *                                  changes a file outside the directories of the tests that it revises, or
+	 *                                  revises a test so that it changes its requirements, its absent triggers or
+	 *                                  the requirement of an assertion that it keeps, has fewer than 2 distinct
 	 *                                  expected outcomes in a part of the split, or makes the contract invalid
 	 * @throws UncheckedIOException     if a file cannot be read or written
 	 */
-	public Result result(SessionResult.Completed result, Path promptSystem, Repair repair,
+	public Round result(SessionResult.Completed result, Path promptSystem, Repair repair,
 		Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
 	{
 		requireThat(accepted, "accepted").isNotNull();
-		Result outcome = validate(result, promptSystem, repair, accepted);
-		if (!(outcome instanceof Result.Revised revised))
-			return outcome;
+		Round round = validate(result, promptSystem, repair, accepted);
+		if (round.proposal().isEmpty())
+			return round;
 		DerivedProposal current = repair.current();
-		DerivedProposal proposal = revised.proposal();
-		ProposalCheck check = contractAuthor.check();
+		DerivedProposal proposal = round.proposal().get();
+		TestRevisionCheck check = check(repair);
+		List<Path> revised = new ArrayList<>();
+		for (TestResult test : round.results())
+		{
+			if (test.outcome() == LintRound.Outcome.REVISED)
+				revised.add(check.directory(test.test()));
+		}
+		ProposalCheck proposalCheck = contractAuthor.check();
 		Path draft;
 		try
 		{
-			draft = DraftDirectory.revise(current.draft(), check(repair).directory(), proposal.draft());
-			check.writeSeeds(proposal.contract(), draft);
+			draft = DraftDirectory.revise(current.draft(), revised, proposal.draft());
+			proposalCheck.writeSeeds(proposal.contract(), draft);
 		}
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
 		}
-		proposal = proposal.withDraft(draft, check.changes(proposal.contract(), draft,
+		proposal = proposal.withDraft(draft, proposalCheck.changes(proposal.contract(), draft,
 			contractAuthor.scenarios().project())).withDerivedSources(current.derivedSources());
-		return new Result.Revised(proposal, revised.reasons());
+		return new Round(Optional.of(proposal), round.results());
 	}
 
 	/**
@@ -325,13 +407,13 @@ public final class LintRepairProtocol
 	 * @param result       the round's session
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param repair       what the round repaired
-	 * @param accepted     receives the assessment of a corrected test that has no problems
-	 * @return the round's outcome; a corrected test's proposal has the session's draft directory, which holds only the
-	 *   corrected test
+	 * @param accepted     receives the assessment of a corrected contract that has no problems
+	 * @return the round's outcome for each test; if the round revised a test, its proposal has the session's draft
+	 *   directory, which holds only the repaired tests
 	 * @throws InvalidProposalException if the result is invalid
 	 * @throws UncheckedIOException     if a file cannot be read
 	 */
-	private Result validate(SessionResult.Completed result, Path promptSystem, Repair repair,
+	private Round validate(SessionResult.Completed result, Path promptSystem, Repair repair,
 		Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
 	{
 		requireThat(result, "result").isNotNull();
@@ -345,105 +427,262 @@ public final class LintRepairProtocol
 		String draftName = DraftDirectory.name(promptSystem);
 		DraftDirectory.restoreReturnedLinks(effects, draftName);
 		Path draft = effects.resolve(draftName);
-		Result outcome = check.validate(output, effects, promptSystem, draft, current.observedSources(),
-			repair.profiles(), current.contract().salt(), true, assessment ->
+		Set<String> unsound = new HashSet<>();
+		for (TestRepair test : repair.tests())
+		{
+			if (test.hasFailure())
+				unsound.add(test.test());
+		}
+		return check.validateRound(output, effects, promptSystem, draft, current.observedSources(),
+			repair.profiles(), current.contract().salt(), true, unsound, (directories, assessment) ->
 			{
-				List<String> outside = outsideProblems(check, draft, draftName, current.draft());
+				List<String> outside = outsideProblems(check, draft, draftName, current.draft(), directories);
 				if (!outside.isEmpty())
 					return outside;
-				accepted.accept(assessment);
+				assessment.ifPresent(accepted);
 				return List.of();
 			});
-		if (outcome instanceof Result.Sound && repair.hasFailure())
-		{
-			throw new InvalidProposalException(List.of("$.result: test `" + repair.test() + "` failed a lint " +
-				"check or a lint trial that only a correction repairs, so it cannot be reported sound. Return a " +
-				"revised test that repairs every failure."));
-		}
-		return outcome;
 	}
 
 	/**
-	 * Returns the problems of the files that a round changed outside the test's directory.
+	 * Returns the problems of the files that a round changed outside the directories of the tests that it revised.
 	 *
 	 * @param check        the round's validator
 	 * @param draft        the session's draft directory
 	 * @param draftName    the draft directory's name
 	 * @param currentDraft the current proposal's draft directory
+	 * @param revised      the directories of the tests that the round revised, relative to the draft directory
 	 * @return a problem for each changed file
 	 * @throws UncheckedIOException if a file cannot be read
 	 */
 	private static List<String> outsideProblems(TestRevisionCheck check, Path draft, String draftName,
-		Path currentDraft)
+		Path currentDraft, List<Path> revised)
 	{
 		List<Path> changed;
 		try
 		{
-			changed = DraftDirectory.changedOutside(draft, check.directory(),
-				DraftDirectory.sharedFiles(currentDraft, check.directory()));
+			changed = DraftDirectory.changedOutside(draft, revised,
+				DraftDirectory.receivedFiles(currentDraft, check.directories()));
 		}
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
 		}
-		return check.outsideProblems(draftName, changed);
+		return check.outsideProblems(draftName, changed, revised);
 	}
 
 	/**
 	 * What a lint repair round repairs.
 	 *
 	 * @param current  the current proposal, or the confirmed one, whose proposal file the session receives, whose draft
-	 *                 directory holds the test's files, and which a corrected test changes
+	 *                 directory holds the tests' files, and which a corrected test changes
 	 * @param profiles the profile evidence that the proposal was derived with, which validating a corrected contract
 	 *                 reuses so that its trial profiles stay unchanged
-	 * @param test     the failing prompt test
-	 * @param failures the test's lint check failures
-	 * @param findings the test's lint trial findings, each with the trials that show it
-	 * @param earlier  the test's earlier rounds, in order
+	 * @param round    the round's number among the loop's rounds, from 1
+	 * @param tests    what lint found about each failing prompt test, in order
+	 * @param earlier  the loop's earlier rounds, in order; the session receives those of the failing tests
 	 * @param feedback the user's feedback for the round, or an empty string if there is none
 	 */
-	public record Repair(DerivedProposal current, ProfileEvidence profiles, String test, List<LintFailure> failures,
-		List<FindingEvidence> findings, List<LintRound> earlier, String feedback)
+	public record Repair(DerivedProposal current, ProfileEvidence profiles, int round, List<TestRepair> tests,
+		List<LintRound> earlier, String feedback)
 	{
 		/**
 		 * Creates a repair.
 		 *
 		 * @param current  the current proposal
 		 * @param profiles the profile evidence that the proposal was derived with
-		 * @param test     the failing prompt test
-		 * @param failures the test's lint check failures
-		 * @param findings the test's lint trial findings, each with the trials that show it
-		 * @param earlier  the test's earlier rounds, in order
+		 * @param round    the round's number among the loop's rounds, from 1
+		 * @param tests    what lint found about each failing prompt test, in order
+		 * @param earlier  the loop's earlier rounds, in order
 		 * @param feedback the user's feedback for the round, or an empty string if there is none
 		 * @throws NullPointerException     if any of the arguments are null
-		 * @throws IllegalArgumentException if the proposal has no test {@code test}, a failure concerns another test,
-		 *                                  or the test has no failure and no finding
+		 * @throws IllegalArgumentException if {@code round} is not positive, {@code tests} is empty or repeats a test,
+		 *                                  or the proposal lacks one of the tests
 		 */
 		public Repair
 		{
 			requireThat(current, "current").isNotNull();
 			requireThat(profiles, "profiles").isNotNull();
+			requireThat(round, "round").isPositive();
+			tests = List.copyOf(tests);
+			requireThat(tests, "tests").isNotEmpty();
+			List<String> ids = tests.stream().map(TestRepair::test).toList();
+			requireThat(ids, "testIds").doesNotContainDuplicates();
+			for (String id : ids)
+			{
+				if (current.contract().findTest(id).isEmpty())
+					throw new IllegalArgumentException("The proposal has no test `" + id + "`");
+			}
+			earlier = List.copyOf(earlier);
+			requireThat(feedback, "feedback").isNotNull();
+		}
+
+		/**
+		 * Returns the identifiers of the tests that the round repairs.
+		 *
+		 * @return the identifiers, in order
+		 */
+		public List<String> testIds()
+		{
+			return tests.stream().map(TestRepair::test).toList();
+		}
+
+		/**
+		 * Returns how the round ended for each test when CAT refused its result after the correction turn, which
+		 * leaves each test failing.
+		 *
+		 * @param refusal the refusal
+		 * @return the round's ending for each test, in order, whose detail lists the problems
+		 * @throws NullPointerException if {@code refusal} is null
+		 */
+		public List<LintRound> refused(InvalidProposalException refusal)
+		{
+			requireThat(refusal, "refusal").isNotNull();
+			String problems = String.join("; ", refusal.problems());
+			if (problems.isBlank())
+				problems = "CAT refused the round's result";
+			List<LintRound> endings = new ArrayList<>();
+			for (TestRepair test : tests)
+				endings.add(new LintRound(round, test.test(), LintRound.Outcome.REFUSED, problems));
+			return endings;
+		}
+	}
+
+	/**
+	 * What lint found about one prompt test that a round repairs.
+	 *
+	 * @param test     the failing prompt test
+	 * @param failures the test's lint check failures
+	 * @param findings the test's lint trial findings, each with the trials that show it
+	 */
+	public record TestRepair(String test, List<LintFailure> failures, List<FindingEvidence> findings)
+	{
+		/**
+		 * Creates what lint found about a test.
+		 *
+		 * @param test     the failing prompt test
+		 * @param failures the test's lint check failures
+		 * @param findings the test's lint trial findings, each with the trials that show it
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code test} is blank, a failure concerns another test, or the test has no
+		 *                                  failure and no finding
+		 */
+		public TestRepair
+		{
 			requireThat(test, "test").isNotBlank();
-			requireThat(current.contract().findTest(test).isPresent(), "hasTest").isTrue();
 			failures = List.copyOf(failures);
 			for (LintFailure failure : failures)
 				requireThat(failure.testId(), "failure.testId()").isEqualTo(test, "test");
 			findings = List.copyOf(findings);
-			earlier = List.copyOf(earlier);
-			requireThat(feedback, "feedback").isNotNull();
 			if (failures.isEmpty() && findings.isEmpty())
 				throw new IllegalArgumentException("Test `" + test + "` has no lint failure or finding to repair");
+		}
+
+		/**
+		 * Returns what lint found about the test without the trials' evidence, as the notice before the round names
+		 * it.
+		 *
+		 * @return the failures and findings
+		 */
+		public TestLint lint()
+		{
+			return new TestLint(test, failures, findings.stream().map(FindingEvidence::finding).toList());
 		}
 
 		/**
 		 * Indicates whether the test failed a check or has a failure among its findings, which only a correction
 		 * repairs.
 		 *
-		 * @return {@code true} if a sound report is refused
+		 * @return {@code true} if a sound report of the test is refused
 		 */
 		public boolean hasFailure()
 		{
-			return !failures.isEmpty() || findings.stream().anyMatch(evidence -> evidence.finding().isFailure());
+			return lint().hasFailure();
+		}
+	}
+
+	/**
+	 * How a round's valid result ended for each test.
+	 *
+	 * @param proposal the proposal with each revised test, or empty if the round revised no test
+	 * @param results  the round's result for each test that it repaired, in order
+	 */
+	public record Round(Optional<DerivedProposal> proposal, List<TestResult> results)
+	{
+		/**
+		 * Creates a round's outcome.
+		 *
+		 * @param proposal the proposal with each revised test, or empty if the round revised no test
+		 * @param results  the round's result for each test that it repaired, in order
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code results} is empty, or {@code proposal} is empty although a
+		 *                                  test was revised or present although none was
+		 */
+		public Round
+		{
+			requireThat(proposal, "proposal").isNotNull();
+			results = List.copyOf(results);
+			requireThat(results, "results").isNotEmpty();
+			boolean revised = results.stream().anyMatch(result -> result.outcome() == LintRound.Outcome.REVISED);
+			requireThat(proposal.isPresent(), "proposal.isPresent()").isEqualTo(revised, "revised");
+		}
+
+		/**
+		 * Returns how the round ended for each test, as the loop records it.
+		 *
+		 * @param number the round's number among the loop's rounds, from 1
+		 * @return the ending of each test, in order; a requirement change's detail holds the proposed change
+		 * @throws IllegalArgumentException if {@code number} is not positive
+		 */
+		public List<LintRound> endings(int number)
+		{
+			List<LintRound> endings = new ArrayList<>();
+			for (TestResult result : results)
+			{
+				String detail;
+				if (result.proposedChange().isEmpty())
+					detail = result.reasons();
+				else
+					detail = result.reasons() + " Proposed change: " + result.proposedChange();
+				endings.add(new LintRound(number, result.test(), result.outcome(), detail));
+			}
+			return endings;
+		}
+	}
+
+	/**
+	 * A round's result for one test.
+	 *
+	 * @param test           the repaired test
+	 * @param outcome        the result: a revised test, a sound report or a requirement change
+	 * @param reasons        the contract author's reasons
+	 * @param proposedChange the requirement change that the contract author proposes, or an empty string unless the
+	 *                       outcome is a requirement change
+	 */
+	public record TestResult(String test, LintRound.Outcome outcome, String reasons, String proposedChange)
+	{
+		/**
+		 * Creates a test's result.
+		 *
+		 * @param test           the repaired test
+		 * @param outcome        the result
+		 * @param reasons        the contract author's reasons
+		 * @param proposedChange the proposed requirement change, or an empty string
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code test} or {@code reasons} are blank, {@code outcome} is
+		 *                                  {@link LintRound.Outcome#REFUSED}, or {@code proposedChange} is blank for a
+		 *                                  requirement change or not empty for another outcome
+		 */
+		public TestResult
+		{
+			requireThat(test, "test").isNotBlank();
+			requireThat(outcome, "outcome").isNotEqualTo(LintRound.Outcome.REFUSED);
+			requireThat(reasons, "reasons").isNotBlank();
+			requireThat(proposedChange, "proposedChange").isNotNull();
+			if (outcome == LintRound.Outcome.REQUIREMENT_CHANGE)
+				requireThat(proposedChange, "proposedChange").isNotBlank();
+			else
+				requireThat(proposedChange, "proposedChange").isEmpty();
 		}
 	}
 

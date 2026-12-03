@@ -23,8 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Converts a contract author output whose prompt tests hold their scenarios, fixtures and test cases inline into
- * what a contract author session writes: a proposal file or a test revision's result file whose prompt tests name
- * their directories, and those directories' files in a draft directory.
+ * what a contract author session writes: a proposal file, a test revision's result file or a lint repair round's
+ * result file whose prompt tests name their directories, and those directories' files in a draft directory.
  * <p>
  * A prompt test is converted only when it holds its {@code turns}; any other item, and any text that is not a JSON
  * object with a {@code tests} array or a {@code test} object, is kept as written, so that tests can still write
@@ -114,6 +114,43 @@ public final class DraftFixtures
 			return output;
 		}
 		result.set("test", write(json, test, draft, directory(test, target, recorded)));
+		return json.writerWithDefaultPrettyPrinter().writeValueAsString(result);
+	}
+
+	/**
+	 * Converts a lint repair round's output.
+	 *
+	 * @param json     the JSON mapper
+	 * @param output   the output, whose revised prompt tests may hold their scenarios inline
+	 * @param draft    the draft directory that receives the revised tests' files
+	 * @param target   the campaign's target, relative to the project
+	 * @param recorded the directory of each recorded prompt test, by the citation that a prompt test's
+	 *                 {@code regression_scenarios} names; a test that cites one is written to its directory
+	 * @return the result file's text
+	 * @throws IOException if a file cannot be written
+	 */
+	public static String writeLintRound(JsonMapper json, String output, Path draft, Path target,
+		Map<String, Path> recorded) throws IOException
+	{
+		JsonNode root;
+		try
+		{
+			root = json.readTree(output);
+		}
+		catch (JacksonException _)
+		{
+			return output;
+		}
+		if (!(root instanceof ObjectNode result) || !(result.get("tests") instanceof ArrayNode entries))
+			return output;
+		for (JsonNode entry : entries)
+		{
+			if (entry instanceof ObjectNode entryNode && entryNode.get("test") instanceof ObjectNode test &&
+				test.has("turns"))
+			{
+				entryNode.set("test", write(json, test, draft, directory(test, target, recorded)));
+			}
+		}
 		return json.writerWithDefaultPrettyPrinter().writeValueAsString(result);
 	}
 

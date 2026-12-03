@@ -25,6 +25,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -273,17 +274,22 @@ public final class ContractTools
 			}
 			ContractContext.Revision revision = context.revision().get();
 			TestRevisionCheck check = new TestRevisionCheck(session.check(), revision.proposalFile(),
-				revision.tests(), revision.test(), revision.freshTestCases());
+				revision.tests(), revision.kind(), revision.examined());
+			if (revision.kind() == ContractContext.Revision.Kind.LINT_REPAIR)
+			{
+				return check.validateRound(file, session.project(), session.project(), session.draft(),
+					NO_OBSERVED_SOURCES, context.profiles(), SALT, false, Set.of(), (directories, _) ->
+						outsideProblems(check, session, directories)).proposal().map(DerivedProposal::contract);
+			}
 			if (!(check.validate(file, session.project(), session.draft(), NO_OBSERVED_SOURCES, context.profiles(),
 				SALT, false) instanceof TestRevisionProtocol.Result.Revised revised))
 			{
 				return Optional.empty();
 			}
-			List<Path> changed = DraftDirectory.changedOutside(session.draft(), check.directory(),
-				revision.sharedFiles());
-			if (!changed.isEmpty())
+			List<String> outside = outsideProblems(check, session, List.of(check.directory()));
+			if (!outside.isEmpty())
 			{
-				problems.addAll(check.outsideProblems(context.draft(), changed));
+				problems.addAll(outside);
 				return Optional.empty();
 			}
 			return Optional.of(revised.proposal().contract());
@@ -293,6 +299,32 @@ public final class ContractTools
 			problems.addAll(e.problems());
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Returns the problems of the files that a test revision or a lint repair round changed outside the directories
+	 * of the tests that it corrected.
+	 *
+	 * @param check       the session's validator
+	 * @param session     what the tools work on
+	 * @param directories the directories of the corrected tests, relative to the draft directory
+	 * @return a problem for each changed file
+	 * @throws UncheckedIOException if a file cannot be read
+	 */
+	private static List<String> outsideProblems(TestRevisionCheck check, Session session, List<Path> directories)
+	{
+		ContractContext context = session.context();
+		List<Path> changed;
+		try
+		{
+			changed = DraftDirectory.changedOutside(session.draft(), directories,
+				context.revision().orElseThrow().receivedFiles());
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		return check.outsideProblems(context.draft(), changed, directories);
 	}
 
 	/**
