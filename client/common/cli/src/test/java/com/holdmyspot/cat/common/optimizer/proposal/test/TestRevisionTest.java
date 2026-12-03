@@ -370,6 +370,42 @@ public final class TestRevisionTest
 	}
 
 	/**
+	 * Verifies that a test revision whose corrected test names another directory than the examined test's is refused,
+	 * with the problem at the corrected test's directory.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the confirmed proposal is refused
+	 */
+	@Test
+	public void refusesChangedDirectory() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-C27
+		Examination examined = examination();
+		Path project = revisionProject(examined, revisedFormatting(_ ->
+		{
+		}));
+		Path resultFile = project.resolve(ContractContext.read(json, contextFile(project)).proposalFile());
+		ObjectNode result = (ObjectNode) json.readTree(Files.readString(resultFile, UTF_8));
+		ObjectNode test = (ObjectNode) result.get("test");
+		String directory = test.get("directory").asString();
+		test.put("directory", directory + "_moved");
+		Files.writeString(resultFile, json.writeValueAsString(result), UTF_8);
+
+		try
+		{
+			protocol.result(ContractToolSessions.completed(project,
+				directories.add(Files.createTempDirectory("test-revision-initial-"))),
+				ContractToolSessions.PROMPT_SYSTEM, examined);
+			throw new AssertionError("A revision that changes the test's directory was accepted");
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.problems(), "problems").
+				contains("$.test.directory: a revision keeps the directory `" + directory + "`");
+		}
+	}
+
+	/**
 	 * Verifies that the test cases that a test revision adds or changes are checked for boundary classes as a
 	 * proposal's are: a changed test case without a class is refused both when the session ends and by
 	 * {@code contract check}, with the same problem, which names no part.

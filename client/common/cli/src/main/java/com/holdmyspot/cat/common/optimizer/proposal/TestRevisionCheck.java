@@ -292,8 +292,12 @@ final class TestRevisionCheck
 				requireNull(proposedChange, "$.proposed_change", result, problems);
 				if (corrected instanceof ObjectNode item)
 				{
-					Optional<Assessed> revised = revised(Map.of(test, item), Map.of(test.id(), "$.test"), project,
-						authored, draft, observedSources, profiles, salt, split, problems);
+					Optional<Assessed> revised = Optional.empty();
+					if (keepsDirectory(item, test, "$.test", "revision", problems))
+					{
+						revised = revised(Map.of(test, item), Map.of(test.id(), "$.test"), project, authored, draft,
+							observedSources, profiles, salt, split, problems);
+					}
 					if (revised.isPresent() && problems.isEmpty())
 						problems.addAll(checkReadyTest.apply(revised.get().assessment()));
 					if (revised.isPresent() && reasons != null)
@@ -454,6 +458,27 @@ final class TestRevisionCheck
 	}
 
 	/**
+	 * Adds a problem if a corrected test's item names another directory than the examined test's.
+	 *
+	 * @param item     the corrected test's item
+	 * @param test     the examined test
+	 * @param location the item's location in the result file
+	 * @param session  the session's result as a problem names it, such as {@code revision} or {@code round}
+	 * @param problems the problems found so far, which this method adds to
+	 * @return {@code true} if the item keeps the examined test's directory
+	 */
+	private static boolean keepsDirectory(ObjectNode item, Examined test, String location, String session,
+		List<String> problems)
+	{
+		String directory = PortablePaths.text(test.directory());
+		JsonNode itemDirectory = item.get("directory");
+		if (itemDirectory != null && itemDirectory.isString() && itemDirectory.asString().equals(directory))
+			return true;
+		problems.add(location + ".directory: a " + session + " keeps the directory `" + directory + "`");
+		return false;
+	}
+
+	/**
 	 * Validates one entry of a lint repair round's result.
 	 *
 	 * @param entry     the entry
@@ -490,18 +515,8 @@ final class TestRevisionCheck
 					problems.add(location + ".test: a revised entry holds the corrected test's item, as the proposal " +
 						"file's tests hold it");
 				}
-				else if (test != null)
-				{
-					String directory = PortablePaths.text(test.directory());
-					JsonNode itemDirectory = testItem.get("directory");
-					if (itemDirectory == null || !itemDirectory.isString() ||
-						!itemDirectory.asString().equals(directory))
-					{
-						problems.add(location + ".test.directory: a round keeps the directory `" + directory + "`");
-					}
-					else
-						corrected.put(test, testItem);
-				}
+				else if (test != null && keepsDirectory(testItem, test, location + ".test", "round", problems))
+					corrected.put(test, testItem);
 			}
 			case SOUND ->
 			{
