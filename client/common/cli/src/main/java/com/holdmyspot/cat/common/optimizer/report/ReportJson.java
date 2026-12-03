@@ -76,6 +76,7 @@ final class ReportJson
 		reverts(root.putArray("reverts"), report.reverts());
 		addedTestCases(root.putArray("added_test_cases"), report.addedTestCases());
 		developmentJudges(root.putArray("development_judges"), report.developmentJudges());
+		lint(root, report.lint());
 		StatusReport.Concurrency concurrency = report.concurrency();
 		ObjectNode concurrencyNode = root.putObject("concurrency");
 		concurrencyNode.put("window", concurrency.window());
@@ -165,6 +166,40 @@ final class ReportJson
 				values.addObject().put("variable", value.getKey()).put("text", value.getValue());
 			node.put("expected_outcome", testCase.expectedOutcome());
 		}
+	}
+
+	/**
+	 * Adds how far lint got with each prompt test before confirmation.
+	 *
+	 * @param root the report's object
+	 * @param lint how far lint got, or {@code null} if the report shows no lint
+	 */
+	private static void lint(ObjectNode root, LintReport lint)
+	{
+		if (lint == null)
+		{
+			root.putNull("lint");
+			return;
+		}
+		ObjectNode node = root.putObject("lint");
+		ArrayNode tests = node.putArray("tests");
+		for (LintReport.Test test : lint.tests())
+		{
+			ObjectNode element = tests.addObject();
+			element.put("test", test.test());
+			element.put("stage", EnumNames.lowerCase(test.stage()));
+			element.put("round", test.round());
+			element.put("decided", test.decided());
+			element.put("total", test.total());
+			strings(element.putArray("issues"), test.issues());
+			ArrayNode changes = element.putArray("changes");
+			for (LintReport.Change change : test.changes())
+			{
+				changes.addObject().put("round", change.round()).put("cause", change.cause()).
+					put("difference", change.difference());
+			}
+		}
+		node.put("replaced_held_out_test_cases", lint.replaced());
 	}
 
 	/**

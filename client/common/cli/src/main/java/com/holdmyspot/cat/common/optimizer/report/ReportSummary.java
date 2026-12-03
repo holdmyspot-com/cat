@@ -65,6 +65,45 @@ final class ReportSummary
 	}
 
 	/**
+	 * Lists how far lint got with each prompt test before confirmation.
+	 *
+	 * @param lines receives the text's lines
+	 * @param lint how far lint got, or {@code null} if the report shows no lint
+	 */
+	private static void lint(List<String> lines, LintReport lint)
+	{
+		if (lint == null)
+			return;
+		lines.add("Lint (each prompt test passes lint before its guard pilot):");
+		for (LintReport.Test test : lint.tests())
+		{
+			String stage = switch (test.stage())
+			{
+				case UNCHANGED -> "unchanged since its lint record";
+				case CHECKING -> "checking";
+				case TRIALS -> "lint trials decided " + test.decided() + " of " + test.total();
+				case REPAIRING -> "repairing in round " + test.round();
+				case PAUSED -> "paused";
+				case PASSED -> "passed";
+			};
+			lines.add("  test " + test.test() + ": " + stage);
+			for (String issue : test.issues())
+				lines.add("    " + issue);
+			for (LintReport.Change change : test.changes())
+			{
+				lines.add("    repair round " + change.round() + ", because: " + change.cause());
+				for (String line : change.difference().split("\n"))
+				{
+					if (!line.isEmpty())
+						lines.add("      " + line);
+				}
+			}
+		}
+		if (lint.replaced() > 0)
+			lines.add("  held-out test cases that new ones replaced: " + lint.replaced());
+	}
+
+	/**
 	 * Lists which judge decides each prompt test's development trials, once CAT has examined a candidate judge for
 	 * some test.
 	 *
@@ -181,6 +220,7 @@ final class ReportSummary
 		}
 		addedTestCases(lines, report.addedTestCases());
 		developmentJudges(lines, report.developmentJudges());
+		lint(lines, report.lint());
 		if (!report.choices().isEmpty())
 		{
 			boolean described = false;

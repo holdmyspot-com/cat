@@ -52,6 +52,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintRole;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
@@ -2933,7 +2934,10 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 		return new LintState(Map.of("formatting", List.of("scenario")),
 			Map.of("safety", List.of(new LintFailure("safety", LintCheck.STAGING, "The file is missing."))),
 			Map.of("formatting", result), Map.of("formatting", List.of(finding)),
-			Map.of("plain_list", "The test is sound."), Set.of("plain_list"), repair, true);
+			Map.of("plain_list", "The test is sound."), Set.of("plain_list"), repair, true,
+			List.of(new LintRound(2, "formatting", LintRound.Outcome.REFUSED, "The result file is missing.")),
+			List.of(new LintRevision(1, "formatting", "The staging check failed: the file is missing.",
+				"--- a/formatting\n+++ b/formatting\n")));
 	}
 
 	/**

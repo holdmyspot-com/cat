@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintRole;
 import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
@@ -119,6 +120,15 @@ final class LintStateJson
 			trials.add(writeResult(json, result));
 		root.set("repair", writeRepair(json, state.repair()));
 		root.put("announced", state.announced());
+		ArrayNode pending = root.putArray("pending");
+		for (LintRound round : state.pending())
+			pending.add(writeRound(json, round));
+		ArrayNode revisions = root.putArray("revisions");
+		for (LintRevision revision : state.revisions())
+		{
+			revisions.addObject().put("round", revision.round()).put("test", revision.test()).
+				put("cause", revision.cause()).put("difference", revision.difference());
+		}
 		return root;
 	}
 
@@ -171,8 +181,17 @@ final class LintStateJson
 			LintResult result = readResult(node);
 			trials.put(result.testId(), result);
 		}
+		List<LintRound> pending = new ArrayList<>();
+		for (JsonNode node : elements(root, "pending"))
+			pending.add(readRound(node));
+		List<LintRevision> revisions = new ArrayList<>();
+		for (JsonNode node : elements(root, "revisions"))
+		{
+			revisions.add(new LintRevision(integer(node, "round"), text(node, "test"), text(node, "cause"),
+				text(node, "difference")));
+		}
 		return new LintState(changed, failures, trials, findings, sound, passed, readRepair(field(root, "repair")),
-			bool(root, "announced"));
+			bool(root, "announced"), pending, revisions);
 	}
 
 	/**
@@ -209,6 +228,31 @@ final class LintStateJson
 	}
 
 	/**
+	 * Converts a round's ending for a test to JSON.
+	 *
+	 * @param json  the JSON mapper
+	 * @param round the ending
+	 * @return the document
+	 */
+	private static ObjectNode writeRound(JsonMapper json, LintRound round)
+	{
+		return json.createObjectNode().put("number", round.number()).put("test", round.test()).
+			put("outcome", EnumNames.lowerCase(round.outcome())).put("detail", round.detail());
+	}
+
+	/**
+	 * Converts JSON to a round's ending for a test.
+	 *
+	 * @param node the document
+	 * @return the ending
+	 */
+	private static LintRound readRound(JsonNode node)
+	{
+		return new LintRound(integer(node, "number"), text(node, "test"),
+			EnumNames.parse(text(node, "outcome"), LintRound.Outcome.class), text(node, "detail"));
+	}
+
+	/**
 	 * Converts the repair loop to JSON.
 	 *
 	 * @param json   the JSON mapper
@@ -220,10 +264,7 @@ final class LintStateJson
 		ObjectNode node = json.createObjectNode();
 		ArrayNode rounds = node.putArray("rounds");
 		for (LintRound round : repair.rounds())
-		{
-			rounds.addObject().put("number", round.number()).put("test", round.test()).
-				put("outcome", EnumNames.lowerCase(round.outcome())).put("detail", round.detail());
-		}
+			rounds.add(writeRound(json, round));
 		ObjectNode failing = node.putObject("failing_rounds");
 		repair.failingRounds().forEach(failing::put);
 		node.put("failed_sessions", repair.failedSessions());
@@ -243,10 +284,7 @@ final class LintStateJson
 	{
 		List<LintRound> rounds = new ArrayList<>();
 		for (JsonNode round : elements(node, "rounds"))
-		{
-			rounds.add(new LintRound(integer(round, "number"), text(round, "test"),
-				EnumNames.parse(text(round, "outcome"), LintRound.Outcome.class), text(round, "detail")));
-		}
+			rounds.add(readRound(round));
 		Map<String, Integer> failing = new LinkedHashMap<>();
 		for (Map.Entry<String, JsonNode> entry : field(node, "failing_rounds").properties())
 			failing.put(entry.getKey(), intValue(entry.getValue(), "failing_rounds"));

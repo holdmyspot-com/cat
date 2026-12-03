@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.port.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
@@ -116,6 +117,11 @@ public class FakeSessionPort implements SessionPort
 	 * Whether {@link #reportsExitStatus()} answers {@code true}, which the harness that the test stands for decides.
 	 */
 	private volatile boolean reportsExitStatus = true;
+	/**
+	 * The locations that the launch of a development session denies reading, which {@link #deniedReads(Part)}
+	 * reports; none unless the test says otherwise.
+	 */
+	private volatile List<Path> deniedReads = List.of();
 
 	/**
 	 * Creates a port that has started no sessions and whose host login is not identified.
@@ -338,6 +344,27 @@ public class FakeSessionPort implements SessionPort
 	{
 		requireThat(unapprovedHooks, "unapprovedHooks").isNotNull();
 		this.unapprovedHooks = unapprovedHooks;
+	}
+
+	@Override
+	public List<Path> deniedReads(Part part)
+	{
+		requireThat(part, "part").isNotNull();
+		if (part == Part.DEVELOPMENT)
+			return deniedReads;
+		return List.of();
+	}
+
+	/**
+	 * Sets the locations that the launch of every development session denies reading.
+	 *
+	 * @param locations the locations
+	 * @throws NullPointerException if {@code locations} is null
+	 */
+	public void deniedReads(List<Path> locations)
+	{
+		requireThat(locations, "locations").isNotNull();
+		deniedReads = List.copyOf(locations);
 	}
 
 	@Override

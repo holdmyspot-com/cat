@@ -108,7 +108,8 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	}
 
 	/**
-	 * Checks one test of the observed proposal and keeps its report.
+	 * Checks one test of the observed proposal and keeps its report. A test that has no judged check, or that the
+	 * observed proposal does not hold as it is, starts no session.
 	 *
 	 * @param test the test that passed its mechanical checks
 	 * @return the refusals for the test
@@ -120,7 +121,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	public List<String> refusals(PromptTest test)
 	{
 		JudgeInputs inputs = judgeInputs();
-		if (inputs == null)
+		if (inputs == null || !inputs.tests().contains(test))
 			return List.of();
 		List<String> refusals = new ArrayList<>();
 		try

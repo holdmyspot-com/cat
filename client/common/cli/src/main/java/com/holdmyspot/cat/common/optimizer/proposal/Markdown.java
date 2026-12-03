@@ -35,6 +35,11 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
+import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
@@ -100,6 +105,7 @@ public final class Markdown
 	private final HookReport hooks;
 	private final ReferencedFiles referencedFiles;
 	private final String goal;
+	private final LintState lint;
 	private final StringBuilder text = new StringBuilder(INITIAL_CAPACITY);
 
 	/**
@@ -123,12 +129,13 @@ public final class Markdown
 	 * @param hooks what running the hooks that run before the model acts showed
 	 * @param referencedFiles the files that the contract declares the target refers to
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
+	 * @param lint how far lint got with the prompt tests, or {@code null} if the proposal shows no lint results
 	 */
 	Markdown(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
 		HostLogin login, int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
 		CertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
 		PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles, HookReport hooks,
-		ReferencedFiles referencedFiles, String goal)
+		ReferencedFiles referencedFiles, String goal, LintState lint)
 	{
 		this.derived = derived;
 		this.contract = contract;
@@ -147,6 +154,7 @@ public final class Markdown
 		this.hooks = hooks;
 		this.referencedFiles = referencedFiles;
 		this.goal = goal;
+		this.lint = lint;
 	}
 
 	/**
@@ -430,6 +438,7 @@ public final class Markdown
 		}
 		workspaceFiles(test);
 		testCases(test);
+		lint(test);
 		if (test.uncoveredInteractions().isEmpty())
 			text.append("- Interactions this test cannot cover: none\n");
 		else
@@ -642,6 +651,90 @@ public final class Markdown
 				run = 0;
 		}
 		return longest;
+	}
+
+	/**
+	 * Shows lint's results for a prompt test: whether it changed since its lint record, each check's outcome, what
+	 * its lint trials showed, each flag reported sound with its reasons, and each repair round as a difference with
+	 * the failure that caused it.
+	 *
+	 * @param test the prompt test
+	 */
+	private void lint(PromptTest test)
+	{
+		if (lint == null)
+			return;
+		String id = test.id();
+		text.append("- Lint: ");
+		if (lint.passed().contains(id))
+			text.append("passed\n");
+		else
+			text.append("not passed\n");
+		List<String> changed = lint.changed().get(id);
+		if (changed == null)
+			text.append("  - Lint record: none\n");
+		else if (changed.isEmpty())
+			text.append("  - Unchanged since its lint record, so it ran no judged check and no lint trial\n");
+		else
+		{
+			text.append("  - Changed since its lint record: ").
+				append(changed.stream().map(component -> "`" + component + "`").collect(Collectors.joining(", "))).
+				append('\n');
+		}
+		List<LintFailure> failures = lint.failures().get(id);
+		if (failures != null)
+		{
+			for (LintCheck check : List.of(LintCheck.STAGING, LintCheck.ASSERTION_PREPARATION, LintCheck.SUFFICIENCY,
+				LintCheck.JUDGED_ASSERTIONS))
+			{
+				text.append("  - Check ").append(check).append(": ");
+				List<String> evidence = failures.stream().filter(failure -> failure.check() == check).
+					map(LintFailure::evidence).toList();
+				if (!evidence.isEmpty())
+					text.append("failed: ").append(String.join("; ", evidence)).append('\n');
+				else if (check == LintCheck.JUDGED_ASSERTIONS && changed != null && changed.isEmpty())
+					text.append("not run, because the lint record matches\n");
+				else
+					text.append("passed\n");
+			}
+		}
+		List<LintFinding> findings = lint.findings().get(id);
+		if (findings != null)
+		{
+			if (findings.isEmpty())
+				text.append("  - Lint trials: no failure or flag\n");
+			for (LintFinding finding : findings)
+			{
+				text.append("  - Lint trials ");
+				if (finding.isFailure())
+					text.append("failure");
+				else
+					text.append("flag");
+				text.append(" on assertion `").append(finding.assertionId()).append("`: ").append(finding.reason()).
+					append('\n');
+			}
+		}
+		String sound = lint.sound().get(id);
+		if (sound != null)
+			text.append("  - Flags reported sound: ").append(sound).append('\n');
+		for (LintRevision revision : lint.revisions())
+		{
+			if (!revision.test().equals(id))
+				continue;
+			text.append("  - Repair round ").append(revision.round()).append(", because: ").append(revision.cause()).
+				append('\n');
+			if (!revision.difference().isEmpty())
+			{
+				text.append("\n    ```diff\n");
+				for (String line : revision.difference().split("\n", -1))
+				{
+					if (!line.isEmpty())
+						text.append("    ").append(line);
+					text.append('\n');
+				}
+				text.append("    ```\n\n");
+			}
+		}
 	}
 
 	/**

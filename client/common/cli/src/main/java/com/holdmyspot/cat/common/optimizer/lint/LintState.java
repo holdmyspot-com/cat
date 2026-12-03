@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -29,10 +30,13 @@ import java.util.Set;
  * @param repair    the repair loop
  * @param announced {@code true} if the command that last ran lint announced the repair round that is due, so that
  *                  the next command starts it
+ * @param pending   how the latest round ended for each test that it repaired, which the loop records once lint has
+ *                  checked those tests again; empty if no round waits for that
+ * @param revisions each change that a round made to a test, in order
  */
 public record LintState(Map<String, List<String>> changed, Map<String, List<LintFailure>> failures,
 	Map<String, LintResult> trials, Map<String, List<LintFinding>> findings, Map<String, String> sound,
-	Set<String> passed, LintRepair repair, boolean announced)
+	Set<String> passed, LintRepair repair, boolean announced, List<LintRound> pending, List<LintRevision> revisions)
 {
 	/**
 	 * Creates a state.
@@ -46,6 +50,8 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	 * @param passed    the tests that passed lint
 	 * @param repair    the repair loop
 	 * @param announced {@code true} if the repair round that is due was announced
+	 * @param pending   how the latest round ended for each test that it repaired, until lint checked them again
+	 * @param revisions each change that a round made to a test, in order
 	 * @throws NullPointerException     if any of the arguments or their elements are null
 	 * @throws IllegalArgumentException if a test's trials are stored under another test, or a sound report is blank
 	 */
@@ -71,6 +77,8 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 			requireThat(reasons, "reasons").isNotBlank();
 		sound = Collections.unmodifiableMap(new LinkedHashMap<>(sound));
 		passed = Collections.unmodifiableSet(new LinkedHashSet<>(passed));
+		pending = List.copyOf(pending);
+		revisions = List.copyOf(revisions);
 	}
 
 	/**
@@ -80,7 +88,60 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	 */
 	public static LintState start()
 	{
-		return new LintState(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), LintRepair.start(), false);
+		return new LintState(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), LintRepair.start(), false,
+			List.of(), List.of());
+	}
+
+	/**
+	 * Returns the state of a new proposal or contract revision, which lints again every test but those that already
+	 * passed. The lint trials are kept so that unchanged ones can be reused.
+	 *
+	 * @param passed the tests that keep their pass, such as the tests that a test revision leaves unchanged
+	 * @return the state
+	 * @throws NullPointerException if {@code passed} is null
+	 */
+	public LintState renewed(Set<String> passed)
+	{
+		return new LintState(Map.of(), Map.of(), trials, Map.of(), Map.of(), passed, LintRepair.start(), false,
+			List.of(), List.of());
+	}
+
+	/**
+	 * Returns the state with other lint trials, such as after the user chose to retry the paused ones.
+	 *
+	 * @param trials the lint trials of each test that has them, by test
+	 * @return the state
+	 * @throws NullPointerException if {@code trials} is null
+	 */
+	public LintState withTrials(Map<String, LintResult> trials)
+	{
+		return new LintState(changed, failures, trials, findings, sound, passed, repair, announced, pending,
+			revisions);
+	}
+
+	/**
+	 * Returns the state with another repair loop, such as after the user's choice or feedback.
+	 *
+	 * @param repair the repair loop
+	 * @return the state
+	 * @throws NullPointerException if {@code repair} is null
+	 */
+	public LintState withRepair(LintRepair repair)
+	{
+		return new LintState(changed, failures, trials, findings, sound, passed, repair, announced, pending,
+			revisions);
+	}
+
+	/**
+	 * Indicates whether lint ended for every test of a contract.
+	 *
+	 * @param tests the identifiers of the contract's tests
+	 * @return {@code true} if every test passed lint and no repair round waits for its tests' lint
+	 * @throws NullPointerException if {@code tests} is null
+	 */
+	public boolean passedAll(Collection<String> tests)
+	{
+		return pending.isEmpty() && passed.containsAll(tests);
 	}
 
 	/**
@@ -140,6 +201,7 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 		keptSound.remove(test);
 		Set<String> keptPassed = new LinkedHashSet<>(passed);
 		keptPassed.remove(test);
-		return new LintState(changed, keptFailures, trials, keptFindings, keptSound, keptPassed, repair, announced);
+		return new LintState(changed, keptFailures, trials, keptFindings, keptSound, keptPassed, repair, announced,
+			pending, revisions);
 	}
 }

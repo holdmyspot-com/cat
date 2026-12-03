@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
@@ -97,6 +98,7 @@ public final class Proposal
 	private final HookReport hooks;
 	private final ReferencedFiles referencedFiles;
 	private final String goal;
+	private final LintState lint;
 
 	/**
 	 * Creates a proposal.
@@ -145,6 +147,49 @@ public final class Proposal
 		this.hooks = hooks;
 		this.referencedFiles = referencedFiles;
 		this.goal = goal;
+		this.lint = null;
+	}
+
+	/**
+	 * Creates a copy of a proposal that shows lint's results.
+	 *
+	 * @param proposal the proposal
+	 * @param lint     how far lint got with the proposal's prompt tests
+	 */
+	private Proposal(Proposal proposal, LintState lint)
+	{
+		this.derived = proposal.derived;
+		this.contract = proposal.contract;
+		this.schema = proposal.schema;
+		this.links = proposal.links;
+		this.controlFile = proposal.controlFile;
+		this.login = proposal.login;
+		this.ceiling = proposal.ceiling;
+		this.previews = proposal.previews;
+		this.caps = proposal.caps;
+		this.incumbent = proposal.incumbent;
+		this.pilots = proposal.pilots;
+		this.delivered = proposal.delivered;
+		this.plugin = proposal.plugin;
+		this.controlRefusals = proposal.controlRefusals;
+		this.trialFiles = proposal.trialFiles;
+		this.hooks = proposal.hooks;
+		this.referencedFiles = proposal.referencedFiles;
+		this.goal = proposal.goal;
+		this.lint = lint;
+	}
+
+	/**
+	 * Returns the proposal with lint's results for each prompt test.
+	 *
+	 * @param lint how far lint got with the proposal's prompt tests
+	 * @return the proposal
+	 * @throws NullPointerException if {@code lint} is null
+	 */
+	public Proposal withLint(LintState lint)
+	{
+		requireThat(lint, "lint").isNotNull();
+		return new Proposal(this, lint);
 	}
 
 	/**
@@ -660,7 +705,7 @@ public final class Proposal
 	public String render()
 	{
 		return new Markdown(derived, contract, links, controlFile, login, ceiling, previews, caps, incumbent, pilots,
-			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, goal).render();
+			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, goal, lint).render();
 	}
 
 	/**

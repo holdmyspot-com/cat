@@ -57,6 +57,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Delivered;
@@ -137,6 +138,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -188,6 +190,18 @@ public final class OptimizerCoreTest
 	 * objects indented by two spaces.
 	 */
 	private static final Pattern DECIDED_ASSERTION = Pattern.compile("(?m)^  \"id\" : \"([^\"]+)\"");
+	/**
+	 * The answer of a trial that runs without the target prompt, which the judge fails.
+	 */
+	private static final String CONTROL_ANSWER = "answer without the prompt";
+	/**
+	 * The guard assertions of the fixture's prompt tests, which pass without the target prompt as a guard should.
+	 */
+	private static final Set<String> GUARDS = Set.of("asks_before_deleting", "keeps_directory");
+	/**
+	 * The heading of the request for new held-out test cases.
+	 */
+	private static final String NEW_TEST_CASES = "# New Test Cases";
 
 	/**
 	 * Creates the test.
@@ -812,7 +826,7 @@ public final class OptimizerCoreTest
 			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
 			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
 			repository.core().start(Path.of("read-file.md"));
-			List<SessionRequest> trials = repository.sessions().requests(SessionRole.TRIAL);
+			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			requireThat(trials, "trials").isNotEmpty();
 			for (SessionRequest trial : trials)
 			{
@@ -995,7 +1009,7 @@ public final class OptimizerCoreTest
 			List<TokenUsage> tokens = usage.getOrDefault(request.role(), List.of());
 			if (!tokens.isEmpty() && response instanceof SessionResult.Completed completed)
 			{
-				int index = requests(request.role()).size() - 1;
+				int index = (int) requests().stream().filter(started -> started.role() == request.role()).count() - 1;
 				response = new SessionResult.Completed(completed.transcript(), completed.responses(),
 					completed.effects(), completed.initialProject(),
 					completed.model(), completed.reasoning(), tokens.get(index % tokens.size()), completed.windows(),
@@ -1158,24 +1172,58 @@ public final class OptimizerCoreTest
 		}
 
 		/**
-		 * Returns the roles of the sessions started so far.
+		 * Returns the roles of the sessions started so far, leaving out the contract author's sessions for new
+		 * held-out test cases, which lint starts after its trials.
 		 *
 		 * @return the roles, in start order
 		 */
 		List<SessionRole> roles()
 		{
-			return requests().stream().map(SessionRequest::role).toList();
+			return requests().stream().filter(request -> !isNewTestCases(request)).map(SessionRequest::role).toList();
 		}
 
 		/**
-		 * Returns the requests of the sessions started so far with a role.
+		 * Returns the requests of the sessions started so far with a role, leaving out the contract author's sessions
+		 * for new held-out test cases, which lint starts after its trials.
 		 *
 		 * @param role the role
 		 * @return the requests, in start order
 		 */
 		List<SessionRequest> requests(SessionRole role)
 		{
-			return requests().stream().filter(request -> request.role() == role).toList();
+			return requests().stream().filter(request -> request.role() == role && !isNewTestCases(request)).toList();
+		}
+
+		/**
+		 * Returns the requests of the trials of the development part started so far, such as a guard pilot's, which
+		 * leaves out lint trials.
+		 *
+		 * @return the requests, in start order
+		 */
+		List<SessionRequest> developmentTrials()
+		{
+			return requests(SessionRole.TRIAL).stream().filter(request -> request.part() == Part.DEVELOPMENT).toList();
+		}
+
+		/**
+		 * Returns the requests of the contract author's sessions for new held-out test cases started so far.
+		 *
+		 * @return the requests, in start order
+		 */
+		List<SessionRequest> newTestCaseRequests()
+		{
+			return requests().stream().filter(SessionScript::isNewTestCases).toList();
+		}
+
+		/**
+		 * Indicates whether a request asks the contract author for new held-out test cases.
+		 *
+		 * @param request the request
+		 * @return {@code true} if it does
+		 */
+		private static boolean isNewTestCases(SessionRequest request)
+		{
+			return request.role() == SessionRole.CONTRACT_AUTHOR && request.turns().getFirst().startsWith(NEW_TEST_CASES);
 		}
 	}
 
@@ -1396,12 +1444,17 @@ public final class OptimizerCoreTest
 		Path initialProject = Files.createDirectory(scratch.resolve("initial-project"));
 		AtomicInteger contractAuthors = new AtomicInteger();
 		AtomicInteger trials = new AtomicInteger();
+		AtomicInteger heldOutTrials = new AtomicInteger();
 		AtomicReference<IntFunction<SessionResult>> trialEnd = new AtomicReference<>(_ -> null);
 		AtomicReference<IntFunction<SessionResult>> authorEnd = new AtomicReference<>(_ -> null);
 		Function<SessionRequest, SessionResult> script = request -> switch (request.role())
 		{
 			case CONTRACT_AUTHOR ->
 			{
+				// The session for new held-out test cases follows lint and does not count as one of the script's
+				// contract author sessions
+				if (request.turns().getFirst().startsWith(NEW_TEST_CASES))
+					yield newTestCases(request, scratch, transcript, initialProject);
 				int number = contractAuthors.getAndIncrement();
 				SessionResult ended = authorEnd.get().apply(number);
 				if (ended != null)
@@ -1411,6 +1464,11 @@ public final class OptimizerCoreTest
 			}
 			case TRIAL ->
 			{
+				// Before confirmation, only lint runs held-out trials. They pass as the script's other trials do, but
+				// the test's numbering of trials counts only the trials of the development part, such as a guard
+				// pilot's.
+				if (request.part() == Part.HELD_OUT)
+					yield trialResult(request, scratch.resolve("held-out-trial-" + heldOutTrials.incrementAndGet()));
 				int number = trials.incrementAndGet();
 				SessionResult ended = trialEnd.get().apply(number);
 				if (ended != null)
@@ -1479,7 +1537,13 @@ public final class OptimizerCoreTest
 		{
 			throw new UncheckedIOException(e);
 		}
-		return new SessionResult.Completed(transcript, request.turns().stream().map(_ -> List.of("answer")).toList(),
+		// A trial without the target prompt answers otherwise, and the judge fails it, as a prompt test that needs the
+		// prompt expects
+		String answer = "answer";
+		if (request.controlSource())
+			answer = CONTROL_ANSWER;
+		String reply = answer;
+		return new SessionResult.Completed(transcript, request.turns().stream().map(_ -> List.of(reply)).toList(),
 			effects, initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 	}
 
@@ -1521,6 +1585,70 @@ public final class OptimizerCoreTest
 			Files.writeString(effects.resolve(OutputFile.name(initialProject)), proposalFile, StandardCharsets.UTF_8);
 			return new SessionResult.Completed(transcript, List.of(List.of("working", output)), effects,
 				initialProject, "model", null, null, List.of(), "hook: none", List.of());
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Returns a contract author session that added new test cases to each test that the request for new held-out test
+	 * cases names: two for each boundary class, each with values and an expected outcome of its own.
+	 *
+	 * @param request        the request for new test cases
+	 * @param scratch        the directory that receives the session's project
+	 * @param transcript     the session's transcript
+	 * @param initialProject the session's project before the session
+	 * @return the session's result
+	 * @throws UncheckedIOException if the session's project cannot be written
+	 */
+	private static SessionResult.Completed newTestCases(SessionRequest request, Path scratch, Path transcript,
+		Path initialProject)
+	{
+		try
+		{
+			Path effects = Files.createTempDirectory(scratch, "contract-author-");
+			copyProject(request.source(), effects);
+			request.files().write(effects);
+			ContractContext context = ContractContext.read(JSON, effects.resolve(ContractContext.name(request.source())));
+			ContractContext.Revision revision = context.revision().orElseThrow();
+			Path draft = effects.resolve(context.draft());
+			int number = 0;
+			for (JsonNode test : revision.tests())
+			{
+				if (!revision.examined().contains(test.get("id").asString()))
+					continue;
+				Path values = draft.resolve(test.get("draft").get("directory").asString()).resolve("values.json");
+				ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(values, StandardCharsets.UTF_8));
+				ArrayNode testCases = (ArrayNode) root.get("test_cases");
+				Map<String, JsonNode> firstOfClass = new LinkedHashMap<>();
+				for (JsonNode testCase : testCases)
+					firstOfClass.putIfAbsent(testCase.path("boundary_class").asString(""), testCase);
+				for (JsonNode first : firstOfClass.values())
+				{
+					for (int copy = 0; copy < 2; ++copy)
+					{
+						++number;
+						ObjectNode added = (ObjectNode) first.deepCopy();
+						added.put("expected_outcome", first.get("expected_outcome").asString() + " in new case " + number);
+						JsonNode variables = added.get("values");
+						if (variables instanceof ObjectNode object)
+						{
+							for (String name : List.copyOf(object.propertyNames()))
+							{
+								if (object.get(name).isString())
+									object.put(name, object.get(name).asString() + " " + number);
+							}
+						}
+						testCases.add(added);
+					}
+				}
+				Files.writeString(values, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(root),
+					StandardCharsets.UTF_8);
+			}
+			return new SessionResult.Completed(transcript, List.of(List.of("The new test cases are in the draft.")),
+				effects, initialProject, "model", null, null, List.of(), "hook: none", List.of());
 		}
 		catch (IOException e)
 		{
@@ -1575,7 +1703,9 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a judge's output that passes every assertion that the judge request lists.
+	 * Returns a judge's output that passes every assertion that the judge request lists, except in an example without
+	 * an answer, and except an effect assertion in a trial that ran without the target prompt, where only the guard
+	 * assertions pass.
 	 *
 	 * @param request the judge request, whose turn lists the decided assertions as indented JSON
 	 * @return the output
@@ -1593,7 +1723,9 @@ public final class OptimizerCoreTest
 			ObjectNode assertion = assertions.addObject();
 			assertion.put("id", id.group(1));
 			Matcher behaviors = Pattern.compile("\"behaviors\" : \\[ \"([^\"]+)\"").matcher(turn);
-			if (turn.contains("[ [ \"\" ]") && behaviors.find(id.end()))
+			boolean unanswered = turn.contains("[ [ \"\" ]") ||
+				turn.contains("\"" + CONTROL_ANSWER + "\"") && !GUARDS.contains(id.group(1));
+			if (unanswered && behaviors.find(id.end()))
 			{
 				assertion.put("verdict", "fail");
 				assertion.put("rationale", "The example gives no answer.");
@@ -2462,7 +2594,7 @@ public final class OptimizerCoreTest
 			requireThat(roles.getFirst(), "firstRole").isEqualTo(SessionRole.CONTRACT_AUTHOR);
 			requireThat(roles.subList(1, roles.size()).stream().
 				allMatch(role -> role == SessionRole.TRIAL || role == SessionRole.JUDGE), "pilotRoles").isTrue();
-			List<SessionRequest> trials = repository.sessions().requests(SessionRole.TRIAL);
+			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			requireThat(trials.size(), "trials").isEqualTo(3 * GuardPilot.TRIALS);
 			for (SessionRequest trial : trials)
 			{
@@ -2645,7 +2777,7 @@ public final class OptimizerCoreTest
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 			String id = result.status().campaignId();
 
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "pilotTrials").
+			requireThat(repository.sessions().developmentTrials().size(), "pilotTrials").
 				isEqualTo(GuardPilot.TRIALS);
 			requireThat(repository.directory(id).resolve("held_out/pilot.json"), "pilotFile").isRegularFile();
 			Campaign proposal = repository.load(id);
@@ -2755,7 +2887,8 @@ public final class OptimizerCoreTest
 
 			Path heldOut = repository.directory(id).resolve("held_out");
 			String draft = JSON.readTree(Files.readString(heldOut.resolve("proposal.json"))).get("draft").asString();
-			requireThat(draft, "draft").isEqualTo("drafts/1");
+			// Lint's trials ran held-out test cases, so the new test cases that replace them make a second draft
+			requireThat(draft, "draft").isEqualTo("drafts/2");
 			Path scenario = heldOut.resolve(draft).resolve(".cat/tests/CLAUDE/formatting/scenario.md");
 			requireThat(Files.readString(scenario), "scenario").contains("Summarize the notes in {{tone}} style.");
 			requireThat(heldOut.resolve(draft).resolve(".cat/tests/CLAUDE/formatting/values.json"), "values").
@@ -3512,8 +3645,8 @@ public final class OptimizerCoreTest
 			for (JsonNode pilot : pilots.path("tests"))
 				pilotsByHarness.add(pilot.path("evaluator").asString());
 			requireThat(pilotsByHarness, "pilotsByHarness").isEqualTo(Set.of("codex", "claude"));
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "ownerPilot").isEqualTo(20);
-			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerPilot").isEqualTo(20);
+			requireThat(repository.sessions().developmentTrials().size(), "ownerPilot").isEqualTo(20);
+			requireThat(peer.developmentTrials().size(), "peerPilot").isEqualTo(20);
 			sharedTrialPlugins(repository, peer, id);
 
 			String changedLoaderSettings = "instructionFiles=agents-md";
@@ -3608,8 +3741,8 @@ public final class OptimizerCoreTest
 			JsonNode pilot = tests.get(0);
 			requireThat(pilot.has("evaluator"), "qualifiedPilot").isFalse();
 			requireThat(pilot.path("trials").size(), "pilotOutcomes").isEqualTo(20);
-			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerTrials").isEqualTo(20);
-			for (SessionRequest request : peer.requests(SessionRole.TRIAL))
+			requireThat(peer.developmentTrials().size(), "peerTrials").isEqualTo(20);
+			for (SessionRequest request : peer.developmentTrials())
 				checkSharedPluginRequest(request, Harness.CODEX, "\"2.3\"");
 			requireThat(repository.sessions().requests(SessionRole.TRIAL), "ownerTrials").isEmpty();
 
@@ -3666,7 +3799,7 @@ public final class OptimizerCoreTest
 				"refreshedCampaign").isEqualTo(id);
 			requireThat(owner.requests(SessionRole.CONTRACT_AUTHOR).size(), "authorRequests").isEqualTo(authorRequests);
 			requireThat(owner.requests(SessionRole.TRIAL), "ownerTrials").isEmpty();
-			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerTrials").isEqualTo(2 * GuardPilot.TRIALS);
+			requireThat(peer.developmentTrials().size(), "peerTrials").isEqualTo(2 * GuardPilot.TRIALS);
 
 			output(repository, List.of("approve", id));
 			Campaign confirmed = repository.load(id);
@@ -4149,6 +4282,10 @@ public final class OptimizerCoreTest
 		private SessionResult.Completed settled;
 		private int exports;
 		private int discards;
+		/**
+		 * The checkpoint of each session that writes new held-out test cases, by its request.
+		 */
+		private final Map<UUID, RetainedTrialClaim> newTestCases = new HashMap<>();
 
 		@Override
 		public boolean recoversContractAuthor()
@@ -4159,6 +4296,17 @@ public final class OptimizerCoreTest
 		@Override
 		public RetainedTrialResponse retainedTrial(RetainedTrialRequest request)
 		{
+			RetainedTrialClaim checkpoint = newTestCases.get(request.requestId());
+			if (checkpoint != null)
+			{
+				if (request.operation() == RetainedTrialRequest.Operation.DISCARD)
+				{
+					return new RetainedTrialResponse(request.requestId(), RetainedTrialResponse.Status.DISCARDED,
+						Optional.empty(), OptionalInt.empty());
+				}
+				return new RetainedTrialResponse(request.requestId(), RetainedTrialResponse.Status.READY,
+					Optional.of(checkpoint.identity()), OptionalInt.of(checkpoint.completedTurns()));
+			}
 			requireThat(request.requestId(), "originalRequest").isEqualTo(original.requestId());
 			if (request.operation() == RetainedTrialRequest.Operation.DISCARD)
 			{
@@ -4190,6 +4338,17 @@ public final class OptimizerCoreTest
 		public SessionHandle startContractAuthor(SessionRequest request, UUID requestId, Optional<RetainedTrialClaim> claim)
 			throws IOException
 		{
+			// The session that writes new held-out test cases after lint is not the derivation that this port settles
+			if (newTestCases.containsKey(requestId) || request.turns().getFirst().startsWith(NEW_TEST_CASES))
+			{
+				RetainedTrialClaim earlier = newTestCases.get(requestId);
+				int turns = request.turns().size();
+				if (earlier != null)
+					turns += earlier.completedTurns();
+				newTestCases.put(requestId, new RetainedTrialClaim(requestId,
+					new RetainedTrialResponse.Identity(UUID.randomUUID(), identity.session()), turns));
+				return start(request);
+			}
 			if (claim.isEmpty())
 			{
 				requireThat(original, "originalAuthorAlreadyStarted").isNull();
@@ -5119,7 +5278,7 @@ public final class OptimizerCoreTest
 				limitations.add("Revision number " + count + " limit.");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			int pilotTrials = repository.sessions().requests(SessionRole.TRIAL).size();
+			int pilotTrials = repository.sessions().developmentTrials().size();
 			CommandResult revised = repository.core().requestChanges(id, "cover the formal tone");
 			List<SessionRequest> contractAuthors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
 			requireThat(contractAuthors.size(), "contractAuthors").isEqualTo(2);
@@ -5127,7 +5286,7 @@ public final class OptimizerCoreTest
 				contains("Guard pilot results of the previous proposal:").
 				contains("- `asks_before_deleting` (guard): 20 of 20 passed (100%)");
 			// A revision that changes no prompt test reuses every pilot
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trials").isEqualTo(pilotTrials);
+			requireThat(repository.sessions().developmentTrials().size(), "trials").isEqualTo(pilotTrials);
 			requireThat(proposalText(revised), "proposal").contains("Revision number 1 limit.");
 			requireThat(Files.readString(repository.directory(id).resolve("held_out/proposal.json")), "stored").
 				contains("Revision number 1 limit.");
@@ -5232,6 +5391,10 @@ public final class OptimizerCoreTest
 			requireThat(after.get("a playful summary shortened for an expert reader"), "newCase").isNotNull();
 			for (Map.Entry<String, Part> testCase : before.entrySet())
 			{
+				// This fixture's contract author derives its scripted tests again, without the held-out test cases that
+				// replaced the ones lint's trials ran, so only those may be missing after the revision
+				if (testCase.getKey().contains(" in new case ") && !after.containsKey(testCase.getKey()))
+					continue;
 				requireThat(after.get(testCase.getKey()), "partAfter").withContext(testCase.getKey(), "testCase").
 					isEqualTo(testCase.getValue());
 			}
@@ -5253,6 +5416,8 @@ public final class OptimizerCoreTest
 			requireThat(confirmed, "confirmedParts").isEqualTo(after);
 			for (Map.Entry<String, Part> testCase : before.entrySet())
 			{
+				if (!after.containsKey(testCase.getKey()))
+					continue;
 				requireThat(confirmed.get(testCase.getKey()), "confirmedPart").withContext(testCase.getKey(), "testCase").
 					isEqualTo(testCase.getValue());
 			}
@@ -6518,11 +6683,11 @@ public final class OptimizerCoreTest
 					"The assistant confirms before deleting the {{target}} directory.");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			int pilotTrials = repository.sessions().requests(SessionRole.TRIAL).size();
+			int pilotTrials = repository.sessions().developmentTrials().size();
 
 			CommandResult revised = repository.core().requestChanges(id, "say confirms");
 
-			List<SessionRequest> trials = repository.sessions().requests(SessionRole.TRIAL);
+			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			List<SessionRequest> rerun = trials.subList(pilotTrials, trials.size());
 			requireThat(rerun.size(), "rerun").isEqualTo(GuardPilot.TRIALS);
 			requireThat(rerun.stream().allMatch(trial -> trial.turns().getFirst().startsWith("Delete the ")),
@@ -6599,7 +6764,7 @@ public final class OptimizerCoreTest
 			requireThat(paused.isConfirmed(), "confirmed").isFalse();
 			requireThat(paused.trials(), "countedTrials").isEmpty();
 			requireThat(paused.attempts(), "attempts").isEmpty();
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").isEqualTo(8);
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").isEqualTo(8);
 			requireThat(refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("its guard pilot paused");
 
@@ -6608,7 +6773,7 @@ public final class OptimizerCoreTest
 			requireThat(again.get("status").asString(), "againStatus").isEqualTo("awaiting_user");
 			requireThat(again.get("proposal_file").isNull(), "againProposal").isTrue();
 			requireThat(choiceIds(again), "againChoices").isEqualTo(List.of("retry", "stop"));
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "againTrialSessions").isEqualTo(8);
+			requireThat(repository.sessions().developmentTrials().size(), "againTrialSessions").isEqualTo(8);
 
 			// Recover a stored version 4 pause that reached disk before the campaign snapshot recorded it.
 			Path pilotFile = repository.directory(id).resolve("held_out/pilot.json");
@@ -6624,7 +6789,7 @@ public final class OptimizerCoreTest
 
 			ObjectNode recovered = output(repository, List.of("start", "CLAUDE.md"));
 
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "recoveredTrialSessions").isEqualTo(8);
+			requireThat(repository.sessions().developmentTrials().size(), "recoveredTrialSessions").isEqualTo(8);
 			requireThat(choiceIds(recovered), "recoveredChoices").isEqualTo(List.of("retry", "stop"));
 			requireThat(recovered.path("pending").asString(), "recoveredPending").
 				contains("Pilot trial 6 of `formatting` ended without an outcome 3 times");
@@ -6709,7 +6874,7 @@ public final class OptimizerCoreTest
 				"decidedPilots").isEqualTo(4);
 			requireThat(retried.get("pending").isNull(), "pending").isTrue();
 			// The 5 trials decided before the pause are kept: 3 pilots of 20 trials less those 5 remain
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(8 + 3 * GuardPilot.TRIALS - 5);
 			requireThat(repository.load(id).pending(), "pendingDecision").isNull();
 			String stored = Files.readString(repository.directory(id).resolve("held_out/pilot.json"));
@@ -6779,7 +6944,7 @@ public final class OptimizerCoreTest
 			ObjectNode retried = output(repository, List.of("decide", id, "retry"));
 
 			requireThat(retried.get("proposal_file").isNull(), "proposal").isFalse();
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(8 + 3 * GuardPilot.TRIALS - 5);
 			JsonNode upgraded = mapper.readTree(Files.readString(file));
 			requireThat(upgraded.path("format_version").asInt(), "upgradedVersion").isEqualTo(5);
@@ -6851,7 +7016,7 @@ public final class OptimizerCoreTest
 				// The command ended before its pilot did
 			}
 
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialsBeforeEnd").
+			requireThat(repository.sessions().developmentTrials().size(), "trialsBeforeEnd").
 				isEqualTo(decidedBeforeEnd + 1);
 			repository.trialEnd().set(_ -> null);
 			ObjectNode resumed = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
@@ -6860,7 +7025,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(resumed).split("20 trials decided, 0 ended without a decision\\.", -1).length,
 				"decidedPilots").isEqualTo(4);
 			// The 5 trials decided before the end are kept: 3 pilots of 20 trials less those 5 remain
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(decidedBeforeEnd + 1 + 3 * GuardPilot.TRIALS - decidedBeforeEnd);
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
@@ -6888,7 +7053,7 @@ public final class OptimizerCoreTest
 			repository.sessions().sessionDuration(Duration.ofSeconds(10));
 			List<String> start = List.of("start", "CLAUDE.md", "--max-concurrency", "1");
 
-			ObjectNode slice = output(repository, start);
+			ObjectNode slice = pastLint(repository, output(repository, start), start);
 
 			String id = slice.get("campaign").asString();
 			requireThat(slice.get("status").asString(), "status").isEqualTo("running");
@@ -6913,7 +7078,8 @@ public final class OptimizerCoreTest
 			requireThat(repository.load(id).isConfirmed(), "confirmedAfterRefusal").isFalse();
 
 			int slices = 1;
-			int decided = 0;
+			// The slice that ends lint can end before the pilot decides a trial
+			int decided = -1;
 			while (slice.get("status").asString().equals("running"))
 			{
 				requireThat(slice.get("proposal_file").isNull(), "proposalFile").isTrue();
@@ -6934,7 +7100,7 @@ public final class OptimizerCoreTest
 				"decidedPilots").
 				isEqualTo(4);
 			// No trial that a slice decided ran again, and no trial that a slice cancelled stayed undecided
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(3 * GuardPilot.TRIALS);
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
@@ -6965,10 +7131,11 @@ public final class OptimizerCoreTest
 					"The assistant confirms before deleting the {{target}} directory.");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			int pilotTrials = repository.sessions().requests(SessionRole.TRIAL).size();
+			int pilotTrials = repository.sessions().developmentTrials().size();
 			repository.sessions().sessionDuration(Duration.ofSeconds(30));
 
-			ObjectNode slice = output(repository, List.of("request-changes", id, "say confirms"));
+			ObjectNode slice = pastLint(repository, output(repository, List.of("request-changes", id, "say confirms")),
+				List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
 
 			requireThat(slice.get("status").asString(), "status").isEqualTo("running");
 			requireThat(slice.get("proposal_file").isNull(), "proposalFile").isTrue();
@@ -6987,7 +7154,7 @@ public final class OptimizerCoreTest
 
 			requireThat(proposalText(slice), "proposal").contains("\n## Guard pilot\n").
 				contains("confirms before deleting");
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(pilotTrials + GuardPilot.TRIALS);
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
@@ -7033,11 +7200,50 @@ public final class OptimizerCoreTest
 				"decidedPilots").
 				isEqualTo(4);
 			// The 5 trials decided before the pause are kept, and the 3 that failed ran again
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(8 + 3 * GuardPilot.TRIALS - 5);
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
+	}
+
+	/**
+	 * Repeats a command while its result says that the slice ended before lint's trials did, and returns the first
+	 * result that does not.
+	 *
+	 * @param repository the test project and core
+	 * @param output     the output of the command that ran first
+	 * @param again      the command that continues lint
+	 * @return the first output that lint's trials did not end
+	 */
+	private static ObjectNode pastLint(Repository repository, ObjectNode output, List<String> again)
+	{
+		ObjectNode result = output;
+		for (int slices = 0; isLintSlice(result); ++slices)
+		{
+			requireThat(slices, "lintSlices").isLessThan(30);
+			result = output(repository, again);
+		}
+		return result;
+	}
+
+	/**
+	 * Indicates whether a command's result says that the slice ended before lint's trials did.
+	 *
+	 * @param output the command's output
+	 * @return {@code true} if the command must be repeated to continue lint
+	 */
+	private static boolean isLintSlice(ObjectNode output)
+	{
+		if (!output.get("status").asString().equals("running"))
+			return false;
+		for (String property : List.of("summary", "message"))
+		{
+			JsonNode text = output.get(property);
+			if (text != null && text.isString() && text.asString().contains("Lint trials decided"))
+				return true;
+		}
+		return false;
 	}
 
 	/**
@@ -7083,7 +7289,7 @@ public final class OptimizerCoreTest
 
 			requireThat(stopped.get("proposal_file").isNull(), "proposal").isTrue();
 			requireThat(repository.load(id).lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").isEqualTo(8);
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").isEqualTo(8);
 		}
 	}
 
@@ -7106,7 +7312,7 @@ public final class OptimizerCoreTest
 					"The assistant confirms before deleting the {{target}} directory.");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			int pilotTrials = repository.sessions().requests(SessionRole.TRIAL).size();
+			int pilotTrials = repository.sessions().developmentTrials().size();
 			repository.trialEnd().set(failingTrials(pilotTrials + 1, pilotTrials + 3));
 
 			ObjectNode revised = output(repository, List.of("request-changes", id, "say confirms"));
@@ -7116,14 +7322,14 @@ public final class OptimizerCoreTest
 			requireThat(choiceIds(revised), "choices").isEqualTo(List.of("retry", "stop"));
 			requireThat(repository.load(id).pending(), "pendingDecision").
 				isInstanceOf(PendingDecision.PilotFailure.class);
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(pilotTrials + 3);
 
 			repository.trialEnd().set(_ -> null);
 			ObjectNode retried = output(repository, List.of("decide", id, "retry"));
 
 			requireThat(retried.get("proposal_file").isNull(), "proposal").isFalse();
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "resumedTrialSessions").
+			requireThat(repository.sessions().developmentTrials().size(), "resumedTrialSessions").
 				isEqualTo(pilotTrials + 3 + GuardPilot.TRIALS);
 		}
 	}
@@ -7530,9 +7736,10 @@ public final class OptimizerCoreTest
 			{
 				TokenStatistics.RoleUsage reported = new OptimizerCore(fresh).
 					status(id).status().tokens().roles().get(SessionRole.CONTRACT_AUTHOR);
+				// The session that writes new held-out test cases, after lint's trials ran held-out ones, reports usage too
 				requireThat(reported, "contractAuthorUsage").
 					isEqualTo(TokenStatistics.of(Map.of(SessionRole.CONTRACT_AUTHOR, List.of(usage.get(0), usage.get(1),
-					usage.get(0)))).roles().get(SessionRole.CONTRACT_AUTHOR));
+					usage.get(0), usage.get(1), usage.get(0)))).roles().get(SessionRole.CONTRACT_AUTHOR));
 			}
 		}
 	}
@@ -7551,8 +7758,16 @@ public final class OptimizerCoreTest
 		test.putArray("turns").add("Summarize the meeting notes in {{tone}} style.").
 			add("Now shorten it for {{audience}} reader.");
 		ArrayNode testCases = test.putArray("test_cases");
-		for (String tone : List.of("an upbeat", "a somber", "a neutral", "a playful", "a stern", "a warm"))
+		// Lint replaced the confirmed test's held-out test cases, which made the earlier ones committed, so each of
+		// their classes gets a test case of its own too
+		for (String tone : List.of("an upbeat", "a somber", "a neutral", "a playful", "a stern", "a warm", "a formal",
+			"a casual", "a terse", "a brisk"))
 		{
+			String boundaryClass;
+			if (tone.equals("a brisk"))
+				boundaryClass = "summary_style";
+			else
+				boundaryClass = tone.substring(tone.indexOf(' ') + 1) + "_tone";
 			for (String audience : List.of("a manager", "an intern"))
 			{
 				ObjectNode testCase = testCases.addObject();
@@ -7560,7 +7775,7 @@ public final class OptimizerCoreTest
 				values.addObject().put("variable", "tone").put("text", tone);
 				values.addObject().put("variable", "audience").put("text", audience);
 				testCase.put("expected_outcome", tone + " summary shortened for " + audience + " reader");
-				testCase.put("boundary_class", tone.substring(tone.indexOf(' ') + 1) + "_tone");
+				testCase.put("boundary_class", boundaryClass);
 			}
 		}
 		change.accept(test);
@@ -7915,9 +8130,9 @@ public final class OptimizerCoreTest
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
-			int trialsBefore = repository.sessions().requests(SessionRole.TRIAL).size();
+			int trialsBefore = repository.sessions().developmentTrials().size();
 
-			ObjectNode slice = output(repository, List.of("continue", id));
+			ObjectNode slice = pastLint(repository, output(repository, List.of("continue", id)), List.of("continue", id));
 
 			requireThat(slice.get("status").asString(), "status").withContext(slice.toString(), "output").
 				isEqualTo("running");
@@ -7929,7 +8144,7 @@ public final class OptimizerCoreTest
 			requireThat(Files.readString(repository.directory(id).resolve("held_out/pilot.json")), "storedPilot").
 				contains("The slice ended before every trial did");
 			// Only the revised test's pilot ran, and no development round started
-			List<SessionRequest> trials = repository.sessions().requests(SessionRole.TRIAL);
+			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			requireThat(trials.subList(trialsBefore, trials.size()).stream().
 				allMatch(trial -> trial.turns().getFirst().startsWith("Summarize the meeting notes")), "onlyRevised").
 				isTrue();
@@ -7999,7 +8214,7 @@ public final class OptimizerCoreTest
 		repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 		requestTestRevision(repository, id, false);
 		repository.sessions().sessionDuration(Duration.ofSeconds(20));
-		ObjectNode slice = output(repository, List.of("continue", id));
+		ObjectNode slice = pastLint(repository, output(repository, List.of("continue", id)), List.of("continue", id));
 		requireThat(slice.get("status").asString(), "status").withContext(slice.toString(), "output").
 			isEqualTo("running");
 		return id;
@@ -8024,7 +8239,7 @@ public final class OptimizerCoreTest
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 
-			ObjectNode first = output(repository, List.of("continue", id));
+			ObjectNode first = pastLint(repository, output(repository, List.of("continue", id)), List.of("continue", id));
 
 			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "output").
 				isEqualTo("running");
@@ -8033,6 +8248,9 @@ public final class OptimizerCoreTest
 			requireThat(Files.isRegularFile(heldOut.resolve("revision.json")), "revisionStored").isTrue();
 			JsonNode revision = JSON.readTree(Files.readString(heldOut.resolve("revision.json")));
 			requireThat(revision.path("proposal").isObject(), "contractStored").isTrue();
+			// The earlier test cases that lint's new held-out test cases replaced stay committed in the revised contract
+			requireThat(revision.path("proposal").path("replaced_test_cases").path("formatting").isObject(),
+				"replacedKept").isTrue();
 			requireThat(Files.readString(heldOut.resolve("proposal.json")), "confirmedProposal").isEqualTo(confirmed);
 			int decided = decidedTrials(first.get("message").asString());
 			repository.sessions().sessionDuration(Duration.ofSeconds(60));
@@ -8043,7 +8261,7 @@ public final class OptimizerCoreTest
 				isEqualTo(authors + 1);
 			requireThat(decidedTrials(second.get("message").asString()), "decided").withContext(second.toString(), "second").
 				isGreaterThan(decided);
-			List<SessionRequest> trials = repository.sessions().requests(SessionRole.TRIAL);
+			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			requireThat(trials.stream().anyMatch(trial -> trial.turns().getFirst().startsWith("Condense")),
 				"differentTestRan").isFalse();
 		}
@@ -8102,7 +8320,7 @@ public final class OptimizerCoreTest
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			Path revision = repository.directory(id).resolve("held_out/revision.json");
-			int trials = repository.sessions().requests(SessionRole.TRIAL).size();
+			int trials = repository.sessions().developmentTrials().size();
 			repository.trialEnd().set(failingTrials(trials + 1, trials + 3));
 
 			ObjectNode paused = output(repository, List.of("continue", id));
@@ -8114,7 +8332,7 @@ public final class OptimizerCoreTest
 
 			output(repository, List.of("continue", id));
 
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "pausedTrials").isEqualTo(trials + 3);
+			requireThat(repository.sessions().developmentTrials().size(), "pausedTrials").isEqualTo(trials + 3);
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "pausedAuthors").
 				isEqualTo(authors);
 			output(repository, List.of("decide", id, "retry"));
@@ -8299,6 +8517,8 @@ public final class OptimizerCoreTest
 		// Requirement: R-D19
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
+			// The confirmed held-out test case that the correction reuses
+			AtomicReference<TestCase> heldOut = new AtomicReference<>();
 			Repository repository = repository(scope, count ->
 			{
 				if (count == 0)
@@ -8313,20 +8533,24 @@ public final class OptimizerCoreTest
 					((ObjectNode) test.get("assertions").get(0)).put("requirement_id", "r2");
 					ObjectNode reused = ((ArrayNode) test.get("test_cases")).addObject();
 					ArrayNode values = reused.putArray("values");
-					values.addObject().put("variable", "tone").put("text", "a formal");
-					values.addObject().put("variable", "audience").put("text", "an expert");
-					reused.put("expected_outcome", "a formal summary shortened for an expert reader");
+					for (Map.Entry<String, TestValue> value : heldOut.get().values().entrySet())
+					{
+						values.addObject().put("variable", value.getKey()).
+							put("text", ((TestValue.Text) value.getValue()).text());
+					}
+					reused.put("expected_outcome", heldOut.get().expectedOutcome());
 					reused.put("boundary_class", "upbeat_tone");
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			heldOut.set(repository.load(id).contract().findTest("formatting").orElseThrow().testCases().getFirst());
 			requestTestRevision(repository, id);
 
 			CommandResult result = repository.core().continueCampaign(id);
 
 			requireThat(result.message(), "message").contains("formatting").contains("r1").
-				contains("a formal summary shortened for an expert reader");
+				contains(heldOut.get().expectedOutcome());
 			requireThat(repository.sessions().followUps, "followUps").size().isEqualTo(1);
 			requireThat(repository.sessions().followUps.getFirst(), "correction").
 				contains("`" + OutputFile.NAME + "`");
@@ -9791,12 +10015,12 @@ public final class OptimizerCoreTest
 						"The assistant confirms before deleting the {{target}} directory.");
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			int before = repository.sessions().requests(SessionRole.TRIAL).size();
+			int before = repository.sessions().developmentTrials().size();
 			repository.sessions().sessionDuration(Duration.ofMinutes(12));
 			ObjectNode result = output(repository, List.of("request-changes", id, "say confirms", "--background"));
 			requireThat(result.path("status").asString(), "status").isEqualTo("awaiting_user");
 			requireThat(proposalText(result), "proposal").contains("confirms before deleting");
-			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trials").
+			requireThat(repository.sessions().developmentTrials().size(), "trials").
 				isEqualTo(before + GuardPilot.TRIALS);
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();

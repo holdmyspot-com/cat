@@ -276,7 +276,7 @@ public final class LintTrials
 	 * @return the harness; {@code starting} if the contract assigns no cells to harnesses; empty if no harness
 	 *   evaluates the test
 	 */
-	private static Optional<Harness> lintHarness(Contract contract, Harness starting, String testId)
+	public static Optional<Harness> lintHarness(Contract contract, Harness starting, String testId)
 	{
 		Map<Harness, TrialProfiles> byEvaluator = contract.profiles().byEvaluator();
 		if (byEvaluator.isEmpty())

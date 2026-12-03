@@ -794,6 +794,15 @@ public sealed interface CampaignEvent
 	}
 
 	/**
+	 * Lint goes on after its pause without one of the pause's choices, such as when the user's feedback starts a new
+	 * proposal or reaches the repair round that the pause waits for. The event resolves a pending lint pause, if there
+	 * is one.
+	 */
+	record LintResumed() implements CampaignEvent
+	{
+	}
+
+	/**
 	 * A judged assertion check exhausted its infrastructure attempts.
 	 *
 	 * @param decision the choice to retry the retained draft or stop

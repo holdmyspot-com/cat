@@ -112,6 +112,7 @@ import tools.jackson.databind.node.ObjectNode;
  *   {@code null} if the campaign delivered none
  * @param developmentJudges the judge of each prompt test's development trials and how the test's candidate judges
  *   have fared, empty before a contract is confirmed
+ * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -125,7 +126,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, CertifiedEnvironment certifiedEnvironment,
-	List<DevelopmentJudgeReport> developmentJudges)
+	List<DevelopmentJudgeReport> developmentJudges, LintReport lint)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -270,10 +271,12 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *   {@code null} if the campaign delivered none
 	 * @param developmentJudges the judge of each prompt test's development trials and how the test's candidate judges
 	 *   have fared
+	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
+	 *   lint
 	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
 	 *   {@code delivery}, {@code pending},
-	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim} or {@code certifiedEnvironment} is
-	 *   null
+	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment} or
+	 *   {@code lint} is null
 	 * @throws IllegalArgumentException if {@code attempt}, {@code candidate} or {@code deliveryAttempt} are negative
 	 */
 	public StatusReport
@@ -413,7 +416,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			earlyEndShare(campaign, phase, attemptIndex), assumptions,
 			attempts, keepOffers, claim, limitations, conditions,
 			OptimizationReport.of(campaign), campaign.development().reverts(), AddedTestCaseReport.of(campaign),
-			evidence.certifiedEnvironment(), DevelopmentJudgeReport.of(campaign));
+			evidence.certifiedEnvironment(), DevelopmentJudgeReport.of(campaign), evidence.lint());
 	}
 
 	/**

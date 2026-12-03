@@ -351,7 +351,8 @@ public final class TestRevisionProtocol
 			throw new UncheckedIOException(e);
 		}
 		proposal = proposal.withDraft(draft, check.changes(proposal.contract(), draft,
-			contractAuthor.scenarios().project())).withDerivedSources(confirmed.derivedSources());
+			contractAuthor.scenarios().project())).withDerivedSources(confirmed.derivedSources()).
+			withReplaced(confirmed.replaced());
 		return new Result.Revised(proposal, revised.reasons());
 	}
 

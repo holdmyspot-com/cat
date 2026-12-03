@@ -51,6 +51,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptConfigurationException
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
+import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
@@ -74,6 +75,9 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
 import com.holdmyspot.cat.common.optimizer.execution.TrialSelection;
+import com.holdmyspot.cat.common.optimizer.execution.LintSources;
+import com.holdmyspot.cat.common.optimizer.execution.LintResult;
+import com.holdmyspot.cat.common.optimizer.execution.LintTrials;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
@@ -86,6 +90,16 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.HeldOutLayout;
+import com.holdmyspot.cat.common.optimizer.lint.HeldOutSecrecy;
+import com.holdmyspot.cat.common.optimizer.lint.LaunchDenials;
+import com.holdmyspot.cat.common.optimizer.lint.LintChecks;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
+import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.lint.TestLint;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
@@ -118,6 +132,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
+import com.holdmyspot.cat.common.optimizer.report.LintReport;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
@@ -1316,6 +1331,8 @@ public final class OptimizerCore implements Core
 			return report(root, campaign, null, assertionChecksPaused(campaign.header().id()));
 		if (campaign.pending() instanceof PendingDecision.PilotFailure)
 			return report(root, campaign, null, pilotPausedNotice(campaign));
+		if (campaign.pending() instanceof PendingDecision.LintPaused)
+			return report(root, campaign, null, lintPausedNotice(campaign));
 		if (campaign.pending() instanceof PendingDecision.ContractRevision revision &&
 			(!revision.failure().isEmpty() || authorDraft(campaign).read().isEmpty()))
 		{
@@ -2519,6 +2536,8 @@ public final class OptimizerCore implements Core
 			{
 				if (loaded.pending() instanceof PendingDecision.PilotFailure)
 					return report(root, loaded, null, pilotPausedNotice(loaded));
+				if (loaded.pending() instanceof PendingDecision.LintPaused)
+					return report(root, loaded, null, lintPausedNotice(loaded));
 				Optional<String> unfinished = reviseTests(root, loaded, evaluators, lock, started);
 				loaded = require(scope.store(), id, true);
 				if (unfinished.isPresent())
@@ -2647,11 +2666,20 @@ public final class OptimizerCore implements Core
 			Map<Harness, EvaluatorMetadata> revisedEvaluators = evaluators;
 			if (revisedEvaluators.isEmpty())
 				revisedEvaluators = stored.evaluators();
+			List<TestRevision> corrections = examined.revisions();
+			List<CampaignEvent.BlockTestRevision> blockedTests = examined.blocked();
 			RevisedContract revised = revisedContract(root, campaign, fork, examined.current(), stored.profiles(),
-				revisedEvaluators, examined.revisions(), sliceStart);
+				revisedEvaluators, examined.revisions(), sliceStart,
+				linted -> revisionFile.write(linted, stored, corrections, blockedTests));
 			// A blocked revision is examined again with the next run, which also continues the pilot
 			if (revised.unfinished() != null)
 				return Optional.of(revised.unfinished());
+			if (revised.events().getFirst() instanceof CampaignEvent.LintPaused paused)
+			{
+				Campaign pausedCampaign = Transitions.apply(require(scope.store(), id, true), paused);
+				scope.store().replaceSnapshot(pausedCampaign);
+				return Optional.of(lintPausedNotice(pausedCampaign));
+			}
 			if (revised.events().getFirst() instanceof CampaignEvent.PilotFailed failure)
 			{
 				apply(root, campaign, List.of(failure), lock);
@@ -2739,14 +2767,29 @@ public final class OptimizerCore implements Core
 			if (!(result instanceof SessionResult.Completed completed))
 				return Examined.notice(session + " " + describe(result) + " Run `continue` again to retry.");
 			TestRevisionProtocol.Result outcome;
+			LintFlow.Checked linted = null;
 			try
 			{
 				outcome = protocol.result(completed, staged, examination, checks);
-				if (outcome instanceof TestRevisionProtocol.Result.Revised)
+				if (outcome instanceof TestRevisionProtocol.Result.Revised revised)
 				{
-					List<String> refusals = checks.run();
-					if (!refusals.isEmpty())
-						throw new InvalidProposalException(refusals);
+					// The judged checks run while this call holds the session's assessment; a refusal opens a lint
+					// repair round instead of ending the test revision
+					LintState earlier = store.readLintState(id).orElseGet(LintState::start);
+					if (revisions.isEmpty())
+					{
+						// The tests that the revision leaves as confirmed keep their pass
+						Set<String> kept = new HashSet<>();
+						for (PromptTest test : current.contract().tests())
+							kept.add(test.id());
+						kept.remove(request.test());
+						earlier = earlier.renewed(kept);
+					}
+					else
+						earlier = earlier.restarted(request.test());
+					linted = lintFlow(root, store, campaign, fork, revised.proposal(), staged, stored.profiles(),
+						stored.evaluators(), null, sliceStart, "Run `continue` again", null).
+						check(revised.proposal(), earlier, checks, Set.of(request.test()));
 				}
 			}
 			catch (AssertionCheckRun.Deferred e)
@@ -2781,6 +2824,15 @@ public final class OptimizerCore implements Core
 					current = revised.proposal().withJudgedReports(current.judgedReports()).withJudgedReport(
 						request.test(), checks.reports().getOrDefault(request.test(), DerivedProposal.TestReport.EMPTY));
 					revisionFile.write(current, stored, revisions, blocked);
+					store.writeLintState(id, Objects.requireNonNull(linted).state());
+					if (linted.pause() instanceof LintFlow.Outcome.Paused paused)
+					{
+						draft.delete();
+						Campaign pausedCampaign = Transitions.apply(require(store, id, true),
+							new CampaignEvent.LintPaused(paused.decision()));
+						store.replaceSnapshot(pausedCampaign);
+						return Examined.notice(lintPausedNotice(pausedCampaign));
+					}
 				}
 				// A sound test is recorded at once, so a later failed session does not examine it again
 				case TestRevisionProtocol.Result.Sound sound -> apply(root, campaign,
@@ -2899,7 +2951,8 @@ public final class OptimizerCore implements Core
 	 * @param evaluators the evaluator reports to persist with the revised contract
 	 * @param revisions the changes, one per corrected test
 	 * @param sliceStart when the command started, which bounds the pilot
-	 * @return the events that start the lineage, or a notice that the slice ended before the pilot did
+	 * @param proposals keeps the corrected contract when lint repairs it
+	 * @return the events that start the lineage, or a notice that the slice ended before lint or the pilot did
 	 * @throws CommandRefusedException if the fork does not hold the revised contract's files, or something else blocks
 	 *   confirming it
 	 * @throws IOException if the proposal, the pilot or the workspace cannot be read or written
@@ -2907,13 +2960,37 @@ public final class OptimizerCore implements Core
 	 */
 	private RevisedContract revisedContract(Path root, Campaign campaign, ForkView fork,
 		DerivedProposal revised, ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators,
-		List<TestRevision> revisions, Instant sliceStart)
+		List<TestRevision> revisions, Instant sliceStart, LintFlow.Proposals proposals)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		Set<Path> participants = participants(root, revised);
 		if (!unheld(fork, participants).isEmpty())
 			fork = fork.extend(root, participants);
 		PluginCheck plugin = pluginCheck(root, campaign, fork);
+		CampaignStore store = scope.store();
+		Optional<LintState> lintState = store.readLintState(campaign.header().id());
+		// The corrected tests pass lint before their pilot; a campaign confirmed before lint has no lint state until
+		// its next test revision
+		if (lintState.isPresent())
+		{
+			LintFlow.Outcome outcome = lintFlow(root, store, campaign, fork, revised, null, profiles, evaluators, plugin,
+				sliceStart, "Run `continue` again", proposals).run(revised, lintState.get());
+			if (!(outcome instanceof LintFlow.Outcome.Passed) && background && stopRequested())
+				return new RevisedContract(List.of(new CampaignEvent.Cancel()), null);
+			switch (outcome)
+			{
+				case LintFlow.Outcome.Passed passed -> revised = passed.proposal();
+				case LintFlow.Outcome.Running running ->
+				{
+					return new RevisedContract(List.of(), running.notice());
+				}
+				case LintFlow.Outcome.Paused paused ->
+				{
+					return new RevisedContract(List.of(new CampaignEvent.LintPaused(paused.decision())), null);
+				}
+			}
+			campaign = require(store, campaign.header().id(), true);
+		}
 		Map<String, PilotResult> pilots = pilot(root, campaign, fork, revised, plugin,
 			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), evaluators);
 		if (background && stopRequested())
@@ -3286,9 +3363,21 @@ public final class OptimizerCore implements Core
 			throw new CommandRefusedException("Campaign " + campaign + " has no proposal to confirm yet. " +
 				revisionPausedNotice(loaded));
 		}
+		if (loaded.pending() instanceof PendingDecision.LintPaused)
+			throw new CommandRefusedException(lintPausedNotice(loaded));
 		ForkView fork = openFork(root, loaded);
 		DerivedProposal derived = stored(root, loaded).orElseThrow(() -> new CommandRefusedException(
 			"Campaign " + campaign + " has no proposal to confirm. Run `request-changes` or `start` to derive one."));
+		if (!loaded.isConfirmed() || loaded.revisionRequested())
+		{
+			Optional<LintState> lint = scope.store().readLintState(campaign);
+			if (lint.isEmpty() || !lint.get().passedAll(derived.contract().tests().stream().map(PromptTest::id).
+				toList()))
+			{
+				throw new CommandRefusedException("Campaign " + campaign + " cannot be confirmed until every prompt " +
+					"test passes lint. Run `start` to continue lint, which then runs the guard pilot.");
+			}
+		}
 		List<String> missingExamples = derived.contract().tests().stream().
 			flatMap(test -> AssertionChecks.missingExamples(test).stream()).toList();
 		if (!missingExamples.isEmpty())
@@ -3620,6 +3709,22 @@ public final class OptimizerCore implements Core
 			"Campaign " + campaign + " has no proposal to revise. Run `start` again to derive one."));
 		if (!loaded.isConfirmed())
 		{
+			Optional<LintState> lint = store.readLintState(campaign);
+			if (lint.isPresent() && !(loaded.pending() instanceof PendingDecision.AssertionCheckFailure))
+			{
+				LintRepair repair = lint.get().repair();
+				boolean awaitsRound = !lint.get().passedAll(previous.contract().tests().stream().
+					map(PromptTest::id).toList()) && (repair.state() == LintRepair.State.STALLED ||
+					repair.state() == LintRepair.State.DUE && lint.get().announced());
+				if (awaitsRound)
+				{
+					// The feedback reaches the lint repair round that is due or that the stalled loop waits for
+					store.writeLintState(campaign, lint.get().withRepair(repair.revise(feedback)));
+					loaded = Transitions.apply(loaded, new CampaignEvent.LintResumed());
+					store.replaceSnapshot(loaded);
+					return present(root, store, loaded, fork, previous, sliceStart);
+				}
+			}
 			if (loaded.pending() instanceof PendingDecision.AssertionCheckFailure)
 			{
 				assertionAttempts(loaded).retry();
@@ -3664,6 +3769,16 @@ public final class OptimizerCore implements Core
 					// The contract author derives the revision again from the feedback that the campaign kept
 					assertionAttempts(loaded).retry();
 					return reviseBody(campaign, revision.feedback(), lock, sliceStart);
+				}
+				if (loaded.pending() instanceof PendingDecision.LintPaused paused && loaded.choices().contains(choice))
+				{
+					if (choice == Choice.PROPOSED_CHANGE)
+					{
+						// The contract author derives the revised contract from the change, which the user then confirms
+						return reviseBody(campaign, paused.proposedChange(), lock, sliceStart);
+					}
+					if (choice == Choice.RETRY || choice == Choice.MORE_ROUNDS)
+						return resumeLint(root, loaded, paused, choice, lock, sliceStart);
 				}
 				PendingDecision.AssertionCheckFailure checkRetry = null;
 				if (choice == Choice.RETRY && loaded.choices().contains(choice) &&
@@ -3715,6 +3830,57 @@ public final class OptimizerCore implements Core
 				noticeOf(cleanup().end(require(scope.store(), campaign, true), delivery), notices);
 			return result;
 		});
+	}
+
+	/**
+	 * Answers a lint pause with retry or with more repair rounds, and continues lint.
+	 * <p>
+	 * The caller holds the campaign's write lock.
+	 *
+	 * @param root the project root
+	 * @param loaded the campaign, whose pending decision is the lint pause
+	 * @param paused the pause
+	 * @param choice {@link Choice#RETRY} or {@link Choice#MORE_ROUNDS}
+	 * @param lock the campaign's write lock
+	 * @param sliceStart when the command started
+	 * @return the result
+	 * @throws CommandRefusedException if the campaign cannot continue
+	 * @throws IOException if the store or the workspace fails
+	 * @throws InterruptedException if the thread is interrupted while it waits for a session
+	 */
+	private CommandResult resumeLint(Path root, Campaign loaded, PendingDecision.LintPaused paused, Choice choice,
+		CampaignLock lock, Instant sliceStart) throws CommandRefusedException, IOException, InterruptedException
+	{
+		refuseUnlaunchable();
+		CampaignStore store = scope.store();
+		String id = loaded.header().id();
+		LintState state = store.readLintState(id).orElseGet(LintState::start);
+		LintRepair repair = state.repair();
+		if (choice == Choice.MORE_ROUNDS)
+			state = state.withRepair(repair.continueRounds());
+		else
+		{
+			switch (paused.kind())
+			{
+				case TRIALS -> state = state.withTrials(LintTrials.retryPaused(state.trials()));
+				case SESSION ->
+				{
+					if (repair.state() == LintRepair.State.SESSION_FAILED)
+						state = state.withRepair(repair.retry());
+				}
+				case CHECKS, STALLED, REQUIREMENT_CHANGE ->
+				{
+				}
+			}
+			assertionAttempts(loaded).retry();
+		}
+		// The pause is answered only once lint can go on, so a failure here leaves the choice pending
+		store.writeLintState(id, state);
+		Campaign chosen = Transitions.apply(loaded, new CampaignEvent.Choose(choice, 0, 0));
+		store.replaceSnapshot(chosen);
+		if (!chosen.isConfirmed() || chosen.revisionRequested())
+			return resumeHeld(root, store, chosen, sliceStart);
+		return runHeld(root, id, lock, sliceStart);
 	}
 
 	@Override
@@ -4113,15 +4279,33 @@ public final class OptimizerCore implements Core
 		}
 
 		DerivedProposal derived;
+		LintFlow.Checked linted;
 		try
 		{
 			derived = protocol.proposal(completed, staged, profiles, salt, checks);
-			List<String> refusals = checks.run();
-			if (!refusals.isEmpty())
-				throw new InvalidProposalException(refusals);
-			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>(checks.reports());
+			// The judged checks run while this call holds the contract author's assessment; a refusal opens a lint
+			// repair round instead of ending the derivation
+			Set<String> tests = new HashSet<>();
+			for (PromptTest test : derived.contract().tests())
+				tests.add(test.id());
+			String id = campaign.header().id();
+			LintState earlier = store.readLintState(id).orElseGet(LintState::start);
+			linted = lintFlow(root, store, campaign, fork, derived, staged, profiles, evaluators, null, sliceStart,
+				"Run `start` again", null).check(derived, earlier.renewed(Set.of()), checks, tests);
+			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>();
+			if (previous != null)
+			{
+				// A test whose lint record still matches was not checked again, so it keeps its earlier report
+				for (Map.Entry<String, DerivedProposal.TestReport> entry : previous.judgedReports().entrySet())
+				{
+					List<String> changed = linted.state().changed().get(entry.getKey());
+					if (changed != null && changed.isEmpty())
+						reports.put(entry.getKey(), entry.getValue());
+				}
+			}
+			reports.putAll(checks.reports());
 			Contract checked = derived.contract();
-			reports.keySet().removeIf(id -> checked.findTest(id).isEmpty());
+			reports.keySet().removeIf(test -> checked.findTest(test).isEmpty());
 			derived = derived.withJudgedReports(reports);
 		}
 		catch (AssertionCheckRun.Interrupted e)
@@ -4143,6 +4327,7 @@ public final class OptimizerCore implements Core
 		// A new proposal replaces the revised contract of a test revision, whose draft directory the write removes
 		revisionFile(campaign.header().id()).delete();
 		new ProposalFile(heldOut, scope.json(), scope.fileReplacer()).write(derived, profiles, evaluators);
+		store.writeLintState(campaign.header().id(), linted.state());
 		draft.delete();
 		if (campaign.pending() instanceof PendingDecision.ContractRevision)
 		{
@@ -4150,6 +4335,11 @@ public final class OptimizerCore implements Core
 			campaign = Transitions.apply(campaign, new CampaignEvent.ProposeRevision());
 			store.replaceSnapshot(campaign);
 		}
+		// A new proposal answers an earlier lint pause, and its own checks may pause lint again
+		campaign = Transitions.apply(campaign, new CampaignEvent.LintResumed());
+		if (linted.pause() instanceof LintFlow.Outcome.Paused paused)
+			campaign = Transitions.apply(campaign, new CampaignEvent.LintPaused(paused.decision()));
+		store.replaceSnapshot(campaign);
 		return present(root, store, campaign, fork, derived, sliceStart);
 	}
 
@@ -4375,6 +4565,47 @@ public final class OptimizerCore implements Core
 		}
 
 		PluginCheck plugin = pluginCheck(root, campaign, fork);
+		if (campaign.pending() instanceof PendingDecision.LintPaused)
+			return report(root, campaign, null, lintPausedNotice(campaign));
+		String id = campaign.header().id();
+		Optional<LintState> stored = store.readLintState(id);
+		LintState lint = null;
+		// A campaign stored before lint has no lint state: one that waits for its first contract lints now, and a
+		// confirmed one lints at its next test revision
+		if (stored.isPresent() || !campaign.isConfirmed())
+		{
+			ProposalFile.Stored proposalFile = storedProposal(campaign).orElseThrow(() -> new IOException(
+				"Campaign " + id + " has no stored proposal"));
+			ProposalFile file = new ProposalFile(heldOutDirectory(id), scope.json(), scope.fileReplacer());
+			LintFlow flow = lintFlow(root, store, campaign, fork, derived, null, proposalFile.profiles(),
+				proposalFile.evaluators(), plugin, sliceStart, "Run `start` again with the target prompt file",
+				linted -> file.write(linted, proposalFile.profiles(), proposalFile.evaluators()));
+			LintFlow.Outcome outcome = flow.run(derived, stored.orElseGet(LintState::start));
+			campaign = store.load(id).orElseThrow(() -> new IOException("Campaign " + id + " no longer exists"));
+			if (!(outcome instanceof LintFlow.Outcome.Passed) && background && stopRequested())
+			{
+				campaign = Transitions.apply(campaign, new CampaignEvent.Cancel());
+				store.replaceSnapshot(campaign);
+				return report(root, campaign, null,
+					"The background driver was cancelled; its completed lint trials are retained.");
+			}
+			switch (outcome)
+			{
+				case LintFlow.Outcome.Passed passed -> derived = passed.proposal();
+				case LintFlow.Outcome.Running running ->
+				{
+					return report(root, campaign, null, null, true).withNotices(List.of(running.notice() +
+						" The proposal is shown once lint and the guard pilot end."));
+				}
+				case LintFlow.Outcome.Paused paused ->
+				{
+					campaign = Transitions.apply(campaign, new CampaignEvent.LintPaused(paused.decision()));
+					store.replaceSnapshot(campaign);
+					return report(root, campaign, null, lintPausedNotice(campaign));
+				}
+			}
+			lint = store.readLintState(id).orElse(null);
+		}
 		Map<String, PilotResult> pilots = pilot(root, campaign, fork, derived, plugin,
 			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart));
 		if (background && stopRequested())
@@ -4393,6 +4624,8 @@ public final class OptimizerCore implements Core
 		if (GuardPilot.endedBySlice(pilots))
 			return pilotContinues(root, campaign, pilots);
 		Proposal proposal = proposal(root, campaign, fork, derived, pilots, plugin);
+		if (lint != null)
+			proposal = proposal.withLint(lint);
 		String unfinished = null;
 		if (pilots.values().stream().anyMatch(pilot -> pilot.stopReason() != null))
 		{
@@ -4401,6 +4634,184 @@ public final class OptimizerCore implements Core
 				"the pilot's remaining trials, which keeps the trials it decided.";
 		}
 		return report(root, campaign, proposal.render(), unfinished);
+	}
+
+	/**
+	 * Returns the lint of a proposal or of a test revision's corrected contract.
+	 *
+	 * @param root the project root
+	 * @param store the store
+	 * @param campaign the campaign
+	 * @param fork the campaign's fork
+	 * @param derived the proposal
+	 * @param staged the staged prompt system, or {@code null} to stage it when a contract author session needs it
+	 * @param profiles the profile evidence that the proposal was derived with
+	 * @param evaluators the verified evaluator reports
+	 * @param plugin the check of the campaign's trial plugins, or {@code null} if the lint only runs its checks
+	 * @param sliceStart when the command started, which bounds the lint trials
+	 * @param again the instruction that runs the command again, without the final period
+	 * @param proposals keeps a proposal that lint changed, or {@code null} if the lint only runs its checks
+	 * @return the lint
+	 * @throws IOException if the store, the fork or the trial ports cannot be read
+	 */
+	private LintFlow lintFlow(Path root, CampaignStore store, Campaign campaign, ForkView fork, DerivedProposal derived,
+		Path staged, ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators, PluginCheck plugin,
+		Instant sliceStart, String again, LintFlow.Proposals proposals) throws IOException
+	{
+		String id = campaign.header().id();
+		Harness starting = campaign.header().harness();
+		SessionPort owner = sessions(campaign);
+		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, evaluators);
+		JudgePrompt judge = judgePrompt(campaign);
+		Path relative = relativeTarget(campaign);
+		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
+			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
+		StagedPromptSystem staging = new StagedPromptSystem(fork.workspace(), incumbent, staged);
+		LintTrials trials = null;
+		LintSources sources = null;
+		boolean blocked = false;
+		if (plugin != null)
+		{
+			// The guard pilot runs no trial then, and the proposal shows why
+			blocked = derived.scopeConditions().stream().
+				anyMatch(condition -> condition.outcome() == Outcome.INELIGIBLE_TRIAL_EFFECT) ||
+				!controlRefusals(campaign, fork, derived, plugin).isEmpty();
+			if (!blocked)
+			{
+				Map<Harness, List<TrialPlugin>> plugins;
+				if (plugin.byEvaluator().isEmpty())
+					plugins = Map.of(starting, plugin.plugins());
+				else
+					plugins = evaluatorPlugins(campaign);
+				sources = new LintSources(starting, plugins, incumbent, pilotControl(campaign, fork, derived),
+					PromptTestLocations.excluded(derived.contract(), relative, root),
+					trialSelection(root, campaign, derived));
+				VerdictRecords verdicts = new VerdictRecords(store, id, starting, owner.judgeVersion());
+				trials = new LintTrials(owner, trialPorts, fork.workspace(), relative, judge, verdicts, scope.json(),
+					campaign.ceiling());
+			}
+		}
+		LintChecks checks = new LintChecks(judge, scope.calibrator(), new HeldOutSecrecy(LaunchDenials.of(owner)),
+			scope.temporaryDirectory());
+		LintFlow.Sessions sessions = new LintFlow.Sessions()
+		{
+			@Override
+			public SessionResult author(SessionRequest request, DerivedProposal current, String kind, String input)
+				throws IOException, InterruptedException
+			{
+				return OptimizerCore.this.author(owner, request, authorDraft(campaign),
+					authorOperation(campaign, current, kind, input), current.contract().salt(), "");
+			}
+
+			@Override
+			public void ended(SessionResult.Completed completed) throws IOException
+			{
+				Campaign current = store.load(id).orElseThrow(() -> new IOException("Campaign " + id +
+					" no longer exists"));
+				recordAuthorUsage(store, current, completed);
+				authorDraft(campaign).delete();
+			}
+
+			@Override
+			public AssertionCheckRun checks() throws IOException
+			{
+				return assertionChecks(store, campaign, staging.stage(), owner, sliceStart);
+			}
+		};
+		LintFlow.JudgeVersions judgeVersions = (contract, test) ->
+		{
+			Harness harness = LintTrials.lintHarness(contract, starting, test).orElse(starting);
+			return trialPorts.getOrDefault(harness, owner).judgeVersion();
+		};
+		return new LintFlow(new LintFlow.Inputs(scope.json(), schema, contractAuthor(root, campaign, evaluators),
+			store, id, root, relative, staging, profiles, checks, heldOutLayout(id), trials, sources,
+			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), judgeVersions, blocked,
+			sessions, proposals, again));
+	}
+
+	/**
+	 * Returns where a campaign keeps held-out content: its held-out directory and every file in it.
+	 *
+	 * @param id the campaign's identifier
+	 * @return the layout
+	 * @throws IOException if the directory cannot be listed
+	 */
+	private HeldOutLayout heldOutLayout(String id) throws IOException
+	{
+		Path heldOut = heldOutDirectory(id).toRealPath();
+		Set<Path> files = new HashSet<>();
+		try (Stream<Path> paths = Files.walk(heldOut))
+		{
+			paths.filter(Files::isRegularFile).forEach(files::add);
+		}
+		return new HeldOutLayout(Set.of(heldOut), files);
+	}
+
+	/**
+	 * Returns the notice that tells the user how to answer a lint pause.
+	 *
+	 * @param campaign the campaign, whose pending decision is a lint pause
+	 * @return the notice
+	 */
+	private static String lintPausedNotice(Campaign campaign)
+	{
+		String id = campaign.header().id();
+		PendingDecision.LintPaused paused = (PendingDecision.LintPaused) campaign.pending();
+		StringJoiner notice = new StringJoiner(" ");
+		notice.add("The proposal is not shown, and cannot be confirmed, because lint paused: " +
+			paused.detail().replaceFirst("^Lint paused: ", ""));
+		for (Choice choice : campaign.choices())
+		{
+			String command = "run `decide " + id + " " + new ChoiceItem(choice, 0, false, 0).id() + "`.";
+			switch (choice)
+			{
+				case RETRY -> notice.add("To retry, " + command);
+				case MORE_ROUNDS -> notice.add("To continue for " + LintRepair.ROUNDS_BEFORE_PAUSE +
+					" more rounds, " + command);
+				case PROPOSED_CHANGE -> notice.add("To revise the contract with the proposed change, " + command);
+				case STOP -> notice.add("To stop the campaign, " + command);
+				default ->
+				{
+				}
+			}
+		}
+		if (paused.kind() == PendingDecision.LintPaused.Kind.STALLED)
+		{
+			notice.add("To describe a change for the next round, run `request-changes " + id + " <feedback>`.");
+		}
+		return notice.toString();
+	}
+
+	/**
+	 * Stages the prompt system that the contract author's sessions work in, once, when a session first needs it.
+	 */
+	private static final class StagedPromptSystem implements LintFlow.Staging
+	{
+		private final WorkspacePort workspace;
+		private final Overlay incumbent;
+		private Path staged;
+
+		/**
+		 * Creates the stage.
+		 *
+		 * @param workspace stages the prompt system
+		 * @param incumbent the incumbent source
+		 * @param staged the staged prompt system, or {@code null} if it is not staged yet
+		 */
+		StagedPromptSystem(WorkspacePort workspace, Overlay incumbent, Path staged)
+		{
+			this.workspace = workspace;
+			this.incumbent = incumbent;
+			this.staged = staged;
+		}
+
+		@Override
+		public Path stage() throws IOException
+		{
+			if (staged == null)
+				staged = workspace.stage(incumbent, Set.of());
+			return staged;
+		}
 	}
 
 	/**
@@ -5648,6 +6059,95 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
+	 * Returns how far lint got with each prompt test of a campaign that waits for its first confirmation.
+	 *
+	 * @param root the project root
+	 * @param campaign the campaign
+	 * @return the report, or {@code null} if the campaign is confirmed or has not linted
+	 * @throws IOException if the lint state or the stored proposal cannot be read
+	 */
+	private LintReport lintReport(Path root, Campaign campaign) throws IOException
+	{
+		if (campaign.isConfirmed())
+			return null;
+		String id = campaign.header().id();
+		// The campaign may belong to another session, whose store holds its lint state
+		Optional<LintState> stored = new FileCampaignStore(campaignsOf(id), root, scope.json(),
+			scope.fileReplacer()).readLintState(id);
+		if (stored.isEmpty())
+			return null;
+		LintState lint = stored.get();
+		boolean paused = campaign.pending() instanceof PendingDecision.LintPaused;
+		Set<String> ids = new TreeSet<>(lint.failures().keySet());
+		ids.addAll(lint.trials().keySet());
+		ids.addAll(lint.passed());
+		ids.addAll(lint.changed().keySet());
+		List<LintReport.Test> tests = new ArrayList<>();
+		for (String test : ids)
+		{
+			List<String> issues = new ArrayList<>();
+			Optional<TestLint> open = lint.open(test);
+			if (open.isPresent())
+			{
+				for (LintFailure failure : open.get().failures())
+					issues.add("the " + failure.check() + " check failed: " + failure.evidence());
+				for (LintFinding finding : open.get().findings())
+				{
+					String kind = "flag";
+					if (finding.isFailure())
+						kind = "failure";
+					issues.add("lint trials " + kind + " on assertion `" + finding.assertionId() + "`: " +
+						finding.reason());
+				}
+			}
+			LintResult trials = lint.trials().get(test);
+			int decided = 0;
+			int total = 0;
+			if (trials != null)
+			{
+				decided = trials.decided();
+				total = trials.trialCount();
+			}
+			int round = 0;
+			LintReport.Stage stage;
+			if (lint.passed().contains(test) && lint.pending().stream().noneMatch(ended -> ended.test().equals(test)))
+			{
+				if (List.of().equals(lint.changed().get(test)))
+					stage = LintReport.Stage.UNCHANGED;
+				else
+					stage = LintReport.Stage.PASSED;
+			}
+			else if (paused)
+				stage = LintReport.Stage.PAUSED;
+			else if (open.isPresent())
+			{
+				stage = LintReport.Stage.REPAIRING;
+				round = lint.repair().nextRound();
+			}
+			else if (trials != null && !trials.isFinished())
+				stage = LintReport.Stage.TRIALS;
+			else
+				stage = LintReport.Stage.CHECKING;
+			List<LintReport.Change> changes = new ArrayList<>();
+			for (LintRevision revision : lint.revisions())
+			{
+				if (revision.test().equals(test))
+					changes.add(new LintReport.Change(revision.round(), revision.cause(), revision.difference()));
+			}
+			tests.add(new LintReport.Test(test, stage, round, decided, total, issues, changes));
+		}
+		int replaced = 0;
+		Optional<ProposalFile.Stored> proposal = new ProposalFile(heldOutDirectory(id), scope.json(),
+			scope.fileReplacer()).read();
+		if (proposal.isPresent())
+		{
+			for (Replaced testCases : proposal.get().replaced().values())
+				replaced += testCases.heldOut();
+		}
+		return new LintReport(tests, replaced);
+	}
+
+	/**
 	 * Builds a status result.
 	 *
 	 * @param root the project root
@@ -5692,6 +6192,7 @@ public final class OptimizerCore implements Core
 			withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(deliveredEnvironment(root, campaign));
 		if (pilotUnfinished)
 			evidence = evidence.withUnfinishedPilot();
+		evidence = evidence.withLint(lintReport(root, campaign));
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);

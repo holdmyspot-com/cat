@@ -24,10 +24,11 @@ import java.util.List;
  * @param pilotUnfinished {@code true} if a command ran the campaign's guard pilot for one slice and left it with
  *   trials to run, so that the host agent repeats the command and the campaign is {@code running} even though it waits
  *   for its first confirmation
+ * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
-	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished)
+	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint)
 {
 	/**
 	 * No observations beyond the campaign state.
@@ -45,6 +46,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	 * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
 	 *   {@code null} if the campaign delivered none
 	 * @param pilotUnfinished {@code true} if a command left the campaign's guard pilot with trials to run
+	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
+	 *   lint
 	 * @throws NullPointerException if {@code observations} is null
 	 * @throws IllegalArgumentException if {@code infrastructureFailure} is blank
 	 */
@@ -69,7 +72,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks, boolean interrupted,
 		String infrastructureFailure)
 	{
-		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false);
+		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null);
 	}
 
 	/**
@@ -81,7 +84,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withSharedHoldUntil(Instant sharedHoldUntil)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint);
 	}
 
 	/**
@@ -94,7 +97,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withCertifiedEnvironment(CertifiedEnvironment certifiedEnvironment)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint);
 	}
 
 	/**
@@ -105,6 +108,18 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withUnfinishedPilot()
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint);
+	}
+
+	/**
+	 * Returns this evidence with how far lint got before confirmation.
+	 *
+	 * @param lint how far lint got with each prompt test, or {@code null} if the report shows no lint
+	 * @return the evidence
+	 */
+	public ReportEvidence withLint(LintReport lint)
+	{
+		return new ReportEvidence(observations, symbolicLinks, interrupted,
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint);
 	}
 }
