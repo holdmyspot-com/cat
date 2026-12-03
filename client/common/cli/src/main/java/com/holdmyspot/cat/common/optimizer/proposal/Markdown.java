@@ -685,11 +685,14 @@ public final class Markdown
 		if (failures != null)
 		{
 			for (LintCheck check : List.of(LintCheck.STAGING, LintCheck.ASSERTION_PREPARATION, LintCheck.SUFFICIENCY,
-				LintCheck.JUDGED_ASSERTIONS))
+				LintCheck.JUDGED_ASSERTIONS, LintCheck.NEW_TEST_CASES))
 			{
-				text.append("  - Check ").append(check).append(": ");
 				List<String> evidence = failures.stream().filter(failure -> failure.check() == check).
 					map(LintFailure::evidence).toList();
+				// Only a test whose new test cases were refused shows their validation
+				if (check == LintCheck.NEW_TEST_CASES && evidence.isEmpty())
+					continue;
+				text.append("  - Check ").append(check).append(": ");
 				if (!evidence.isEmpty())
 					text.append("failed: ").append(String.join("; ", evidence)).append('\n');
 				else if (check == LintCheck.JUDGED_ASSERTIONS && changed != null && changed.isEmpty())

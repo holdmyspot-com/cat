@@ -204,6 +204,42 @@ public final class FreshHeldOutProtocol
 	}
 
 	/**
+	 * Returns the problems of a refused session that belong to each test that the session wrote new test cases for. A
+	 * problem that names a file of one such test belongs to that test; any other problem belongs to every such test.
+	 *
+	 * @param fresh    what the session wrote new test cases for
+	 * @param problems the problems for which the session's result was refused
+	 * @return the problems of each test, by test identifier, in the order of {@code fresh}'s tests
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public Map<String, List<String>> problemsByTest(Fresh fresh, List<String> problems)
+	{
+		requireThat(fresh, "fresh").isNotNull();
+		requireThat(problems, "problems").isNotNull();
+		FreshHeldOutCheck check = check(fresh);
+		Map<String, String> directories = new LinkedHashMap<>();
+		for (String test : fresh.tests())
+			directories.put(test, "/" + PortablePaths.text(check.directory(test)) + "/");
+		Map<String, List<String>> byTest = new LinkedHashMap<>();
+		for (String test : fresh.tests())
+			byTest.put(test, new ArrayList<>());
+		for (String problem : problems)
+		{
+			List<String> owners = new ArrayList<>();
+			for (Map.Entry<String, String> entry : directories.entrySet())
+			{
+				if (problem.contains(entry.getValue()))
+					owners.add(entry.getKey());
+			}
+			if (owners.isEmpty())
+				owners.addAll(fresh.tests());
+			for (String owner : owners)
+				byTest.get(owner).add(problem);
+		}
+		return byTest;
+	}
+
+	/**
 	 * Returns the validator of a session's result.
 	 *
 	 * @param fresh what the session writes new test cases for

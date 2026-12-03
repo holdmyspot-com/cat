@@ -268,8 +268,16 @@ final class LintFlow
 			{
 				for (PromptTest test : contract.tests())
 				{
-					if (!work.passed.contains(test.id()))
-						work.failures.put(test.id(), checked.report().failures(test.id()));
+					if (work.passed.contains(test.id()))
+						continue;
+					// Refused new test cases stay a failure until a round revises the test
+					List<LintFailure> failures = new ArrayList<>(checked.report().failures(test.id()));
+					for (LintFailure failure : work.failures.getOrDefault(test.id(), List.of()))
+					{
+						if (failure.check() == LintCheck.NEW_TEST_CASES)
+							failures.add(failure);
+					}
+					work.failures.put(test.id(), failures);
 				}
 				yield Optional.empty();
 			}
@@ -710,12 +718,13 @@ final class LintFlow
 
 	/**
 	 * Asks the contract author for new test cases of every test that passed lint and whose lint trials ran a held-out
-	 * test case, and runs the checks that run no trial on the new set.
+	 * test case, and runs the checks that run no trial on the new set. A failed check, or validation that refuses the
+	 * new set, leaves the test failing, for the repair loop.
 	 *
 	 * @param derived the proposal
 	 * @param work    the lint state, which this method updates
-	 * @return {@code null} if no test needs new test cases, the outcome that ends the call, or the proposal with the
-	 *   new test cases
+	 * @return {@code null} if no test needs new test cases, the outcome that ends the call, or the proposal to lint
+	 *   next: the one with the new test cases, or {@code derived} if validation refused them
 	 * @throws IOException          if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
 	 */
@@ -758,9 +767,21 @@ final class LintFlow
 			}
 			catch (InvalidProposalException e)
 			{
+				// Refused new test cases go to the repair loop as a failed check does
 				inputs.sessions().ended(completed);
-				reason = "the contract author's new test cases are invalid: " + String.join("; ", e.problems());
-				continue;
+				for (Map.Entry<String, List<String>> entry : freshProtocol.problemsByTest(fresh, e.problems()).
+					entrySet())
+				{
+					String test = entry.getKey();
+					List<LintFailure> failures = new ArrayList<>();
+					for (String problem : entry.getValue())
+						failures.add(new LintFailure(test, LintCheck.NEW_TEST_CASES, problem));
+					work.passed.remove(test);
+					work.findings.remove(test);
+					work.failures.put(test, failures);
+				}
+				save(work);
+				return derived;
 			}
 			if (replaced.judgedReports().isEmpty())
 				replaced = replaced.withJudgedReports(derived.judgedReports());

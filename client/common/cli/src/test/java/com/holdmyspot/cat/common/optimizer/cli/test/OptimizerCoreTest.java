@@ -100,6 +100,8 @@ import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
 import com.holdmyspot.cat.common.optimizer.report.Status;
 import com.holdmyspot.cat.common.optimizer.report.TokenStatistics;
+import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
@@ -4588,6 +4590,81 @@ public final class OptimizerCoreTest
 				contains("- Replaced held-out test cases: 1, because lint trials ran them").
 				contains("expected outcome \"a formal summary shortened for an expert reader\"; boundary class " +
 					"`summary_style`; development part, committed");
+		}
+	}
+
+	/**
+	 * Verifies that new held-out test cases that validation refuses go to a lint repair round, as a failed check does,
+	 * instead of a session retry: {@code start} returns {@code running} with the round's notice, which names the test
+	 * and the refusal, and no pause. The next {@code start} runs the round, whose request holds the refusal, and once
+	 * the round corrects the test, the next new set is valid and every test passes lint.
+	 *
+	 * @throws Exception if the campaign cannot be started
+	 */
+	@Test
+	public void invalidNewTestCasesOpenRepairRound() throws Exception
+	{
+		// Requirement: R-I97
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			// The fixture's session for new test cases appends " in new case 1" to the first expected outcome of the
+			// class, which this test case already holds
+			String repeated = "a formal summary shortened for an expert reader in new case 1";
+			String derivation = derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
+			{
+				ObjectNode testCase = ((ArrayNode) output.get("tests").get(0).get("test_cases")).addObject();
+				ArrayNode values = testCase.putArray("values");
+				values.addObject().put("variable", "tone").put("text", "a formal");
+				values.addObject().put("variable", "audience").put("text", "a guru");
+				testCase.put("expected_outcome", repeated);
+				testCase.put("boundary_class", "summary_style");
+			});
+			ObjectNode corrected = (ObjectNode) JSON.readTree(derivation).get("tests").get(0);
+			for (JsonNode testCase : corrected.get("test_cases"))
+			{
+				if (testCase.get("expected_outcome").asString().equals(repeated))
+					((ObjectNode) testCase).put("expected_outcome", "a formal summary shortened for a guru reader");
+			}
+			ObjectNode entry = JSON.createObjectNode();
+			entry.put("id", "formatting");
+			entry.put("result", "revised");
+			entry.put("reasons", "An expected outcome of the test left no room for new test cases.");
+			entry.set("test", corrected);
+			entry.putNull("proposed_change");
+			ObjectNode roundOutput = JSON.createObjectNode();
+			roundOutput.putArray("tests").add(entry);
+			String round = JSON.writeValueAsString(roundOutput);
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return round;
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+
+			ObjectNode first = output(repository, start);
+
+			String id = first.get("campaign").asString();
+			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
+				isEqualTo("running");
+			requireThat(first.get("summary").asString(), "notice").contains("prompt test `formatting`").
+				contains("the new test cases check failed").contains(repeated).
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().newTestCaseRequests().size(), "newTestCaseSessions").isEqualTo(1);
+			requireThat(repository.load(id).pending(), "pending").isNull();
+			LintState lint = store(repository).readLintState(id).orElseThrow();
+			requireThat(lint.failures().get("formatting").stream().map(LintFailure::check).toList(), "checks").
+				contains(LintCheck.NEW_TEST_CASES);
+
+			output(repository, start);
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors.size(), "authors").isEqualTo(2);
+			requireThat(authors.getLast().turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND).
+				contains("new test cases").contains(repeated);
+			requireThat(repository.sessions().newTestCaseRequests().size(), "newTestCaseSessions").isEqualTo(2);
+			LintState passed = store(repository).readLintState(id).orElseThrow();
+			requireThat(passed.passedAll(List.of("formatting")), "passedAll").isTrue();
 		}
 	}
 

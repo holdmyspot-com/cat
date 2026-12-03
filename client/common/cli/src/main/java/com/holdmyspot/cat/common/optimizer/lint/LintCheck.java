@@ -20,7 +20,11 @@ public enum LintCheck
 	/**
 	 * Enough distinct expected outcomes and boundary classes in the held-out part for a verdict.
 	 */
-	SUFFICIENCY("sufficiency");
+	SUFFICIENCY("sufficiency"),
+	/**
+	 * Validation of the new test cases that replace the held-out ones that lint trials ran.
+	 */
+	NEW_TEST_CASES("new test cases");
 
 	private final String label;
 

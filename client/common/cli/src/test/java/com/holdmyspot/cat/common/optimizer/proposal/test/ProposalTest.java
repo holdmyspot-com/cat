@@ -5093,4 +5093,37 @@ public final class ProposalTest
 				"  - Check sufficiency: failed: The boundary class `stored_data` has no held-out test case\n" +
 				"  - Check assertion examples: passed\n");
 	}
+
+	/**
+	 * Verifies that the proposal shows the validation of a test's new test cases only when it refused them.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void rendersRefusedNewTestCases() throws InvalidProposalException
+	{
+		// Requirement: R-I97, R-I98
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			SALT);
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		Map<String, List<LintFailure>> failures = new LinkedHashMap<>();
+		failures.put("formatting", List.of(new LintFailure("formatting", LintCheck.NEW_TEST_CASES,
+			"The new test cases have 1 distinct expected outcome(s)")));
+		failures.put("plain_list", List.of());
+		LintState lint = new LintState(Map.of(), failures, Map.of(), Map.of(), Map.of(), Set.of("plain_list"),
+			LintRepair.start(), false, List.of(), List.of());
+
+		String text = proposal.withLint(lint).render();
+
+		requireThat(text, "text").
+			contains("- Lint: not passed\n  - Lint record: none\n  - Check staging: passed\n" +
+				"  - Check assertion preparation: passed\n  - Check sufficiency: passed\n" +
+				"  - Check assertion examples: passed\n" +
+				"  - Check new test cases: failed: The new test cases have 1 distinct expected outcome(s)\n").
+			contains("- Lint: passed\n  - Lint record: none\n  - Check staging: passed\n" +
+				"  - Check assertion preparation: passed\n  - Check sufficiency: passed\n" +
+				"  - Check assertion examples: passed\n").
+			doesNotContain("Check new test cases: passed");
+	}
 }
