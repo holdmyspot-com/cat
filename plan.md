@@ -14049,22 +14049,25 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	then: split the rule "into different files depending on when it needs to be loaded (e.g. every reply vs when writing
 	documents or rules). Then, eagerly load the portion that is needed on every reply and lazy-load the remaining
 	portions. But the sections should be companions of the write-clearly rule to keep related rules together."; the
-	proposed split was approved with "yes".
+	proposed split was approved with "yes". The executor found that the split left replies without the paragraphs on
+	decision conditions and new terms, and with no route to the naming guidance; the amended split below was approved
+	with "yes".
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
 	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraph
 		of `write-clearly.md` that begins "Before writing, identify the intended reader", the sections "Prefer the
 		Shortest Complete Response", "Show the Text You Refer To" and "Write Accurate Status Updates", the paragraph
-		that begins "When asking a reader to choose among alternatives", and the section "Review the Draft";
+		that begins "When asking a reader to choose among alternatives", the paragraphs that begin "In text that states
+		a condition for a reader to apply", "Define a new term at its first use" and "When a conclusion applies only to
+		the items or cases established by a preceding condition", and the section "Review the Draft";
 	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
-		section "Explain Decisions From Observable Facts" without that alternatives paragraph, the section "Explain
-		Causes and Evidence", and the paragraph that begins "When reporting an implementation decision that the user did
-		not need to approve";
-	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming, qualifiers, new
-		terms, combined values, conditions stated in full and product names. It gains, as the last paragraph of its
-		Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other
-		agent reads it with this file. When the text explains a cause, a diagnosis, a behavior that its reader would not
-		predict, or what places a case inside a category, threshold, or decision setting, also read
-		`write-clearly/explanations.md`.";
+		section "Explain Decisions From Observable Facts" without the alternatives and conclusion-subset paragraphs, the
+		section "Explain Causes and Evidence", and the paragraph that begins "When reporting an implementation decision
+		that the user did not need to approve";
+	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming, qualifiers,
+		combined values and product names. It gains, as the last paragraph of its Guidance: "Also apply
+		`write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with this
+		file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
+		a case inside a category, threshold, or decision setting, also read `write-clearly/explanations.md`.";
 	- each file's Design Goals are the goals of `write-clearly.md` that its sections serve, unchanged in wording;
 	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
 		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
@@ -14073,7 +14076,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		writing or editing another user response" becomes: "Before writing or editing a prompt or rule file, another
 		document, a source comment or Javadoc, command help text, or an error message whose new evidence does not change
 		the action the author planned to take, read `../include/common/write-clearly.md` after the task gives the
-		reader-facing content and before drafting it. When you are not the main agent, read
+		reader-facing content and before drafting it. Before naming a new concept in any text, including a response,
+		read `../include/common/write-clearly.md`. When you are not the main agent, read
 		`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
 		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
@@ -14085,6 +14089,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
 		whose `guidance_selection` names `write-clearly.md`.
+	- `RoleRules` (client/common/cli), which pastes `write-clearly.md` into the prompt author's brief, pastes
+		`write-clearly/replies.md` and `write-clearly/explanations.md` after it;
 	- `write-clearly/unexpected-result.md` and the rules that lazy load `write-clearly.md` first are unchanged.
 - **Change:** as the scope states; no sentence is reworded except the stated new ones.
 - **Verification:**
