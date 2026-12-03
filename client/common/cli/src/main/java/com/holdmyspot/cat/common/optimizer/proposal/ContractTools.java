@@ -266,6 +266,11 @@ public final class ContractTools
 		ContractContext context = session.context();
 		try
 		{
+			if (context.revision().isPresent() &&
+				context.revision().get().kind() == ContractContext.Revision.Kind.FRESH_HELD_OUT)
+			{
+				return freshHeldOut(session, context.revision().get(), problems);
+			}
 			ObjectNode file = outputFile.read(session.project(), context.proposalFile());
 			if (context.revision().isEmpty())
 			{
@@ -299,6 +304,34 @@ public final class ContractTools
 			problems.addAll(e.problems());
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Validates the draft directory of a session that writes new test cases for prompt tests, which has no result
+	 * file.
+	 *
+	 * @param session  what the tools work on
+	 * @param revision the confirmed contract whose tests receive the new test cases
+	 * @param problems receives the problems of a file that the session changed other than the tests' values files
+	 * @return the contract, or empty if there is a problem
+	 * @throws InvalidProposalException if the draft directory is invalid
+	 * @throws IOException              if a file of the draft directory cannot be read
+	 */
+	private Optional<Contract> freshHeldOut(Session session, ContractContext.Revision revision, List<String> problems)
+		throws InvalidProposalException, IOException
+	{
+		ContractContext context = session.context();
+		FreshHeldOutCheck check = new FreshHeldOutCheck(session.check(), revision.proposalFile(), revision.tests(),
+			revision.examined());
+		List<Path> changed = DraftDirectory.changedOutside(session.draft(), List.of(), revision.receivedFiles());
+		List<String> outside = check.outsideProblems(context.draft(), changed);
+		if (!outside.isEmpty())
+		{
+			problems.addAll(outside);
+			return Optional.empty();
+		}
+		return Optional.of(check.validate(session.project(), session.project(), session.draft(),
+			NO_OBSERVED_SOURCES, context.profiles(), SALT).contract());
 	}
 
 	/**

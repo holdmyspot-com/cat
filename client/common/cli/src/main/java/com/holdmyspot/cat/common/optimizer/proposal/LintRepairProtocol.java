@@ -397,7 +397,8 @@ public final class LintRepairProtocol
 			throw new UncheckedIOException(e);
 		}
 		proposal = proposal.withDraft(draft, proposalCheck.changes(proposal.contract(), draft,
-			contractAuthor.scenarios().project())).withDerivedSources(current.derivedSources());
+			contractAuthor.scenarios().project())).withDerivedSources(current.derivedSources()).
+			withReplaced(current.replaced());
 		return new Round(Optional.of(proposal), round.results());
 	}
 

@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
@@ -671,6 +672,15 @@ public final class Markdown
 					text.append(", committed");
 				text.append('\n');
 			}
+		}
+		Replaced replaced = derived.replaced().get(test.id());
+		if (replaced != null)
+		{
+			text.append("- Replaced held-out test cases: ").append(replaced.heldOut()).append(" held-out test case");
+			if (replaced.heldOut() != 1)
+				text.append('s');
+			text.append(" that lint trials ran, replaced by new ones; the ").append(replaced.earlier().size()).
+				append(" earlier test cases are in the development part\n");
 		}
 		int development = split.outcomeCount(test, Part.DEVELOPMENT);
 		int heldOut = split.outcomeCount(test, Part.HELD_OUT);

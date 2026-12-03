@@ -170,7 +170,12 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 			/**
 			 * A lint repair round, which repairs every test that lint failed and may keep test cases.
 			 */
-			LINT_REPAIR
+			LINT_REPAIR,
+			/**
+			 * A new set of test cases for every test whose earlier test cases lint trials ran, which keeps those test
+			 * cases and adds others.
+			 */
+			FRESH_HELD_OUT
 		}
 	}
 

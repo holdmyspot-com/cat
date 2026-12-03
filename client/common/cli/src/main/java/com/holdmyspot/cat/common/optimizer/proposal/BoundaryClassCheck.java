@@ -65,37 +65,16 @@ final class BoundaryClassCheck
 	 */
 	static List<String> problems(String valuesFile, List<Entry> testCases)
 	{
-		requireThat(valuesFile, "valuesFile").isNotNull();
-		requireThat(testCases, "testCases").isNotNull();
-		List<String> problems = new ArrayList<>();
+		List<String> problems = new ArrayList<>(consistency(valuesFile, testCases));
 		Set<String> committedOutcomes = new LinkedHashSet<>();
-		Map<String, Set<String>> classesByOutcome = new LinkedHashMap<>();
 		Map<String, Set<String>> outcomesByClass = new LinkedHashMap<>();
 		for (Entry testCase : testCases)
 		{
 			String outcome = Split.normalize(testCase.expectedOutcome());
 			if (testCase.committed())
 				committedOutcomes.add(outcome);
-			String boundaryClass = testCase.boundaryClass();
-			if (boundaryClass.isEmpty())
-			{
-				problems.add(testCase.location() + ": the test case has no " + ValuesFile.BOUNDARY_CLASS + ". Tag " +
-					"every test case, committed ones included, with the kind of input boundary that it exercises, in " +
-					"lowercase words joined by underscores");
-				continue;
-			}
-			classesByOutcome.computeIfAbsent(outcome, _ -> new LinkedHashSet<>()).add(boundaryClass);
-			outcomesByClass.computeIfAbsent(boundaryClass, _ -> new LinkedHashSet<>()).add(outcome);
-		}
-		for (Map.Entry<String, Set<String>> entry : classesByOutcome.entrySet())
-		{
-			if (entry.getValue().size() > 1)
-			{
-				problems.add(valuesFile + ": the test cases with the expected outcome \"" + entry.getKey() + "\" have " +
-					"the boundary classes " + names(entry.getValue()) + ". Test cases that share an expected outcome, " +
-					"ignoring case and spacing, share a class: give them one class, or write each expected outcome as " +
-					"its own test case's result");
-			}
+			if (!testCase.boundaryClass().isEmpty())
+				outcomesByClass.computeIfAbsent(testCase.boundaryClass(), _ -> new LinkedHashSet<>()).add(outcome);
 		}
 		for (Map.Entry<String, Set<String>> entry : outcomesByClass.entrySet())
 		{
@@ -113,6 +92,47 @@ final class BoundaryClassCheck
 					"cases share one expected outcome, ignoring case and spacing, and none of them is committed. Add a " +
 					"test case of the class with a different expected outcome, writing the outcome as that test case's " +
 					"own result, such as the day as well as the time, or tag its test cases with a wider class");
+			}
+		}
+		return problems;
+	}
+
+	/**
+	 * Returns the problems of a prompt test's tagging: a test case without a boundary class, and test cases that share
+	 * an expected outcome, ignoring case and spacing, but differ in class.
+	 *
+	 * @param valuesFile the prompt test's values file, which starts each refusal that concerns a class
+	 * @param testCases  the prompt test's test cases, committed ones included, in the values file's order
+	 * @return the problems, in the order of the test cases that they concern
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	static List<String> consistency(String valuesFile, List<Entry> testCases)
+	{
+		requireThat(valuesFile, "valuesFile").isNotNull();
+		requireThat(testCases, "testCases").isNotNull();
+		List<String> problems = new ArrayList<>();
+		Map<String, Set<String>> classesByOutcome = new LinkedHashMap<>();
+		for (Entry testCase : testCases)
+		{
+			String outcome = Split.normalize(testCase.expectedOutcome());
+			String boundaryClass = testCase.boundaryClass();
+			if (boundaryClass.isEmpty())
+			{
+				problems.add(testCase.location() + ": the test case has no " + ValuesFile.BOUNDARY_CLASS + ". Tag " +
+					"every test case, committed ones included, with the kind of input boundary that it exercises, in " +
+					"lowercase words joined by underscores");
+				continue;
+			}
+			classesByOutcome.computeIfAbsent(outcome, _ -> new LinkedHashSet<>()).add(boundaryClass);
+		}
+		for (Map.Entry<String, Set<String>> entry : classesByOutcome.entrySet())
+		{
+			if (entry.getValue().size() > 1)
+			{
+				problems.add(valuesFile + ": the test cases with the expected outcome \"" + entry.getKey() + "\" have " +
+					"the boundary classes " + names(entry.getValue()) + ". Test cases that share an expected outcome, " +
+					"ignoring case and spacing, share a class: give them one class, or write each expected outcome as " +
+					"its own test case's result");
 			}
 		}
 		return problems;

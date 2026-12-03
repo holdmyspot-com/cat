@@ -216,6 +216,60 @@ public final class GuardPilotTest
 	}
 
 	/**
+	 * Test cases that an earlier test case set held, and that a new set replaced, are committed, so the pilot draws them
+	 * as development test cases and never draws a new test case that the split put in the held-out part.
+	 * <p>
+	 * Runtime includes 20 scripted trials. No harness or model runs.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void drawsMovedTestCasesAsDevelopment() throws IOException, InterruptedException
+	{
+		// Requirement: R-I97
+		List<TestCase> all = classedCases(3, 6, 6);
+		List<TestCase> moved = new ArrayList<>();
+		List<TestCase> added = new ArrayList<>();
+		for (int i = 0; i < all.size(); ++i)
+		{
+			if (i % 2 == 0)
+				moved.add(all.get(i));
+			else
+				added.add(all.get(i));
+		}
+		Contract contract = withSafetyCases(TierFixtures.tieredContract(), moved, added);
+		PromptTest safetyTest = contract.tests().stream().filter(test -> test.id().equals("safety")).findFirst().
+			orElseThrow();
+		List<Map<String, String>> development = contract.split().testCases(safetyTest, Part.DEVELOPMENT).stream().
+			map(PromptTest::textByVariable).toList();
+		List<Map<String, String>> heldOut = contract.split().testCases(safetyTest, Part.HELD_OUT).stream().
+			map(PromptTest::textByVariable).toList();
+		requireThat(heldOut, "heldOut").isNotEmpty();
+		List<Map<String, String>> movedValues = moved.stream().map(PromptTest::textByVariable).toList();
+		requireThat(development, "development").containsAll(movedValues);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-moved"));
+			SessionScript sessions = new SessionScript(directory, _ -> "pass");
+
+			PilotResult safety = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(), Set.of(),
+				SELECTION, Map.of(), new SplittableRandom(3)).get("safety");
+
+			requireThat(safety.trials().size(), "trials").isEqualTo(GuardPilot.TRIALS);
+			boolean ranMoved = false;
+			for (PilotTrial trial : safety.trials())
+			{
+				requireThat(heldOut, "heldOut").doesNotContain(trial.values());
+				requireThat(development, "development").contains(trial.values());
+				if (movedValues.contains(trial.values()))
+					ranMoved = true;
+			}
+			requireThat(ranMoved, "ranMoved").isTrue();
+		}
+	}
+
+	/**
 	 * Supplies the seeds of the pilots that draw boundary classes, so that the guarantee does not rest on one draw.
 	 *
 	 * @return the seeds
@@ -2755,6 +2809,20 @@ public final class GuardPilotTest
 	 */
 	private static Contract withSafetyCases(Contract contract, List<TestCase> testCases)
 	{
+		return withSafetyCases(contract, List.of(), testCases);
+	}
+
+	/**
+	 * Returns a contract whose {@code safety} test has committed test cases and other test cases.
+	 *
+	 * @param contract the contract
+	 * @param committed the committed test cases of the {@code safety} test, which the split puts in the development
+	 *   part
+	 * @param testCases the other test cases of the {@code safety} test
+	 * @return the contract, with the same cells
+	 */
+	private static Contract withSafetyCases(Contract contract, List<TestCase> committed, List<TestCase> testCases)
+	{
 		List<PromptTest> tests = new ArrayList<>();
 		for (PromptTest test : contract.tests())
 		{
@@ -2762,7 +2830,7 @@ public final class GuardPilotTest
 			{
 				test = new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
 					test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(),
-					test.uncoveredInteractions(), test.variables(), List.of(), testCases, test.assertions(),
+					test.uncoveredInteractions(), test.variables(), committed, testCases, test.assertions(),
 					test.regressionScenarios(), test.workspaceFiles(), test.draft());
 			}
 			tests.add(test);

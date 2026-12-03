@@ -384,10 +384,37 @@ public final class ProposalCheck
 	public Assessment inspect(ObjectNode proposalFile, Path project, Path authored, Path draft,
 		String observedSources, ProfileEvidence profiles, long salt, Map<Path, ObjectNode> fixed)
 	{
+		return inspect(proposalFile, project, authored, draft, observedSources, profiles, salt, fixed, Map.of());
+	}
+
+	/**
+	 * Assesses a newly authored draft for a test revision or a lint repair round, whose prompt tests keep the test
+	 * cases that a new set replaced.
+	 *
+	 * @param proposalFile    the proposal file, which this method changes
+	 * @param project         the session's returned project directory, which holds the draft directory
+	 * @param authored        the directory that held the project's files, with each symbolic link intact, when the
+	 *                        contract author ran
+	 * @param draft           the draft directory
+	 * @param observedSources the prompt sources that the session observed loading
+	 * @param profiles        the profile inventory and capability ranking
+	 * @param salt            the salt that CAT drew for the proposal
+	 * @param fixed           completed tests that the draft directory need not hold, by their directory
+	 * @param earlier         the test cases that a new set replaced, by prompt test identifier, which count as
+	 *                        committed even though no recorded scenario holds them
+	 * @return the mechanically checked draft and any problems
+	 * @throws NullPointerException if any argument is null
+	 * @throws UncheckedIOException if a file cannot be read
+	 */
+	public Assessment inspect(ObjectNode proposalFile, Path project, Path authored, Path draft,
+		String observedSources, ProfileEvidence profiles, long salt, Map<Path, ObjectNode> fixed,
+		Map<String, List<TestCase>> earlier)
+	{
 		requireThat(project, "project").isNotNull();
 		requireThat(authored, "authored").isNotNull();
 		requireThat(fixed, "fixed").isNotNull();
-		return assess(proposalFile, project, authored, draft, observedSources, profiles, salt, true, fixed);
+		requireThat(earlier, "earlier").isNotNull();
+		return assess(proposalFile, project, authored, draft, observedSources, profiles, salt, true, fixed, earlier);
 	}
 
 	/**
@@ -413,8 +440,70 @@ public final class ProposalCheck
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(draft, "draft").isNotNull();
-		return assess(proposalFile, project, project, draft, observedSources, profiles, salt, false, Map.of()).
-			requireValid();
+		return restore(proposalFile, project, draft, observedSources, profiles, salt, Map.of());
+	}
+
+	/**
+	 * Validates a stored proposal file and its stored draft directory again, when a new set of test cases replaced
+	 * earlier ones, which the draft directory's values file still holds.
+	 *
+	 * @param proposalFile    the proposal file, which this method changes
+	 * @param project         the user's project, which holds every target of a prompt test's link that the draft
+	 *                        directory does not, and which problems name files relative to
+	 * @param draft           the stored draft directory
+	 * @param observedSources the prompt sources that the harness reported loading in the contract author session
+	 * @param profiles        the profile inventory, its shipped capability ranking and the bindings that CAT read
+	 *                        when the contract author ran
+	 * @param salt            the salt that CAT drew for the proposal
+	 * @param earlier         the test cases that a new set replaced, by prompt test identifier, which count as
+	 *                        committed even though no recorded scenario holds them
+	 * @return the proposal, without derived sources and without its prompt tests' changes
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws InvalidProposalException if the proposal breaks a rule that
+	 *                                  {@link #check(ObjectNode, Path, Path, String, ProfileEvidence, long)} lists,
+	 *                                  apart from checks for authoring a proposal
+	 * @throws UncheckedIOException     if a file cannot be read
+	 */
+	public DerivedProposal restore(ObjectNode proposalFile, Path project, Path draft, String observedSources,
+		ProfileEvidence profiles, long salt, Map<String, List<TestCase>> earlier) throws InvalidProposalException
+	{
+		requireThat(project, "project").isNotNull();
+		requireThat(draft, "draft").isNotNull();
+		requireThat(earlier, "earlier").isNotNull();
+		return assess(proposalFile, project, project, draft, observedSources, profiles, salt, false, Map.of(),
+			earlier).requireValid();
+	}
+
+	/**
+	 * Assesses a stored draft directory again, in which a new set of test cases replaced earlier ones, without the
+	 * checks for authoring a proposal, so that the draft directory need not hold the assertion examples that CAT keeps
+	 * in the stored one.
+	 *
+	 * @param proposalFile    the proposal file, which this method changes
+	 * @param project         the directory that problems name files relative to
+	 * @param authored        the directory in which the declared referenced files are read
+	 * @param draft           the draft directory
+	 * @param observedSources the prompt sources that the harness reported loading in the contract author session
+	 * @param profiles        the profile inventory, its shipped capability ranking and the bindings that CAT read
+	 *                        when the contract author ran
+	 * @param salt            the salt that CAT drew for the proposal
+	 * @param fixed           the completed form of each prompt test whose files the draft directory need not hold, by
+	 *                        its directory
+	 * @param earlier         the test cases that a new set replaced, by prompt test identifier, which count as
+	 *                        committed even though no recorded scenario holds them
+	 * @return the assessment
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws UncheckedIOException if a file cannot be read
+	 */
+	public Assessment inspectStored(ObjectNode proposalFile, Path project, Path authored, Path draft,
+		String observedSources, ProfileEvidence profiles, long salt, Map<Path, ObjectNode> fixed,
+		Map<String, List<TestCase>> earlier)
+	{
+		requireThat(project, "project").isNotNull();
+		requireThat(authored, "authored").isNotNull();
+		requireThat(fixed, "fixed").isNotNull();
+		requireThat(earlier, "earlier").isNotNull();
+		return assess(proposalFile, project, authored, draft, observedSources, profiles, salt, false, fixed, earlier);
 	}
 
 	/**
@@ -430,10 +519,13 @@ public final class ProposalCheck
 	 * @param authoring        whether to apply the checks for authoring a proposal
 	 * @param fixed            the completed form of each prompt test whose files the draft directory need not hold,
 	 *                         by its directory
+	 * @param earlier          the test cases that a new set replaced, by prompt test identifier, which count as
+	 *                         committed
 	 * @return the assessment
 	 */
 	private Assessment assess(ObjectNode proposalFile, Path project, Path authored, Path draft,
-		String observedSources, ProfileEvidence profiles, long salt, boolean authoring, Map<Path, ObjectNode> fixed)
+		String observedSources, ProfileEvidence profiles, long salt, boolean authoring, Map<Path, ObjectNode> fixed,
+		Map<String, List<TestCase>> earlier)
 	{
 		requireThat(proposalFile, "proposalFile").isNotNull();
 		requireThat(draft, "draft").isNotNull();
@@ -489,7 +581,7 @@ public final class ProposalCheck
 		problems.addAll(violations);
 		// The files of a prompt test whose item satisfies the schema are read even when another part of the proposal
 		// file breaks it, so that every problem is reported at once
-		DraftAssembly assembled = new DraftAssembly(project, draft, authoring, fixed, problems);
+		DraftAssembly assembled = new DraftAssembly(project, draft, authoring, fixed, earlier, problems);
 		boolean complete = assembled.assemble(proposalFile, invalidTests(violations));
 		problems.addAll(assembled.exampleLayoutProblems());
 		// Read from the raw file so that a missing recorded prompt test is reported even when the schema rejects it
@@ -778,6 +870,24 @@ public final class ProposalCheck
 	}
 
 	/**
+	 * Reads the test cases of a completed prompt test's JSON.
+	 *
+	 * @param testCases the JSON array of test cases, each with its values, expected outcome and boundary class
+	 * @return the test cases, in order
+	 */
+	static List<TestCase> testCases(JsonNode testCases)
+	{
+		List<TestCase> list = new ArrayList<>();
+		for (JsonNode testCase : testCases)
+		{
+			list.add(new TestCase(TestValueJson.read(testCase.get("values")),
+				testCase.get(TestCase.EXPECTED_OUTCOME).asString(),
+				testCase.path(ValuesFile.BOUNDARY_CLASS).asString("")));
+		}
+		return list;
+	}
+
+	/**
 	 * Writes into each prompt test's {@value ValuesFile#NAME} in a draft directory the seed and the version that
 	 * validation gave each generator call that stated neither, so that reading the draft again gives the same test
 	 * cases. A values file whose calls all state their seed is left unchanged.
@@ -1029,6 +1139,10 @@ public final class ProposalCheck
 		 * The completed form of each prompt test whose files the draft directory need not hold, by its directory.
 		 */
 		private final Map<Path, ObjectNode> fixed;
+		/**
+		 * The test cases that a new set replaced, by prompt test identifier.
+		 */
+		private final Map<String, List<TestCase>> earlier;
 		private final List<String> problems;
 		/**
 		 * The files of each prompt test, by its index in the proposal file.
@@ -1048,14 +1162,18 @@ public final class ProposalCheck
 		 * @param authoring whether to apply the checks for authoring a proposal
 		 * @param fixed     the completed form of each prompt test whose files the draft directory need not hold, by
 		 *                  its directory
+		 * @param earlier   the test cases that a new set replaced, by prompt test identifier, which count as
+		 *                  committed
 		 * @param problems  receives each problem
 		 */
-		DraftAssembly(Path project, Path draft, boolean authoring, Map<Path, ObjectNode> fixed, List<String> problems)
+		DraftAssembly(Path project, Path draft, boolean authoring, Map<Path, ObjectNode> fixed,
+			Map<String, List<TestCase>> earlier, List<String> problems)
 		{
 			this.project = project;
 			this.draft = draft;
 			this.authoring = authoring;
 			this.fixed = fixed;
+			this.earlier = earlier;
 			this.problems = problems;
 		}
 
@@ -1328,6 +1446,11 @@ public final class ProposalCheck
 			List<TestCase> committedTestCases = new ArrayList<>();
 			if (recordedTest != null)
 				committedTestCases.addAll(recordedTest.committed());
+			for (TestCase replaced : earlier.getOrDefault(id, List.of()))
+			{
+				if (!committedTestCases.contains(replaced))
+					committedTestCases.add(replaced);
+			}
 			TestFiles filesOfTest = new TestFiles(display(testDirectory), display(scenarioFile),
 				display(testDirectory.resolve(ValuesFile.NAME)), new ArrayList<>(), new ArrayList<>());
 			List<DraftCase> order = new ArrayList<>();
@@ -1457,13 +1580,7 @@ public final class ProposalCheck
 			ObjectNode test = completed.deepCopy();
 			ProposalSchema.normalizeRecordedTest(test);
 			String id = test.get("id").asString();
-			List<TestCase> committedTestCases = new ArrayList<>();
-			for (JsonNode testCase : test.remove(ProposalSchema.COMMITTED_TEST_CASES))
-			{
-				committedTestCases.add(new TestCase(TestValueJson.read(testCase.get("values")),
-					testCase.get(TestCase.EXPECTED_OUTCOME).asString(),
-					testCase.path(ValuesFile.BOUNDARY_CLASS).asString("")));
-			}
+			List<TestCase> committedTestCases = ProposalCheck.testCases(test.remove(ProposalSchema.COMMITTED_TEST_CASES));
 			if (!committedTestCases.isEmpty())
 				committed.put(id, committedTestCases);
 			List<WorkspaceFile> testWorkspaceFiles = new ArrayList<>();

@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
 
@@ -35,11 +36,13 @@ import java.util.Set;
  *   the caller compares the draft with the project
  * @param exampleChecks the mechanical results for the assertion examples, in test and assertion order
  * @param judgedReports the report summaries by test identifier
+ * @param replaced the test cases that a new held-out set replaced, by test identifier; each is one of the test's
+ *   committed test cases, so that every later validation of the test keeps it in the development part
  */
 public record DerivedProposal(Contract contract, List<DerivedSource> derivedSources,
 	List<ScopeCondition> scopeConditions, List<Conflict> conflicts, String observedSources, String derivation,
 	Path draft, Map<String, DraftChange> changes, List<AssertionExampleCheck> exampleChecks,
-	Map<String, TestReport> judgedReports)
+	Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
 {
 	/**
 	 * Creates a derived proposal.
@@ -55,8 +58,10 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @param changes how each prompt test relates to the recorded prompt tests, by prompt test identifier
 	 * @param exampleChecks the mechanical results for the assertion examples
 	 * @param judgedReports the report summaries by test identifier
+	 * @param replaced the test cases that a new held-out set replaced, by test identifier
 	 * @throws NullPointerException if any of the arguments are null, or a list or map contains null
-	 * @throws IllegalArgumentException if any report identifiers, {@code observedSources} or {@code derivation} are blank
+	 * @throws IllegalArgumentException if any report or replaced test identifiers, {@code observedSources} or
+	 *   {@code derivation} are blank
 	 */
 	public DerivedProposal
 	{
@@ -73,6 +78,34 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		judgedReports = Map.copyOf(judgedReports);
 		for (String testId : judgedReports.keySet())
 			requireThat(testId, "testId").isNotBlank();
+		replaced = Map.copyOf(replaced);
+		for (String testId : replaced.keySet())
+			requireThat(testId, "testId").isNotBlank();
+	}
+
+	/**
+	 * Creates a proposal that no new held-out set changed.
+	 *
+	 * @param contract the proposed contract
+	 * @param derivedSources the prompt files that load although no harness event reports them
+	 * @param scopeConditions the conditions that make certification unavailable
+	 * @param conflicts the groups of requirements that no reply can satisfy together
+	 * @param observedSources the non-blank sources reported loading by the contract author session
+	 * @param derivation the contract author's non-blank output as JSON
+	 * @param draft the directory that holds the prompt tests
+	 * @param changes the status of each prompt test relative to those recorded in the project
+	 * @param exampleChecks the mechanical results for the assertion examples
+	 * @param judgedReports the report summaries by test identifier
+	 * @throws NullPointerException     if a required value is null
+	 * @throws IllegalArgumentException if any report identifiers, {@code observedSources} or {@code derivation} are
+	 *                                  blank
+	 */
+	public DerivedProposal(Contract contract, List<DerivedSource> derivedSources, List<ScopeCondition> scopeConditions,
+		List<Conflict> conflicts, String observedSources, String derivation, Path draft, Map<String, DraftChange> changes,
+		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports)
+	{
+		this(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation, draft, changes,
+			exampleChecks, judgedReports, Map.of());
 	}
 
 	/**
@@ -108,7 +141,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withDerivedSources(List<DerivedSource> sources)
 	{
 		return new DerivedProposal(contract, sources, scopeConditions, conflicts, observedSources, derivation, draft,
-			changes, exampleChecks, judgedReports);
+			changes, exampleChecks, judgedReports, replaced);
 	}
 
 	/**
@@ -123,7 +156,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withDraft(Path draft, Map<String, DraftChange> changes)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, exampleChecks, judgedReports);
+			draft, changes, exampleChecks, judgedReports, replaced);
 	}
 
 	/**
@@ -136,7 +169,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withExampleChecks(List<AssertionExampleCheck> checks)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, checks, judgedReports);
+			draft, changes, checks, judgedReports, replaced);
 	}
 
 	/**
@@ -150,7 +183,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withJudgedReports(Map<String, TestReport> reports)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, exampleChecks, reports);
+			draft, changes, exampleChecks, reports, replaced);
 	}
 
 	/**
@@ -167,6 +200,20 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		Map<String, TestReport> reports = new LinkedHashMap<>(judgedReports);
 		reports.put(testId, report);
 		return withJudgedReports(reports);
+	}
+
+	/**
+	 * Returns this proposal with the test cases that a new held-out set replaced.
+	 *
+	 * @param replaced the replaced test cases, by test identifier
+	 * @return the proposal
+	 * @throws NullPointerException     if the map or a key or value is null
+	 * @throws IllegalArgumentException if a test identifier is blank
+	 */
+	public DerivedProposal withReplaced(Map<String, Replaced> replaced)
+	{
+		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
+			draft, changes, exampleChecks, judgedReports, replaced);
 	}
 
 	/**

@@ -32,6 +32,7 @@ import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -4774,6 +4775,33 @@ public final class ProposalTest
 		CampaignEvent.Confirm confirm = (CampaignEvent.Confirm) proposal.confirmation(
 			CertificationScope.LATEST_VERSIONS, 7).getFirst();
 		requireThat(confirm.contract().salt(), "salt").isEqualTo(SALT);
+	}
+
+	/**
+	 * Verifies that the proposal shows, for a test whose held-out test cases new ones replaced, how many held-out test
+	 * cases were replaced, and shows nothing of the kind for a test that nothing replaced.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void rendersReplacedHeldOutCount() throws InvalidProposalException
+	{
+		// Requirement: R-I97
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			SALT);
+		PromptTest plain = derived.contract().findTest("plain_list").orElseThrow();
+		List<TestCase> earlier = derived.contract().split().testCases(plain, Part.DEVELOPMENT);
+		requireThat(earlier, "earlier").isNotEmpty();
+		Proposal plainProposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		requireThat(plainProposal.render(), "plain").doesNotContain("Replaced held-out test cases");
+
+		DerivedProposal replaced = derived.withReplaced(Map.of("plain_list", new Replaced(earlier, 2)));
+		String text = Proposal.of(replaced, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
+
+		requireThat(text, "text").contains("- Replaced held-out test cases: 2 held-out test cases that lint trials " +
+			"ran, replaced by new ones; the " + earlier.size() + " earlier test cases are in the development part\n");
 	}
 
 	/**

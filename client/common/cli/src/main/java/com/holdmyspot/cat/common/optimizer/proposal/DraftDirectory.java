@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.ExamplesFile;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
+import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
@@ -17,6 +18,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -405,6 +407,38 @@ public final class DraftDirectory
 			replaced.add(stored.resolve(testDirectory));
 		}
 		copyTree(stored, revised, path -> replaced.stream().anyMatch(path::startsWith));
+		return revised;
+	}
+
+	/**
+	 * Creates a draft directory beside a stored one that holds the result of a session that added test cases to
+	 * prompt tests: a copy of the stored draft directory in which each prompt test's {@value ValuesFile#NAME} is the
+	 * file that the session left. Every other file, such as the tests' assertion examples, is the stored one. The
+	 * stored draft directory lies in the held-out directory, so the new one does too, and it stays unchanged.
+	 *
+	 * @param stored          the stored draft directory that holds the prompt tests
+	 * @param testDirectories the directories of the prompt tests that received test cases, relative to the draft
+	 *                        directories
+	 * @param revision        the session's draft directory
+	 * @return the new draft directory
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a directory of {@code testDirectories} is absolute
+	 * @throws IOException              if a file cannot be read or written
+	 */
+	public static Path reviseValues(Path stored, Collection<Path> testDirectories, Path revision) throws IOException
+	{
+		requireThat(stored, "stored").isNotNull();
+		requireThat(testDirectories, "testDirectories").isNotNull();
+		for (Path testDirectory : testDirectories)
+			requireThat(PortablePaths.isRooted(testDirectory), "isRooted(testDirectory)").isFalse();
+		requireThat(revision, "revision").isNotNull();
+		Path revised = unused(stored.getParent());
+		copyTree(stored, revised);
+		for (Path testDirectory : testDirectories)
+		{
+			Path values = testDirectory.resolve(ValuesFile.NAME);
+			Files.copy(revision.resolve(values), revised.resolve(values), StandardCopyOption.REPLACE_EXISTING);
+		}
 		return revised;
 	}
 

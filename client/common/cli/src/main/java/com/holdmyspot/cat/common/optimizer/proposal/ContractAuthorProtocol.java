@@ -10,6 +10,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.Replaced;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.ValueGenerators;
@@ -860,6 +862,41 @@ public final class ContractAuthorProtocol
 		DerivedProposal derived = check.restore(outputFile.parse(derivation, "the stored proposal"),
 			scenarios.project(), draft, observedSources, profiles, salt);
 		return derived.withDraft(draft, check.changes(derived.contract(), draft, scenarios.project()));
+	}
+
+	/**
+	 * Validates a stored proposal file whose prompt tests' earlier test cases a new set replaced.
+	 *
+	 * @param derivation      the stored proposal file
+	 * @param draft           the stored draft directory
+	 * @param observedSources the prompt sources that the harness reported loading in the contract author session
+	 * @param profiles        the profile inventory
+	 * @param salt            the salt that CAT drew for the proposal
+	 * @param replaced        the earlier test cases that a new set replaced, by prompt test identifier, which count
+	 *                        as committed
+	 * @return the proposal with its draft directory and each prompt test's change from the recorded one, without
+	 *   derived sources, which the caller restores from the stored proposal
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws InvalidProposalException if {@code derivation} is not exactly one JSON object or the proposal breaks a
+	 *                                  rule that {@link ProposalCheck#restore(ObjectNode, Path, Path,
+	 *                                  String, ProfileEvidence, long)} lists
+	 * @throws UncheckedIOException     if a file cannot be read
+	 */
+	public DerivedProposal proposal(String derivation, Path draft, String observedSources, ProfileEvidence profiles,
+		long salt, Map<String, Replaced> replaced) throws InvalidProposalException
+	{
+		requireThat(derivation, "derivation").isNotNull();
+		requireThat(draft, "draft").isNotNull();
+		requireThat(observedSources, "observedSources").isNotNull();
+		requireThat(profiles, "profiles").isNotNull();
+		requireThat(replaced, "replaced").isNotNull();
+		Map<String, List<TestCase>> earlier = new HashMap<>();
+		for (Map.Entry<String, Replaced> entry : replaced.entrySet())
+			earlier.put(entry.getKey(), entry.getValue().earlier());
+		DerivedProposal derived = check.restore(outputFile.parse(derivation, "the stored proposal"),
+			scenarios.project(), draft, observedSources, profiles, salt, earlier);
+		return derived.withDraft(draft, check.changes(derived.contract(), draft, scenarios.project())).
+			withReplaced(replaced);
 	}
 
 	/**

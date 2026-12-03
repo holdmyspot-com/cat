@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
@@ -623,8 +624,16 @@ final class TestRevisionCheck
 			itemLocations.put("$.tests[" + index + "]", locations.get(test.id()));
 			fixed.remove(test.directory());
 		}
+		Map<String, List<TestCase>> earlier = new HashMap<>();
+		for (Examined test : corrected.keySet())
+		{
+			ObjectNode completed = confirmed.get(test.directory());
+			List<TestCase> committed = ProposalCheck.testCases(completed.path(ProposalSchema.COMMITTED_TEST_CASES));
+			if (!committed.isEmpty())
+				earlier.put(test.id(), committed);
+		}
 		ProposalCheck.Assessment assessment = check.inspect(spliced, project, authored, draft, observedSources,
-			profiles, salt, fixed);
+			profiles, salt, fixed, earlier);
 		if (!assessment.problems().isEmpty())
 		{
 			for (String problem : assessment.problems())
