@@ -237,7 +237,8 @@ public final class LintComponentsTest
 
 	/**
 	 * Verifies that the examples' component digests each example as its test case fills it: a reorder that changes a
-	 * class's first test case changes it, and one that leaves each class's first test case first does not.
+	 * class's first test case or the first test case of all changes it, and one that leaves the first test case and
+	 * each class's first test case first does not.
 	 */
 	@Test
 	public void examplesFollowTheirFillingTestCases()
@@ -260,9 +261,11 @@ public final class LintComponentsTest
 
 		LintInputs sameFirsts = withTestCases(tagged, List.of(formalOne, casualOne, casualTwo, formalTwo));
 		LintInputs otherCasualFirst = withTestCases(tagged, List.of(formalOne, formalTwo, casualTwo, casualOne));
+		LintInputs otherFirst = withTestCases(tagged, List.of(casualOne, formalOne, formalTwo, casualTwo));
 
 		requireThat(changed(tagged, sameFirsts), "sameFirsts").isEmpty();
 		requireThat(changed(tagged, otherCasualFirst), "otherCasualFirst").isEqualTo(List.of("examples"));
+		requireThat(changed(tagged, otherFirst), "otherFirst").isEqualTo(List.of("examples"));
 	}
 
 	/**
