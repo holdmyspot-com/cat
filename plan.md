@@ -10278,15 +10278,21 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		external or upstream defect, accepting it in a baseline, or excluding it from a gate, when considering a
 		workaround …", so a deterministic failure on one platform reaches the check, not only a failure whose outcome
 		varies.
-	- **Readiness, not the timeout** (`flaky-tests.md`, through its existing route): "When a test fails under load or on
-		a slow machine, fix how it waits rather than how long: replace a fixed sleep, or a check that races the work,
-		with a wait on the marker, event or state the test asserts. Keep a timeout on that wait as a fallback, set to
-		several times the slowest observed passing time. Raising a timeout or lowering parallelism does not fix a race.
-		When the work itself is slow but correct, report the slowness and raise only the affected tests' timeouts. Prove
-		the fix under the failing gate's real conditions: the same machine type, test parallelism and co-scheduled work,
-		repeated at least as often as it took the test to fail before the fix. Sample memory and swap during those runs,
-		because swapping stalls threads much as CPU starvation does. Artificial load, such as CPU spinners, exaggerates
-		contention, so a failure that occurs only under it is no evidence against the fix."
+	- **Readiness, not the timeout** (`flaky-tests.md`; its route in `rule-routing/testing-and-builds.md` and the
+		matching clause of the main `rules/common/rule-routing.md` add "a test fails or times out under load or on a
+		slower machine while it passes on a faster or less loaded one,", and the file's scope sentence that excludes a
+		test failing on every run on one platform adds ", except that a test that fails on every run only because its
+		machine is slower or more loaded follows the paragraph below on how a test waits"; 2026-12-03, from the review
+		finding that a test timing out on every run on a slow runner otherwise never reaches this paragraph): "When a
+		test fails under load or on a slow machine, fix how it waits rather than how long: replace a fixed sleep, or a
+		check that races the work, with a wait on the marker, event or state the test asserts. Keep a timeout on that
+		wait as a fallback, set to several times the slowest observed passing time. Raising a timeout or lowering
+		parallelism does not fix a race. When the work itself is slow but correct, report the slowness and raise only
+		the affected tests' timeouts. Prove the fix under the failing gate's real conditions: the same machine type,
+		test parallelism and co-scheduled work, repeated at least as often as it took the test to fail before the fix.
+		Sample memory and swap during those runs, because swapping stalls threads much as CPU starvation does.
+		Artificial load, such as CPU spinners, exaggerates contention, so a failure that occurs only under it is no
+		evidence against the fix."
 	- **CI's checks before a push** (`expensive-verification-runs.md`, after the paragraph on checking output-consuming
 		code and workflow linters, through the existing route "before pushing integrated work that needs a slow or
 		queued hosted run"): "Before pushing a change that CI will verify, run locally every check CI would run on it
@@ -10297,18 +10303,20 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		job so that its cheap, independent checks, such as unit tests and script tests, run before its expensive build
 		steps, or in a fast job that the expensive jobs depend on, so a defect they catch fails the run in minutes."
 	- **Shared services at full scale** (`build-caching.md`; the `rule-routing/testing-and-builds.md` cache trigger adds
-		"or a registry or other service that many jobs call"): "Before relying on a cache, registry or other service
-		that many jobs share, compare its request rate (concurrent jobs times per-job parallelism times requests per
-		transfer) with the service's published limits. Retry reads and writes with backoff that honours `retry-after`.
-		Treat the failure of an optimization, such as a cache save, as a warning that never fails the job."
-	- **A shared test-environment change is suite-wide** (`ci-debugging.md`, after its focused-run paragraph, through
-		its existing route): "A change to the environment every test shares, such as TEMP, HOME, PATH, the working drive
-		or test parallelism, fixes or breaks the whole suite, not only the failing test. Before making it, confirm its
-		premise on each runner type it affects rather than generalizing from one. Keep paths in the shape the tests
-		already use: the same drive, and no new separators, spaces or other special characters. Iterate with the failing
-		tests plus a sample of the tests most exposed to the change, such as those that create files, start processes or
-		open sockets. Before relying on it, compare one full-suite run on each affected platform with the baseline,
-		using a test-only run from built artifacts or an already scheduled full run."
+		"or relying on a registry or other service that many jobs call" after the cache clause, before the clause on
+		building a dependency once): "Before relying on a cache, registry or other service that many jobs share, compare
+		its request rate (concurrent jobs times per-job parallelism times requests per transfer) with the service's
+		published limits. Retry reads and writes with backoff that honours `retry-after`. Treat the failure of an
+		optimization, such as a cache save, as a warning that never fails the job."
+	- **A shared test-environment change is suite-wide** (`ci-debugging.md`, after the paragraph that limits a session
+		and diagnostic runs to the failing platforms and jobs, through its existing route): "A change to the environment
+		every test shares, such as TEMP, HOME, PATH, the working drive or test parallelism, fixes or breaks the whole
+		suite, not only the failing test. Before making it, confirm its premise on each runner type it affects rather
+		than generalizing from one. Keep paths in the shape the tests already use: the same drive, and no new
+		separators, spaces or other special characters. Iterate with the failing tests plus a sample of the tests most
+		exposed to the change, such as those that create files, start processes or open sockets. Before relying on it,
+		compare one full-suite run on each affected platform with the baseline, using a test-only run from built
+		artifacts or an already scheduled full run."
 	- **Decide from what a probe reports** (`distinguishing-causes.md`; `rule-routing/code.md` adds "When writing or
 		changing code that chooses between behaviours from a probe command's result, lazy load
 		`../distinguishing-causes.md`."): "When a script chooses between behaviours from a probe command, decide from
@@ -10320,11 +10328,15 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		running subagent started; ask that subagent instead of stopping them. Never judge a task stale from its output
 		file's timestamp alone: file times may be local while logs use UTC, and a quiet output file may belong to a wait
 		still in progress."
+	- The main `rules/common/rule-routing.md` extends its failures, cache and workflows paragraphs with the same
+		clauses, because a task reaches an area index only through them. Each edited file's Design Goals gain or move a
+		bullet for its paragraph.
 	- The executor places each paragraph within its file, adjusts wording only to fit the file's terms, and adds no
 		other guidance.
-- **Verification:** one prompt test per new or extended route (the failures, cache, code and workflows triggers), each
-	with a near miss that must not select the file, failing before the route change; the routing and audience tests
-	reach each added paragraph through its route; uncached clean verify.
+- **Verification:** one prompt test per new or extended route (the failures, cache, code and workflows triggers), plus
+	the slow-machine readiness route, each with a near miss that must not select the file during the part of the turn
+	its clause governs, and each positive scenario's task matching no route that selected the file before the change;
+	the routing and audience tests reach each added paragraph through its route; uncached clean verify.
 - **Tier and dependencies:** `executor-medium`; independent of other items; integrated before the next release so gate 4
 	runs once.
 - **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
