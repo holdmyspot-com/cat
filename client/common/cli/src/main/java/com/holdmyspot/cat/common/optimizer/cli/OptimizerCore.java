@@ -3753,6 +3753,16 @@ public final class OptimizerCore implements Core
 		Path root = scope.projectRoot();
 		CampaignStore store = scope.store();
 		Campaign loaded = require(store, campaign, true);
+		if (!loaded.isConfirmed() && loaded.pending() instanceof PendingDecision.CertificationUnavailable)
+		{
+			// No feedback can make a proposal certifiable that no prompt test can lint without a persistent write
+			PendingDecision.CertificationUnavailable unavailable =
+				(PendingDecision.CertificationUnavailable) loaded.pending();
+			String stop = new ChoiceItem(Choice.STOP, 0, false, 0).id();
+			throw new CommandRefusedException("Campaign " + campaign + " cannot be revised, because " +
+				unavailable.outcome().label() + ", and its only choice is `" + stop + "`. To stop the campaign, run " +
+				"`decide " + campaign + " " + stop + "`.");
+		}
 		regressionScenarios(root);
 		ForkView fork = openFork(root, loaded);
 		DerivedProposal previous = stored(root, loaded).orElseThrow(() -> new CommandRefusedException(

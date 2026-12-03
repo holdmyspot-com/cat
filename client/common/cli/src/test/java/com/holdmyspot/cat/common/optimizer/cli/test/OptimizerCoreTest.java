@@ -3095,6 +3095,37 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code request-changes} at the ineligible trial effect pause of an unconfirmed campaign, whose only
+	 * choice is {@code stop}, is refused, names {@code stop}, and starts no session.
+	 */
+	@Test
+	public void unconfirmedNoSafePathRefusesChanges() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = ineligibleDerivation("The test needs a database that the trial writes to.");
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return proposalRound("no_safe_path", null, -1, List.of());
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+			String id = output(repository, start).get("campaign").asString();
+			output(repository, start);
+			Campaign paused = repository.load(id);
+			int sessions = repository.sessions().requests().size();
+
+			String refusal = refusal(() -> repository.core().requestChanges(id, "Use a sample database."));
+
+			requireThat(refusal, "refusal").contains(id).contains("`stop`");
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+			requireThat(repository.load(id), "campaign").isEqualTo(paused);
+		}
+	}
+
+	/**
 	 * Verifies that {@code start} moves the contract author's draft directory into the campaign's held-out directory
 	 * and that the stored proposal names it there.
 	 * <p>
