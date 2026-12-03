@@ -10256,6 +10256,35 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
 
+### WI-239 — A word with two externally defined meanings in one project is qualified at every use (rule fix, 2026-12-03)
+
+- **Problem:** in a codex-unleashed session on 2026-12-03, a delegate's report said the gate "runs 4 of the 8
+	`tui-unit-tests` shards at once", meaning Bazel's test shards, which are processes on one machine. The project's CI
+	also calls its matrix jobs, each on its own runner, shards. The user read "shard" as work on a separate machine and
+	had to ask. Neither meaning can be renamed: each comes from an external tool. `consistent-terminology.md` covers two
+	terms for one concept, not one term for two concepts. User request, 2026-12-03: "when there are multiple definitions
+	of the same word (shard) for the same project and it cannot be avoided (the terminology comes from external sources)
+	then the agent should always disambiguate when using the terminogy (e.g. bazel process shard vs machine shard)".
+- **Scope:** `client/common/rules/src/main/resources/rules/include/common/write-clearly/replies.md`, which the main
+	agent receives at session start and every other agent reads before a response or report, and `write-clearly.md`'s
+	readers reach through its pointer; its paragraph-count and audience tests; one prompt test.
+	`consistent-terminology.md` gains a one-sentence pointer so a terminology audit applies the same qualification.
+- **Change:** `replies.md` gains, after the paragraph on defining new terms or labels in a reply (or, if none, at the
+	end of its Guidance before the first `##` section): "When one word names two or more different things in the same
+	project and the project cannot rename any of them, because each meaning comes from an external tool, standard or
+	platform, qualify the word at every use, not only the first, with the source or kind it belongs to, such as "Bazel
+	test shard" (a test process) and "CI job shard" (a job on its own runner). Do this even when the context seems to
+	select one meaning, because the reader may hold the other. When the project owns one of the meanings, give that one
+	a different term instead." `consistent-terminology.md`, after its paragraph on two terms for one concept, gains:
+	"When one term denotes two concepts that external vocabularies require, keep both terms and qualify each use as
+	`write-clearly/replies.md` directs."
+- **Verification:** a prompt test in which the agent reports on a build whose task material uses "shard" in both
+	meanings; it must qualify every use, with a near miss in which only one meaning occurs and no qualification is
+	required; the paragraph-count and audience tests updated; uncached clean verify.
+- **Tier and dependencies:** `executor-medium`, in the same clone after WI-238; integrated with it before the next
+	release.
+- **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
+
 ### WI-238 — Guidance adopted from a sibling project's rules: waits instead of timeouts, CI checks before a push, and six more (rule fix, 2026-12-03)
 
 - **Problem:** the user asked on 2026-12-03 to review the project rules of codex-unleashed
