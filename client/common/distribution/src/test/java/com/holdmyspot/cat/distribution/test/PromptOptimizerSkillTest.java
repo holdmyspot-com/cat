@@ -191,4 +191,30 @@ public final class PromptOptimizerSkillTest
 			contains("then run `start <target>` again with the same arguments").
 			contains("the proposal is shown once lint and the pilot end");
 	}
+
+	/**
+	 * Verifies that the skill's run step says that a {@code running} result of a command that confirms the contract
+	 * is step 2's lint or guard pilot, which {@code start} continues.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void runStepNamesLintAsUnfinishedStepTwo() throws IOException
+	{
+		// Requirement: R-I98
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		String body;
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			body = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+		int start = body.indexOf("3. **Run.**");
+		requireThat(start, "runStart").isGreaterThanOrEqualTo(0);
+		int end = body.indexOf("4. **Decide.**", start);
+		requireThat(end, "runEnd").isGreaterThan(start);
+		requireThat(body.substring(start, end), "run").
+			contains("is step 2's lint or guard pilot, which `start` continues.");
+	}
 }

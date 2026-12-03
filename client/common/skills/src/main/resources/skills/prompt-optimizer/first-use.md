@@ -217,7 +217,7 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	`status` of the result of `approve` or `continue` is `running` in foreground mode, run `continue <campaign>` again.
 	After each run, show the user its `summary`, and its `message` when it has one: while a test revision's guard pilot
 	is unfinished, the `message` says how many of its trials are decided. (A `running` result of `start`,
-	`request-changes` or `decide <campaign> retry` is step 2's guard pilot, which `start` continues.)
+	`request-changes` or `decide <campaign> retry` is step 2's lint or guard pilot, which `start` continues.)
 4. **Decide.** When `status` is `awaiting_user` and `proposal_file` is null, show the `summary` and each choice's
 	`label` with its `description` when present, then ask the user to choose. Never choose on the user's behalf.
 	- When the pause offers no `choices`, such as an infrastructure failure, show the user its pending text verbatim, including the way forward that the text names, and act on that way forward only after the user answers.
