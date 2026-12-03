@@ -725,8 +725,12 @@ public final class Markdown
 				append('\n');
 			if (!revision.difference().isEmpty())
 			{
+				// A unified diff ends with a line break, which is not a line of its own
+				String difference = revision.difference();
+				if (difference.endsWith("\n"))
+					difference = difference.substring(0, difference.length() - 1);
 				text.append("\n    ```diff\n");
-				for (String line : revision.difference().split("\n", -1))
+				for (String line : difference.split("\n", -1))
 				{
 					if (!line.isEmpty())
 						text.append("    ").append(line);

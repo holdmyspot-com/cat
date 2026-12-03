@@ -10193,7 +10193,7 @@ public final class OptimizerCoreTest
 	@Test
 	public void startLintsEveryTestBeforeItsPilot() throws Exception
 	{
-		// Requirement: R-I91
+		// Requirement: R-I91, R-I97
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> derivation(_ ->
@@ -10209,6 +10209,8 @@ public final class OptimizerCoreTest
 			int firstPilotTrial = firstIndex(requests, OptimizerCoreTest::isPilotTrial);
 			requireThat(lastLintTrial, "lastLintTrial").isNotNegative();
 			requireThat(newTestCases, "newTestCases").isGreaterThan(lastLintTrial);
+			// One session writes new held-out test cases for every test whose lint trials ran held-out ones
+			requireThat(repository.sessions().newTestCaseRequests().size(), "newTestCaseSessions").isEqualTo(1);
 			requireThat(firstPilotTrial, "firstPilotTrial").isGreaterThan(newTestCases);
 			LintState lint = store(repository).readLintState(id).orElseThrow();
 			requireThat(lint.passedAll(List.of("formatting", "plain_list", "safety")), "passedAll").isTrue();
@@ -10450,35 +10452,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, count ->
-			{
-				if (count == 0)
-					return derivation(_ ->
-					{
-					});
-				ObjectNode output = JSON.createObjectNode();
-				ObjectNode entry = output.putArray("tests").addObject();
-				entry.put("id", "formatting");
-				entry.put("result", "sound");
-				entry.put("reasons", "The prompt names no tone, so a trial that keeps the requested tone shows the " +
-					"model's habit, and the test still needs the tone that the user requests.");
-				entry.putNull("test");
-				entry.putNull("proposed_change");
-				return JSON.writeValueAsString(output);
-			});
-			Path judged = scope.add(Files.createTempDirectory("lint-judge"));
-			Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
-			Path effects = Files.createDirectory(judged.resolve("effects"));
-			Path initialProject = Files.createDirectory(judged.resolve("initial-project"));
-			// The effect assertion passes without the target prompt too, which lint flags
-			repository.sessions().judgeEnd = request ->
-			{
-				String turn = request.turns().getFirst();
-				if (!turn.contains("\"" + CONTROL_ANSWER + "\"") || !turn.contains("\"uses_requested_tone\""))
-					return null;
-				return new SessionResult.Completed(transcript, List.of(List.of(passingJudgment(turn))), effects,
-					initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
-			};
+			Repository repository = flaggedRepository(scope);
 			List<String> start = new ArrayList<>(List.of("start", "CLAUDE.md"));
 			if (background)
 				start.add("--background");
@@ -10706,6 +10680,163 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(retried), "proposal").contains("\n## Guard pilot\n");
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "passedAuthors").
 				isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Returns a repository whose lint trials flag the effect assertion {@code uses_requested_tone}, which passes
+	 * without the target prompt too, and whose contract author reports the flagged test sound in its first lint repair
+	 * round.
+	 *
+	 * @param scope owns the repository's temporary directories
+	 * @return the repository
+	 * @throws IOException if the repository cannot be created
+	 */
+	private static Repository flaggedRepository(TemporaryDirectories scope) throws IOException
+	{
+		Repository repository = repository(scope, count ->
+		{
+			if (count == 0)
+				return derivation(_ ->
+				{
+				});
+			ObjectNode output = JSON.createObjectNode();
+			ObjectNode entry = output.putArray("tests").addObject();
+			entry.put("id", "formatting");
+			entry.put("result", "sound");
+			entry.put("reasons", "The prompt names no tone, so a trial that keeps the requested tone shows the " +
+				"model's habit, and the test still needs the tone that the user requests.");
+			entry.putNull("test");
+			entry.putNull("proposed_change");
+			return JSON.writeValueAsString(output);
+		});
+		Path judged = scope.add(Files.createTempDirectory("lint-judge"));
+		Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
+		Path effects = Files.createDirectory(judged.resolve("effects"));
+		Path initialProject = Files.createDirectory(judged.resolve("initial-project"));
+		repository.sessions().judgeEnd = request ->
+		{
+			String turn = request.turns().getFirst();
+			if (!turn.contains("\"" + CONTROL_ANSWER + "\"") || !turn.contains("\"uses_requested_tone\""))
+				return null;
+			return new SessionResult.Completed(transcript, List.of(List.of(passingJudgment(turn))), effects,
+				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
+		};
+		return repository;
+	}
+
+	/**
+	 * Verifies that {@code approve} is refused, naming lint, while a prompt test has not finished lint or fails it and
+	 * the contract author is to repair it, and that it is accepted once every test passed lint and the guard pilot
+	 * ended.
+	 */
+	@Test
+	public void approveWaitsForLintAndPilot() throws Exception
+	{
+		// Requirement: R-I91
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = flaggedRepository(scope);
+			repository.sessions().sessionDuration(Duration.ofSeconds(30));
+			List<String> start = List.of("start", "CLAUDE.md", "--max-concurrency", "1");
+			ObjectNode slice = output(repository, start);
+			String id = slice.get("campaign").asString();
+			requireThat(isLintSlice(slice), "lintSlice").withContext(slice.toString(), "slice").isTrue();
+
+			ObjectNode unlinted = output(repository, List.of("approve", id), 1);
+
+			requireThat(unlinted.path("message").asString(), "unlinted").
+				contains("cannot be confirmed until every prompt test passes lint");
+
+			ObjectNode announced = pastLint(repository, slice, start);
+			requireThat(announced.get("summary").asString(), "announced").
+				contains("The contract author is revising the test (round 1)");
+
+			ObjectNode repairing = output(repository, List.of("approve", id), 1);
+
+			requireThat(repairing.path("message").asString(), "repairing").
+				contains("cannot be confirmed until every prompt test passes lint");
+
+			ObjectNode presented = output(repository, start);
+			for (int slices = 0; presented.get("proposal_file").isNull(); ++slices)
+			{
+				requireThat(slices, "slices").withContext(presented.toString(), "presented").isLessThan(30);
+				presented = output(repository, start);
+			}
+
+			output(repository, List.of("approve", id));
+
+			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
+		}
+	}
+
+	/**
+	 * Returns the moments at which {@code stop} ends a campaign whose lint waits.
+	 *
+	 * @return {@code true} while a lint repair round is due, {@code false} at the held-out secrecy pause
+	 */
+	@DataProvider
+	public Object[][] lintStops()
+	{
+		return new Object[][] {{true}, {false}};
+	}
+
+	/**
+	 * Verifies that {@code stop} ends a campaign while a lint repair round is due and at the held-out secrecy pause,
+	 * and that no contract author session starts afterwards.
+	 *
+	 * @param round {@code true} to stop while a round is due, {@code false} to stop at the secrecy pause
+	 */
+	@Test(dataProvider = "lintStops")
+	public void stopEndsCampaignDuringLint(boolean round) throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = flaggedRepository(scope);
+			if (!round)
+				repository.sessions().port().deniedReads(List.of());
+			ObjectNode waiting = output(repository, List.of("start", "CLAUDE.md"));
+			String id = waiting.get("campaign").asString();
+			if (round)
+			{
+				requireThat(waiting.get("summary").asString(), "announced").
+					contains("The contract author is revising the test (round 1)");
+			}
+			else
+				requireThat(repository.load(id).choices(), "choices").contains(Choice.RETRY).contains(Choice.STOP);
+
+			output(repository, List.of("stop", id));
+
+			Campaign stopped = repository.load(id);
+			requireThat(stopped.lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that {@code request-changes} while a lint repair round is due adds its feedback to that round instead of
+	 * deriving a new proposal.
+	 */
+	@Test
+	public void requestChangesWhileRoundDueAddsFeedbackToRound() throws Exception
+	{
+		// Requirement: R-I96
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = flaggedRepository(scope);
+			ObjectNode announced = output(repository, List.of("start", "CLAUDE.md"));
+			String id = announced.get("campaign").asString();
+			requireThat(announced.get("summary").asString(), "announced").
+				contains("The contract author is revising the test (round 1)");
+			String feedback = "Keep every tone in the test cases distinct.";
+
+			output(repository, List.of("request-changes", id, feedback));
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors.size(), "authors").isEqualTo(2);
+			String round = authors.getLast().turns().getFirst();
+			requireThat(round, "round").startsWith(LINT_REPAIR_ROUND).contains(feedback);
 		}
 	}
 }

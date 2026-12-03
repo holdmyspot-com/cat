@@ -79,6 +79,7 @@ import com.holdmyspot.cat.common.optimizer.report.CellReport;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.KeepOffer;
+import com.holdmyspot.cat.common.optimizer.report.LintReport;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport;
 import com.holdmyspot.cat.common.optimizer.report.Phase;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
@@ -2600,5 +2601,57 @@ public final class StatusReportTest
 		List<String> descriptions = values(choices, "description");
 		requireThat(descriptions.get(1), "newCampaignDescription").
 			contains("loader configuration").contains("close this campaign").contains("earlier results");
+	}
+
+	/**
+	 * Before confirmation, the text and JSON status show each prompt test's lint state with its counts: unchanged,
+	 * checking, lint trials decided out of the total, repairing with its round, paused and passed, each standing issue,
+	 * each repair round's change, and how many held-out test cases new ones replaced.
+	 */
+	@Test
+	public void reportsEachLintState()
+	{
+		// Requirement: R-I98
+		LintReport lint = new LintReport(List.of(
+			new LintReport.Test("unchanged_test", LintReport.Stage.UNCHANGED, 0, 0, 0, List.of(), List.of()),
+			new LintReport.Test("checking_test", LintReport.Stage.CHECKING, 0, 0, 0, List.of(), List.of()),
+			new LintReport.Test("trials_test", LintReport.Stage.TRIALS, 0, 5, 12, List.of(), List.of()),
+			new LintReport.Test("repairing_test", LintReport.Stage.REPAIRING, 2, 12, 12,
+				List.of("lint trials flag on assertion `states_day`: it failed every lint trial (12 of 12)"),
+				List.of(new LintReport.Change(1, "the staging check failed: `notes.md` does not stage",
+					"--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-old\n+new\n"))),
+			new LintReport.Test("paused_test", LintReport.Stage.PAUSED, 0, 0, 0, List.of(), List.of()),
+			new LintReport.Test("passed_test", LintReport.Stage.PASSED, 0, 8, 8, List.of(), List.of())), 3);
+		StatusReport report = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withLint(lint));
+
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains("Lint (each prompt test passes lint before its guard pilot):\n" +
+				"  test unchanged_test: unchanged since its lint record\n" +
+				"  test checking_test: checking\n" +
+				"  test trials_test: lint trials decided 5 of 12\n" +
+				"  test repairing_test: repairing in round 2\n" +
+				"    lint trials flag on assertion `states_day`: it failed every lint trial (12 of 12)\n" +
+				"    repair round 1, because: the staging check failed: `notes.md` does not stage\n" +
+				"      --- a/notes.md\n      +++ b/notes.md\n      @@ -1 +1 @@\n      -old\n      +new\n" +
+				"  test paused_test: paused\n" +
+				"  test passed_test: passed\n" +
+				"  held-out test cases that new ones replaced: 3\n");
+		JsonNode json = report.toJson(JsonMapper.builder().build()).get("lint");
+		List<String> stages = json.get("tests").valueStream().map(test -> test.get("stage").asString()).toList();
+		requireThat(stages, "stages").isEqualTo(List.of("unchanged", "checking", "trials", "repairing", "paused",
+			"passed"));
+		JsonNode trials = json.get("tests").get(2);
+		requireThat(trials.get("decided").asInt(), "decided").isEqualTo(5);
+		requireThat(trials.get("total").asInt(), "total").isEqualTo(12);
+		JsonNode repairing = json.get("tests").get(3);
+		requireThat(repairing.get("round").asInt(), "round").isEqualTo(2);
+		requireThat(repairing.get("issues").get(0).asString(), "issue").contains("states_day");
+		requireThat(repairing.get("changes").get(0).get("round").asInt(), "changeRound").isEqualTo(1);
+		requireThat(repairing.get("changes").get(0).get("difference").asString(), "difference").contains("+new");
+		requireThat(json.get("replaced_held_out_test_cases").asInt(), "replaced").isEqualTo(3);
+
+		StatusReport without = StatusReport.of(new Builder().build(), ReportEvidence.NONE);
+		requireThat(without.summary(ZoneOffset.UTC), "withoutLint").doesNotContain("Lint (");
+		requireThat(without.toJson(JsonMapper.builder().build()).get("lint").isNull(), "lintNull").isTrue();
 	}
 }

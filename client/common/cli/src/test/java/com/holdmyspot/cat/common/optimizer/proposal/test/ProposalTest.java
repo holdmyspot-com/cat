@@ -55,7 +55,13 @@ import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
+import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -5029,5 +5035,61 @@ public final class ProposalTest
 			valueStream().map(JsonNode::asString).toList();
 		requireThat(assertionRequired, "assertion.required").containsExactly(List.of("id", "requirement_id"));
 		requireThat(outputSchema.get("properties").has("salt"), "hasSalt").isFalse();
+	}
+
+	/**
+	 * Verifies that the proposal lists each prompt test's lint results: whether it changed since its lint record and
+	 * which components changed, each check's outcome, what its lint trials showed, each flag reported sound with its
+	 * reasons, and each repair round as a difference with the failure that caused it.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void rendersLintResults() throws InvalidProposalException
+	{
+		// Requirement: R-I98
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			SALT);
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		requireThat(proposal.render(), "withoutLint").doesNotContain("- Lint: ");
+		Map<String, List<String>> changed = new LinkedHashMap<>();
+		changed.put("plain_list", List.of());
+		changed.put("safety", List.of("scenario", "test_cases"));
+		Map<String, List<LintFailure>> failures = new LinkedHashMap<>();
+		failures.put("formatting", List.of());
+		failures.put("plain_list", List.of());
+		failures.put("safety", List.of(new LintFailure("safety", LintCheck.SUFFICIENCY,
+			"The boundary class `stored_data` has no held-out test case")));
+		Map<String, List<LintFinding>> findings = new LinkedHashMap<>();
+		findings.put("formatting", List.of(new LintFinding(LintFinding.Kind.PASSES_WITHOUT_PROMPT,
+			"uses_requested_tone", List.of(2, 4), "It passed every control trial that decided it (2 of 2)")));
+		findings.put("plain_list", List.of());
+		LintState lint = new LintState(changed, failures, Map.of(), findings,
+			Map.of("formatting", "The model keeps a requested tone without the prompt."),
+			Set.of("formatting", "plain_list"), LintRepair.start(), false, List.of(),
+			List.of(new LintRevision(1, "formatting", "a flag on assertion `uses_requested_tone`",
+				"--- a/turns\n+++ b/turns\n@@ -1 +1 @@\n-Summarize the notes.\n+Summarize the notes in a tone.\n")));
+
+		String text = proposal.withLint(lint).render();
+
+		requireThat(text, "text").
+			contains("- Lint: passed\n  - Lint record: none\n  - Check staging: passed\n" +
+				"  - Check assertion preparation: passed\n  - Check sufficiency: passed\n" +
+				"  - Check assertion examples: passed\n" +
+				"  - Lint trials flag on assertion `uses_requested_tone`: It passed every control trial that decided " +
+				"it (2 of 2)\n" +
+				"  - Flags reported sound: The model keeps a requested tone without the prompt.\n" +
+				"  - Repair round 1, because: a flag on assertion `uses_requested_tone`\n\n    ```diff\n" +
+				"    --- a/turns\n    +++ b/turns\n    @@ -1 +1 @@\n    -Summarize the notes.\n" +
+				"    +Summarize the notes in a tone.\n    ```\n").
+			contains("- Lint: passed\n  - Unchanged since its lint record, so it ran no judged check and no lint " +
+				"trial\n  - Check staging: passed\n  - Check assertion preparation: passed\n" +
+				"  - Check sufficiency: passed\n  - Check assertion examples: not run, because the lint record " +
+				"matches\n  - Lint trials: no failure or flag\n").
+			contains("- Lint: not passed\n  - Changed since its lint record: `scenario`, `test_cases`\n" +
+				"  - Check staging: passed\n  - Check assertion preparation: passed\n" +
+				"  - Check sufficiency: failed: The boundary class `stored_data` has no held-out test case\n" +
+				"  - Check assertion examples: passed\n");
 	}
 }
