@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
@@ -355,6 +356,7 @@ public final class PromptAuthorTest
 	public void requestStatesTheEditableFilesAndTheBrief()
 	{
 		// Requirement: R-E13
+		// Requirement: R-I92
 		Contract contract = ContractFixtures.contract();
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md"), Path.of("rules")),
 			Set.of(Path.of(".claude/settings.json")));
@@ -367,6 +369,7 @@ public final class PromptAuthorTest
 		SessionRequest request = prompt.request(brief, COPY);
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.PROMPT_AUTHOR);
+		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.source(), "source").isEqualTo(COPY);
 		requireThat(request.readOnly(), "readOnly").isEmpty();
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);

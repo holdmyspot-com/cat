@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
@@ -98,11 +99,13 @@ public final class ValuesPromptTest
 	{
 		// Requirement: R-C19
 		// Requirement: R-C16
+		// Requirement: R-I92
 		Contract contract = ContractFixtures.contract();
 
 		SessionRequest request = values.request(contract, KNOWN, 2, GROUP);
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.CONTRACT_AUTHOR);
+		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.source(), "source").isEqualTo(DIRECTORY);
 		requireThat(request.profile(), "profile").isEqualTo(contract.judge().profile());
 		String turn = request.turns().getFirst();

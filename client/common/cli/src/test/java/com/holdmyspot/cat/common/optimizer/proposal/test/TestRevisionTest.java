@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
@@ -226,8 +227,10 @@ public final class TestRevisionTest
 	public void draftHoldsExaminedTest() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-C26
+		// Requirement: R-I92
 		Examination examined = examination();
 		SessionRequest request = protocol.request(ContractToolSessions.PROMPT_SYSTEM, examined);
+		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		Path project = directories.add(Files.createTempDirectory("test-revision-"));
 		request.files().write(project);
 

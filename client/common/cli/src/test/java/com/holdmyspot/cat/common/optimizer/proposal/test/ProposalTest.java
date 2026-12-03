@@ -450,9 +450,11 @@ public final class ProposalTest
 	{
 		// Requirement: R-E20
 		// Requirement: R-E13
+		// Requirement: R-I92
 		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT);
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.CONTRACT_AUTHOR);
+		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.source(), "source").isEqualTo(PROMPT_SYSTEM);
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);
 		String prompt = request.turns().getFirst();

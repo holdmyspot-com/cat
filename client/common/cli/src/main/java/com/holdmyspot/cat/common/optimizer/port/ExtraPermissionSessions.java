@@ -154,12 +154,6 @@ public final class ExtraPermissionSessions implements SessionPort
 	}
 
 	@Override
-	public List<Path> launchDeniedReads(Part part) throws IOException
-	{
-		return delegate.launchDeniedReads(part);
-	}
-
-	@Override
 	public LoadedSources loadedSources(Path project, List<PluginBase> plugins) throws IOException
 	{
 		return delegate.loadedSources(project, plugins);

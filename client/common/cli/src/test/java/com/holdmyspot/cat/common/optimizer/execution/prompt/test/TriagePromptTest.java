@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
@@ -53,8 +54,10 @@ public final class TriagePromptTest
 	public void requestRunsUnderRoleProfile()
 	{
 		// Requirement: R-D16
+		// Requirement: R-I92
 		SessionRequest request = request(List.of(List.of("Deleted.")), List.of());
 		requireThat(request.role(), "role").isEqualTo(SessionRole.TRIAGE);
+		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.profile(), "profile").isEqualTo(PROFILE);
 		requireThat(request.source(), "source").isEqualTo(TRIAGE_DIRECTORY);
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);

@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.OptimizationEvidence;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
@@ -69,6 +70,7 @@ public final class ApproachRankingPromptTest
 	 * The ranking request includes the authors' failure records and earlier-attempt table, with no evidence sections.
 	 */
 	// Requirement: R-D3
+	// Requirement: R-I92
 	@Test
 	public void briefHasFailuresAndEveryApproach()
 	{
@@ -85,6 +87,7 @@ public final class ApproachRankingPromptTest
 		SessionRequest request = prompt.request(brief, evidence());
 		String turn = request.turns().getFirst();
 		requireThat(request.role(), "role").isEqualTo(SessionRole.APPROACH_RANKER);
+		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.profile(), "profile").isEqualTo(brief.contract().judge().profile());
 		requireThat(request.plugins(), "plugins").isEmpty();
 		requireThat(request.readOnly(), "readOnly").isEmpty();

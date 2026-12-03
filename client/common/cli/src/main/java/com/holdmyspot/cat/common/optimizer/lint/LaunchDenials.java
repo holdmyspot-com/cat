@@ -25,8 +25,10 @@ public interface LaunchDenials
 	Set<Path> deniedReads(DevelopmentSession kind);
 
 	/**
-	 * Returns the denials of the launches that a port starts: for each kind of development session, the denied reads
-	 * that the port's launch of a development-part request passes.
+	 * Returns the held-out denials of the launches that a port starts: for each kind of development session, the
+	 * port's {@link SessionPort#deniedReads(Part) denied reads} of the development part, which the request of every
+	 * such session has. A launch passes them with any other denial, such as the host project's; only the held-out
+	 * denials keep held-out content secret, so no other denial covers a held-out location.
 	 *
 	 * @param sessions the port that launches the sessions
 	 * @return the denials
@@ -42,7 +44,7 @@ public interface LaunchDenials
 				throw new NullPointerException("kind may not be null");
 			try
 			{
-				return Set.copyOf(sessions.launchDeniedReads(Part.DEVELOPMENT));
+				return Set.copyOf(sessions.deniedReads(Part.DEVELOPMENT));
 			}
 			catch (IOException e)
 			{

@@ -23,7 +23,10 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.lint.DevelopmentSession;
+import com.holdmyspot.cat.common.optimizer.lint.HeldOutLayout;
+import com.holdmyspot.cat.common.optimizer.lint.HeldOutSecrecy;
 import com.holdmyspot.cat.common.optimizer.lint.LaunchDenials;
+import com.holdmyspot.cat.common.optimizer.lint.SecrecyBreach;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -494,8 +497,9 @@ public final class RunnerSessionsTest
 	}
 
 	/**
-	 * Verifies that the denials that lint checks for each kind of development session, the contract author's included,
-	 * are the denied reads that a launch of that kind passes its runner.
+	 * Verifies that each kind of development session's launch, the contract author's included, passes its runner every
+	 * held-out denial that lint checks for that kind, and that lint checks only the held-out denials and not the host
+	 * project's, which every launch also passes.
 	 *
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
@@ -513,19 +517,10 @@ public final class RunnerSessionsTest
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-denials-")).toRealPath();
 			Path source = Files.createDirectories(root.resolve("source"));
 			Path heldOut = Files.createDirectories(root.resolve("held_out"));
-			Path resultsFolder = root.resolve("results");
 			List<List<String>> arguments = new CopyOnWriteArrayList<>();
-			Path artifact = RoleRuleFixtures.write(root.resolve("artifact"));
-			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, artifact, resultsFolder,
-				() -> List.of(heldOut), false, Map.of(), resultsFolder, HarnessCapacity.unlimited(), Clock.systemUTC(),
-				Yielding.fileReplacer());
-			TestSessions sessions = new TestSessions(settings, (options, input, output) ->
-			{
-				arguments.add(options);
-				ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), TestSessions.HARNESS,
-					List.of(Turn.replies("ok")), input, output);
-			});
+			TestSessions sessions = hostedPort(jvm, root, heldOut, arguments);
 			LaunchDenials denials = LaunchDenials.of(sessions);
+			Set<Path> heldOutDenials = Set.copyOf(sessions.deniedReads(Part.DEVELOPMENT));
 
 			Set<SessionRole> roles = EnumSet.noneOf(SessionRole.class);
 			for (DevelopmentSession kind : DevelopmentSession.values())
@@ -542,11 +537,62 @@ public final class RunnerSessionsTest
 					if (options.get(i).equals("--deny-read"))
 						launched.add(Path.of(options.get(i + 1)));
 				}
-				requireThat(denials.deniedReads(kind), kind.name()).isEqualTo(launched);
-				requireThat(launched, kind.name() + "Launch").isNotEmpty();
+				requireThat(denials.deniedReads(kind), kind.name()).isEqualTo(heldOutDenials).contains(heldOut);
+				requireThat(launched, kind.name() + "Launch").containsAll(heldOutDenials).contains(root);
 			}
 			requireThat(roles, "roles").contains(SessionRole.CONTRACT_AUTHOR);
 		}
+	}
+
+	/**
+	 * Verifies that lint's secrecy check finds a held-out directory that a launch does not deny as held-out content,
+	 * although the launch denies the host project that holds it.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test
+	public void secrecyIgnoresTheHostProjectDenial() throws IOException
+	{
+		// Requirement: R-I92
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-secrecy-")).toRealPath();
+			Path denied = Files.createDirectories(root.resolve("held_out"));
+			Path undenied = Files.createDirectories(root.resolve("other_held_out"));
+			TestSessions sessions = hostedPort(jvm, root, denied, new CopyOnWriteArrayList<>());
+			HeldOutSecrecy secrecy = new HeldOutSecrecy(LaunchDenials.of(sessions));
+
+			Optional<SecrecyBreach> breach = secrecy.check(new HeldOutLayout(Set.of(denied, undenied), Set.of()));
+			requireThat(breach, "breach").isEqualTo(Optional.of(new SecrecyBreach(
+				DevelopmentSession.values()[0], undenied)));
+		}
+	}
+
+	/**
+	 * Returns a port whose launches deny a host project and one held-out directory.
+	 *
+	 * @param jvm       the process scope
+	 * @param root      the host project, which holds the fixture's files
+	 * @param heldOut   the held-out directory that the port lists
+	 * @param arguments receives the runner arguments of each launch
+	 * @return the port
+	 * @throws IOException if a fixture cannot be created
+	 */
+	private static TestSessions hostedPort(TestJvmScope jvm, Path root, Path heldOut, List<List<String>> arguments)
+		throws IOException
+	{
+		Path resultsFolder = root.resolve("results");
+		Path artifact = RoleRuleFixtures.write(root.resolve("artifact"));
+		RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, artifact, resultsFolder,
+			() -> List.of(heldOut), false, Map.of(), resultsFolder, HarnessCapacity.unlimited(), Clock.systemUTC(),
+			Yielding.fileReplacer(), Optional.empty(), root);
+		return new TestSessions(settings, (options, input, output) ->
+		{
+			arguments.add(options);
+			ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), TestSessions.HARNESS,
+				List.of(Turn.replies("ok")), input, output);
+		});
 	}
 
 	/**
