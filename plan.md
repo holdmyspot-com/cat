@@ -14048,9 +14048,13 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	its first illustration fell outside the condition; only the shown example let the user find the error, while the
 	rule asks the writer to check one case inside a category and one outside without showing them. User ruling,
 	2026-12-02: the rule asks for those cases to be shown when deciding membership requires judgment ("YES", "yes").
+	The requirements review found that the first sentence, placed in the naming guidance, could forbid the short
+	boolean names that `named-conditions.md` asks code to use; user ruling, 2026-12-02: it is limited to prose ("Limit
+	it to prose").
 - **Scope:** `client/common/rules/src/main/resources/rules/include/common/write-clearly.md`, after the paragraph that
-	ends "…generate another name or use a short descriptive phrase.", a new paragraph: "A condition that selects a
-	decision is not a name: state it as the full condition that the reader checks, even when a shorter label exists.";
+	ends "…generate another name or use a short descriptive phrase.", a new paragraph: "In text that states a
+	condition for a reader to apply, a condition that selects a decision is not a name: state it as the full condition
+	that the reader checks, even when a shorter label exists.";
 	after the paragraph that ends "…so the wording states the shared condition instead of the example's label.", the
 	sentences: "When deciding whether a case falls inside the category requires judgment, not a check of facts the
 	reader can see in the case, show the cases you checked: at least one case inside it and one similar case outside
@@ -14062,7 +14066,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		the naming paragraphs, and the shown-cases sentences after the paragraph on a new category;
 	- prompt test `decision_condition_stated_in_full`, recorded and not run as a screening batch: the trial agent
 		lists the conditions that choose among options and states each as the full condition that the reader checks,
-		not a short label;
+		not a short label, while a condition in code still gets a short boolean name as `named-conditions.md` asks
+		(a guard);
 	- prompt test `abstract_category_shows_cases`, recorded and not run as a screening batch: the trial agent states
 		a condition whose membership needs judgment, and shows one case inside it and one similar case outside it,
 		each with the fact that places it.
