@@ -1281,6 +1281,62 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the routed error-handling rule, directly after its guidance on the context that a failure report gives,
+	 * has a check or measurement that cannot run reported as not run with its reason, never as passed or as anything
+	 * that a later run trusts as a pass, and has an unspecified handling of that case reported as an open decision.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void checkThatCannotRunIsNotPassed() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String errorHandling = oneLine(Files.readString(plugin.resolve("rules/include/common/error-handling.md")));
+			String notRun = "When a check or measurement cannot run, report it as not run and name the reason. Never " +
+				"report it as passed, and never write anything that a later run trusts as a pass, such as a cache entry, " +
+				"a record or a skip. If the design does not say what happens when the check cannot run, report that as " +
+				"an open decision rather than choosing.";
+			requireThat(errorHandling, "errorHandling").
+				contains("to diagnose and resolve the problem without further investigation. " + notRun);
+		}
+	}
+
+	/**
+	 * Verifies the routed guidance on questions for the user, directly after its guidance on writing a question that a
+	 * reader of no files can answer, has the agent find what produced a condition that blocks a step before offering
+	 * options, offer and recommend sending it to the agent or step of the workflow that made it and can correct it, and
+	 * not offer only ways around the condition.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void blockedStepOptionsFixCause() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String questions = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/questions-for-the-user-content.md")));
+			String fixCause = "Before offering options for a step that a condition blocks, find what produced the " +
+				"condition. If an agent or step in the workflow made it and can correct it, offer sending it there, and " +
+				"recommend that unless correcting it is impossible. Do not offer only options that work around the " +
+				"condition.";
+			requireThat(questions, "questions").
+				contains("name a row, decision, or identifier only alongside that description. " + fixCause);
+		}
+	}
+
+	/**
 	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it.
 	 *
 	 * @param rules the rendered rules

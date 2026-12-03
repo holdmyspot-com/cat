@@ -7,6 +7,8 @@
 	recommendation with each question.
 - Do not substitute the agent's plausible interpretation for a user request whose materially different meanings would
 	require different work or produce different results.
+- When offering options for a blocked step, offer and recommend sending its cause to the agent or step of the workflow
+	that produced it and can correct it, instead of offering only ways around it.
 <!-- A project review found that questions to the user should be batched into one ask. -->
 - Put every question that is open at the time into one message, so that the user answers once and not once for each
 	question as it occurs to the agent.
@@ -23,6 +25,10 @@ when that information is needed to settle such a decision.
 Write each question so that someone who has not read the work's files can answer it: describe what each alternative
 does for the user or the product in plain terms, and name a row, decision, or identifier only alongside that
 description.
+
+Before offering options for a step that a condition blocks, find what produced the condition. If an agent or step in the
+workflow made it and can correct it, offer sending it there, and recommend that unless correcting it is impossible. Do
+not offer only options that work around the condition.
 
 A referent clarification, as the next paragraph describes, is an eligible question alongside the decisions that that
 classification selects. When another agent delegated the work, report the alternatives to that agent instead of asking
