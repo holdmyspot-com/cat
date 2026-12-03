@@ -1230,8 +1230,9 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the routed clear-writing rule, in the paragraph that directly follows its guidance on choosing a name, has
-	 * the writer state a condition that selects a decision as the full condition that the reader checks rather than a
-	 * shorter label, so that the guidance to choose the shortest accurate name does not shorten such a condition.
+	 * the writer of text that states a condition for a reader to apply give a condition that selects a decision as the
+	 * full condition that the reader checks rather than a shorter label, so that the guidance to choose the shortest
+	 * accurate name does not shorten such a condition.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1246,8 +1247,9 @@ public final class BundledRuleAudienceTest
 			RuleArtifactRouter.route(plugin, scope.yaml());
 
 			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
-			String condition = "A condition that selects a decision is not a name: state it as the full condition that " +
-				"the reader checks, even when a shorter label exists.";
+			String condition = "In text that states a condition for a reader to apply, a condition that selects a " +
+				"decision is not a name: state it as the full condition that the reader checks, even when a shorter label " +
+				"exists.";
 			requireThat(writeClearly, "writeClearly").
 				contains("generate another name or use a short descriptive phrase. " + condition);
 		}
