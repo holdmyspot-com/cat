@@ -7,6 +7,9 @@ import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.contract.Replaced;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Kind;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
@@ -62,6 +65,7 @@ final class ProposalFile
 	 */
 	private static final int FORMAT_VERSION = 19;
 	private static final String JUDGED_REPORTS = "judged_assertion_reports";
+	private static final String REPLACED = "replaced_test_cases";
 	/**
 	 * The name of the file that holds the contract that a test revision corrected, while the revision's guard pilot
 	 * has not ended.
@@ -86,10 +90,11 @@ final class ProposalFile
 	 * @param salt the salt that CAT drew for the proposal
 	 * @param exampleChecks the decisions from mechanically checking the assertion examples
 	 * @param judgedReports the judged assertion summaries by test identifier
+	 * @param replaced the test cases that a new held-out set replaced, by test identifier
 	 */
 	record Stored(String derivation, Path draft, String observedSources, List<DerivedSource> derivedSources,
 		ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators, long salt,
-		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports)
+		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
 	{
 		/**
 		 * Creates a stored proposal.
@@ -103,10 +108,12 @@ final class ProposalFile
 		 * @param salt the salt that CAT drew for the proposal
 		 * @param exampleChecks the decisions from mechanically checking the assertion examples
 		 * @param judgedReports the judged assertion summaries by test identifier
+		 * @param replaced the test cases that a new held-out set replaced, by test identifier
 		 * @throws NullPointerException if an argument, list element, or map key or value is null
 		 */
 		Stored
 		{
+			replaced = Map.copyOf(replaced);
 			requireThat(derivation, "derivation").isNotNull();
 			requireThat(draft, "draft").isNotNull();
 			requireThat(observedSources, "observedSources").isNotNull();
@@ -250,6 +257,7 @@ final class ProposalFile
 			}
 		}
 		writeJudgedReports(root, derived.judgedReports());
+		writeReplaced(root, derived.replaced());
 		profiles.write(root);
 		if (!evaluators.isEmpty())
 		{
@@ -287,6 +295,67 @@ final class ProposalFile
 					put("tool", finding.tool()).put("rationale", finding.rationale());
 			}
 		}
+	}
+
+	/**
+	 * Writes the test cases that a new held-out set replaced, if any.
+	 *
+	 * @param root the proposal document
+	 * @param replaced the replaced test cases by test identifier
+	 */
+	private static void writeReplaced(ObjectNode root, Map<String, Replaced> replaced)
+	{
+		if (replaced.isEmpty())
+			return;
+		ObjectNode stored = root.putObject(REPLACED);
+		for (Map.Entry<String, Replaced> entry : new TreeMap<>(replaced).entrySet())
+		{
+			ObjectNode test = stored.putObject(entry.getKey());
+			test.put("held_out", entry.getValue().heldOut());
+			ArrayNode earlier = test.putArray("earlier");
+			for (TestCase testCase : entry.getValue().earlier())
+			{
+				ObjectNode item = earlier.addObject();
+				TestValueJson.write(testCase.values(), item.putArray("values"));
+				item.put(TestCase.EXPECTED_OUTCOME, testCase.expectedOutcome());
+				item.put("boundary_class", testCase.boundaryClass());
+			}
+		}
+	}
+
+	/**
+	 * Reads the test cases that a new held-out set replaced. A proposal that no new set followed has none.
+	 *
+	 * @param node the stored test cases, if present
+	 * @return the replaced test cases by test identifier
+	 * @throws IllegalArgumentException if the stored test cases are malformed
+	 */
+	private static Map<String, Replaced> readReplaced(JsonNode node)
+	{
+		if (node.isMissingNode())
+			return Map.of();
+		if (!node.isObject())
+			throw new IllegalArgumentException("Expected an object of replaced test cases.");
+		Map<String, Replaced> replaced = new HashMap<>();
+		for (Map.Entry<String, JsonNode> entry : node.properties())
+		{
+			JsonNode test = entry.getValue();
+			if (!test.path("held_out").isIntegralNumber() || !test.path("earlier").isArray())
+				throw new IllegalArgumentException("Invalid replaced test cases for " + entry.getKey());
+			List<TestCase> earlier = new ArrayList<>();
+			for (JsonNode item : test.get("earlier"))
+			{
+				if (!item.path("values").isArray() || !item.path(TestCase.EXPECTED_OUTCOME).isString() ||
+					!item.path("boundary_class").isString())
+				{
+					throw new IllegalArgumentException("Invalid replaced test case for " + entry.getKey());
+				}
+				earlier.add(new TestCase(TestValueJson.read(item.get("values")),
+					item.get(TestCase.EXPECTED_OUTCOME).asString(), item.get("boundary_class").asString()));
+			}
+			replaced.put(entry.getKey(), new Replaced(earlier, test.get("held_out").asInt()));
+		}
+		return replaced;
 	}
 
 	/**
@@ -347,12 +416,13 @@ final class ProposalFile
 				derivedSources.add(new DerivedSource(node.path("path").asString(), node.path("rule").asString()));
 			return new Stored(derivation, draft, root.get("observed_sources").asString(), derivedSources,
 				ProfileEvidence.read(root), readEvaluators(root.path("evaluators")), root.get("salt").asLong(),
-				readExampleChecks(root.path("example_checks")), readJudgedReports(root.path(JUDGED_REPORTS)));
+				readExampleChecks(root.path("example_checks")), readJudgedReports(root.path(JUDGED_REPORTS)),
+				readReplaced(root.path(REPLACED)));
 		}
 		catch (IllegalArgumentException | JacksonException e)
 		{
-			throw new IOException(file + " holds invalid derived sources, evaluator evidence, example checks or judged " +
-				"assertion reports: " + e.getMessage(), e);
+			throw new IOException(file + " holds invalid derived sources, evaluator evidence, example checks, judged " +
+				"assertion reports or replaced test cases: " + e.getMessage(), e);
 		}
 	}
 

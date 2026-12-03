@@ -2849,7 +2849,7 @@ public final class OptimizerCore implements Core
 		try
 		{
 			return stored.restore(contractAuthor.proposal(stored.derivation(), stored.draft(),
-				stored.observedSources(), stored.profiles(), stored.salt()));
+				stored.observedSources(), stored.profiles(), stored.salt(), stored.replaced()));
 		}
 		catch (InvalidProposalException e)
 		{
@@ -4915,7 +4915,7 @@ public final class OptimizerCore implements Core
 			return Optional.empty();
 		ProposalFile.Stored proposal = stored.get();
 		return Optional.of(proposal.restore(contractAuthor(root, campaign).proposal(proposal.derivation(),
-			proposal.draft(), proposal.observedSources(), proposal.profiles(), proposal.salt())));
+			proposal.draft(), proposal.observedSources(), proposal.profiles(), proposal.salt(), proposal.replaced())));
 	}
 
 	/**

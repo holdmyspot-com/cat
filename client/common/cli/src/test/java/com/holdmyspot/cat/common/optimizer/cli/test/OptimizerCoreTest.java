@@ -4387,6 +4387,38 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that a stored proposal keeps the test cases that a new held-out set replaced: reading it again restores
+	 * them, so the earlier test case counts as committed and the proposal shows the replaced count.
+	 *
+	 * @throws Exception if the campaign cannot be started or the proposal file cannot be rewritten
+	 */
+	@Test
+	public void storedProposalKeepsReplacedTestCases() throws Exception
+	{
+		// Requirement: R-I97
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			Path file = repository.directory(id).resolve("held_out/proposal.json");
+			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
+			JsonNode earlier = JSON.readTree(singleTestDerivation()).get("tests").get(0).get("test_cases").get(0);
+			ObjectNode replaced = stored.putObject("replaced_test_cases").putObject("formatting");
+			replaced.put("held_out", 1);
+			replaced.putArray("earlier").add(earlier);
+			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
+
+			CommandResult shown = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(shown.status().campaignId(), "sameCampaign").isEqualTo(id);
+			requireThat(proposalText(shown), "proposal").
+				contains("- Replaced held-out test cases: 1, because lint trials ran them").
+				contains("expected outcome \"a formal summary shortened for an expert reader\"; boundary class " +
+					"`summary_style`; development part, committed");
+		}
+	}
+
+	/**
 	 * Verifies that confirmation refuses the proposal format that predates the stored capability ranking.
 	 * <p>
 	 * Uses one persisted campaign with a usable fork and a proposal produced by scripted sessions. Confirmation
