@@ -1229,6 +1229,33 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the routed clear-writing rule, after its guidance on choosing a name, has the writer state a condition
+	 * that selects a decision as the full condition that the reader checks rather than a shorter label, so that the
+	 * guidance to choose the shortest accurate name does not shorten such a condition.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void decisionConditionStatedInFull() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
+			String condition = "A condition that selects a decision is not a name: state it as the full condition that " +
+				"the reader checks, even when a shorter label exists.";
+			String naming = "generate another name or use a short descriptive phrase.";
+			requireThat(writeClearly, "writeClearly").contains(naming).contains(condition);
+			requireThat(writeClearly.indexOf(condition), "conditionIndex").
+				isGreaterThan(writeClearly.indexOf(naming));
+		}
+	}
+
+	/**
 	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it.
 	 *
 	 * @param rules the rendered rules

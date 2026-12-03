@@ -48,6 +48,9 @@ infer without implying an equivalence, role, lifecycle, or behavior that does no
 when it is clearer or more intuitive while preserving the distinction. If neither candidate meets these conditions,
 generate another name or use a short descriptive phrase.
 
+A condition that selects a decision is not a name: state it as the full condition that the reader checks, even when a
+shorter label exists.
+
 Remove each qualifier in turn and compare the shorter name or description at the interface where its reader encounters
 it. Keep a qualifier only when removing it would collide with a nearby term or create a meaningful ambiguity for that
 reader. Do not retain a word merely because it truthfully describes the implementation, or when its information is
