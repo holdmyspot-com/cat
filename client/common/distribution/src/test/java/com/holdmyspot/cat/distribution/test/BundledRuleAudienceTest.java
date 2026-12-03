@@ -1543,8 +1543,9 @@ public final class BundledRuleAudienceTest
 			String questions = oneLine(Files.readString(
 				plugin.resolve("rules/include/common/questions-for-the-user-content.md")));
 			requireThat(questions, "questions").contains("Before asking the user a question, lazy load `" + root +
-				"request-execution/gap-classification.md`, then `" + root + "write-clearly/questions.md` and apply " +
-				"its product-policy");
+				"request-execution/gap-classification.md` and apply its product-policy and material " +
+				"architecture/design classification; that rule decides which decisions the user must settle. Then lazy " +
+				"load `" + root + "write-clearly/questions.md` before writing the question. Present the concrete");
 
 			String dependencies = Files.readString(plugin.resolve("rules/common/lazy-rule-dependencies.md"));
 			requireThat(dependencies, "dependencies").
