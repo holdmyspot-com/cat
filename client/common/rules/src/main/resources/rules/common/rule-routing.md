@@ -93,8 +93,11 @@ response, report or other reader-facing text reports a tool, skill, subagent, co
 completed, failed, or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a
 reported claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what
 places a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
-states being different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes merely
-because a task mentions prose that the reader will not receive.
+states being different, also read `../include/common/write-clearly/explanations.md` and
+`../include/common/write-clearly/change-claims.md`. Before writing text that asks a reader to choose among alternatives,
+including a question to the user, a report to a delegating agent or a document, read
+`../include/common/write-clearly/questions.md`. Do not load these routes merely because a task mentions prose that the
+reader will not receive.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the

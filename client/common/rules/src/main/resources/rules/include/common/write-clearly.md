@@ -16,4 +16,4 @@ instruction with a friendly summary, and do not hide the instruction behind lang
 Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with
 this file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a
 case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or states
-being different, also read `write-clearly/explanations.md`.
+being different, also read `write-clearly/explanations.md` and `write-clearly/change-claims.md`.

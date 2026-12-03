@@ -17,11 +17,10 @@
 
 ## Guidance
 
-Before asking the user a question, lazy load `request-execution/gap-classification.md` and apply its product-policy and
-material architecture/design classification; that rule decides which decisions the user must settle. Then lazy load
-`write-clearly/questions.md` before writing the question. Present the concrete alternatives, their consequences, and
-your recommendation. A question about missing information qualifies only when that information is needed to settle such
-a decision.
+Before asking the user a question, lazy load `request-execution/gap-classification.md` and apply its product-policy
+and material architecture/design classification; that rule decides which decisions the user must settle. Present the
+concrete alternatives, their consequences, and your recommendation. A question about missing information qualifies only
+when that information is needed to settle such a decision.
 
 Write each question so that someone who has not read the work's files can answer it: describe what each alternative
 does for the user or the product in plain terms, and name a row, decision, or identifier only alongside that

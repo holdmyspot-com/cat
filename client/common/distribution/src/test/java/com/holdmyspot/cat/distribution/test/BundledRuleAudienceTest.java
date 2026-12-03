@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.ShellQuoting;
@@ -57,12 +58,13 @@ public final class BundledRuleAudienceTest
 		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
 	/**
 	 * The condition, on one line, under which both the rule routing and the rest of the clear-writing rule have the
-	 * writer read the explanation guidance.
+	 * writer read the explanation guidance and the guidance on claims about a change.
 	 */
 	private static final String EXPLANATION_TRIGGER = "When the text explains a cause, a diagnosis, a behavior that " +
 		"its reader would not predict, or what places a case inside a category, threshold, or decision setting, or " +
 		"states an instruction that depends on two inputs or states being different, also read " +
-		"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
+		"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md` and " +
+		"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/change-claims.md`.";
 	/**
 	 * The start of each paragraph of the clear-writing rule that applies when the writer does what
 	 * {@link #EXPLANATION_TRIGGER} names.
@@ -1476,7 +1478,9 @@ public final class BundledRuleAudienceTest
 	 * Verifies the routed rule routing reads the clear-writing rule before writing a prompt or rule file, another
 	 * document, a source comment, command help text, or an error message; reads its naming guidance before naming a new
 	 * concept in any text; has an agent other than the main agent read the reply guidance before a response or report;
-	 * and adds the explanation guidance when the writer does what {@link #EXPLANATION_TRIGGER} names. The
+	 * adds the explanation guidance and the guidance on claims about a change when the writer does what
+	 * {@link #EXPLANATION_TRIGGER} names; and reads the guidance on questions before any text that asks a reader to
+	 * choose among alternatives. The
 	 * unexpected-result route points to these routes and keeps the reply guidance, which every response and report
 	 * follows.
 	 *
@@ -1503,8 +1507,10 @@ public final class BundledRuleAudienceTest
 				"report. When a response, report or other reader-facing text reports a tool, skill, subagent, command, " +
 				"test, or investigation as completed, failed, or unavailable, also read " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/check-assumptions.md`; a task-supplied result is still a " +
-				"reported claim. " + EXPLANATION_TRIGGER + " Do not load these routes merely because a task mentions " +
-				"prose that the reader will not receive.";
+				"reported claim. " + EXPLANATION_TRIGGER + " Before writing text that asks a reader to choose among " +
+				"alternatives, including a question to the user, a report to a delegating agent or a document, read " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/questions.md`. Do not load these routes merely " +
+				"because a task mentions prose that the reader will not receive.";
 			String unexpected = "This is the complete route for that update, apart from " +
 				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`, which every response and report " +
 				"follows: do not add a general reporting or failure-analysis rule merely because the update names a " +
@@ -1517,11 +1523,11 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies each clear-writing companion other than the reply and explanation guidance loads through a route that the
-	 * agent already follows: the guidance on claims about a change after the design rules when recommending, designing,
-	 * implementing, or reviewing a change; the guidance on questions after the gap classification before asking the
-	 * user a question; and the naming guidance before the identifier-naming rule, which no longer needs the whole
-	 * clear-writing rule, while another rule that depends on that rule keeps it.
+	 * Verifies the guidance on claims about a change loads after the design rules when recommending, designing,
+	 * implementing, or reviewing a change; the rule on questions for the user reads only the gap classification, since
+	 * the writing route reads the guidance on questions for every agent; and the identifier-naming rule loads the naming,
+	 * reply and explanation guidance in place of the whole clear-writing rule, while another rule that depends on that
+	 * rule keeps it.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1544,15 +1550,64 @@ public final class BundledRuleAudienceTest
 				plugin.resolve("rules/include/common/questions-for-the-user-content.md")));
 			requireThat(questions, "questions").contains("Before asking the user a question, lazy load `" + root +
 				"request-execution/gap-classification.md` and apply its product-policy and material " +
-				"architecture/design classification; that rule decides which decisions the user must settle. Then lazy " +
-				"load `" + root + "write-clearly/questions.md` before writing the question. Present the concrete");
+				"architecture/design classification; that rule decides which decisions the user must settle. Present " +
+				"the concrete").doesNotContain("write-clearly/questions.md");
 
 			String dependencies = Files.readString(plugin.resolve("rules/common/lazy-rule-dependencies.md"));
 			requireThat(dependencies, "dependencies").
 				contains("When lazy loading `" + root + "identifier-naming.md`, first lazy load `" + root +
-					"write-clearly/naming.md`.\n").
+					"write-clearly/naming.md` and `" + root + "write-clearly/replies.md` and `" + root +
+					"write-clearly/explanations.md`.\n").
 				contains("When lazy loading `" + root + "commit-messages.md`, first lazy load `" + root +
 					"write-clearly.md`.\n");
+		}
+	}
+
+	/**
+	 * Verifies each rule that refers to a part of the clear-writing guidance lists the file that holds that part among
+	 * the prerequisites it lazy loads first, so the guidance it refers to is in context when the rule applies.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void clearWritingReferencesArePrerequisites() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			String root = "${CAT_PLUGIN_ROOT}/rules/include/common/";
+			// Each reference to a part of the clear-writing guidance, and the files that hold that part
+			Map<String, List<String>> holders = Map.of(
+				"the Clear Writing naming criteria", List.of("write-clearly/naming.md", "write-clearly/replies.md"),
+				"the Clear Writing rule on product, framework, and implementation names",
+				List.of("write-clearly/explanations.md"));
+
+			String dependencies = Files.readString(plugin.resolve("rules/common/lazy-rule-dependencies.md"));
+			try (Stream<Path> files = Files.walk(plugin.resolve("rules")))
+			{
+				for (Path file : files.filter(Files::isRegularFile).toList())
+				{
+					String rule = oneLine(Files.readString(file));
+					String name = plugin.resolve("rules").relativize(file).toString().replace('\\', '/');
+					String prefix = "When lazy loading `${CAT_PLUGIN_ROOT}/rules/" + name + "`, first lazy load ";
+					int start = dependencies.indexOf(prefix);
+					String prerequisites;
+					if (start < 0)
+						prerequisites = "";
+					else
+						prerequisites = dependencies.substring(start, dependencies.indexOf('\n', start));
+					for (Map.Entry<String, List<String>> reference : holders.entrySet())
+					{
+						if (!rule.contains(reference.getKey()))
+							continue;
+						for (String holder : reference.getValue())
+							requireThat(prerequisites, name + "Prerequisites").contains("`" + root + holder + "`");
+					}
+				}
+			}
 		}
 	}
 
