@@ -228,4 +228,35 @@ public final class CapCalibrationTest extends CapCalibratorContract
 		requireThat(CapCalibration.calibrate(level, new BigDecimal("0.90")).cap(), "ninety").isEqualTo(129);
 		requireThat(CapCalibration.calibrate(level, new BigDecimal("0.80")).cap(), "eighty").isEqualTo(62);
 	}
+
+	/**
+	 * Returns every two-decimal minimum pass rate that validation accepts.
+	 *
+	 * @return the minimum pass rates from 0.80 to 0.99
+	 */
+	@DataProvider
+	public Object[][] validMinimumPassRates()
+	{
+		Object[][] rates = new Object[20][];
+		for (int hundredths = 80; hundredths <= 99; ++hundredths)
+			rates[hundredths - 80] = new Object[]{BigDecimal.valueOf(hundredths, 2)};
+		return rates;
+	}
+
+	/**
+	 * Verifies that the first attempt's cap calibrates at every two-decimal minimum pass rate that validation accepts,
+	 * so that a cap which does not calibrate for a validated proposal is CAT's defect.
+	 *
+	 * @param minimumPassRate the minimum pass rate {@code p_min}
+	 * @throws CapCalibrationException if no cap exists
+	 */
+	@Test(dataProvider = "validMinimumPassRates")
+	public void firstAttemptCalibratesAt(BigDecimal minimumPassRate) throws CapCalibrationException
+	{
+		// Requirement: R-I92
+		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		CapCalibration calibration = CapCalibration.calibrate(level, minimumPassRate);
+		requireThat(calibration.minimumPassRate(), "minimumPassRate").isEqualTo(minimumPassRate);
+		requireThat(calibration.cap(), "cap").isBetween(1, true, CapCalibration.MAXIMUM_CAP, true);
+	}
 }
