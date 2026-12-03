@@ -427,7 +427,7 @@ public final class Delivery
 					if (workspaceFile.link())
 						links.put(file, Path.of(workspaceFile.content()));
 					else
-						files.put(file, new FileContent(workspaceFile.content().getBytes(UTF_8)));
+						files.put(file, new FileContent(workspaceFile.bytes()));
 				}
 				for (Entry<String, String> link : draft.copiedLinks().entrySet())
 				{
@@ -471,7 +471,7 @@ public final class Delivery
 					links.put(file, Path.of(workspaceFile.content()));
 					continue;
 				}
-				byte[] content = workspaceFile.content().getBytes(UTF_8);
+				byte[] content = workspaceFile.bytes();
 				if (recorded != null)
 				{
 					Optional<FileContent> before = workspace.readFile(selected, file);
@@ -531,7 +531,7 @@ public final class Delivery
 			if (workspaceFile.link() || workspaceFile.source().isEmpty())
 				continue;
 			if (!(fork.entry(Path.of(workspaceFile.source())).orElse(null) instanceof RegularFile recorded) ||
-				recorded.contentHash().equals(Sha256.of(workspaceFile.content().getBytes(UTF_8))))
+				recorded.contentHash().equals(Sha256.of(workspaceFile.bytes())))
 			{
 				continue;
 			}

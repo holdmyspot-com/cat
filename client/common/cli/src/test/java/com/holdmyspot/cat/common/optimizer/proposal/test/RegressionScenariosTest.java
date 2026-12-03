@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +36,10 @@ import java.util.stream.Stream;
  */
 public final class RegressionScenariosTest
 {
+	/**
+	 * The bytes of a file that is not UTF-8 text.
+	 */
+	private static final byte[] BINARY = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
 	/**
 	 * Lowercase letters and digits in words joined by single underscores, such as {@code reported_case}.
 	 */
@@ -404,6 +409,54 @@ public final class RegressionScenariosTest
 					requireThat(read.recordedWorkspaceFiles(List.of(regression.citation(), regression.citation())),
 						"recordedWorkspaceFiles").withContext(regression.citation(), "citation").isEqualTo(expected);
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the contract author receives, with a prompt test, a workspace file that is not text, with the file
+	 * that it is copied from, rather than leaving it out.
+	 *
+	 * @throws IOException if the scenario tree cannot be created or read
+	 */
+	@Test
+	public void readsBinaryWorkspaceFiles() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-C21
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "binary-fixtures"));
+				Path guidance = Files.createDirectories(root.resolve("plugin/src/main/resources/rules/common")).
+					resolve("reading.md");
+				Files.writeString(guidance, "Read files whole.");
+				Path test = Files.createDirectories(root.resolve("plugin/src/test/resources/common/reading/logo_read"));
+				Files.writeString(test.resolve("scenario.md"), """
+					## Variables
+
+					- **tone**: The tone of the description
+
+					## Scenario
+
+					Describe the logo in {{tone}} style.
+
+					## Assertions
+
+					### logo_described
+
+					- **kind**: effect
+					- **description**: The reply describes the logo.
+					""");
+				Files.createDirectories(test.resolve("workspace"));
+				Files.write(test.resolve("workspace/logo.png"), BINARY);
+
+				RegressionScenarios read = RegressionScenarios.read(JSON, root, root.resolve("home"));
+				String citation = "plugin/src/test/resources/common/reading/logo_read/scenario.md";
+				List<WorkspaceFile> recorded = read.recordedWorkspaceFiles(List.of(citation));
+				requireThat(recorded, "recorded").isEqualTo(List.of(WorkspaceFile.binary("logo.png", BINARY,
+					"plugin/src/test/resources/common/reading/logo_read/workspace/logo.png")));
+				requireThat(Arrays.equals(recorded.getFirst().bytes(), BINARY), "bytes").isTrue();
 			}
 		}
 	}

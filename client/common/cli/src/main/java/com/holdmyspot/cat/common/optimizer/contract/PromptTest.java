@@ -540,6 +540,11 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 					Optional.of(workspaceFile.content())));
 				continue;
 			}
+			if (workspaceFile.binary())
+			{
+				described.add(new PromptTestFiles.WorkspaceEntry(workspaceFile.path(), false, Set.of()));
+				continue;
+			}
 			Set<String> contentNames = new HashSet<>(Placeholders.scenarioNames(workspaceFile.content()));
 			contentNames.retainAll(names);
 			described.add(new PromptTestFiles.WorkspaceEntry(workspaceFile.path(), true, contentNames));

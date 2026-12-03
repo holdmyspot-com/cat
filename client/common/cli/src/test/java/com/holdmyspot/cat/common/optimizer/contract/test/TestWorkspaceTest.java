@@ -15,13 +15,17 @@ import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -133,6 +137,42 @@ public final class TestWorkspaceTest
 				requireThat(Files.readString(workspace.resolve("latest")), "throughLatest").
 					endsWith("Release 4.2 was published on 2025-03-04.\n");
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a fixture that is not text is written byte for byte, with the test case's values in its path only,
+	 * and that it stays a file that is not text when a peer evaluator's trial request carries it as JSON.
+	 *
+	 * @throws IOException if a file cannot be written or read
+	 */
+	@Test
+	public void writesBinaryFixtureUnchanged() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-C21
+			byte[] bytes = "{{notes}} \u0000".getBytes(StandardCharsets.UTF_8);
+			byte[] logo = Arrays.copyOf(bytes, bytes.length + 2);
+			logo[bytes.length] = (byte) 0xFF;
+			logo[bytes.length + 1] = (byte) 0xFE;
+			WorkspaceFile binary = WorkspaceFile.binary("images/{{notes}}.png", logo,
+				".cat/tests/release_date/workspace/images/{{notes}}.png");
+			PromptTest test = test("When was the release in `docs/{{notes}}` published?", List.of(NOTES, binary));
+			TestWorkspace testWorkspace = TestWorkspace.of(test, testCase());
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path workspace = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "workspace"));
+				testWorkspace.write(workspace);
+
+				byte[] written = Files.readAllBytes(workspace.resolve("images/release-notes.md.png"));
+				requireThat(Arrays.equals(written, logo), "unchanged").isTrue();
+			}
+
+			JsonMapper json = JsonMapper.builder().build();
+			JsonNode encoded = json.valueToTree(binary);
+			requireThat(encoded.get("binary").asBoolean(), "encodedBinary").isTrue();
+			requireThat(json.treeToValue(encoded, WorkspaceFile.class), "decoded").isEqualTo(binary);
 		}
 	}
 

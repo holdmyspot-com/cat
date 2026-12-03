@@ -92,6 +92,12 @@ public final class ProposalSchema
 	 */
 	public static final String RECORDED_WORKSPACE_FILES = "recorded_workspace_files";
 	/**
+	 * The property of a recorded workspace file that is {@code true} when the file is not text and its {@code content}
+	 * holds its bytes in Base64. A text file or link lacks it, so a contract stored before files that are not text
+	 * reached trials reads as it did.
+	 */
+	public static final String BINARY = "binary";
+	/**
 	 * The property that holds the contract's salt, which CAT draws rather than the contract author.
 	 */
 	private static final String SALT = "salt";
@@ -967,6 +973,8 @@ public final class ProposalSchema
 				workspaceFileNode.put("source", workspaceFile.source());
 			if (workspaceFile.link())
 				workspaceFileNode.put("link", true);
+			if (workspaceFile.binary())
+				workspaceFileNode.put(BINARY, true);
 		}
 		ArrayNode variables = node.putArray("variables");
 		for (VariableDeclaration variable : test.variables())
@@ -1425,7 +1433,8 @@ public final class ProposalSchema
 				return new ArrayList<>(recorded.getOrDefault(node.get("id").asString(), List.of()));
 			return list(recordedNode, location + "." + RECORDED_WORKSPACE_FILES, (workspaceFileNode, at) ->
 				attempt(at, () -> new WorkspaceFile(text(workspaceFileNode, "path"), text(workspaceFileNode, "content"),
-					text(workspaceFileNode, "source"), workspaceFileNode.path("link").asBoolean(false))));
+					text(workspaceFileNode, "source"), workspaceFileNode.path("link").asBoolean(false),
+					workspaceFileNode.path(BINARY).asBoolean(false))));
 		}
 
 		/**

@@ -212,6 +212,47 @@ public final class LintComponentsTest
 	}
 
 	/**
+	 * Verifies that a changed workspace file that is not text changes the workspace component, which digests the file
+	 * by its bytes, so that a text file that holds the same Base64 text does not match it.
+	 */
+	@Test
+	public void binaryFileChangesWorkspace()
+	{
+		// Requirement: R-I95
+		LintInputs base = baseline();
+		byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
+		WorkspaceFile binary = WorkspaceFile.binary("images/logo.png", logo, "images/logo.png");
+		LintInputs withLogo = withWorkspaceFile(base, binary);
+
+		byte[] changedLogo = logo.clone();
+		changedLogo[changedLogo.length - 2] = 0;
+		LintInputs changed = withWorkspaceFile(base, WorkspaceFile.binary("images/logo.png", changedLogo,
+			"images/logo.png"));
+		requireThat(changed(withLogo, changed), "changed").isEqualTo(List.of("workspace"));
+		requireThat(changed(withLogo, withWorkspaceFile(base, WorkspaceFile.binary("images/logo.png", logo,
+			"elsewhere/logo.png"))), "moved").isEmpty();
+
+		LintInputs asText = withWorkspaceFile(base, new WorkspaceFile("images/logo.png", binary.content(),
+			"images/logo.png"));
+		requireThat(changed(withLogo, asText), "asText").isEqualTo(List.of("workspace"));
+	}
+
+	/**
+	 * Returns inputs with one more workspace file.
+	 *
+	 * @param inputs the inputs
+	 * @param file   the workspace file
+	 * @return the inputs with {@code file}
+	 */
+	private static LintInputs withWorkspaceFile(LintInputs inputs, WorkspaceFile file)
+	{
+		List<WorkspaceFile> files = new ArrayList<>(inputs.workspaceFiles());
+		files.add(file);
+		return new LintInputs(inputs.scenario(), files, inputs.exampleFiles(), inputs.testCases(), inputs.rubric(),
+			inputs.decisionRule(), inputs.toolVersions(), inputs.judgeVersion());
+	}
+
+	/**
 	 * Verifies that a change to an example file, or an added or removed one, changes only the examples' component.
 	 */
 	@Test

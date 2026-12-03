@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
@@ -28,9 +29,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Tests the re-scoring and reuse of lint trials: a later lint of a test whose trials' inputs are unchanged decides
@@ -174,6 +178,72 @@ public final class LintRescoreTest
 			requireThat(rerun.stream().filter(LintFixture::isControl).count(), "controls").isEqualTo(1L);
 			requireThat(relinted.isFinished(), "isFinished").isTrue();
 		}
+	}
+
+	/**
+	 * A changed workspace file that is not text reruns only the trials of its test, each of which receives the changed
+	 * bytes unchanged, and reuses the trials of a test that does not have it.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void changedBinaryFileRerunsItsTest() throws IOException, InterruptedException
+	{
+		// Requirement: R-I94
+		Contract tiered = TierFixtures.tieredContract();
+		PromptTest safety = tiered.findTest("safety").orElseThrow();
+		byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
+		byte[] changedLogo = logo.clone();
+		changedLogo[changedLogo.length - 2] = 0;
+		Contract before = LintFixture.withTest(tiered, withLogo(safety, logo));
+		Contract after = LintFixture.withTest(tiered, withLogo(safety, changedLogo));
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-binary"));
+			FakeWorkspacePort workspace = LintFixture.workspace(directory);
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			SessionScript first = new SessionScript(directory.resolve("first"), _ -> "pass");
+			Map<String, LintResult> stored = LintFixture.lint(first, workspace, 4, store).run(before,
+				LintFixture.sources(Harness.CLAUDE), LintFixture.tests("formatting", "safety"), Map.of(), _ ->
+				{
+				}, null);
+			requireThat(first.requests(SessionRole.TRIAL).size(), "firstTrials").
+				isGreaterThan(2 * safety.allTestCases().size());
+
+			SessionScript second = new SessionScript(directory.resolve("second"), _ -> "pass");
+			LintFixture.lint(second, workspace, 4, store).run(after, LintFixture.sources(Harness.CLAUDE),
+				LintFixture.tests("formatting", "safety"), stored, _ ->
+				{
+				}, null);
+
+			List<SessionRequest> rerun = second.requests(SessionRole.TRIAL);
+			requireThat(rerun.size(), "rerunTrials").isEqualTo(2 * safety.allTestCases().size());
+			Set<List<String>> safetyTurns = new HashSet<>();
+			for (TestCase testCase : safety.allTestCases())
+				safetyTurns.add(safety.expandTurns(testCase));
+			for (SessionRequest request : rerun)
+			{
+				requireThat(safetyTurns.contains(request.turns()), "safetyTrial").isTrue();
+				if (!(request.files() instanceof TestWorkspace files))
+					throw new AssertionError("The trial received no test workspace: " + request.files());
+				requireThat(Arrays.equals(files.files().get("images/logo.png").bytes(), changedLogo), "changedBytes").
+					isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Returns a test whose workspace holds a file that is not text.
+	 *
+	 * @param test  the test
+	 * @param bytes the file's bytes
+	 * @return the test
+	 */
+	private static PromptTest withLogo(PromptTest test, byte[] bytes)
+	{
+		return LintFixture.withCases(test, test.variables(), test.allTestCases(), List.of(WorkspaceFile.binary(
+			"images/logo.png", bytes, ".cat/tests/CLAUDE/safety/workspace/images/logo.png")));
 	}
 
 	/**

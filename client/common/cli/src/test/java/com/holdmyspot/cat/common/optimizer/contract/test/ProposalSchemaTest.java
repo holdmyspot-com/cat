@@ -735,6 +735,46 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that the stored contract keeps a recorded workspace file that is not text by its bytes and reads it back,
+	 * and that a recorded text file, as a contract stored before such files reached trials holds it, reads as text and
+	 * stores as it did.
+	 *
+	 * @throws InvalidProposalException if the proposal is rejected
+	 */
+	@Test
+	public void storesRecordedBinaryFiles() throws InvalidProposalException
+	{
+		// Requirement: R-C21
+		ObjectNode proposal = (ObjectNode) json.readTree(ContractFixtures.resource("valid-proposal.json"));
+		proposal.remove(List.of("salt", "trial_profiles"));
+		for (JsonNode testNode : proposal.get("tests"))
+			((ObjectNode) testNode).remove("committed_test_cases");
+		byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
+		WorkspaceFile glossary = new WorkspaceFile("docs/glossary.md", "A glossary.\n",
+			".cat/tests/CLAUDE/formatting/workspace/docs/glossary.md");
+		WorkspaceFile binary = WorkspaceFile.binary("images/logo.png", logo,
+			".cat/tests/CLAUDE/formatting/workspace/images/logo.png");
+		Map<String, List<WorkspaceFile>> recordedByTest = Map.of("formatting", List.of(glossary, binary));
+
+		Contract contract = schema().parse(json.writeValueAsString(proposal), ContractFixtures::profiles,
+			ContractFixtures.SALT, new SplittableRandom(3), Map.of(), recordedByTest);
+
+		JsonNode stored = json.readTree(schema().toJson(contract));
+		JsonNode recorded = stored.get("tests").get(0).get("recorded_workspace_files");
+		requireThat(recorded.get(0), "text").isEqualTo(json.createObjectNode().put("path", glossary.path()).
+			put("content", glossary.content()).put("source", glossary.source()));
+		requireThat(recorded.get(1), "binary").isEqualTo(json.createObjectNode().put("path", binary.path()).
+			put("content", Base64.getEncoder().encodeToString(logo)).put("source", binary.source()).
+			put("binary", true));
+		Contract reread = schema().parse(schema().toJson(contract));
+		requireThat(reread, "reread").isEqualTo(contract);
+		WorkspaceFile rereadBinary = reread.tests().getFirst().workspaceFiles().get(1);
+		requireThat(rereadBinary.binary(), "rereadIsBinary").isTrue();
+		requireThat(Arrays.equals(rereadBinary.bytes(), logo), "rereadBytes").isTrue();
+		requireThat(reread.tests().getFirst().workspaceFiles().getFirst().binary(), "textIsBinary").isFalse();
+	}
+
+	/**
 	 * Verifies that CAT adds to a prompt test the workspace files of the recorded scenarios that it cites, before the
 	 * workspace files that the contract author wrote, that the stored contract keeps each with the file that CAT copied
 	 * it from, and that the contract author can neither write them nor write another workspace file at one's path.

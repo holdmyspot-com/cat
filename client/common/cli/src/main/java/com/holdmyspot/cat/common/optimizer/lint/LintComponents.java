@@ -89,8 +89,8 @@ public final class LintComponents
 	}
 
 	/**
-	 * Returns the digest of the workspace files. The place that CAT copied a file from is not part of it, because
-	 * trials receive only the file.
+	 * Returns the digest of the workspace files, each file that is not text by its bytes. The place that CAT copied a
+	 * file from is not part of it, because trials receive only the file.
 	 *
 	 * @param files the workspace files
 	 * @return the digest
@@ -101,12 +101,7 @@ public final class LintComponents
 			sorted(Comparator.comparing(WorkspaceFile::path).thenComparing(WorkspaceFile::link)).toList();
 		DigestEncoder encoder = new DigestEncoder().count(sorted.size());
 		for (WorkspaceFile file : sorted)
-		{
-			String kind = "file";
-			if (file.link())
-				kind = "link";
-			encoder.text(file.path()).text(kind).text(file.content());
-		}
+			LintKeys.encode(encoder, file.path(), file);
 		return encoder.digest();
 	}
 

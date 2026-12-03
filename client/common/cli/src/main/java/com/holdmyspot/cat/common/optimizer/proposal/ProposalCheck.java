@@ -1347,10 +1347,10 @@ public final class ProposalCheck
 				exampleProblems = ExampleChecks.layoutProblems(id, files, boundaryClasses);
 				exampleLayoutProblems.addAll(exampleProblems);
 			}
-			Optional<List<WorkspaceFile>> readWorkspaceFiles = textWorkspaceFiles(files);
+			Optional<List<WorkspaceFile>> readWorkspaceFiles = contractWorkspaceFiles(files);
 			if (readWorkspaceFiles.isEmpty())
 				return null;
-			List<WorkspaceFile> textWorkspaceFiles = readWorkspaceFiles.get();
+			List<WorkspaceFile> testWorkspaceFiles = readWorkspaceFiles.get();
 
 			ObjectNode test = json.createObjectNode();
 			test.put("id", id);
@@ -1395,8 +1395,8 @@ public final class ProposalCheck
 
 			if (!committedTestCases.isEmpty())
 				committed.put(id, committedTestCases);
-			if (!textWorkspaceFiles.isEmpty())
-				workspaceFiles.put(id, textWorkspaceFiles);
+			if (!testWorkspaceFiles.isEmpty())
+				workspaceFiles.put(id, testWorkspaceFiles);
 			testFiles.put(index, filesOfTest);
 			return test;
 		}
@@ -1474,7 +1474,8 @@ public final class ProposalCheck
 				{
 					testWorkspaceFiles.add(new WorkspaceFile(workspaceFile.get("path").asString(),
 						workspaceFile.get("content").asString(), workspaceFile.get("source").asString(),
-						workspaceFile.path("link").asBoolean(false)));
+						workspaceFile.path("link").asBoolean(false),
+						workspaceFile.path(ProposalSchema.BINARY).asBoolean(false)));
 				}
 			}
 			if (!testWorkspaceFiles.isEmpty())
@@ -1743,19 +1744,17 @@ public final class ProposalCheck
 		}
 
 		/**
-		 * Reads a prompt test's workspace files that are text files or links.
+		 * Reads a prompt test's workspace files: its text files, the files that are not text and its links.
 		 *
 		 * @param files the prompt test's files
 		 * @return the workspace files, each with its file or link relative to the draft directory as its source, or empty
 		 *   if a problem was added
 		 */
-		private Optional<List<WorkspaceFile>> textWorkspaceFiles(PromptTestFiles files)
+		private Optional<List<WorkspaceFile>> contractWorkspaceFiles(PromptTestFiles files)
 		{
-			List<WorkspaceFile> textWorkspaceFiles = new ArrayList<>();
+			List<WorkspaceFile> contractWorkspaceFiles = new ArrayList<>();
 			for (PromptTestFiles.WorkspaceEntry workspaceFile : files.workspaceFiles())
 			{
-				if (!workspaceFile.text() && workspaceFile.link().isEmpty())
-					continue;
 				Path source = files.source(workspaceFile);
 				// A link's target that the draft directory does not hold is read from the project
 				Path relative;
@@ -1765,16 +1764,7 @@ public final class ProposalCheck
 					relative = project.relativize(source);
 				try
 				{
-					if (workspaceFile.link().isPresent())
-					{
-						textWorkspaceFiles.add(new WorkspaceFile(workspaceFile.path(), workspaceFile.link().get(),
-							PortablePaths.text(relative), true));
-					}
-					else
-					{
-						textWorkspaceFiles.add(new WorkspaceFile(workspaceFile.path(), Files.readString(source, UTF_8),
-							PortablePaths.text(relative)));
-					}
+					contractWorkspaceFiles.add(files.contractFile(workspaceFile, PortablePaths.text(relative)));
 				}
 				catch (IllegalArgumentException e)
 				{
@@ -1786,7 +1776,7 @@ public final class ProposalCheck
 					throw new UncheckedIOException(e);
 				}
 			}
-			return Optional.of(textWorkspaceFiles);
+			return Optional.of(contractWorkspaceFiles);
 		}
 
 		/**

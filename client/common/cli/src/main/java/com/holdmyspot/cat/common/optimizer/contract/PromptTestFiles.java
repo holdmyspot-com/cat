@@ -598,6 +598,29 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	}
 
 	/**
+	 * Returns one of this prompt test's workspace files as a contract holds it: a link with its target, a text file
+	 * with its content, or a file that is not text with its bytes.
+	 *
+	 * @param workspaceFile one of this prompt test's workspace files
+	 * @param source        the file that the workspace file is copied from, as the contract names it
+	 * @return the workspace file
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code workspaceFile} is not one of this prompt test's workspace files, or
+	 *                                  the contract cannot hold its path or link target
+	 * @throws IOException              if the file that it is copied from cannot be read
+	 */
+	public WorkspaceFile contractFile(WorkspaceEntry workspaceFile, String source) throws IOException
+	{
+		requireThat(source, "source").isNotNull();
+		Path file = source(workspaceFile);
+		if (workspaceFile.link().isPresent())
+			return new WorkspaceFile(workspaceFile.path(), workspaceFile.link().get(), source, true);
+		if (workspaceFile.text())
+			return new WorkspaceFile(workspaceFile.path(), Files.readString(file, StandardCharsets.UTF_8), source);
+		return WorkspaceFile.binary(workspaceFile.path(), Files.readAllBytes(file), source);
+	}
+
+	/**
 	 * Decodes bytes that are valid UTF-8.
 	 *
 	 * @param bytes the bytes

@@ -35,7 +35,8 @@ The failure group, as JSON:
 	where the variable's name appears in double braces, and `{{expected_outcome}}` inserts the test case's expected
 	outcome. `test_cases` lists only the development test cases; the test has held-out test cases that are not shown to
 	you. `recorded_workspace_files`, when present, holds the workspace files that CAT copies from recorded scenarios, each
-	with its `path`, its `content` and the `source` file it was copied from.
+	with its `path`, its `content` and the `source` file it was copied from; `binary` is true for a file that is not
+	text, whose `content` holds its bytes in Base64.
 - `other_test_cases`: the test cases that earlier rounds added to the test. It is empty when there are none.
 - `cell`: the cell, a model with a reasoning effort, in which the formal failures occurred.
 - `boundary_class`: the boundary class of the test cases that failed: the kind of input boundary that they exercise,

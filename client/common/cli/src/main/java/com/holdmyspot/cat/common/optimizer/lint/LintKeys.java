@@ -84,15 +84,31 @@ public final class LintKeys
 		Map<String, WorkspaceFile> files = new TreeMap<>(workspace.files());
 		encoder.count(files.size());
 		for (Map.Entry<String, WorkspaceFile> file : files.entrySet())
-		{
-			String kind = "file";
-			if (file.getValue().link())
-				kind = "link";
-			encoder.text(file.getKey()).text(kind).text(file.getValue().content());
-		}
+			encode(encoder, file.getKey(), file.getValue());
 		// A workspace file can name the expected outcome, so it shapes what the session receives only through them
 		return encoder.text(workspace.expectedOutcome()).text(plugins).number(timeLimit.toMillis()).text(measurement).
 			digest();
+	}
+
+	/**
+	 * Adds a workspace file to a digest: its path, its kind and its content, a file that is not text by the SHA-256 of
+	 * its bytes.
+	 *
+	 * @param encoder the digest
+	 * @param path    the file's path in the workspace
+	 * @param file    the file
+	 */
+	static void encode(DigestEncoder encoder, String path, WorkspaceFile file)
+	{
+		if (file.binary())
+		{
+			encoder.text(path).text("binary").digest(Sha256.of(file.bytes()));
+			return;
+		}
+		String kind = "file";
+		if (file.link())
+			kind = "link";
+		encoder.text(path).text(kind).text(file.content());
 	}
 
 	/**

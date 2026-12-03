@@ -36,6 +36,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -96,6 +97,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -107,6 +109,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.DataProvider;
@@ -2991,6 +2994,96 @@ public final class ProposalTest
 			isEqualTo(expected);
 		requireThat(stored.contract().findTest("formatting").orElseThrow().workspaceFiles(), "stored").isEqualTo(expected);
 		requireThat(render(derived), "rendered").contains("  - `latest.md`, a link to `docs/handbook.md`\n");
+	}
+
+	/**
+	 * Verifies that a recorded prompt test whose {@code workspace/} holds a file that is not text gives each trial that
+	 * file byte for byte: when the contract author's session ends, when the stored proposal is read again, and after
+	 * the contract is stored and read back.
+	 *
+	 * @throws IOException              if a file cannot be written
+	 * @throws InvalidProposalException if the proposal is rejected
+	 */
+	@Test
+	public void trialsReceiveBinaryWorkspaceFiles() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-C21
+		Path project = recordedProject("""
+			# Formatting
+
+			## Variables
+
+			- **tone**: The tone of the summary.
+
+			## Scenario
+
+			Describe the logo in {{tone}} style.
+
+			## Assertions
+
+			### keeps_tone
+
+			- **kind**: effect
+			- **description**: The description keeps the {{tone}} tone.
+			""");
+		byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
+		Path images = Files.createDirectories(project.resolve(".cat/tests/CLAUDE/formatting/workspace/images"));
+		Files.write(images.resolve("logo.png"), logo);
+		RegressionScenarios scenarios = RegressionScenarios.read(json, project, project);
+		String output = changedDerivation(proposal -> ((ObjectNode) proposal.get("tests").get(0)).
+			putArray("regression_scenarios").add(".cat/tests/CLAUDE/formatting/scenario.md"));
+		ContractAuthorProtocol author = contractAuthor(scenarios);
+
+		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
+		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
+		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(effects);
+		write(effects, initialProject, output, Path.of("CLAUDE.md"), DraftDirectory.testDirectories(scenarios));
+		DerivedProposal derived = author.proposal(session(effects, initialProject, "The proposal is in " +
+			OutputFile.name(initialProject) + "."), project, PROFILES, SALT);
+		DerivedProposal stored = author.proposal(derived.derivation(), derived.draft(), OBSERVED, PROFILES, SALT);
+		ProposalSchema schema = new ProposalSchema(json);
+		Contract reread = schema.parse(schema.toJson(derived.contract()));
+
+		for (Contract contract : List.of(derived.contract(), stored.contract(), reread))
+		{
+			PromptTest formatting = contract.findTest("formatting").orElseThrow();
+			Path trial = directories.add(Files.createTempDirectory("binary-trial-"));
+			TestWorkspace.of(formatting, formatting.testCases().getFirst()).write(trial);
+			Path staged = trial.resolve("images/logo.png");
+			requireThat(Files.isRegularFile(staged), "staged").isTrue();
+			requireThat(Arrays.equals(Files.readAllBytes(staged), logo), "unchanged").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the proposal shows a new prompt test's workspace file that is not text by its path and size,
+	 * without its bytes.
+	 *
+	 * @throws IOException              if a file cannot be written
+	 * @throws InvalidProposalException if the proposal is rejected
+	 */
+	@Test
+	public void rendersBinaryWorkspaceFileBySize() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-C21
+		String output = changedDerivation(proposal -> ((ObjectNode) proposal.get("tests").get(0)).
+			putArray("workspace_files").addObject().put("path", "notes.md").put("content", "Keep the {{tone}} voice.\n"));
+		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
+		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
+		write(effects, initialProject, output, Path.of("CLAUDE.md"), Map.of());
+		Path notes;
+		try (Stream<Path> paths = Files.walk(effects))
+		{
+			notes = paths.filter(path -> path.endsWith(Path.of("workspace", "notes.md"))).findFirst().orElseThrow();
+		}
+		byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
+		Files.write(notes.resolveSibling("logo.png"), logo);
+		DerivedProposal derived = contractAuthor.proposal(session(effects, initialProject, "The proposal is in " +
+			OutputFile.name(initialProject) + "."), PROMPT_SYSTEM, PROFILES, SALT);
+
+		requireThat(render(derived), "rendered").
+			contains("  - `logo.png`, a file of 8 bytes that is not text\n").
+			doesNotContain(Base64.getEncoder().encodeToString(logo));
 	}
 
 	/**

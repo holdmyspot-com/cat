@@ -7,6 +7,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -87,6 +88,8 @@ public record TestWorkspace(Map<String, WorkspaceFile> files, Map<String, TestVa
 			WorkspaceFile file = entry.getValue();
 			if (file.link())
 				TestWorkspaces.writeLink(file.content(), target, values, expectedOutcome);
+			else if (file.binary())
+				Files.write(target, file.bytes(), StandardOpenOption.CREATE_NEW);
 			else
 				TestWorkspaces.writeText(file.content(), target, values, expectedOutcome);
 		}

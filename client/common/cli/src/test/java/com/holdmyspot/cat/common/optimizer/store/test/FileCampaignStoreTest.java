@@ -33,6 +33,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
@@ -103,6 +104,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -640,6 +642,46 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			requireThat(loaded.pendingDecisions(), "pendingDecisions").isEqualTo(List.of(
 				new PendingDecision.MeasurementChanged(observed, List.of(MeasurementCondition.MODEL)),
 				new PendingDecision.UnownedChange("CLAUDE.md changed outside CAT")));
+		}
+	}
+
+	/**
+	 * Verifies that a campaign whose contract holds a recorded text file, which a campaign stored before files that are
+	 * not text reached trials holds in the same form, loads with the same contract, and that a contract's file that is
+	 * not text keeps its bytes when the campaign is stored and loaded.
+	 *
+	 * @throws IOException if the fixture cannot be stored or loaded
+	 */
+	@Test
+	public void loadsRecordedWorkspaceFiles() throws IOException
+	{
+		// Requirement: R-C21
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("recorded-files"));
+			WorkspaceFile glossary = new WorkspaceFile("docs/glossary.md", "A glossary.\n",
+				".cat/tests/CLAUDE/formatting/workspace/docs/glossary.md");
+			Campaign earlier = new Builder().confirmed(ContractFixtures.withWorkspaceFiles(ContractFixtures.contract(),
+				"formatting", List.of(glossary)), 1).build();
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(earlier);
+			JsonNode snapshot = JSON.readTree(Files.readString(heldOutDirectory(campaigns).resolve("campaign.json"),
+				UTF_8));
+			requireThat(snapshot.findValue("recorded_workspace_files").get(0), "storedText").isEqualTo(
+				JSON.createObjectNode().put("path", glossary.path()).put("content", glossary.content()).
+					put("source", glossary.source()));
+			requireThat(store.load(ID).orElseThrow().contract(), "earlier").isEqualTo(earlier.contract());
+
+			byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
+			WorkspaceFile binary = WorkspaceFile.binary("images/logo.png", logo,
+				".cat/tests/CLAUDE/formatting/workspace/images/logo.png");
+			Campaign withLogo = new Builder().confirmed(ContractFixtures.withWorkspaceFiles(ContractFixtures.contract(),
+				"formatting", List.of(glossary, binary)), 1).build();
+			store.replaceSnapshot(withLogo);
+			Contract loaded = store.load(ID).orElseThrow().contract();
+			requireThat(loaded, "withLogo").isEqualTo(withLogo.contract());
+			WorkspaceFile loadedLogo = loaded.findTest("formatting").orElseThrow().workspaceFiles().get(1);
+			requireThat(Arrays.equals(loadedLogo.bytes(), logo), "bytes").isTrue();
 		}
 	}
 

@@ -581,6 +581,12 @@ public final class Markdown
 					append("`\n");
 				continue;
 			}
+			if (workspaceFile.binary())
+			{
+				text.append("  - `").append(workspaceFile.path()).append("`, a file of ").
+					append(workspaceFile.bytes().length).append(" bytes that is not text\n");
+				continue;
+			}
 			String fence = "`".repeat(Math.max(3, longestBacktickRun(workspaceFile.content()) + 1));
 			text.append("  - `").append(workspaceFile.path()).append("`:\n\n    ").append(fence).append('\n');
 			String content = workspaceFile.content();

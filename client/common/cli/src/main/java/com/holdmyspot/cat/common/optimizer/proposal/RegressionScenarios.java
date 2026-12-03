@@ -70,24 +70,22 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 	/**
 	 * A prompt test directory in the current format.
 	 *
-	 * @param files              the prompt test's scenario, workspace files and committed test cases
-	 * @param textWorkspaceFiles each workspace file that is UTF-8 text, with its content and the file that it is copied
-	 *                           from, in path order
+	 * @param files          the prompt test's scenario, workspace files and committed test cases
+	 * @param workspaceFiles each workspace file, with its content and the file that it is copied from, in path order
 	 */
-	public record Current(PromptTestFiles files, List<WorkspaceFile> textWorkspaceFiles) implements Format
+	public record Current(PromptTestFiles files, List<WorkspaceFile> workspaceFiles) implements Format
 	{
 		/**
 		 * Creates a current-format scenario.
 		 *
-		 * @param files              the prompt test's scenario, workspace files and committed test cases
-		 * @param textWorkspaceFiles each workspace file that is UTF-8 text, with its content and the file that it is copied
-		 *                           from, in path order
+		 * @param files          the prompt test's scenario, workspace files and committed test cases
+		 * @param workspaceFiles each workspace file, with its content and the file that it is copied from, in path order
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Current
 		{
 			requireThat(files, "files").isNotNull();
-			textWorkspaceFiles = List.copyOf(textWorkspaceFiles);
+			workspaceFiles = List.copyOf(workspaceFiles);
 		}
 	}
 
@@ -413,22 +411,10 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 			try
 			{
 				PromptTestFiles files = PromptTestFiles.readRecorded(json, project, tests, file.getParent());
-				List<WorkspaceFile> textWorkspaceFiles = new ArrayList<>();
+				List<WorkspaceFile> workspaceFiles = new ArrayList<>();
 				for (PromptTestFiles.WorkspaceEntry workspaceFile : files.workspaceFiles())
-				{
-					Path workspaceFileSource = files.source(workspaceFile);
-					if (workspaceFile.link().isPresent())
-					{
-						textWorkspaceFiles.add(new WorkspaceFile(workspaceFile.path(), workspaceFile.link().get(),
-							cited(project, workspaceFileSource), true));
-					}
-					else if (workspaceFile.text())
-					{
-						textWorkspaceFiles.add(new WorkspaceFile(workspaceFile.path(), Files.readString(workspaceFileSource),
-							cited(project, workspaceFileSource)));
-					}
-				}
-				format = new Current(files, textWorkspaceFiles);
+					workspaceFiles.add(files.contractFile(workspaceFile, cited(project, files.source(workspaceFile))));
+				format = new Current(files, workspaceFiles);
 			}
 			catch (ScenarioFormatException e)
 			{
@@ -481,7 +467,7 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 	}
 
 	/**
-	 * Returns the text workspace files of the cited scenarios, which CAT adds to the prompt test that cites them.
+	 * Returns the workspace files of the cited scenarios, which CAT adds to the prompt test that cites them.
 	 *
 	 * @param citations the citations of the scenarios that one prompt test covers
 	 * @return the workspace files, each with its source, in citation order, each once
@@ -496,7 +482,7 @@ public record RegressionScenarios(Path project, List<Scenario> scenarios)
 			for (Scenario scenario : scenarios)
 			{
 				if (scenario.citation().equals(citation) && scenario.format() instanceof Current current)
-					workspaceFiles.addAll(current.textWorkspaceFiles());
+					workspaceFiles.addAll(current.workspaceFiles());
 			}
 		}
 		return List.copyOf(workspaceFiles);
