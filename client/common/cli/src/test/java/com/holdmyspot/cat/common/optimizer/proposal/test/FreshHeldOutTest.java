@@ -959,8 +959,10 @@ public final class FreshHeldOutTest
 			anyHeldOut |= heldOut;
 			List<String> affected = FreshHeldOut.affected(contract, Map.of("formatting",
 				lintTrials(test, List.of(testCase))));
-			requireThat(affected, "affected").withContext(testCase, "testCase").
-				isEqualTo(heldOut ? List.of("formatting") : List.of());
+			List<String> expected = List.of();
+			if (heldOut)
+				expected = List.of("formatting");
+			requireThat(affected, "affected").withContext(testCase, "testCase").isEqualTo(expected);
 		}
 		requireThat(anyHeldOut, "anyHeldOut").isTrue();
 
