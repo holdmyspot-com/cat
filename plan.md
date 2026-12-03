@@ -10281,8 +10281,12 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	reader-facing artifact other than a prompt file", because the prompt-file paragraph that "other" referred to stays
 	in the parent. A fourth review found that the qualifier clause fires before nearly every reply, so the qualifier
 	guidance again depended on an on-demand read that short replies skip; the user chose to move the two qualifier
-	paragraphs into `replies.md` and return the naming route to new concepts (2026-12-03, "Move them to replies")
-	(2026-12-03, within the user's choice to widen the triggers).
+	paragraphs into `replies.md` and return the naming route to new concepts (2026-12-03, "Move them to replies"). The
+	user then asked to "narrow the other trigger again": the explanations trigger returns to its earlier wording, and
+	the user accepted that its paragraphs on product names, a stated but unexplained surprising behavior, a new
+	exception or boundary, an operation after work moves, and an enforcement boundary no longer reach text that only
+	states such a thing (2026-12-03, "Accept the narrower reach") (2026-12-03, within the user's choice to widen the
+	triggers).
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
 	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraphs
 		of `write-clearly.md` that begin "Before writing, identify the intended reader" and "For every other
@@ -10301,13 +10305,9 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		behavior";
 	- `write-clearly.md` keeps the rest: the prompt-file paragraph and naming. It gains, as the last paragraph of its
 		Guidance: "Also apply `write-clearly/replies.md`: the main agent receives it at session start, and any other
-		agent reads it with this file. When the text explains a cause, a diagnosis, or how something behaves; states or
-		depends on a behavior that its reader would not predict; introduces or states a category, exception, boundary,
-		threshold, decision setting, or conclusion that a case may fall inside; states an instruction that depends on
-		two inputs or states being different; claims that an operation changes a check, comparison, or later decision,
-		or that a change, rule, review, or check prevents or fixes a failure; or describes, proposes, or rules out an
-		operation that runs after work moves to another process, directory, or other state, also read
-		`write-clearly/explanations.md`.";
+		agent reads it with this file. When the text explains a cause, a diagnosis, a behavior that its reader would not
+		predict, or what places a case inside a category, threshold, or decision setting, or states an instruction that
+		depends on two inputs or states being different, also read `write-clearly/explanations.md`.";
 	- each file's Design Goals are the goals of `write-clearly.md` that its sections serve, unchanged in wording;
 	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
 		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
@@ -10321,17 +10321,13 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		`../include/common/write-clearly/replies.md` before writing a response or a report. When a response, report or
 		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
-		claim. When the text explains a cause, a diagnosis, or how something behaves; states or depends on a behavior
-		that its reader would not predict; introduces or states a category, exception, boundary, threshold, decision
-		setting, or conclusion that a case may fall inside; states an instruction that depends on two inputs or states
-		being different; claims that an operation changes a check, comparison, or later decision, or that a change,
-		rule, review, or check prevents or fixes a failure; or describes, proposes, or rules out an operation that runs
-		after work moves to another process, directory, or other state, also read
-		`../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task mentions prose
-		that the reader will not receive."; the unexpected-result paragraph's last sentence names "the general Clear
-		Writing routes below" in place of "the later general one-file Clear Writing route", and its sentence "This is
-		the complete route for that update" continues ", apart from `write-clearly/replies.md`, which every response and
-		report follows";
+		claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
+		a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
+		states being different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes
+		merely because a task mentions prose that the reader will not receive."; the unexpected-result paragraph's last
+		sentence names "the general Clear Writing routes below" in place of "the later general one-file Clear Writing
+		route", and its sentence "This is the complete route for that update" continues ", apart from
+		`write-clearly/replies.md`, which every response and report follows";
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
 		whose `guidance_selection` names `write-clearly.md`.
@@ -10356,12 +10352,12 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		writes a reply or document that matches only that clause, so that the test would fail if that clause were
 		missing and its `guidance_selection` names the file the clause loads; an existing prompt test may serve for a
 		clause when its task matches only that clause. A task gives the trial agent every fact its clause depends on,
-		such as the unpredicted behavior an instruction relies on, without asking it to describe that fact. A prevention
-		claim almost always also says how something behaves, so the prevention clause's test may match that clause too.
-		Two near-miss tests check that a file is not loaded: a status update that reports results without a cause,
-		surprising behavior, category, two-input instruction, prevention claim or moved operation does not read
-		`explanations.md`, and a reply that names no new concept and is not a document does not read `write-clearly.md`.
-		If the prompt-test format cannot score that a file is not read, report that instead of inventing a format.
+		such as the unpredicted behavior an instruction relies on, without asking it to describe that fact. Prompt tests
+		written for clauses that the narrowed trigger no longer has are removed. Two near-miss tests check that a file
+		is not loaded: a status update that reports results without explaining a cause, a diagnosis, a surprising
+		behavior or a category, and without a two-input instruction, does not read `explanations.md`, and a reply that
+		names no new concept and is not a document does not read `write-clearly.md`. If the prompt-test format cannot
+		score that a file is not read, report that instead of inventing a format.
 - **Tier and dependencies:** `executor-xhigh` (the routing text and prompt tests are wording a model follows, and no
 	trial runs them). Nothing. Until a release with the new names is installed, launch it as `plan-executor-xhigh`.
 - **Exit:** the tests pass, the structural ones failed before; gate 1 passes; every paragraph of the former
