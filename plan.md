@@ -10269,23 +10269,30 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	portions. But the sections should be companions of the write-clearly rule to keep related rules together."; the
 	proposed split was approved with "yes". The executor found that the split left replies without the paragraphs on
 	decision conditions and new terms, and with no route to the naming guidance; the amended split below was approved
-	with "yes".
+	with "yes". The requirements review then found paragraphs whose own trigger the companions' triggers did not cover;
+	each moved to the file whose trigger covers it (2026-12-03, from the approved aim that the split changes only when a
+	paragraph loads, not which text it reaches).
 - **Scope:** under `client/common/rules/src/main/resources/rules/include/common/`:
 	- new companion `write-clearly/replies.md`, titled "# Clear Writing: Replies", holding word for word the paragraph
 		of `write-clearly.md` that begins "Before writing, identify the intended reader", the sections "Prefer the
 		Shortest Complete Response", "Show the Text You Refer To" and "Write Accurate Status Updates", the paragraph
 		that begins "When asking a reader to choose among alternatives", the paragraphs that begin "In text that states
 		a condition for a reader to apply", "Define a new term at its first use" and "When a conclusion applies only to
-		the items or cases established by a preceding condition", and the section "Review the Draft";
+		the items or cases established by a preceding condition", "When a name or description reports a value that is
+		combined or chosen from several values", "When reporting an implementation decision that the user did not need
+		to approve", "When a check, observation, or result cannot prove a conclusion" and "When reporting an unavailable
+		prerequisite that the reader must restore", and the section "Review the Draft";
 	- new companion `write-clearly/explanations.md`, titled "# Clear Writing: Explanations", holding word for word the
 		section "Explain Decisions From Observable Facts" without the alternatives and conclusion-subset paragraphs, the
-		section "Explain Causes and Evidence", and the paragraph that begins "When reporting an implementation decision
-		that the user did not need to approve";
-	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming, qualifiers,
-		combined values and product names. It gains, as the last paragraph of its Guidance: "Also apply
-		`write-clearly/replies.md`: the main agent receives it at session start, and any other agent reads it with this
-		file. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
-		a case inside a category, threshold, or decision setting, also read `write-clearly/explanations.md`.";
+		section "Explain Causes and Evidence" without the check-limits and unavailable-prerequisite paragraphs, and the
+		paragraph that begins "Use a product, framework, or implementation name only when it changes the explained
+		behavior";
+	- `write-clearly.md` keeps the rest: the prompt-file and reader-facing-artifact paragraphs, naming and qualifiers.
+		It gains, as the last paragraph of its Guidance: "Also apply `write-clearly/replies.md`: the main agent receives
+		it at session start, and any other agent reads it with this file. When the text explains a cause, a diagnosis, a
+		behavior that its reader would not predict, or what places a case inside a category, threshold, or decision
+		setting, or states an instruction that depends on two inputs or states being different, also read
+		`write-clearly/explanations.md`.";
 	- each file's Design Goals are the goals of `write-clearly.md` that its sections serve, unchanged in wording;
 	- a new direct rule `client/common/rules/src/main/resources/rules/common/clear-replies.md` with front matter
 		`agents: ["main"]` that includes `../include/common/write-clearly/replies.md`, as `file-links.md` includes its
@@ -10300,10 +10307,11 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed, failed,
 		or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
 		claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places
-		a case inside a category, threshold, or decision setting, also read
-		`../include/common/write-clearly/explanations.md`. Do not load these routes merely because a task mentions prose
-		that the reader will not receive."; the unexpected-result paragraph's last sentence names "the general Clear
-		Writing routes below" in place of "the later general one-file Clear Writing route";
+		a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
+		states being different, also read `../include/common/write-clearly/explanations.md`. Do not load these routes
+		merely because a task mentions prose that the reader will not receive."; the unexpected-result paragraph's last
+		sentence names "the general Clear Writing routes below" in place of "the later general one-file Clear Writing
+		route";
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
 		whose `guidance_selection` names `write-clearly.md`.
