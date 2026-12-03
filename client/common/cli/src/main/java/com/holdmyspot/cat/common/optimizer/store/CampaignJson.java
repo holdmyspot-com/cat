@@ -2745,6 +2745,13 @@ final class CampaignJson
 				node.put("reasons", blocked.reasons());
 				node.put("proposed_change", blocked.proposedChange());
 			}
+			case PendingDecision.LintPaused paused ->
+			{
+				node.put("type", "lint_paused");
+				node.put("kind", EnumNames.lowerCase(paused.kind()));
+				node.put("detail", paused.detail());
+				node.put("proposed_change", paused.proposedChange());
+			}
 		}
 		return node;
 	}
@@ -2839,6 +2846,9 @@ final class CampaignJson
 			}
 			case "test_revision_blocked" -> new PendingDecision.TestRevisionBlocked(text(node, "test"),
 				constant(node, "reason", PendingDecision.TestRevisionBlocked.Reason.class), text(node, "reasons"),
+				text(node, "proposed_change"));
+			case "lint_paused" -> new PendingDecision.LintPaused(
+				constant(node, "kind", PendingDecision.LintPaused.Kind.class), text(node, "detail"),
 				text(node, "proposed_change"));
 			default -> throw new IllegalArgumentException("pending_decisions: unknown type " + type);
 		};

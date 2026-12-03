@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.testng.annotations.Test;
 
 /**
@@ -82,6 +83,43 @@ public final class AdmissionTest
 
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.RETRY));
 		requireThat(campaign.pending(), "retried").isNull();
+	}
+
+	/**
+	 * Verifies that each lint pause offers its choices and stop, counts nothing and blocks admission, and that its
+	 * choice clears the pause.
+	 */
+	@Test
+	public void lintPauseOffersItsChoices()
+	{
+		// Requirement: R-I96
+		Map<PendingDecision.LintPaused.Kind, List<Choice>> offered = Map.of(
+			PendingDecision.LintPaused.Kind.CHECKS, List.of(Choice.RETRY, Choice.STOP),
+			PendingDecision.LintPaused.Kind.TRIALS, List.of(Choice.RETRY, Choice.STOP),
+			PendingDecision.LintPaused.Kind.SESSION, List.of(Choice.RETRY, Choice.STOP),
+			PendingDecision.LintPaused.Kind.STALLED, List.of(Choice.MORE_ROUNDS, Choice.STOP),
+			PendingDecision.LintPaused.Kind.REQUIREMENT_CHANGE, List.of(Choice.PROPOSED_CHANGE, Choice.STOP));
+		for (Map.Entry<PendingDecision.LintPaused.Kind, List<Choice>> entry : offered.entrySet())
+		{
+			String proposed = "";
+			if (entry.getKey() == PendingDecision.LintPaused.Kind.REQUIREMENT_CHANGE)
+				proposed = "Require a question before any deletion.";
+			Campaign campaign = Transitions.apply(new Builder().build(), new CampaignEvent.LintPaused(
+				new PendingDecision.LintPaused(entry.getKey(), "Lint paused.", proposed)));
+
+			requireThat(campaign.choices(), "choices").withContext(entry.getKey(), "kind").
+				containsExactly(entry.getValue());
+			requireThat(campaign.trials(), "trials").isEmpty();
+			requireThat(Scheduler.plan(campaign, NOW, 8), "plan").isEmpty();
+			if (entry.getValue().getFirst() != Choice.PROPOSED_CHANGE)
+			{
+				campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(entry.getValue().getFirst()));
+				requireThat(campaign.pending(), "answered").withContext(entry.getKey(), "kind").isNull();
+			}
+		}
+		Campaign unproposed = Transitions.apply(new Builder().build(), new CampaignEvent.LintPaused(
+			new PendingDecision.LintPaused(PendingDecision.LintPaused.Kind.REQUIREMENT_CHANGE, "Lint paused.", "")));
+		requireThat(unproposed.choices(), "unproposedChoices").containsExactly(List.of(Choice.STOP));
 	}
 
 	/**

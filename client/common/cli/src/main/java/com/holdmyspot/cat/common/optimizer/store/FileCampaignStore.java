@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 
 import java.io.IOException;
 import java.io.StringWriter;
@@ -78,6 +79,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	private static final String VERDICTS = "verdicts";
 	private static final String ASSERTION_CHECKS = "assertion_checks";
 	private static final String LINT_RECORDS = "lint";
+	private static final String LINT_STATE = "lint_state.json";
 	private static final String JOURNAL = "delivery.json";
 	private static final String RECORD_SUFFIX = ".json";
 	private static final String RECOVERY_SUFFIX = ".recovery.json";
@@ -545,6 +547,26 @@ public final class FileCampaignStore extends AbstractCampaignStore
 		LintRecordFile.write(json, record, content);
 		AtomicFiles.createDirectories(replacer, file.getParent());
 		AtomicFiles.replace(replacer, file, content.toString().getBytes(UTF_8), afterStep);
+	}
+
+	@Override
+	public Optional<LintState> readLintState(String campaignId) throws IOException
+	{
+		requireCampaignId(campaignId);
+		Path file = heldOutDirectory(campaigns, campaignId).resolve(LINT_STATE);
+		if (Files.notExists(file))
+			return Optional.empty();
+		return Optional.of(JsonFiles.read(json, file, LintStateJson::read, MALFORMED));
+	}
+
+	@Override
+	public void writeLintState(String campaignId, LintState state) throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireThat(state, "state").isNotNull();
+		Path file = heldOutDirectory(campaigns, campaignId).resolve(LINT_STATE);
+		AtomicFiles.createDirectories(replacer, file.getParent());
+		JsonFiles.replace(json, replacer, file, LintStateJson.write(json, state), afterStep);
 	}
 
 	/**

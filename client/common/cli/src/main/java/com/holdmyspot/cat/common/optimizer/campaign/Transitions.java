@@ -121,6 +121,11 @@ public final class Transitions
 				requireActive(draft);
 				draft.raise(failed.decision());
 			}
+			case CampaignEvent.LintPaused paused ->
+			{
+				requireActive(draft);
+				draft.raise(paused.decision());
+			}
 			case CampaignEvent.FindConflict found ->
 			{
 				requireConfirmed(draft);

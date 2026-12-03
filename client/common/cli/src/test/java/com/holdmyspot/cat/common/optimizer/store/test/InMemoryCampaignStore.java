@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.AbstractCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
@@ -40,6 +41,7 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 	private final Map<String, Map<VerdictKey, VerdictRecord>> verdicts = new ConcurrentHashMap<>();
 	private final Map<String, Map<Sha256, ObjectNode>> assertionChecks = new ConcurrentHashMap<>();
 	private final Map<String, Map<String, LintRecord>> lintRecords = new ConcurrentHashMap<>();
+	private final Map<String, LintState> lintStates = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates an empty store.
@@ -150,6 +152,21 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 		requireTestId(testId);
 		requireThat(record, "record").isNotNull();
 		lintRecords.computeIfAbsent(campaignId, _ -> new ConcurrentHashMap<>()).put(testId, record);
+	}
+
+	@Override
+	public Optional<LintState> readLintState(String campaignId)
+	{
+		requireCampaignId(campaignId);
+		return Optional.ofNullable(lintStates.get(campaignId));
+	}
+
+	@Override
+	public void writeLintState(String campaignId, LintState state)
+	{
+		requireCampaignId(campaignId);
+		requireThat(state, "state").isNotNull();
+		lintStates.put(campaignId, state);
 	}
 
 	/**

@@ -77,8 +77,17 @@ final class UserChoices
 			case USE_EDITABLE_FILES -> useEditableFiles(draft, (PendingDecision.BlockedEdits) pending);
 			case RESOLUTION -> throw new IllegalArgumentException("Choose a numbered resolution of the conflict");
 			case PROPOSED_CHANGE -> throw new IllegalArgumentException("Revise the contract with the proposed change");
-			case MORE_ROUNDS -> answerNotReproduced(draft, (PendingDecision.FailuresNotReproduced) pending,
-				FailureGroup::moreRounds);
+			case MORE_ROUNDS ->
+			{
+				// Lint's repair loop keeps its own rounds, so answering its pause only resolves it
+				if (pending instanceof PendingDecision.LintPaused)
+					draft.resolve();
+				else
+				{
+					answerNotReproduced(draft, (PendingDecision.FailuresNotReproduced) pending,
+						FailureGroup::moreRounds);
+				}
+			}
 			case NEW_ATTEMPT -> answerNotReproduced(draft, (PendingDecision.FailuresNotReproduced) pending,
 				FailureGroup::abandon);
 		}

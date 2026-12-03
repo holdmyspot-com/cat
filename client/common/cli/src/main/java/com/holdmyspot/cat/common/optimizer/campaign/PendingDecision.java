@@ -122,6 +122,69 @@ public sealed interface PendingDecision
 	}
 
 	/**
+	 * Lint stopped before every prompt test passed, and waits for the user. A paused check or lint trial, and a failed
+	 * repair round session, offer retry and stop; repair rounds that leave a test failing offer more rounds and stop; a
+	 * round that reports that a requirement must change offers its proposed change, if it has one, and stop. Before
+	 * confirmation, {@code request-changes} also answers each of them.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 *
+	 * @param kind           why lint stopped
+	 * @param detail         what stopped lint, as the user reads it
+	 * @param proposedChange the requirement change that the contract author proposes, or empty unless {@code kind} is
+	 *                       {@link Kind#REQUIREMENT_CHANGE}
+	 */
+	record LintPaused(Kind kind, String detail, String proposedChange) implements PendingDecision
+	{
+		/**
+		 * Creates the decision.
+		 *
+		 * @param kind           why lint stopped
+		 * @param detail         what stopped lint, as the user reads it
+		 * @param proposedChange the requirement change that the contract author proposes, or empty
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code detail} is blank, or {@code proposedChange} is not empty although
+		 *                                  {@code kind} is not {@link Kind#REQUIREMENT_CHANGE}
+		 */
+		public LintPaused
+		{
+			requireThat(kind, "kind").isNotNull();
+			requireThat(detail, "detail").isNotBlank();
+			requireThat(proposedChange, "proposedChange").isNotNull();
+			if (kind != Kind.REQUIREMENT_CHANGE)
+				requireThat(proposedChange, "proposedChange").isEmpty();
+		}
+
+		/**
+		 * Why lint stopped.
+		 */
+		public enum Kind
+		{
+			/**
+			 * A check of the whole pass failed: held-out secrecy or the calibration of the first certification
+			 * attempt's cap. Only a change to CAT or its launch configuration can fix it.
+			 */
+			CHECKS,
+			/**
+			 * A lint trial had {@value Campaign#INFRASTRUCTURE_FAILURE_LIMIT} infrastructure failures.
+			 */
+			TRIALS,
+			/**
+			 * The contract author's session for a repair round failed after its retries.
+			 */
+			SESSION,
+			/**
+			 * Consecutive repair rounds left a prompt test failing.
+			 */
+			STALLED,
+			/**
+			 * A repair round reported that a requirement must change.
+			 */
+			REQUIREMENT_CHANGE
+		}
+	}
+
+	/**
 	 * Authored assertion checks exhausted their attempts while a draft was retained for retry.
 	 *
 	 * @param detail identifies the failed check

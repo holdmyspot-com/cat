@@ -631,6 +631,19 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 				if (!blocked.proposedChange().isBlank())
 					choices.add(Choice.PROPOSED_CHANGE);
 			}
+			case PendingDecision.LintPaused paused ->
+			{
+				switch (paused.kind())
+				{
+					case CHECKS, TRIALS, SESSION -> choices.add(Choice.RETRY);
+					case STALLED -> choices.add(Choice.MORE_ROUNDS);
+					case REQUIREMENT_CHANGE ->
+					{
+						if (!paused.proposedChange().isBlank())
+							choices.add(Choice.PROPOSED_CHANGE);
+					}
+				}
+			}
 		}
 		choices.add(Choice.STOP);
 		return choices;

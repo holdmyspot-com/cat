@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 
 import java.io.IOException;
 import java.util.List;
@@ -259,4 +260,27 @@ public interface CampaignStore
 	 * @throws IOException              if the record cannot be written
 	 */
 	void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException;
+
+	/**
+	 * Reads how far lint got with the prompt tests of a campaign.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @return the state, or empty if the campaign has not linted
+	 * @throws NullPointerException     if {@code campaignId} is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if the state cannot be read or is malformed
+	 */
+	Optional<LintState> readLintState(String campaignId) throws IOException;
+
+	/**
+	 * Stores how far lint got with the prompt tests of a campaign, replacing the earlier state. The state stays in the
+	 * campaign's held-out directory.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param state      the state
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if the state cannot be written
+	 */
+	void writeLintState(String campaignId, LintState state) throws IOException;
 }

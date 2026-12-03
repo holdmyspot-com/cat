@@ -81,7 +81,8 @@ public enum Choice
 	 */
 	PROPOSED_CHANGE,
 	/**
-	 * Run more reproduction rounds for the failure groups that did not reproduce, each with new development values.
+	 * Run more reproduction rounds for the failure groups that did not reproduce, each with new development values; or,
+	 * when lint's repair rounds left a prompt test failing, run more repair rounds.
 	 */
 	MORE_ROUNDS,
 	/**

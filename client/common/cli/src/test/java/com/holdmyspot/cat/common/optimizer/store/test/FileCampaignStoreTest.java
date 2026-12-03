@@ -42,6 +42,22 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
+import com.holdmyspot.cat.common.optimizer.execution.LintResult;
+import com.holdmyspot.cat.common.optimizer.execution.LintTrial;
+import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery;
+import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
+import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
+import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
+import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
+import com.holdmyspot.cat.common.optimizer.lint.LintRole;
+import com.holdmyspot.cat.common.optimizer.lint.LintRound;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
+import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.optimizer.report.CellReport;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
@@ -2848,6 +2864,76 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAssertionCheck(ID, key);
 		}
+	}
+
+	/**
+	 * A campaign's lint state survives reopening, with each lint trial's session kept by the paths of its records, and
+	 * it is stored only in the campaign's held-out directory.
+	 *
+	 * @throws IOException if the state cannot be written or read
+	 */
+	@Test
+	public void keepsLintStateInHeldOut() throws IOException
+	{
+		// Requirement: R-I95
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-lint-state-"));
+			Path session = cleanup.add(Files.createTempDirectory("cat-lint-session-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			requireThat(store.readLintState(ID), "beforeWrite").isEqualTo(Optional.empty());
+			LintState state = lintState(session);
+
+			store.writeLintState(ID, state);
+
+			Path heldOut = heldOutDirectory(campaigns);
+			requireThat(list(campaignDirectory(campaigns)), "campaignEntries").isEqualTo(List.of(heldOut));
+			requireThat(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readLintState(ID),
+				"reloaded").isEqualTo(Optional.of(state));
+			JsonNode trial = JSON.readTree(heldOut.resolve("lint_state.json")).get("trials").get(0).get("trials").
+				get(0);
+			requireThat(trial.get("session").get("transcript").stringValue(), "transcript").
+				isEqualTo(session.resolve("transcript.jsonl").toString());
+		}
+	}
+
+	/**
+	 * Returns a lint state that holds every kind of entry: a changed component, a check failure, a finding, a sound
+	 * report, a passed test, an ended and a pending lint trial, and a repair round.
+	 *
+	 * @param session the directory that holds the trial's records
+	 * @return the state
+	 */
+	private static LintState lintState(Path session)
+	{
+		TestCase testCase = new TestCase(Map.of("request", new TestValue.Text("Summarize the notes.")), "a summary",
+			"long_input");
+		SessionResult.Completed completed = new SessionResult.Completed(session.resolve("transcript.jsonl"),
+			List.of(List.of("Here is the summary.")), session.resolve("effects"), session.resolve("initial"),
+			"model", "high", new TokenUsage(10, 2, 5, 1),
+			List.of(new RateLimitWindow(0.5, Instant.parse("2026-01-01T00:00:00Z"))), "sources",
+			List.of(new ToolCall("Bash", "ls", 0)), 2, true, Map.of("uses_requested_tone", 1));
+		VerdictRecord verdict = new VerdictRecord(new AssertionVerdict("uses_requested_tone", null, "It kept the tone."),
+			"judge-model", "high", "lint trial 0 of test formatting");
+		LintTrial ended = new LintTrial(0, LintRole.INCUMBENT, testCase, Sha256.of("trial 0".getBytes(UTF_8)),
+			completed, Map.of("uses_requested_tone", true), Map.of("uses_requested_tone", verdict),
+			Map.of("uses_requested_tone", Sha256.of("judging".getBytes(UTF_8))), "lint trial 0", Optional.empty(),
+			List.of("The harness stopped."));
+		PilotTrialRecovery pending = new PilotTrialRecovery(Optional.of(UUID.fromString(
+			"00000000-0000-0000-0000-000000000001")), new TurnObserver.Progress(1, Map.of(), false),
+			List.of(), Optional.of(new PilotTrialRecovery.Discard("The launch is replaced.", true)));
+		LintResult result = new LintResult("formatting", Harness.CLAUDE, "cell", 2,
+			List.of(Sha256.of("trial 0".getBytes(UTF_8)), Sha256.of("trial 1".getBytes(UTF_8))), List.of(ended),
+			null, false, Map.of(1, pending));
+		LintFinding finding = new LintFinding(LintFinding.Kind.PASSES_WITHOUT_PROMPT, "uses_requested_tone",
+			List.of(0, 1), "Both trials passed.");
+		LintRepair repair = new LintRepair(List.of(new LintRound(1, "formatting", LintRound.Outcome.REVISED,
+			"Tightened the assertion.")), Map.of("formatting", 1), 1, "The session ended early.", "Keep the tone.",
+			LintRepair.State.DUE);
+		return new LintState(Map.of("formatting", List.of("scenario")),
+			Map.of("safety", List.of(new LintFailure("safety", LintCheck.STAGING, "The file is missing."))),
+			Map.of("formatting", result), Map.of("formatting", List.of(finding)),
+			Map.of("plain_list", "The test is sound."), Set.of("plain_list"), repair, true);
 	}
 
 	/**

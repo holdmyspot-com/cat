@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 
 import java.io.IOException;
 import java.util.List;
@@ -162,5 +163,17 @@ public final class JudgeRecordingStore implements CampaignStore
 	public void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException
 	{
 		delegate.writeLintRecord(campaignId, testId, record);
+	}
+
+	@Override
+	public Optional<LintState> readLintState(String campaignId) throws IOException
+	{
+		return delegate.readLintState(campaignId);
+	}
+
+	@Override
+	public void writeLintState(String campaignId, LintState state) throws IOException
+	{
+		delegate.writeLintState(campaignId, state);
 	}
 }

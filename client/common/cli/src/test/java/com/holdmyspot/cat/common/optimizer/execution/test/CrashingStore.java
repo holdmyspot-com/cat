@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
 import com.holdmyspot.cat.common.optimizer.store.TrialSession;
@@ -222,6 +223,20 @@ public final class CrashingStore implements CampaignStore
 	{
 		requireAlive();
 		delegate.writeLintRecord(campaignId, testId, record);
+	}
+
+	@Override
+	public Optional<LintState> readLintState(String campaignId) throws IOException
+	{
+		requireAlive();
+		return delegate.readLintState(campaignId);
+	}
+
+	@Override
+	public void writeLintState(String campaignId, LintState state) throws IOException
+	{
+		requireAlive();
+		delegate.writeLintState(campaignId, state);
 	}
 
 	/**

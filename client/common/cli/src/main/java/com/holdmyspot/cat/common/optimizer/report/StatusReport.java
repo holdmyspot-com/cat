@@ -533,6 +533,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 				yield "a prompt author needs edits outside the editable files: " + String.join("; ", edits);
 			}
 			case PendingDecision.TestRevisionBlocked blocked -> describeBlocked(blocked);
+			case PendingDecision.LintPaused paused -> paused.detail();
 			case PendingDecision.DevelopmentStalled stalled -> describeStalled(campaign, stalled);
 		};
 	}

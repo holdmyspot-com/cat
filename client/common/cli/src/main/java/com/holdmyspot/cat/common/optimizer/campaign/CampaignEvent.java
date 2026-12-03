@@ -774,6 +774,26 @@ public sealed interface CampaignEvent
 	}
 
 	/**
+	 * Lint paused for the user's choice. Lint trials enter no count and spend no allowance, so the event records only
+	 * the pause.
+	 *
+	 * @param decision the pause, with the choices that it offers
+	 */
+	record LintPaused(PendingDecision.LintPaused decision) implements CampaignEvent
+	{
+		/**
+		 * Creates the event.
+		 *
+		 * @param decision the pause
+		 * @throws NullPointerException if {@code decision} is null
+		 */
+		public LintPaused
+		{
+			requireThat(decision, "decision").isNotNull();
+		}
+	}
+
+	/**
 	 * A judged assertion check exhausted its infrastructure attempts.
 	 *
 	 * @param decision the choice to retry the retained draft or stop

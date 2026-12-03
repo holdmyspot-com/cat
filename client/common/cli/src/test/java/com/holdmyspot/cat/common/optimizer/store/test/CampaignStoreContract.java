@@ -1607,6 +1607,11 @@ public abstract class CampaignStoreContract
 			pending(new PendingDecision.TestRevisionBlocked("safety",
 				PendingDecision.TestRevisionBlocked.Reason.REQUIREMENT_CHANGE, "r2 names no observable outcome.",
 				"Require a question before any deletion.")).
+			pending(new PendingDecision.LintPaused(PendingDecision.LintPaused.Kind.REQUIREMENT_CHANGE,
+				"Lint paused: repair round 2 reports that a requirement must change.",
+				"Require a question before any deletion.")).
+			pending(new PendingDecision.LintPaused(PendingDecision.LintPaused.Kind.CHECKS,
+				"Held-out secrecy failed.", "")).
 			testRevisions(new TestRevisions(List.of(new TestRevisionRequest("formatting",
 					TestRevisionRequest.Trigger.TEST_DEFECT, List.of(new PromptAuthorKind("named the test", List.of("f1"),
 						FailureKind.TEST_DEFECT, List.of(), "The turn tells the agent that it is tested.")),
