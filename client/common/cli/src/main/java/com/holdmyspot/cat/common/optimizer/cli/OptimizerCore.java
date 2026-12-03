@@ -3260,12 +3260,12 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Reports saved progress, including a guard pilot that can continue without a user decision.
+	 * Reports saved progress, including lint or a guard pilot that can continue without a user decision.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign snapshot
 	 * @return the status result
-	 * @throws IOException if the pilot checkpoint or other status evidence cannot be read
+	 * @throws IOException if the lint state, the pilot checkpoint or other status evidence cannot be read
 	 */
 	private CommandResult reportSavedStatus(Path root, Campaign campaign) throws IOException
 	{
@@ -3273,6 +3273,12 @@ public final class OptimizerCore implements Core
 			campaign.pending() == null)
 		{
 			if (authorDraft(campaign).read().isPresent())
+				return report(root, campaign, null, null, true);
+			String id = campaign.header().id();
+			// The campaign may belong to another session, whose store holds its lint state
+			Optional<LintState> lint = new FileCampaignStore(campaignsOf(id), root, scope.json(),
+				scope.fileReplacer()).readLintState(id);
+			if (lint.isPresent() && lint.get().unfinished())
 				return report(root, campaign, null, null, true);
 			Map<String, PilotResult> pilots = pilotFile(campaign).read();
 			if (GuardPilot.hasUnfinishedCheckpoint(pilots) && GuardPilot.pauseReason(pilots).isEmpty())

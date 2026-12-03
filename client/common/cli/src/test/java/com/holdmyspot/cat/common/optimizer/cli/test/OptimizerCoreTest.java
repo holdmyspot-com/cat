@@ -10258,6 +10258,57 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code status} reports {@code running} while lint trials that a slice left undecided wait for the
+	 * next {@code start}.
+	 */
+	@Test
+	public void undecidedLintTrialsStatusRunning() throws Exception
+	{
+		// Requirement: R-I93
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			repository.sessions().sessionDuration(Duration.ofSeconds(30));
+
+			ObjectNode first = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
+
+			String id = first.get("campaign").asString();
+			requireThat(first.get("summary").asString(), "summary").contains("Lint trials decided");
+			ObjectNode status = output(repository, List.of("status", id));
+			requireThat(status.get("status").asString(), "status").withContext(status.toString(), "output").
+				isEqualTo("running");
+		}
+	}
+
+	/**
+	 * Verifies that {@code status} reports {@code running} after a background {@code start} announced a lint repair
+	 * round that the next {@code start} runs.
+	 */
+	@Test
+	public void backgroundRepairNoticeStatusRunning() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = flaggedRepository(scope);
+
+			ObjectNode first = output(repository, List.of("start", "CLAUDE.md", "--background"));
+
+			String id = first.get("campaign").asString();
+			requireThat(first.get("summary").asString(), "notice").
+				contains("The contract author is revising the test (round 1)");
+			ObjectNode status = output(repository, List.of("status", id));
+			requireThat(status.get("status").asString(), "status").withContext(status.toString(), "output").
+				isEqualTo("running");
+			// The campaign's own status, apart from the result that the background command saved
+			requireThat(repository.core().status(id).status().status().label(), "campaignStatus").
+				isEqualTo("running");
+		}
+	}
+
+	/**
 	 * Verifies that {@code request-changes} that edits one prompt test's assertion lints only that test again: every
 	 * lint trial that the revision starts belongs to it.
 	 */

@@ -145,6 +145,28 @@ public record LintState(Map<String, List<String>> changed, Map<String, List<Lint
 	}
 
 	/**
+	 * Indicates whether lint has work left that the next command runs without a user decision: a repair round that was
+	 * announced, or lint trials that a slice left undecided for a test that neither passed lint nor failed its checks.
+	 *
+	 * @return {@code true} if lint is unfinished
+	 */
+	public boolean unfinished()
+	{
+		if (announced)
+			return true;
+		for (Map.Entry<String, LintResult> entry : trials.entrySet())
+		{
+			String test = entry.getKey();
+			if (!entry.getValue().isFinished() && !passed.contains(test) && !findings.containsKey(test) &&
+				failures.getOrDefault(test, List.of()).isEmpty())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Returns an unmodifiable copy of lists by test, which keeps the order of the tests.
 	 *
 	 * @param <T>    the type of the lists' elements
