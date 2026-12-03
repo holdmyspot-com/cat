@@ -10351,8 +10351,12 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 		every agent;
 	- `identifier-naming.md`, whose prerequisite `write-clearly.md` serves its naming, qualifier and product-name
 		guidance, lists `write-clearly/naming.md`, `write-clearly/replies.md` and `write-clearly/explanations.md` as its
-		prerequisites in its place, and `BundledRuleAudienceTest` checks that each rule that refers to Clear Writing
-		guidance lists the file that holds it; every other rule that lazy loads `write-clearly.md` first keeps it;
+		prerequisites in its place, and `BundledRuleAudienceTest` finds every bundled rule's reference to Clear Writing
+		guidance, fails on a reference it does not recognize, and checks that each rule that refers to guidance held
+		outside `write-clearly/replies.md` lists the file that holds it; guidance in `replies.md` needs no prerequisite,
+		because the main agent receives it at session start, other agents read it through the reply route, and readers
+		of `write-clearly.md` reach it through that file's pointer; every other rule that lazy loads `write-clearly.md`
+		first keeps it;
 	- the tests that list the rules injected at session start, `BundledRuleAudienceTest` checks that read moved text,
 		and the prompt tests under `client/common/rules/src/test/resources/include/common/write-clearly/` and elsewhere
 		whose `guidance_selection` names `write-clearly.md`;
