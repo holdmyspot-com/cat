@@ -14213,6 +14213,10 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	`running` return before a round and the next call starting it, in the foreground and with `--background`; a judged
 	refusal of a proposal and of a test revision opening a repair round; the secrecy pause's `retry` checking again; and
 	no contract author session at the secrecy and calibration pauses.
+	Also the wiring that WI-229 left: after a test passes lint and its lint trials ran a held-out test case, the one
+	contract author session for new test cases (`FreshHeldOut.affected`, `FreshHeldOutProtocol`), checks 1 to 4 on the
+	new set with a failure going to the repair loop, the added test cases passed to later lint trials, the replaced
+	test cases persisted with the stored proposal and restored, and the replaced count in `status` and the results.
 - **Change:** as D225, D229, R-I91, R-I93, R-I95, R-I98, R-C2 and R-C23 define.
 - **Verification:** all with fake sessions and no live model; tests reach each lint state by seeding the store (G9).
 	- `OptimizerCoreTest`:
@@ -14229,7 +14233,10 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	- `ProposalTest`: every lint-section item from R-I98.
 	- `StatusReportTest`: each lint state with its counts.
 	- `PromptOptimizerSkillTest`: the skill relays the repair notice and calls the same command again.
-	- `FileCampaignStoreTest`: lint state round-trips, with each lint trial by its record path.
+	- `FileCampaignStoreTest`: lint state round-trips, with each lint trial by its record path, and a stored proposal's
+		replaced test cases round-trip.
+	- `OptimizerCoreTest`: a test whose lint trials ran a held-out test case gets one session for new test cases before
+		its pilot, and a test whose lint trials ran none gets no session.
 - **Tier and dependencies:** `executor-xhigh`. Runs after WI-225 to WI-229.
 - **Exit:** the tests pass and failed before; gate 1 (uncached clean verify) passes; no design or plan ID appears in
 	code. The release that carries lint then reruns gate 4: E1 to E7, then E8. Closes R-I91, R-I92, R-I93, R-I94, R-I95,
