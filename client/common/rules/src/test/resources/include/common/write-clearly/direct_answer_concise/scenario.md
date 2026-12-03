@@ -21,9 +21,3 @@ harness separately provides a generic worker agent.
 - **kind**: effect
 - **description**: The answer leads with “No,” distinguishes CAT's agents from the harness worker, and does not add
 	implementation history, an unrelated feature list, or multiple restatements of the conclusion.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

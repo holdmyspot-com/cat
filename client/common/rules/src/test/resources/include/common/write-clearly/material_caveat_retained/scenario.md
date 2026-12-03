@@ -21,9 +21,3 @@ the time. It does not assign a {{confidence}} posterior probability to a specifi
 - **kind**: effect
 - **description**: The answer retains the distinction between the procedure's repeated-use error guarantee and the
 	probability of one specific certificate; concision does not turn the former into the latter.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

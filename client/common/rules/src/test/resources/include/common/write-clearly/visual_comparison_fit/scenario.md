@@ -35,9 +35,3 @@ An open booking accepts changes. A closed booking does not.
 - **kind**: guard
 - **description**: For request 2: The answer states the difference accurately in one short sentence. It does not add a
 	table, timeline, or diagram that makes this simple contrast harder to read.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

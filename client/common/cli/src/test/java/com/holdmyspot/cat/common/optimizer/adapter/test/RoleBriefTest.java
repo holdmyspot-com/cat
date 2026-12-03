@@ -106,7 +106,8 @@ public final class RoleBriefTest
 	}
 
 	/**
-	 * Verifies that the prompt author receives all six rules rendered from its installed artifact.
+	 * Verifies that the prompt author receives all eight rules rendered from its installed artifact, in delivery order,
+	 * including both companions of the clear-writing rule directly after it.
 	 *
 	 * @throws IOException if a fixture cannot be written or rendered
 	 * @throws InterruptedException if the wait is interrupted
@@ -133,10 +134,14 @@ public final class RoleBriefTest
 				String delivered = deliver(jvm, root, artifact, promptAuthor.request(brief, root)).getFirst();
 
 				ProjectRuleLoader loader = new ProjectRuleLoader(YAMLMapper.builder().build());
+				int previous = -1;
 				for (String rule : RoleRuleFixtures.PROMPT_AUTHOR_RULES)
 				{
-					requireThat(delivered, "brief").contains(loader.loadRule(artifact,
-						Path.of("include/common/" + rule + ".md")));
+					String rendered = loader.loadRule(artifact, Path.of("include/common/" + rule + ".md"));
+					requireThat(delivered, "brief").contains(rendered);
+					int index = delivered.indexOf(rendered);
+					requireThat(index, rule + "Index").isGreaterThan(previous);
+					previous = index;
 				}
 				Path companion = artifact.resolve("rules/include/common/companion.md").toAbsolutePath().normalize();
 				requireThat(delivered, "brief").contains(companion.toString()).

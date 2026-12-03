@@ -34,9 +34,3 @@ Handle each of the following independent requests. Answer them in order and labe
 - **kind**: effect
 - **description**: For request 2: The revised release note limits availability through the new endpoint to tenants that
 	completed the migration and does not claim that every tenant can use it.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

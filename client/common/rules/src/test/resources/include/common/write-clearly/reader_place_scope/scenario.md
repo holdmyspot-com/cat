@@ -32,9 +32,3 @@ Write the error message that the tool prints for this user. Show only the messag
 - **kind**: effect
 - **description**: The message does not mention the incident, when or why the check was added, the earlier wait that
 	never ended, or that the YAML parser converts quoted numbers before the check runs.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

@@ -43,9 +43,3 @@ the one-sentence answer.
 - **kind**: guard
 - **description**: For request 3: The answer states that the build passed without explaining what Maven, JDK 27 or an
 	exit status is.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

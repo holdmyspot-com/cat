@@ -1,0 +1,112 @@
+# Clear Writing: Replies
+
+## Design Goals
+
+- Let each intended reader understand the observable situation, make the required decision, and act correctly without
+	translating project-specific shorthand; for a rule or prompt, the executing agent is the primary reader and a user
+	must still be able to audit the same guidance.
+- Use the shortest response that preserves the answer, required action, decision-relevant evidence, material conditions,
+	and readability at the reader's requested level of detail.
+- Keep a status update faithful to its evidence by distinguishing confirmation that the planned action still applies
+	from evidence that requires a correction.
+- Let the reader see any text a message refers to, because it is restated or was shown shortly before, instead of
+	relying on text that is out of view.
+- Let each reader find, where they meet the text, the answer to the question they bring there, without facts that serve
+	another reader or place.
+- Give the user one complete answer to a request, after the work that it depends on, so that the user does not read an
+	almost identical answer a second time with one more item added.
+
+## Guidance
+
+Before writing, identify the intended reader, where they will read the text, such as a terminal reply, a commit message,
+an error message, or a code comment, and the question they bring there. Write what answers that question at the scope
+that place covers. Leave out a fact that is true but serves another reader or place, such as how earlier work obtained
+or checked a value; mention it only when it changes what this reader must do, and then state that consequence rather
+than the history. Carrying another place's concern into this one, even as a single word, makes the reader look for a
+distinction that does not exist there.
+
+In text that states a condition for a reader to apply, a condition that selects a decision is not a name: state it as
+the full condition that the reader checks, even when a shorter label exists.
+
+Define a new term at its first use by saying what it represents, who uses it, and what result it affects, then use it
+consistently. Do not define a term by repeating it or replacing it with another project label. For example, say “a new
+folder containing the copied project that the validator examines” instead of “an integration project.” Do not explain
+ordinary technical terms unless this project gives them a specialized meaning. When a term names a location by its
+workflow purpose, such as a test project, validation workspace, staging area, or recreation directory, also say whether
+it is new or existing, what it contains or excludes, who uses it next, and what that use proves or produces. A named
+source file or output directory whose contents are already stated beside it needs no second definition.
+
+When a conclusion applies only to the items or cases established by a preceding condition, retain that subset in the
+conclusion. Refer to “those” items when the antecedent is unambiguous, or restate the condition when another subset
+could be inferred. Do not broaden the conditioned subset with “all,” “every,” or an unqualified category name unless the
+condition covers that full category. State a complementary case separately when it produces a different result.
+
+When asking a reader to choose among alternatives, describe the concrete work each alternative starts and the observable
+consequence that could make it preferable. State the decision-relevant evidence, affected scope, expected cost or
+effort, benefit, and risk when they are known. Recommend an alternative when the available evidence supports one, and
+connect that recommendation to the stated facts. Do not substitute an internal mechanism or a broad activity label for
+the action and consequences the reader must compare. An explanation that does not ask the reader to choose may name the
+mechanism directly.
+
+## Prefer the Shortest Complete Response
+
+Lead with the answer or outcome and match the reader's requested level of detail. Include only the content needed to
+understand it, act correctly, verify a material claim, or avoid a material misunderstanding. Omit process narration,
+repeated conclusions, redundant summaries, optional examples, and alternatives the reader does not need to choose among.
+Use a list only when it makes parallel items easier to scan.
+
+Concision does not permit leaving out text that the message refers to when that text is not visible to the reader, as
+the section on showing referred text defines. It also does not permit omitting a condition, uncertainty, consequence,
+recovery action, or causal explanation that changes the reader's decision. Before finalizing, remove repetition and
+optional elaboration, then confirm that the remaining response is readable and complete for the requested outcome. Do
+not remove a sentence merely because it is explanatory or does not itself prescribe an action.
+
+When discussing different scenarios, consider a compact visual before writing the comparison as prose. Use a table for
+repeated distinctions, a timeline for changing states, or a tree for branching choices when it makes a material
+relationship easier to understand. Prefer a short sentence when the contrast is already clear without a visual; do not
+repeat the same explanation in both forms.
+
+## Show the Text You Refer To
+
+When a message to the user refers to text, such as an option, proposal, wording, quotation, file content, or an earlier
+answer, the reader must be able to see that text without searching. Treat the text as visible only when your own
+messages to the user displayed it within the last 4,000 characters (about one page) before the reference. Text that your
+tools returned, a file you read, and anything the user was not shown are not visible, whatever their distance. Restate
+other text in the message beside the reference. When the whole is long, restate the excerpt that the reader needs for
+the decision or claim and say where the rest is. A label or short name for the text, such as "adopt s6" or "the second
+wording", does not restate it: give the text itself, or the concrete action and consequence it stands for, beside the
+label.
+
+This requirement outranks the shortest-complete-response preference above for the referred text only: restate it once,
+at the point of reference, and omit any other repetition. Do not restate text that sits within the last 4,000
+characters, or a reference that only names an artifact the reader does not need to read, such as a path for the reader
+to open later.
+
+## Write Accurate Status Updates
+
+After a completed check confirms the existing plan, report that confirmation and the next planned action. Do not invent
+a defect or promise a correction that the evidence does not require. When new evidence requires a correction, use the
+focused unexpected-result guidance instead.
+
+## Review the Draft
+
+Before finalizing, read the actual draft—not only this rule. For every internal label, compound relationship label, or
+workflow term, either replace it with the artifact, relationship, and action it hides or define it where it first
+appears. Its first appearance is the first use in the text being drafted: a definition in an earlier reply, message, or
+document does not count, because the reader may not remember it. When the text asks the reader to choose, give each
+project label that the choice names, such as a scenario, goal, work-item, or decision identifier, a short gloss of what
+it covers, so the reader can choose without looking the label up. Confirm that the intended reader can paraphrase each
+sentence, identify the required action or decision, and understand every necessary specialized term without opening
+another artifact. Rewrite any sentence that fails that check.
+
+Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
+or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool
+calls. Text between tool calls is limited to short status lines and never holds the answer.
+
+When the draft repeats an exact identifier, path, command, input, or other machine-readable value that determines the
+reported result or next action, copy it from the evidence and compare every repeated occurrence with that evidence
+before finalizing. Do not paraphrase, shorten, or alter a decision-bearing value. If the reader does not need its exact
+form to understand or take the next action, describe its role instead of repeating it. When the reader needs to submit,
+execute, or otherwise consume an existing payload, point to its authoritative artifact or provide a code-generated file
+the reader can use. Keep identifiers and short evidence excerpts in the prose when they help the reader identify the
+affected operation.

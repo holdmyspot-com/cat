@@ -15,8 +15,9 @@ public final class RoleRuleFixtures
 	/**
 	 * The fixture rules supplied to prompt authors, in delivery order.
 	 */
-	public static final List<String> PROMPT_AUTHOR_RULES = List.of("write-clearly", "failure-prevention",
-		"contract-design", "rule-organization", "prompt-file-dependencies", "prompt-file-references");
+	public static final List<String> PROMPT_AUTHOR_RULES = List.of("write-clearly", "write-clearly/replies",
+		"write-clearly/explanations", "failure-prevention", "contract-design", "rule-organization",
+		"prompt-file-dependencies", "prompt-file-references");
 
 	/**
 	 * Prevents instantiation.
@@ -26,7 +27,8 @@ public final class RoleRuleFixtures
 	}
 
 	/**
-	 * Writes rules with frontmatter, direct includes and installed-artifact references.
+	 * Writes rules with frontmatter, direct includes and installed-artifact references. A rule in a subdirectory
+	 * includes the same body through a path relative to its own directory.
 	 *
 	 * @param artifact the test-owned artifact directory
 	 * @return the artifact directory
@@ -39,7 +41,10 @@ public final class RoleRuleFixtures
 		Files.writeString(rules.resolve("body.md"), "Included guidance: lazy load `companion.md`.\n");
 		for (String rule : PROMPT_AUTHOR_RULES)
 		{
-			Files.writeString(rules.resolve(rule + ".md"), """
+			Path file = rules.resolve(rule + ".md");
+			Files.createDirectories(file.getParent());
+			String body = file.getParent().relativize(rules.resolve("body.md")).toString().replace('\\', '/');
+			Files.writeString(file, """
 				---
 				depends-on: []
 				---
@@ -49,8 +54,8 @@ public final class RoleRuleFixtures
 
 				Complete guidance for %s, with literal {{rules}} in its example.
 				The artifact is <!-- cat:plugin-root --> and ${CAT_PLUGIN_ROOT}.
-				<!-- cat:include body.md -->
-				""".formatted(rule, rule));
+				<!-- cat:include %s -->
+				""".formatted(rule, rule, body));
 		}
 		return artifact;
 	}

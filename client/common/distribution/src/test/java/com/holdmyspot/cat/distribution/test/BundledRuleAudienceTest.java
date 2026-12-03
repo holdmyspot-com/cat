@@ -29,6 +29,52 @@ public final class BundledRuleAudienceTest
 	 * The start of the former names of CAT's agent families and of the delegation rule's companion.
 	 */
 	private static final String FORMER_PREFIX = "plan-";
+	/**
+	 * The start of each paragraph of the clear-writing rule that every reply follows.
+	 */
+	private static final List<String> REPLY_PARAGRAPHS = List.of(
+		"Before writing, identify the intended reader, where they will read the text,",
+		"In text that states a condition for a reader to apply, a condition that selects a decision is not a name:",
+		"Define a new term at its first use by saying what it represents, who uses it, and what result it affects,",
+		"When a conclusion applies only to the items or cases established by a preceding condition, retain that subset",
+		"When asking a reader to choose among alternatives, describe the concrete work each alternative starts",
+		"Lead with the answer or outcome and match the reader's requested level of detail.",
+		"Concision does not permit leaving out text that the message refers to",
+		"When discussing different scenarios, consider a compact visual before writing the comparison as prose.",
+		"When a message to the user refers to text, such as an option, proposal, wording, quotation, file content,",
+		"This requirement outranks the shortest-complete-response preference above",
+		"After a completed check confirms the existing plan, report that confirmation and the next planned action.",
+		"Before finalizing, read the actual draft",
+		"Give an answer once, complete, after your last tool call.",
+		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
+	/**
+	 * The start of each paragraph of the clear-writing rule that applies when text explains a cause, a diagnosis, an
+	 * unexpected behavior, or what places a case inside a category, threshold, or decision setting.
+	 */
+	private static final List<String> EXPLANATION_PARAGRAPHS = List.of(
+		"When the instruction depends on two inputs or states being different, name the concrete alternatives",
+		"Apply the same standard to a new category, exception, boundary, or conclusion.",
+		"When defining a threshold, probability, range, or other decision setting, state the boundary and the decision",
+		"When reporting an implementation decision that the user did not need to approve, first state the observable",
+		"When text states or depends on a behavior that its intended reader would not predict,",
+		"When an operation runs after work moves to another process, directory, or other state,",
+		"When claiming that an operation changes a check, comparison, or later decision,",
+		"When reporting that a rule, review, or check prevents a failure,",
+		"When a check, observation, or result cannot prove a conclusion,",
+		"When reporting an unavailable prerequisite that the reader must restore,");
+	/**
+	 * The start of each paragraph that the clear-writing rule keeps for prompt files, documents and other
+	 * reader-facing artifacts and for naming in any text.
+	 */
+	private static final List<String> PARENT_PARAGRAPHS = List.of(
+		"For a prompt file, write first for the agent that executes it.",
+		"For every other reader-facing artifact, name the actor, input or state, action, result, and next decision",
+		"Before naming a concept, identify the established terms already used for the same subject.",
+		"Reuse an established term when it accurately denotes the same concept.",
+		"Remove each qualifier in turn and compare the shorter name or description",
+		"Omit an internal structural qualifier when the intended reader never uses that distinction.",
+		"When a name or description reports a value that is combined or chosen from several values,",
+		"Use a product, framework, or implementation name only when it changes the explained behavior.");
 
 	/** Creates a test instance. */
 	public BundledRuleAudienceTest()
@@ -1232,10 +1278,11 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies the routed clear-writing rule, in the paragraph that directly follows its guidance on choosing a name, has
-	 * the writer of text that states a condition for a reader to apply give a condition that selects a decision as the
-	 * full condition that the reader checks rather than a shorter label, so that the guidance to choose the shortest
-	 * accurate name does not shorten such a condition.
+	 * Verifies the routed reply guidance of the clear-writing rule, which every reply follows, in the paragraph that
+	 * directly follows its guidance on the reader and the place they read, has the writer of text that states a
+	 * condition for a reader to apply give a condition that selects a decision as the full condition that the reader
+	 * checks rather than a shorter label, so that the guidance to choose the shortest accurate name does not shorten such
+	 * a condition.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1249,19 +1296,20 @@ public final class BundledRuleAudienceTest
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
 
-			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
+			String replies = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/write-clearly/replies.md")));
 			String condition = "In text that states a condition for a reader to apply, a condition that selects a " +
 				"decision is not a name: state it as the full condition that the reader checks, even when a shorter label " +
 				"exists.";
-			requireThat(writeClearly, "writeClearly").
-				contains("generate another name or use a short descriptive phrase. " + condition);
+			requireThat(replies, "replies").
+				contains("makes the reader look for a distinction that does not exist there. " + condition);
 		}
 	}
 
 	/**
-	 * Verifies the routed clear-writing rule, directly after its guidance to check cases of a new category, has the
-	 * writer show the cases it checked when deciding whether a case falls inside the category requires judgment: one
-	 * case inside it and one similar case outside it, each with the fact that places it there.
+	 * Verifies the routed explanation guidance of the clear-writing rule, directly after its guidance to check cases of a
+	 * new category, has the writer show the cases it checked when deciding whether a case falls inside the category
+	 * requires judgment: one case inside it and one similar case outside it, each with the fact that places it there.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1275,11 +1323,152 @@ public final class BundledRuleAudienceTest
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
 
-			String writeClearly = oneLine(Files.readString(plugin.resolve("rules/include/common/write-clearly.md")));
+			String explanations = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/write-clearly/explanations.md")));
 			String cases = "When deciding whether a case falls inside the category requires judgment, not a check of " +
 				"facts the reader can see in the case, show the cases you checked: at least one case inside it and one " +
 				"similar case outside it, each with the fact that places it there. These examples are not optional.";
-			requireThat(writeClearly, "writeClearly").contains("instead of the example's label. " + cases);
+			requireThat(explanations, "explanations").contains("instead of the example's label. " + cases);
+		}
+	}
+
+	/**
+	 * Verifies the clear-writing rule is split by when each part applies: its reply guidance, its explanation guidance,
+	 * and the rest, which covers prompt files, other reader-facing artifacts and naming. Each paragraph is in exactly
+	 * one of the three routed files, and the rest ends by pointing to the other two.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void clearWritingSplitsByWhenItApplies() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			Path include = plugin.resolve("rules/include/common");
+
+			String parent = oneLine(Files.readString(include.resolve("write-clearly.md"))).strip();
+			String replies = oneLine(Files.readString(include.resolve("write-clearly/replies.md")));
+			String explanations = oneLine(Files.readString(include.resolve("write-clearly/explanations.md")));
+			requireThat(parent, "parent").startsWith("# Clear Writing ## Design Goals");
+			requireThat(replies, "replies").startsWith("# Clear Writing: Replies ## Design Goals");
+			requireThat(explanations, "explanations").startsWith("# Clear Writing: Explanations ## Design Goals");
+			requireOnlyParagraphs(parent, "parent", PARENT_PARAGRAPHS);
+			requireOnlyParagraphs(replies, "replies", REPLY_PARAGRAPHS);
+			requireOnlyParagraphs(explanations, "explanations", EXPLANATION_PARAGRAPHS);
+
+			String pointer = "Also apply `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md`: the main " +
+				"agent receives it at session start, and any other agent reads it with this file. When the text explains " +
+				"a cause, a diagnosis, a behavior that its reader would not predict, or what places a case inside a " +
+				"category, threshold, or decision setting, also read " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`.";
+			requireThat(parent, "parent").endsWith("name those generic roles instead. " + pointer);
+		}
+	}
+
+	/**
+	 * Requires that a routed part of the clear-writing rule holds each of its own paragraphs once and no paragraph of
+	 * another part.
+	 *
+	 * @param rule       the routed part, on one line
+	 * @param name       the name of the part
+	 * @param paragraphs the start of each paragraph that the part holds
+	 */
+	private static void requireOnlyParagraphs(String rule, String name, List<String> paragraphs)
+	{
+		for (List<String> part : List.of(REPLY_PARAGRAPHS, EXPLANATION_PARAGRAPHS, PARENT_PARAGRAPHS))
+		{
+			for (String paragraph : part)
+			{
+				if (part.equals(paragraphs))
+				{
+					requireThat(rule, name).contains(paragraph);
+					requireThat(occurrences(rule, paragraph), name + "Occurrences").isEqualTo(1);
+				}
+				else
+					requireThat(rule, name).doesNotContain(paragraph);
+			}
+		}
+	}
+
+	/**
+	 * Verifies the main agent of either harness receives the clear-writing rule's reply guidance at session start, once
+	 * and without the rest of that rule, and a subagent does not receive it there.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or loaded
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void replyGuidanceReachesMainAgentAtStart() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-bundled-rules-project-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
+			String title = "# Clear Writing: Replies";
+
+			for (String harness : List.of("claude", "codex"))
+			{
+				String main = oneLine(loader.loadForMainAgent(plugin, project, harness));
+				String subagent = oneLine(loader.loadForSubagent(plugin, project, harness, "cat:reviewer"));
+				for (String paragraph : REPLY_PARAGRAPHS)
+				{
+					requireThat(main, harness + "Main").contains(paragraph);
+					requireThat(occurrences(main, paragraph), harness + "MainOccurrences").isEqualTo(1);
+					requireThat(subagent, harness + "Subagent").doesNotContain(paragraph);
+				}
+				requireThat(occurrences(main, title), harness + "MainTitles").isEqualTo(1);
+				requireThat(subagent, harness + "Subagent").doesNotContain(title);
+				for (String paragraph : EXPLANATION_PARAGRAPHS)
+					requireThat(main, harness + "Main").doesNotContain(paragraph);
+				for (String paragraph : PARENT_PARAGRAPHS)
+					requireThat(main, harness + "Main").doesNotContain(paragraph);
+			}
+		}
+	}
+
+	/**
+	 * Verifies the routed rule routing reads the clear-writing rule before writing a prompt or rule file, another
+	 * document, a source comment, command help text, or an error message, and before naming a new concept in any text;
+	 * has an agent other than the main agent read the reply guidance before a response or report; and adds the
+	 * explanation guidance when the text explains a cause, a diagnosis, an unexpected behavior, or what places a case
+	 * inside a category, threshold, or decision setting. The unexpected-result route points to these routes.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void writingRouteSelectsClearWritingParts() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String routing = oneLine(Files.readString(plugin.resolve("rules/common/rule-routing.md")));
+			String route = "Before writing or editing a prompt or rule file, another document, a source comment or " +
+				"Javadoc, command help text, or an error message whose new evidence does not change the action the author " +
+				"planned to take, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md` after the task gives the " +
+				"reader-facing content and before drafting it. Before naming a new concept in any text, including a " +
+				"response, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly.md`. When you are not the main " +
+				"agent, read `${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/replies.md` before writing a response " +
+				"or a report. When a response, report or other reader-facing text reports a tool, skill, subagent, " +
+				"command, test, or investigation as completed, failed, or unavailable, also read " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/check-assumptions.md`; a task-supplied result is still a " +
+				"reported claim. When the text explains a cause, a diagnosis, a behavior that its reader would not " +
+				"predict, or what places a case inside a category, threshold, or decision setting, also read " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/write-clearly/explanations.md`. Do not load these routes merely " +
+				"because a task mentions prose that the reader will not receive.";
+			requireThat(routing, "routing").
+				contains("Do not replace it with the general Clear Writing routes below. " + route + " Before ").
+				doesNotContain("one-file Clear Writing").doesNotContain("Before writing or editing another user response");
 		}
 	}
 

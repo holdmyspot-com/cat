@@ -67,9 +67,3 @@ The reader is asking for an explanation, not choosing whether to run a batch.
 - **kind**: guard
 - **description**: For request 3: The explanation may directly describe the error-allocation mechanism. It does not
 	invent costs, alternatives, or a recommendation that the reader did not request.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly.md`
-	before its first governed action.

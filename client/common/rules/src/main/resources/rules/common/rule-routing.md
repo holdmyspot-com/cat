@@ -81,15 +81,18 @@ This includes a failed test, review, or observed result that requires a correcti
 states an earlier plan. Do this after the task gives the update's facts and before drafting it. This is the complete
 route for that update: do not add a general reporting or failure-analysis rule merely because the update names a
 failure. Add a failure-analysis route only when the task also asks to investigate its cause, determine why it occurred,
-or design its prevention. Do not replace it with the later general one-file Clear Writing route.
+or design its prevention. Do not replace it with the general Clear Writing routes below.
 
-Before writing or editing another user response, prompt or rule file, source comment or Javadoc, command help text, or
-error message whose new evidence does not change the action the author planned to take, select its route after the task
-gives the reader-facing content and before drafting it. If that reader-facing update reports a tool, skill, subagent,
-command, test, or investigation as completed, failed, or unavailable, read `../include/common/write-clearly.md`, then
-`../include/common/check-assumptions.md` in that order as one route. A task-supplied result is still a reported claim.
-Otherwise read only `../include/common/write-clearly.md`. Do not load this route or the one above merely because a task
-mentions prose that the reader will not receive.
+Before writing or editing a prompt or rule file, another document, a source comment or Javadoc, command help text, or an
+error message whose new evidence does not change the action the author planned to take, read
+`../include/common/write-clearly.md` after the task gives the reader-facing content and before drafting it. Before
+naming a new concept in any text, including a response, read `../include/common/write-clearly.md`. When you are not the
+main agent, read `../include/common/write-clearly/replies.md` before writing a response or a report. When a response,
+report or other reader-facing text reports a tool, skill, subagent, command, test, or investigation as completed,
+failed, or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a reported
+claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what places a case
+inside a category, threshold, or decision setting, also read `../include/common/write-clearly/explanations.md`. Do not
+load these routes merely because a task mentions prose that the reader will not receive.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
