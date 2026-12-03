@@ -142,8 +142,8 @@ public final class LintTrials
 	 * session. An earlier trial that no trial is decided on again has its project copies deleted, and an earlier
 	 * launch that no trial resumes is discarded.
 	 * <p>
-	 * A test whose cell is unknown, or that no harness evaluates, has no lint trials. Lint that paused keeps its earlier results and starts no session
-	 * until {@link #retryPaused(Map)}.
+	 * A test whose cell is unknown, or that no harness evaluates, has no lint trials. Lint that paused keeps its earlier
+	 * results and starts no session until {@link #retryPaused(Map)}.
 	 *
 	 * @param contract   the proposed contract
 	 * @param sources    what the trials run on

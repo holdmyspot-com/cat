@@ -22,6 +22,8 @@ import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.lint.DevelopmentSession;
+import com.holdmyspot.cat.common.optimizer.lint.LaunchDenials;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -65,6 +67,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -486,6 +490,62 @@ public final class RunnerSessionsTest
 				requireThat(sessions.resultsFolders(), "resultsFolders").isEqualTo(List.of(resultsFolder,
 					heldOutResultsFolder));
 			}
+		}
+	}
+
+	/**
+	 * Verifies that the denials that lint checks for each kind of development session, the contract author's included,
+	 * are the denied reads that a launch of that kind passes its runner.
+	 *
+	 * @throws IOException          if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException   if a session cannot determine a result
+	 * @throws TimeoutException     if a session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void lintChecksEachLaunchsDeniedReads()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I92
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-denials-")).toRealPath();
+			Path source = Files.createDirectories(root.resolve("source"));
+			Path heldOut = Files.createDirectories(root.resolve("held_out"));
+			Path resultsFolder = root.resolve("results");
+			List<List<String>> arguments = new CopyOnWriteArrayList<>();
+			Path artifact = RoleRuleFixtures.write(root.resolve("artifact"));
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, artifact, resultsFolder,
+				() -> List.of(heldOut), false, Map.of(), resultsFolder, HarnessCapacity.unlimited(), Clock.systemUTC(),
+				Yielding.fileReplacer());
+			TestSessions sessions = new TestSessions(settings, (options, input, output) ->
+			{
+				arguments.add(options);
+				ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), TestSessions.HARNESS,
+					List.of(Turn.replies("ok")), input, output);
+			});
+			LaunchDenials denials = LaunchDenials.of(sessions);
+
+			Set<SessionRole> roles = EnumSet.noneOf(SessionRole.class);
+			for (DevelopmentSession kind : DevelopmentSession.values())
+			{
+				roles.add(kind.role());
+				arguments.clear();
+				await(sessions.start(new SessionRequest(kind.role(), Part.DEVELOPMENT, source, List.of("go"),
+					List.of(), LIMIT, SESSION_PROFILE)));
+
+				Set<Path> launched = new HashSet<>();
+				List<String> options = arguments.getFirst();
+				for (int i = 0; i < options.size() - 1; ++i)
+				{
+					if (options.get(i).equals("--deny-read"))
+						launched.add(Path.of(options.get(i + 1)));
+				}
+				requireThat(denials.deniedReads(kind), kind.name()).isEqualTo(launched);
+				requireThat(launched, kind.name() + "Launch").isNotEmpty();
+			}
+			requireThat(roles, "roles").contains(SessionRole.CONTRACT_AUTHOR);
 		}
 	}
 

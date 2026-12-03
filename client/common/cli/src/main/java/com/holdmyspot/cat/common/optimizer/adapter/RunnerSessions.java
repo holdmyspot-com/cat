@@ -1087,6 +1087,22 @@ public abstract class RunnerSessions implements SessionPort
 	}
 
 	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * A launch also denies the host project, which holds the results folder, so that a session reads only its own
+	 * nested session and evidence there.
+	 */
+	@Override
+	public final List<Path> launchDeniedReads(Part part) throws IOException
+	{
+		List<Path> denied = new ArrayList<>(deniedReads(part));
+		Path hostProject = settings.hostProject();
+		if (hostProject != null)
+			denied.add(hostProject);
+		return denied;
+	}
+
+	/**
 	 * Returns every location that holds held-out content: the directories that {@link Settings#heldOut()} lists and the
 	 * held-out results folder, which is created first so that it can be denied before any session of the held-out part
 	 * runs under it. Sessions of the development part are denied reading each of them.

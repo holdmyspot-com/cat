@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.lint;
 
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+
 /**
  * A kind of session whose output reaches development, so that its launch must deny reading the held-out directories.
  */
@@ -8,38 +10,55 @@ public enum DevelopmentSession
 	/**
 	 * A trial that a development test case runs.
 	 */
-	DEVELOPMENT_TRIAL("development trial"),
+	DEVELOPMENT_TRIAL("development trial", SessionRole.TRIAL),
 	/**
 	 * A targeted trial, which reruns a test case or replays a promotion.
 	 */
-	TARGETED_TRIAL("targeted trial"),
+	TARGETED_TRIAL("targeted trial", SessionRole.TRIAL),
 	/**
 	 * A guard pilot trial.
 	 */
-	PILOT_TRIAL("pilot trial"),
+	PILOT_TRIAL("pilot trial", SessionRole.TRIAL),
 	/**
 	 * A session that decides whether a failed development trial left the user without the turn's result.
 	 */
-	TRIAGE("triage"),
+	TRIAGE("triage", SessionRole.TRIAGE),
 	/**
 	 * A session that diagnoses failures and ranks editing approaches.
 	 */
-	DIAGNOSIS("diagnosis"),
+	DIAGNOSIS("diagnosis", SessionRole.APPROACH_RANKER),
 	/**
 	 * A session that edits the candidate prompt.
 	 */
-	PROMPT_AUTHOR("prompt author");
+	PROMPT_AUTHOR("prompt author", SessionRole.PROMPT_AUTHOR),
+	/**
+	 * A session that derives or revises the contract and its prompt tests.
+	 */
+	CONTRACT_AUTHOR("contract author", SessionRole.CONTRACT_AUTHOR);
 
 	private final String label;
+	private final SessionRole role;
 
 	/**
 	 * Creates a kind.
 	 *
 	 * @param label the name that a notice shows
+	 * @param role  the role of the session's request, whose launch runs it
 	 */
-	DevelopmentSession(String label)
+	DevelopmentSession(String label, SessionRole role)
 	{
 		this.label = label;
+		this.role = role;
+	}
+
+	/**
+	 * Returns the role of the session's request. The request's part is the development part.
+	 *
+	 * @return the role
+	 */
+	public SessionRole role()
+	{
+		return role;
 	}
 
 	/**

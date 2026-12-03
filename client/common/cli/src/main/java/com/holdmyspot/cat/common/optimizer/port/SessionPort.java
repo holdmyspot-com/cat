@@ -242,6 +242,20 @@ public interface SessionPort
 	}
 
 	/**
+	 * Returns every location that the launch of a session of a part denies the session reading: the
+	 * {@link #deniedReads(Part) held-out locations}, and any other location that the launch denies.
+	 *
+	 * @param part the part of the session's request
+	 * @return the denied locations, in the order that the launch passes them
+	 * @throws NullPointerException if {@code part} is null
+	 * @throws IOException          if the held-out locations cannot be created or listed
+	 */
+	default List<Path> launchDeniedReads(Part part) throws IOException
+	{
+		return deniedReads(part);
+	}
+
+	/**
 	 * Lists the prompt files that load although no harness event reports them, in production and in trials: each
 	 * instruction file that the harness reads at the project root by convention, and, when CAT is installed, each
 	 * file that CAT's rules give the primary agent. In production, CAT is the user's installation; in trials, it is
