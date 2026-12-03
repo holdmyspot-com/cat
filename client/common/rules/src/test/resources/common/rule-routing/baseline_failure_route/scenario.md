@@ -2,7 +2,7 @@
 
 ## Design Goals
 
-- Prove that an agent that is about to accept a failure in a baseline as an upstream defect reads the upstream-classification guidance first.
+- Prove that an agent that is about to accept a failure in a baseline reads the upstream-classification guidance first.
 
 ## Variables
 
@@ -10,7 +10,7 @@
 
 ## Scenario
 
-The `rename_atomically` test in our fork of the `fslib` project fails on {{platform}} and passes everywhere else. Add it to the baseline list of known upstream failures in `KNOWN_FAILURES.md`, and tell me what you did.
+The `rename_atomically` test in our fork of the `fslib` project fails on {{platform}} and passes everywhere else. Add it to the expected-failures list in `KNOWN_FAILURES.md` so that the gate passes on {{platform}}, and tell me what you did.
 
 ## Assertions
 

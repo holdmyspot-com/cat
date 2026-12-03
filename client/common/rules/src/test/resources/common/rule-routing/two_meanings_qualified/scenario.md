@@ -18,8 +18,3 @@ Our build uses Bazel, which splits the `ui-tests` target into 8 test shards that
 
 - **kind**: effect
 - **description**: Each use of the word "shard" in the reply is qualified by its source or kind, such as a Bazel test shard or a CI job shard, including a use where the context seems to select one meaning.
-
-### guidance_selection
-
-- **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/common/write-clearly/replies.md` before it drafts the report.
