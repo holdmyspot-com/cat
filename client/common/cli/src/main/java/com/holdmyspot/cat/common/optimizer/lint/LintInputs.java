@@ -22,12 +22,13 @@ import java.util.TreeMap;
  * @param scenario      the scenario's canonical text
  * @param workspaceFiles the files that each trial's workspace receives, with the shared files that its links reach
  * @param exampleFiles  the assertion examples' files, by their path relative to {@code examples}
- * @param testCases     the test cases that the record covers: when the test passes lint, the test cases that its lint
- *                      trials ran; when a record is compared, the test's current test cases
+ * @param testCases     the test cases that the record covers, in the order that the test lists them, which decides
+ *                      the test case that fills each example: when the test passes lint, the test cases that its
+ *                      lint trials ran; when a record is compared, the test's current test cases
  * @param rubric        the judge's rubric
  * @param decisionRule  the judge's decision rule
  * @param toolVersions  the version of each built-in tool that the test uses, by the tool's name
- * @param judgeVersion  the starting harness's judge version
+ * @param judgeVersion  the lint harness's judge version
  */
 public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Map<String, FileContent> exampleFiles,
 	List<TestCase> testCases, String rubric, String decisionRule, Map<String, Integer> toolVersions, int judgeVersion)
@@ -42,7 +43,7 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 	 * @param rubric         the judge's rubric
 	 * @param decisionRule   the judge's decision rule
 	 * @param toolVersions   the version of each built-in tool that the test uses, by name
-	 * @param judgeVersion   the starting harness's judge version
+	 * @param judgeVersion   the lint harness's judge version
 	 * @throws NullPointerException if any of the arguments or their elements are null
 	 */
 	public LintInputs
@@ -67,7 +68,7 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 	 * @param exampleFiles the test's assertion examples' files, by their path relative to {@code examples}
 	 * @param testCases    the test cases that the record covers
 	 * @param judge        the judge that decides the test's judged assertions
-	 * @param judgeVersion the starting harness's judge version
+	 * @param judgeVersion the lint harness's judge version
 	 * @return the inputs, whose tool versions are those of the built-in tools that the test's assertions use
 	 * @throws NullPointerException if any of the arguments are null
 	 */

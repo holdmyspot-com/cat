@@ -129,18 +129,6 @@ public final class LintComponentsTest
 			inputs.rubric(), inputs.decisionRule(), inputs.toolVersions(), inputs.judgeVersion());
 	}
 
-	/**
-	 * Returns the test cases of the baseline with one replaced.
-	 *
-	 * @param replacement the test case that replaces the first
-	 * @return the test cases
-	 */
-	private static List<TestCase> replacingFirst(TestCase replacement)
-	{
-		List<TestCase> testCases = new ArrayList<>(baseline().testCases());
-		testCases.set(0, replacement);
-		return testCases;
-	}
 
 	/**
 	 * Verifies that identical inputs match and that every digest is stable.
@@ -248,52 +236,90 @@ public final class LintComponentsTest
 	}
 
 	/**
+	 * Verifies that the examples' component digests each example as its test case fills it: a reorder that changes a
+	 * class's first test case changes it, and one that leaves each class's first test case first does not.
+	 */
+	@Test
+	public void examplesFollowTheirFillingTestCases()
+	{
+		// Requirement: R-I95
+		LintInputs base = baseline();
+		Map<String, FileContent> examples = new LinkedHashMap<>(base.exampleFiles());
+		examples.put("tone/pass_casual/reply.md", new FileContent("A casual summary.".getBytes(StandardCharsets.UTF_8)));
+		TestCase formalOne = ContractFixtures.testCase("formal one", "formal",
+			Map.of("tone", "a formal", "audience", "an expert"));
+		TestCase formalTwo = ContractFixtures.testCase("formal two", "formal",
+			Map.of("tone", "a formal", "audience", "a novice"));
+		TestCase casualOne = ContractFixtures.testCase("casual one", "casual",
+			Map.of("tone", "a casual", "audience", "an expert"));
+		TestCase casualTwo = ContractFixtures.testCase("casual two", "casual",
+			Map.of("tone", "a casual", "audience", "a novice"));
+		LintInputs tagged = new LintInputs(base.scenario(), base.workspaceFiles(), examples,
+			List.of(formalOne, formalTwo, casualOne, casualTwo), base.rubric(), base.decisionRule(),
+			base.toolVersions(), base.judgeVersion());
+
+		LintInputs sameFirsts = withTestCases(tagged, List.of(formalOne, casualOne, casualTwo, formalTwo));
+		LintInputs otherCasualFirst = withTestCases(tagged, List.of(formalOne, formalTwo, casualTwo, casualOne));
+
+		requireThat(changed(tagged, sameFirsts), "sameFirsts").isEmpty();
+		requireThat(changed(tagged, otherCasualFirst), "otherCasualFirst").isEqualTo(List.of("examples"));
+	}
+
+	/**
 	 * Verifies that a linted test case's value, seed, expected outcome or boundary class changes only that test
-	 * case's component.
+	 * case's component when the test case fills no example, and that a change to the first test case, which fills the
+	 * failing example, also changes the examples' component.
 	 */
 	@Test
 	public void lintedTestCaseChangesItsComponent()
 	{
 		LintInputs base = baseline();
-		TestCase first = base.testCases().get(0);
-		Map<String, TestValue> otherValues = new LinkedHashMap<>(first.values());
+		TestCase second = base.testCases().get(1);
+		Map<String, TestValue> otherValues = new LinkedHashMap<>(second.values());
 		otherValues.put("tone", new TestValue.Text("changed tone"));
-		Map<String, TestValue> generated = new LinkedHashMap<>(first.values());
+		Map<String, TestValue> generated = new LinkedHashMap<>(second.values());
 		generated.put("tone", new TestValue.Generated("log_lines", 1, 5L, Map.of("count", 4L)));
-		Map<String, TestValue> reseeded = new LinkedHashMap<>(first.values());
+		Map<String, TestValue> reseeded = new LinkedHashMap<>(second.values());
 		reseeded.put("tone", new TestValue.Generated("log_lines", 1, 6L, Map.of("count", 4L)));
-		Map<String, TestValue> otherCount = new LinkedHashMap<>(first.values());
+		Map<String, TestValue> otherCount = new LinkedHashMap<>(second.values());
 		otherCount.put("tone", new TestValue.Generated("log_lines", 1, 5L, Map.of("count", 5L)));
 		List<TestCase> variants = List.of(
-			new TestCase(otherValues, first.expectedOutcome(), first.boundaryClass()),
-			new TestCase(first.values(), "another outcome", first.boundaryClass()),
-			new TestCase(first.values(), first.expectedOutcome(), "another_class"),
-			new TestCase(generated, first.expectedOutcome(), first.boundaryClass()));
+			new TestCase(otherValues, second.expectedOutcome(), second.boundaryClass()),
+			new TestCase(second.values(), "another outcome", second.boundaryClass()),
+			new TestCase(second.values(), second.expectedOutcome(), "another_class"),
+			new TestCase(generated, second.expectedOutcome(), second.boundaryClass()));
 		for (TestCase variant : variants)
 		{
-			LintInputs other = withTestCases(base, replacingFirst(variant));
-			requireThat(changed(base, other), "changed").isEqualTo(List.of("test_case_0"));
+			LintInputs other = withTestCases(base, replacing(base, 1, variant));
+			requireThat(changed(base, other), "changed").isEqualTo(List.of("test_case_1"));
 		}
-		LintInputs seeded = withTestCases(base, replacingFirst(variants.get(3)));
+		LintInputs seeded = withTestCases(base, replacing(base, 1, variants.get(3)));
 		for (Map<String, TestValue> values : List.of(reseeded, otherCount))
 		{
-			TestCase variant = new TestCase(values, first.expectedOutcome(), first.boundaryClass());
-			LintInputs other = withTestCases(seeded, replacingFirstOf(seeded, variant));
-			requireThat(changed(seeded, other), "changed").isEqualTo(List.of("test_case_0"));
+			TestCase variant = new TestCase(values, second.expectedOutcome(), second.boundaryClass());
+			LintInputs other = withTestCases(seeded, replacing(seeded, 1, variant));
+			requireThat(changed(seeded, other), "changed").isEqualTo(List.of("test_case_1"));
 		}
+		TestCase first = base.testCases().getFirst();
+		Map<String, TestValue> otherFirstValues = new LinkedHashMap<>(first.values());
+		otherFirstValues.put("tone", new TestValue.Text("changed tone"));
+		LintInputs refilled = withTestCases(base, replacing(base, 0,
+			new TestCase(otherFirstValues, first.expectedOutcome(), first.boundaryClass())));
+		requireThat(changed(base, refilled), "refilled").isEqualTo(List.of("examples", "test_case_0"));
 	}
 
 	/**
-	 * Returns the test cases of inputs with the first replaced.
+	 * Returns the test cases of inputs with one replaced.
 	 *
 	 * @param inputs      the inputs
-	 * @param replacement the test case that replaces the first
+	 * @param index       the position of the test case to replace
+	 * @param replacement the test case that replaces it
 	 * @return the test cases
 	 */
-	private static List<TestCase> replacingFirstOf(LintInputs inputs, TestCase replacement)
+	private static List<TestCase> replacing(LintInputs inputs, int index, TestCase replacement)
 	{
 		List<TestCase> testCases = new ArrayList<>(inputs.testCases());
-		testCases.set(0, replacement);
+		testCases.set(index, replacement);
 		return testCases;
 	}
 
@@ -345,7 +371,8 @@ public final class LintComponentsTest
 	}
 
 	/**
-	 * Verifies that a test case that a later campaign added leaves the record in force.
+	 * Verifies that a test case that a later campaign added, and a reorder that leaves the first test case first, leave
+	 * the record in force.
 	 */
 	@Test
 	public void addedTestCaseLeavesTheRecordInForce()
@@ -355,7 +382,7 @@ public final class LintComponentsTest
 		grown.add(ContractFixtures.testCase("a new outcome", Map.of("tone", "new", "audience", "new")));
 		requireThat(changed(base, withTestCases(base, grown)), "changed").isEmpty();
 		List<TestCase> reordered = new ArrayList<>(base.testCases());
-		Collections.reverse(reordered);
+		Collections.reverse(reordered.subList(1, reordered.size()));
 		requireThat(changed(base, withTestCases(base, reordered)), "reordered").isEmpty();
 	}
 
