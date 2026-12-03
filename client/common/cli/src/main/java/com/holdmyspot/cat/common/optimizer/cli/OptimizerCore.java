@@ -1409,11 +1409,35 @@ public final class OptimizerCore implements Core
 					return deriveRevision(root, store, campaign.header().id(), fork, previous, saved.feedback(), sliceStart);
 				return derive(root, store, campaign, fork, previous, saved.feedback(), sliceStart);
 			}
-			if (saved != null && saved.claim().isEmpty() && !campaign.isConfirmed())
+			// A kept result of the repair round that is due stays, so that the round replays it
+			if (saved != null && saved.claim().isEmpty() && !campaign.isConfirmed() &&
+				!isDueRound(store, campaign, previous, saved))
+			{
 				authorDraft(campaign).delete();
+			}
 			return present(root, store, campaign, fork, previous, sliceStart);
 		}
 		return derive(root, store, campaign, fork, null, null, sliceStart);
+	}
+
+	/**
+	 * Returns whether a kept contract author result belongs to the lint repair round that is due for a proposal.
+	 *
+	 * @param store    the store
+	 * @param campaign the campaign
+	 * @param proposal the stored proposal
+	 * @param saved    the kept result
+	 * @return {@code true} if the round's session kept it
+	 * @throws IOException if the lint state cannot be read
+	 */
+	private boolean isDueRound(CampaignStore store, Campaign campaign, DerivedProposal proposal,
+		AuthorDraftFile.Saved saved) throws IOException
+	{
+		Optional<LintState> lint = store.readLintState(campaign.header().id());
+		if (lint.isEmpty())
+			return false;
+		String round = Integer.toString(lint.get().repair().nextRound());
+		return saved.operation().equals(authorOperation(campaign, proposal, LintFlow.REPAIR_SESSION, round));
 	}
 
 	/**
@@ -2819,6 +2843,15 @@ public final class OptimizerCore implements Core
 				return Examined.notice(session + " is invalid: " + String.join("; ", e.problems()) +
 					". Run `continue` again to retry.");
 			}
+			if (linted != null && linted.pause() instanceof LintFlow.Outcome.Paused paused)
+			{
+				// The session's result stays kept and the revision is not stored, so that `retry` examines the test
+				// again from that result and runs the judged checks that the pause held back
+				Campaign pausedCampaign = Transitions.apply(require(store, id, true),
+					new CampaignEvent.LintPaused(paused.decision()));
+				store.replaceSnapshot(pausedCampaign);
+				return Examined.notice(lintPausedNotice(pausedCampaign));
+			}
 			campaign = recordAuthorUsage(store, require(store, id, true), completed);
 			switch (outcome)
 			{
@@ -2832,14 +2865,6 @@ public final class OptimizerCore implements Core
 						request.test(), checks.reports().getOrDefault(request.test(), DerivedProposal.TestReport.EMPTY));
 					revisionFile.write(current, stored, revisions, blocked);
 					store.writeLintState(id, Objects.requireNonNull(linted).state());
-					if (linted.pause() instanceof LintFlow.Outcome.Paused paused)
-					{
-						draft.delete();
-						Campaign pausedCampaign = Transitions.apply(require(store, id, true),
-							new CampaignEvent.LintPaused(paused.decision()));
-						store.replaceSnapshot(pausedCampaign);
-						return Examined.notice(lintPausedNotice(pausedCampaign));
-					}
 				}
 				// A sound test is recorded at once, so a later failed session does not examine it again
 				case TestRevisionProtocol.Result.Sound sound -> apply(root, campaign,
@@ -3893,9 +3918,39 @@ public final class OptimizerCore implements Core
 		store.writeLintState(id, state);
 		Campaign chosen = Transitions.apply(loaded, new CampaignEvent.Choose(choice, 0, 0));
 		store.replaceSnapshot(chosen);
+		if (chosen.isConfirmed() && chosen.revisionRequested())
+		{
+			// A pause in the checks of a contract revision kept the contract author's result, which the revision
+			// derives again from its feedback
+			Optional<String> kept = keptRevision(root, chosen);
+			if (kept.isPresent())
+				return reviseBody(id, kept.get(), lock, sliceStart);
+		}
 		if (!chosen.isConfirmed() || chosen.revisionRequested())
 			return resumeHeld(root, store, chosen, sliceStart);
 		return runHeld(root, id, lock, sliceStart);
+	}
+
+	/**
+	 * Returns the feedback of a contract revision whose contract author result is kept for the stored proposal.
+	 *
+	 * @param root     the project root
+	 * @param campaign the campaign
+	 * @return the feedback, or empty if no such result is kept
+	 * @throws IOException if the kept result or the proposal cannot be read
+	 */
+	private Optional<String> keptRevision(Path root, Campaign campaign) throws IOException
+	{
+		AuthorDraftFile.Saved saved = authorDraft(campaign).read().orElse(null);
+		if (saved == null || saved.feedback().isEmpty())
+			return Optional.empty();
+		DerivedProposal previous = stored(root, campaign).orElse(null);
+		if (previous == null ||
+			!saved.operation().equals(authorOperation(campaign, previous, "derive", saved.feedback())))
+		{
+			return Optional.empty();
+		}
+		return Optional.of(saved.feedback());
 	}
 
 	@Override
@@ -4163,7 +4218,8 @@ public final class OptimizerCore implements Core
 	 * @param previous the proposal that the user gave feedback on, or {@code null} for the first derivation
 	 * @param feedback the user's feedback, or {@code null} for the first derivation
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
-	 * @return the result, which presents the proposal
+	 * @return the result, which presents the proposal, or reports a lint pause that kept the contract author's result
+	 *   and stored no proposal
 	 * @throws DerivationFailed if the contract author produced no valid proposal
 	 * @throws IOException if the store, the workspace or the session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for the session
@@ -4334,6 +4390,17 @@ public final class OptimizerCore implements Core
 			throw new DerivationFailed(DerivationFailure.repeatable("The contract author's proposal is invalid: " +
 				String.join("; ", e.problems()) + ".", invalidRetry));
 		}
+		if (linted.pause() instanceof LintFlow.Outcome.Paused paused)
+		{
+			// The contract author's result stays kept and the proposal is not stored, so that `retry` derives it again
+			// from that result and runs the judged checks that the pause held back
+			if (campaign.pending() instanceof PendingDecision.ContractRevision)
+				campaign = Transitions.apply(campaign, new CampaignEvent.ProposeRevision());
+			campaign = Transitions.apply(campaign, new CampaignEvent.LintResumed());
+			campaign = Transitions.apply(campaign, new CampaignEvent.LintPaused(paused.decision()));
+			store.replaceSnapshot(campaign);
+			return report(root, campaign, null, lintPausedNotice(campaign));
+		}
 		campaign = recordAuthorUsage(store, campaign, completed);
 		derived = derived.withDerivedSources(proposalSources(root, bases, evaluators));
 		// The draft's values files hold the expected outcomes of both parts, so it moves into the held-out directory
@@ -4350,10 +4417,8 @@ public final class OptimizerCore implements Core
 			campaign = Transitions.apply(campaign, new CampaignEvent.ProposeRevision());
 			store.replaceSnapshot(campaign);
 		}
-		// A new proposal answers an earlier lint pause, and its own checks may pause lint again
+		// A new proposal answers an earlier lint pause
 		campaign = Transitions.apply(campaign, new CampaignEvent.LintResumed());
-		if (linted.pause() instanceof LintFlow.Outcome.Paused paused)
-			campaign = Transitions.apply(campaign, new CampaignEvent.LintPaused(paused.decision()));
 		store.replaceSnapshot(campaign);
 		return present(root, store, campaign, fork, derived, sliceStart);
 	}

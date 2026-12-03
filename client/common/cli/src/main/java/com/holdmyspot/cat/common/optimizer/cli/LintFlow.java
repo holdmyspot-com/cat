@@ -76,6 +76,11 @@ final class LintFlow
 	 * How many times a session for new held-out test cases is started again in one call before lint pauses.
 	 */
 	private static final int FRESH_RETRIES = LintRepair.SESSION_RETRIES;
+	/**
+	 * The kind of a repair round's contract author session, which {@link Sessions#author} receives with the round's
+	 * number.
+	 */
+	static final String REPAIR_SESSION = "lint repair";
 	private final Inputs inputs;
 	private final LintRepairProtocol repairProtocol;
 	private final FreshHeldOutProtocol freshProtocol;
@@ -520,6 +525,8 @@ final class LintFlow
 			return save(work, new Outcome.Running(work.repair.notice(open) + " " + inputs.again() +
 				" to start the round."));
 		}
+		// A pause in the round's own checks restores the state before the round, so that the next call runs it again
+		LintState before = work.state();
 		int number = work.repair.nextRound();
 		List<TestRepair> tests = new ArrayList<>();
 		for (TestLint lint : open)
@@ -531,7 +538,7 @@ final class LintFlow
 		LintRepairProtocol.Repair repair = new LintRepairProtocol.Repair(derived, inputs.profiles(), number, tests,
 			work.repair.rounds(), work.repair.feedback());
 		SessionRequest request = repairProtocol.request(promptSystem(), repair);
-		SessionResult result = inputs.sessions().author(request, derived, "lint repair", Integer.toString(number));
+		SessionResult result = inputs.sessions().author(request, derived, REPAIR_SESSION, Integer.toString(number));
 		if (!(result instanceof SessionResult.Completed completed))
 		{
 			Failure failure = Failure.of(result);
@@ -578,11 +585,16 @@ final class LintFlow
 			TestLint cause = open.stream().filter(lint -> lint.test().equals(test)).findFirst().orElseThrow();
 			work.revisions.add(new LintRevision(number, test, cause(cause), difference(derived, revised, test)));
 		}
-		Optional<Outcome> pause = Optional.empty();
 		if (!revisedTests.isEmpty())
 		{
 			// The corrected tests' judged checks run while this call still holds them, before the proposal is kept
-			pause = check(revised, work, checks, revisedTests);
+			Optional<Outcome> pause = check(revised, work, checks, revisedTests);
+			if (pause.isPresent())
+			{
+				// The round's result stays kept and nothing that it changed is stored, so that the next call
+				// replays the round and runs the judged checks that the pause held back
+				return save(new Work(before), pause.get());
+			}
 			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>(derived.judgedReports());
 			for (Map.Entry<String, DerivedProposal.TestReport> entry : checks.reports().entrySet())
 			{
@@ -595,8 +607,6 @@ final class LintFlow
 		inputs.sessions().ended(completed);
 		work.pending = endings;
 		work.announced = false;
-		if (pause.isPresent())
-			return save(work, pause.get());
 		save(work);
 		return revised;
 	}

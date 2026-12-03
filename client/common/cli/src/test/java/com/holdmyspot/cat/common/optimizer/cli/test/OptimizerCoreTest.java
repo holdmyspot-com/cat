@@ -10702,6 +10702,21 @@ public final class OptimizerCoreTest
 	private static Function<SessionRequest, SessionResult> passFailingExampleOnce(TemporaryDirectories scope)
 		throws IOException
 	{
+		return passFailingExample(scope, true);
+	}
+
+	/**
+	 * Returns a judge's script that passes the failing example of the assertion {@code uses_requested_tone}, which
+	 * refuses the assertion's examples.
+	 *
+	 * @param scope owns the session's files
+	 * @param once  {@code true} to pass it only the first time, {@code false} to pass it every time
+	 * @return the script
+	 * @throws IOException if the session's files cannot be created
+	 */
+	private static Function<SessionRequest, SessionResult> passFailingExample(TemporaryDirectories scope,
+		boolean once) throws IOException
+	{
 		Path judged = scope.add(Files.createTempDirectory("lint-judge"));
 		Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
 		Path effects = Files.createDirectory(judged.resolve("effects"));
@@ -10711,7 +10726,7 @@ public final class OptimizerCoreTest
 		{
 			String turn = request.turns().getFirst();
 			if (turn.startsWith("# Assertion review") || !turn.contains("[ [ \"\" ]") ||
-				!turn.contains("\"uses_requested_tone\"") || refused.getAndSet(true))
+				!turn.contains("\"uses_requested_tone\"") || once && refused.getAndSet(true))
 			{
 				return null;
 			}
@@ -10801,6 +10816,177 @@ public final class OptimizerCoreTest
 			List<SessionRequest> started = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
 			requireThat(started.size(), "roundAuthors").isGreaterThan(authors + 1);
 			requireThat(started.get(authors + 1).turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND);
+		}
+	}
+
+	/**
+	 * Returns the derivations that a held-out secrecy breach pauses.
+	 *
+	 * @return the command that derives the proposal: {@code start} for the first derivation, or
+	 *   {@code request-changes} before or after confirmation
+	 */
+	@DataProvider
+	public Object[][] pausedDerivations()
+	{
+		return new Object[][] {{"start"}, {"request-changes"}, {"confirmed request-changes"}};
+	}
+
+	/**
+	 * Verifies that a held-out secrecy breach during a derivation keeps the contract author's result, so that
+	 * {@code retry} runs the judged checks that the breach held back, without another contract author session: a
+	 * judged refusal opens a lint repair round instead of presenting a proposal that skipped those checks.
+	 *
+	 * @param command the command that derives the proposal
+	 */
+	@Test(dataProvider = "pausedDerivations")
+	public void derivationPauseRetryRunsJudgedChecks(String command) throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count -> derivation(output ->
+			{
+				// A revision changes the test, so that its judged checks run again
+				if (count > 0)
+				{
+					((ObjectNode) output.get("tests").get(0)).putArray("turns").
+						add("Condense the notes in {{tone}} style.").add("Now shorten it for {{audience}} reader.");
+				}
+			}));
+			FakeSessionPort port = repository.sessions().port();
+			List<Path> denied = port.deniedReads(Part.DEVELOPMENT);
+			ObjectNode paused;
+			if (command.equals("start"))
+			{
+				repository.sessions().judgeEnd = passFailingExample(scope, false);
+				port.deniedReads(List.of());
+				paused = output(repository, List.of("start", "CLAUDE.md"));
+			}
+			else
+			{
+				String started = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+				if (command.startsWith("confirmed"))
+					repository.core().approve(started, CertificationScope.LATEST_VERSIONS);
+				repository.sessions().judgeEnd = passFailingExample(scope, false);
+				port.deniedReads(List.of());
+				paused = output(repository, List.of("request-changes", started, "Condense the notes."));
+			}
+			String id = paused.get("campaign").asString();
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("retry", "stop"));
+			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
+			port.deniedReads(denied);
+
+			ObjectNode retried = output(repository, List.of("decide", id, "retry"));
+
+			requireThat(retried.get("status").asString(), "status").withContext(retried.toString(), "retried").
+				isEqualTo("running");
+			requireThat(retried.toString(), "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").
+				isEqualTo(authors);
+		}
+	}
+
+	/**
+	 * Verifies that a held-out secrecy breach during a test revision keeps the contract author's result, so that
+	 * {@code retry} runs the judged checks that the breach held back, without another contract author session: a
+	 * judged refusal opens a lint repair round instead of linting a test revision that skipped those checks.
+	 */
+	@Test
+	public void revisionPauseRetryRunsJudgedChecks() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = changingAuthorRepository(scope);
+			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			requestTestRevision(repository, id, false);
+			repository.sessions().judgeEnd = passFailingExample(scope, false);
+			FakeSessionPort port = repository.sessions().port();
+			List<Path> denied = port.deniedReads(Part.DEVELOPMENT);
+			port.deniedReads(List.of());
+
+			ObjectNode paused = output(repository, List.of("continue", id));
+
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("retry", "stop"));
+			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
+			port.deniedReads(denied);
+
+			ObjectNode retried = output(repository, List.of("decide", id, "retry"));
+
+			requireThat(retried.get("status").asString(), "status").withContext(retried.toString(), "retried").
+				isEqualTo("running");
+			requireThat(retried.toString(), "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").
+				isEqualTo(authors);
+		}
+	}
+
+	/**
+	 * Verifies that a held-out secrecy breach that the checks of a lint repair round's corrected test find keeps the
+	 * round's result, so that {@code retry} runs the corrected test's judged checks, without another contract author
+	 * session: their refusal announces the next round instead of sending the test to lint trials.
+	 */
+	@Test
+	public void roundPauseRetryRunsJudgedChecks() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String derivation = derivation(_ ->
+			{
+			});
+			ObjectNode entry = JSON.createObjectNode();
+			entry.put("id", "formatting");
+			entry.put("result", "revised");
+			entry.put("reasons", "The failing example now differs from the passing one.");
+			entry.set("test", JSON.readTree(derivation).get("tests").get(0));
+			entry.putNull("proposed_change");
+			ObjectNode round = JSON.createObjectNode();
+			round.putArray("tests").add(entry);
+			String roundOutput = JSON.writeValueAsString(round);
+			Repository repository = repository(scope, number ->
+			{
+				if (number == 0)
+					return derivation;
+				return roundOutput;
+			});
+			repository.sessions().judgeEnd = passFailingExample(scope, false);
+			FakeSessionPort port = repository.sessions().port();
+			List<Path> denied = port.deniedReads(Part.DEVELOPMENT);
+			// The breach starts while the round's session runs, so only the corrected test's checks find it
+			repository.authorEnd().set(number ->
+			{
+				if (number >= 1)
+					port.deniedReads(List.of());
+				return null;
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+			ObjectNode announced = output(repository, start);
+			String id = announced.get("campaign").asString();
+			requireThat(announced.get("summary").asString(), "announced").withContext(announced.toString(), "output").
+				contains("The contract author is revising the test (round 1)");
+
+			ObjectNode paused = output(repository, start);
+
+			requireThat(choiceIds(paused), "choices").withContext(paused.toString(), "paused").
+				isEqualTo(List.of("retry", "stop"));
+			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
+			requireThat(authors, "roundAuthors").isEqualTo(2);
+			port.deniedReads(denied);
+
+			ObjectNode retried = output(repository, List.of("decide", id, "retry"));
+
+			requireThat(retried.get("status").asString(), "status").withContext(retried.toString(), "retried").
+				isEqualTo("running");
+			requireThat(retried.toString(), "notice").contains("prompt test `formatting`").
+				contains("The contract author is revising the test (round 2)");
+			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").
+				isEqualTo(authors);
 		}
 	}
 
