@@ -34,7 +34,8 @@ public final class BundledRuleAudienceTest
 	 */
 	private static final List<String> REPLY_PARAGRAPHS = List.of(
 		"Before writing, identify the intended reader, where they will read the text,",
-		"For every other reader-facing artifact, name the actor, input or state, action, result, and next decision",
+		"For every reader-facing artifact other than a prompt file, name the actor, input or state, action, " +
+			"result, and next decision",
 		"In text that states a condition for a reader to apply, a condition that selects a decision is not a name:",
 		"Define a new term at its first use by saying what it represents, who uses it, and what result it affects,",
 		"When a conclusion applies only to the items or cases established by a preceding condition, retain that subset",
@@ -1347,8 +1348,8 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the clear-writing rule is split by when each part applies: its reply guidance, its explanation guidance,
-	 * and the rest, which covers prompt files, other reader-facing artifacts and naming. Each paragraph is in exactly
-	 * one of the three routed files, and the rest ends by pointing to the other two.
+	 * and the rest, which covers prompt files and names and descriptions in any text. Each paragraph is in exactly one
+	 * of the three routed files, and the rest ends by pointing to the other two.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location

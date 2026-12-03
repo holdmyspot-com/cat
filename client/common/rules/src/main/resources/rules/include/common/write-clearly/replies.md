@@ -25,8 +25,9 @@ or checked a value; mention it only when it changes what this reader must do, an
 than the history. Carrying another place's concern into this one, even as a single word, makes the reader look for a
 distinction that does not exist there.
 
-For every other reader-facing artifact, name the actor, input or state, action, result, and next decision that its
-intended reader needs. Use common precise language unless a specialized term preserves a necessary distinction.
+For every reader-facing artifact other than a prompt file, name the actor, input or state, action, result, and next
+decision that its intended reader needs. Use common precise language unless a specialized term preserves a necessary
+distinction.
 
 In text that states a condition for a reader to apply, a condition that selects a decision is not a name: state it as
 the full condition that the reader checks, even when a shorter label exists.
