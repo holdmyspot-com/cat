@@ -254,7 +254,7 @@ public final class OptimizerCore implements Core
 	private boolean background;
 	/**
 	 * {@code true} if lint returned {@code running} during the background command, such as before a repair round,
-	 * which the command reports as {@code running} instead of as a paused driver.
+	 * which the command reports as {@code running} instead of as a paused driver. Only a background command sets it.
 	 */
 	private boolean lintRunning;
 	private Instant backgroundStart;
@@ -270,7 +270,6 @@ public final class OptimizerCore implements Core
 		if (refusal.isPresent())
 			throw new CommandRefusedException(refusal.get());
 		background = true;
-		lintRunning = false;
 		backgroundStart = scope.clock().instant();
 		try
 		{
@@ -310,6 +309,7 @@ public final class OptimizerCore implements Core
 			}
 			backgroundDeliveries.clear();
 			background = false;
+			lintRunning = false;
 			for (Map.Entry<String, BackgroundDriver> driver : backgroundDrivers.entrySet())
 			{
 				String id = driver.getKey();
@@ -2989,7 +2989,8 @@ public final class OptimizerCore implements Core
 				case LintFlow.Outcome.Passed passed -> revised = passed.proposal();
 				case LintFlow.Outcome.Running running ->
 				{
-					lintRunning = true;
+					if (background)
+						lintRunning = true;
 					return new RevisedContract(List.of(), running.notice());
 				}
 				case LintFlow.Outcome.Paused paused ->
@@ -4602,7 +4603,8 @@ public final class OptimizerCore implements Core
 				case LintFlow.Outcome.Passed passed -> derived = passed.proposal();
 				case LintFlow.Outcome.Running running ->
 				{
-					lintRunning = true;
+					if (background)
+						lintRunning = true;
 					return report(root, campaign, null, null, true).withNotices(List.of(running.notice() +
 						" The proposal is shown once lint and the guard pilot end."));
 				}

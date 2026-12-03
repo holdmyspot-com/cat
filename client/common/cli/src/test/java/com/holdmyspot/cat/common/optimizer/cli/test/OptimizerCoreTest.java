@@ -10224,7 +10224,7 @@ public final class OptimizerCoreTest
 	 * counts, allowance and events as they were.
 	 */
 	@Test
-	public void lintTrialsRunInSlicesWithoutChangingTheCampaign() throws Exception
+	public void lintTrialsRunInSlicesUnchangedCampaign() throws Exception
 	{
 		// Requirement: R-I93
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -10297,7 +10297,7 @@ public final class OptimizerCoreTest
 	 * trial starts before lint ends, and every lint trial belongs to the revised test.
 	 */
 	@Test
-	public void continueRevisionLintsRevisedTestBeforeItsPilot() throws Exception
+	public void continueRevisionLintsBeforePilot() throws Exception
 	{
 		// Requirement: R-I91
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -10345,7 +10345,7 @@ public final class OptimizerCoreTest
 	 * no session for new held-out test cases.
 	 */
 	@Test
-	public void unconfirmedCampaignWithoutLintStateLintsOnStart() throws Exception
+	public void unconfirmedUnlintedCampaignLintsOnStart() throws Exception
 	{
 		// Requirement: R-I91
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -10379,7 +10379,7 @@ public final class OptimizerCoreTest
 	 * the revised test at its next test revision.
 	 */
 	@Test
-	public void confirmedCampaignWithoutLintStateLintsAtItsNextTestRevision() throws Exception
+	public void confirmedUnlintedCampaignLintsAtRevision() throws Exception
 	{
 		// Requirement: R-I91
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -10583,7 +10583,7 @@ public final class OptimizerCoreTest
 	 * {@code continue} starts the round.
 	 */
 	@Test
-	public void judgedRefusalOfTestRevisionOpensRepairRound() throws Exception
+	public void judgedRevisionRefusalOpensRepairRound() throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -10819,7 +10819,7 @@ public final class OptimizerCoreTest
 	 * deriving a new proposal.
 	 */
 	@Test
-	public void requestChangesWhileRoundDueAddsFeedbackToRound() throws Exception
+	public void feedbackWhileRoundDueJoinsRound() throws Exception
 	{
 		// Requirement: R-I96
 		try (TemporaryDirectories scope = new TemporaryDirectories())
