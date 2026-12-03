@@ -1542,8 +1542,9 @@ start time ([§3.7](#37-process-model)). During a race it shows each racer's cou
 
 Before confirmation, the status shows each prompt test's lint state ([§6.1](#61-derivation-and-confirmation), lint):
 unchanged since its lint record, checking, the number of lint trials decided out of the total, repairing with the round
-and the failure it repairs, paused, or passed. It lists each failure and flag with its evidence, each repair round's
-change, and the number of held-out test cases that new ones replaced.
+and the failure it repairs, paused, or passed. While the trial check for the whole proposal fails, it also shows that
+failure with its evidence and, once a round is announced, that the round repairs it. It lists each failure and flag with
+its evidence, each repair round's change, and the number of held-out test cases that new ones replaced.
 
 The status also shows each nested-session kind's observed token usage per session (median and 90th percentile) when
 the harness reports it. CAT does not show a token total, a time estimate or a completion probability. Any of those
@@ -2590,7 +2591,10 @@ Aggregate counts never stand in for the items themselves. The proposal that CAT 
 - the guard pilot's results (below);
 - each prompt test's lint results (below): whether the test was unchanged since its lint record or which components
 	changed, each check's outcome, each flag that the contract author reported sound with its reasons, each repair round
-	as a difference with the failure that caused it, and how many held-out test cases new ones replaced;
+	as a difference with the failure that caused it, and how many held-out test cases new ones replaced; and, for the
+	whole proposal, each failure of the trial check with its evidence and each repair round that changed the proposal,
+	as the difference of its dependents and each scope condition it removed with the fixtures that resolve it, with the
+	failure that caused it;
 - each prompt test's assertion examples: each example with its class, whether the assertion's tool or the judge's
 	label decided it, and the assertion agreement warnings (below and [§6.3](#63-prompt-tests-and-test-cases));
 - the statistical procedure: the joint budget, bets, caps for the first attempts, the commit gate, the review
@@ -2659,12 +2663,13 @@ makes a required trial path ineligible ([§6.5](#65-certifiable-scope)), and con
 the target that the proposal lists. Either failure is a defect of the proposal, which the contract author can usually
 correct with a disposable fixture in a test's workspace or a corrected list of dependents, so it is a lint failure that
 names the condition and goes to the repair loop; while it stands, no test gets a lint trial, passes lint or gets a lint
-record. The round's request and output carry such a failure in a section for the whole proposal, not on a test. When
-a disposable fixture that the round adds lets every required trial path of a scope condition write only inside the trial
+record. The round's request and output carry such a failure in a section for the whole proposal, not on a test. When a
+disposable fixture that the round adds lets every required trial path of a scope condition write only inside the trial
 copy, the round also removes that scope condition. A round may report that no test can take a required path without a
 persistent write; CAT then pauses with the choices of `certification unavailable: ineligible trial effect`
 ([§2.8](#28-decision-table)), even before confirmation, when the only choice is `stop` because no candidate yet differs
-from the incumbent (D233).
+from the incumbent (D233). While that pause stands before confirmation, CAT refuses `request-changes`, naming `stop` as
+the only choice, and starts no session.
 
 A test that one of checks 2 to 5 fails gets no lint trial until it is repaired, while CAT checks the other tests in the
 same pass.
