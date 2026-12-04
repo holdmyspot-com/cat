@@ -758,14 +758,12 @@ public final class UpdateEngine
 	 */
 	private Optional<UpdateResult> refuseEnvironment(InstallRequest request, Active active) throws IOException
 	{
-		Optional<Map<String, Path>> recorded = EnvironmentRecord.read(state.environment());
-		if (recorded.isEmpty() || request.switchEnvironment() ||
-			recorded.get().equals(request.environment().folders()))
-		{
+		Optional<String> message = request.environment().
+			refusal(state.environment(), request.switchEnvironment(), windows);
+		if (message.isEmpty())
 			return Optional.empty();
-		}
-		return Optional.of(result(Result.REFUSED, active.version(), null,
-			request.environment().mismatch(recorded.get(), windows), List.of(state.environment())));
+		return Optional.of(result(Result.REFUSED, active.version(), null, message.get(),
+			List.of(state.environment())));
 	}
 
 	/**

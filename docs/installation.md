@@ -92,16 +92,18 @@ whose values differ changes nothing and says `refused`. Its message names each r
 complete commands:
 
 - To keep the recorded environment, run the same command from it, with the recorded values assigned in front of the
-	launcher (`HOME=/home/u CODEX_HOME=/home/u/.codex ...` on Linux and macOS, `$env:HOME = '...'; ...` statements in
-	PowerShell on Windows).
+	launcher (`HOME=/home/u CODEX_HOME=/home/u/.codex ...` on Linux and macOS, `$env:USERPROFILE = '...'; ...`
+	statements in PowerShell on Windows).
 - To make the current environment the only one that uses this harness home, run the same command with
 	`--switch-environment` before `install`. The install then replaces the entries, records the current environment and
 	warns that sessions started with the earlier values are no longer protected.
 
 Your agent reports both commands and runs the second only when you ask it to. `status` reports a differing environment
 as inconsistent, with the same message. An installation that an earlier release made records no environment, so the
-first run adopts the current one without a refusal. The entry command takes no argument, so from a terminal the second
-command is the one that your installed version's installer prints.
+first run adopts the current one without a refusal. The entry command takes no argument, so when the refusal comes from
+the entry command the commands run your installed version's installer, which names the release that the entry command
+downloaded. When no installed installer can run them, the refusal gives the entry command itself with the recorded
+values assigned for the first command, and says to run the second after it.
 
 ## 2. Answer the Codex prompts (Codex only)
 

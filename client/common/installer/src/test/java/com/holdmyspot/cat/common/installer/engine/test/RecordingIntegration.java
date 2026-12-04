@@ -123,6 +123,10 @@ public final class RecordingIntegration implements HarnessIntegration
 	 */
 	private boolean readOnly;
 	/**
+	 * Whether the sandbox entries for another harness name that harness's home, as the entries of a real harness do.
+	 */
+	private boolean namingOtherHomes;
+	/**
 	 * Where this harness's sandbox lets its commands write.
 	 */
 	private SandboxWrites writes = SandboxWrites.NONE;
@@ -348,6 +352,18 @@ public final class RecordingIntegration implements HarnessIntegration
 	public RecordingIntegration denyingWrites()
 	{
 		this.readOnly = true;
+		return this;
+	}
+
+	/**
+	 * Makes the sandbox entries for another harness hold an entry {@code sandbox.json#other-home} that names that
+	 * harness's home, so that an install for another set of homes retires the entries that name the earlier homes.
+	 *
+	 * @return this integration
+	 */
+	public RecordingIntegration namingOtherHomes()
+	{
+		this.namingOtherHomes = true;
 		return this;
 	}
 
@@ -872,16 +888,29 @@ public final class RecordingIntegration implements HarnessIntegration
 		FileReplacer replacer) throws IOException
 	{
 		record("installSandboxEntries", other.home() + " " + catLocks);
-		return add(home, sandbox);
+		return add(home, otherEntries(other));
 	}
 
 	@Override
 	public Map<String, List<String>> sandboxEntries(Path home, HarnessInstallation other, Path catLocks)
 	{
-		if (!consentedAdded(home))
-			return sandbox;
+		Map<String, List<String>> entries = new LinkedHashMap<>(otherEntries(other));
+		if (consentedAdded(home))
+			entries.putAll(consented);
+		return entries;
+	}
+
+	/**
+	 * Returns the sandbox entries for another harness.
+	 *
+	 * @param other the other harness's installation
+	 * @return the entries that the test set, and the entry that names the other harness's home when the test asked
+	 */
+	private Map<String, List<String>> otherEntries(HarnessInstallation other)
+	{
 		Map<String, List<String>> entries = new LinkedHashMap<>(sandbox);
-		entries.putAll(consented);
+		if (namingOtherHomes)
+			entries.put("sandbox.json#other-home", List.of(other.home().toString()));
 		return entries;
 	}
 

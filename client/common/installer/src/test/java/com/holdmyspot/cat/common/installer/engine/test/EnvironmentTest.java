@@ -313,6 +313,43 @@ public final class EnvironmentTest
 	}
 
 	/**
+	 * Install from another environment with {@code --switch-environment} retires the entries that name the earlier
+	 * environment's homes of other harnesses and installs the entries for the current environment's.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void switchRetiresOtherHomeEntries() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("environment-other-")), catalog());
+			Path image = Files.createDirectories(fixture.root.resolve("download/plugin"));
+			fixture.integration.namingOtherHomes();
+			Path earlierHome = fixture.root.resolve("other-home");
+			Path laterHome = fixture.root.resolve("terminal-other-home");
+			UpdateResult installed = fixture.engine().install("v1.0", fixture.request(image,
+				List.of(RecordingIntegration.layout("harness-b", earlierHome)), List.of(),
+				EngineFixture.environment(fixture.root), false));
+			requireThat(installed.result(), "installed").withContext(installed.message(), "message").
+				isEqualTo(Result.INSTALLED);
+			requireThat(fixture.integration.installedEntries(fixture.home).get("sandbox.json#other-home"),
+				"recordedEntries").isEqualTo(List.of(earlierHome.toString()));
+
+			UpdateResult switched = fixture.engine().install("v1.0", fixture.request(image,
+				List.of(RecordingIntegration.layout("harness-b", laterHome)), List.of(),
+				EngineFixture.environment(fixture.root.resolve("terminal"), laterHome), true));
+
+			requireThat(switched.result(), "switched").withContext(switched.message(), "message").
+				isEqualTo(Result.UPDATED);
+			requireThat(fixture.integration.installedEntries(fixture.home).get("sandbox.json#other-home"),
+				"switchedEntries").isEqualTo(List.of(laterHome.toString()));
+		}
+	}
+
+	/**
 	 * A switch that fails after it replaced the entries restores the earlier environment's record with the earlier
 	 * version's files.
 	 *

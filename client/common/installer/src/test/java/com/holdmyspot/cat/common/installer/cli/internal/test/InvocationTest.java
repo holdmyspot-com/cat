@@ -20,10 +20,12 @@ import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.PluginActivation;
+import com.holdmyspot.cat.common.installer.cli.internal.ConsentCommand;
 import com.holdmyspot.cat.common.installer.cli.internal.HarnessCliFactory;
 import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessStarter;
 import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
+import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.PermissionRecord;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
@@ -1636,6 +1638,223 @@ public final class InvocationTest
 				contains("$folders = @('" + cache + "')\n").contains("AddSeconds(60)").
 				contains("foreach ($folder in $folders) { [System.IO.Directory]::Delete($folder, $true) }");
 		}
+	}
+
+	/**
+	 * Status from another environment than the one that the harness home is installed for reports the installation as
+	 * not consistent, with the two commands that fix it: the same command from the recorded environment, and the
+	 * installer with {@code --switch-environment}.
+	 *
+	 * @throws IOException    if the fixture cannot be created or the output cannot be read
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void statusReportsOtherEnvironment() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Installation installation = new Installation(cleanup.add(testDirectory("invocation-status-env-")));
+			installation.writePolicy(installation.trustPolicy());
+			Files.writeString(RecordingIntegration.registeredVersion(installation.home), "1.2");
+			Path recorded = installation.root.resolve("recorded");
+			recordEnvironment(installation, Map.of("HOME", recorded));
+
+			Run run = installation.run(Map.of(), List.of(new RegisteredProvider()), new RecordingIntegration(), "status",
+				"--harness", "harness-a");
+
+			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
+			JsonNode result = run.result();
+			requireThat(result.path("consistent").booleanValue(), "consistent").isFalse();
+			String launcher = ConsentCommand.launcher(installation.image, Platform.LINUX_X64);
+			requireThat(result.path("warnings").get(0).stringValue(), "warning").
+				contains("HOME=" + recorded + " " + launcher + " install --harness harness-a").
+				contains(launcher + " --switch-environment install --harness harness-a");
+		}
+	}
+
+	/**
+	 * An install from an extracted plugin archive that the entry command downloaded, from another environment than the
+	 * one that the harness home is installed for, is refused with two fixes that run as written. Where an installed
+	 * installer of the archive's version exists, both fixes run it. Otherwise the fix that keeps the recorded
+	 * environment runs the installed version's installer, or the entry command with the recorded values assigned when
+	 * none is installed, and the fix that switches says it runs after the first.
+	 *
+	 * @throws IOException    if the fixture cannot be created or the output cannot be read
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void archiveRefusalNamesRunnableFixes() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Installation installation = new Installation(cleanup.add(testDirectory("invocation-archive-env-")));
+			TrustPolicy policy = installation.trustPolicy();
+			installation.writePolicy(policy);
+			Path archive = installation.archiveInstallation();
+			Path installed = installation.image.resolve("bin/installer");
+			Path owner = installation.home.resolve("plugins/cache/cat/cat").resolve(PluginArchive.VERSION);
+			Path recorded = installation.root.resolve("recorded");
+			recordEnvironment(installation, Map.of("HOME", recorded));
+			String tag = "v1.2";
+			String url = policy.releaseBaseUrl().toString().replaceAll("/$", "") + "/" + tag + "/harness-a-installer.sh";
+			String options = "--home " + installation.home + " ";
+
+			// No installer is installed
+			String message = refusedArchive(installation, archive);
+			requireThat(message, "withoutInstaller").
+				contains("run the entry command that installs the release from it, with the recorded values " +
+					"assigned: `curl -fsSL " + url + " | HOME=" + recorded + " HARNESS_A_HOME=" + installation.home +
+					" sh`").
+				contains("first run that command").
+				contains(ConsentCommand.launcher(owner, Platform.LINUX_X64) + " " + options +
+					"--switch-environment install --harness harness-a " + tag + "`");
+
+			// An installer of another version is installed
+			Files.writeString(installed, "installed launcher");
+			message = refusedArchive(installation, archive);
+			String keep = "HOME=" + recorded + " " + ConsentCommand.launcher(installation.image, Platform.LINUX_X64) +
+				" " + options + "install --harness harness-a " + tag;
+			requireThat(message, "withInstaller").contains("`" + keep + "`").doesNotContain("curl").
+				contains("first run that command").
+				contains(ConsentCommand.launcher(owner, Platform.LINUX_X64) + " " + options +
+					"--switch-environment install --harness harness-a " + tag + "`");
+
+			// The installer of the archive's version is installed
+			Files.createDirectories(owner.resolve("bin"));
+			Files.writeString(owner.resolve("bin/installer"), "installed launcher");
+			Files.writeString(RecordingIntegration.registeredVersion(installation.home), PluginArchive.VERSION + "\n");
+			message = refusedArchive(installation, archive);
+			String launcher = ConsentCommand.launcher(owner, Platform.LINUX_X64);
+			requireThat(message, "withOwnInstaller").
+				contains("`HOME=" + recorded + " " + launcher + " " + options + "install --harness harness-a " + tag +
+					"`").
+				contains("`" + launcher + " " + options + "--switch-environment install --harness harness-a " + tag +
+					"`").
+				doesNotContain("curl").doesNotContain("first run that command");
+		}
+	}
+
+	/**
+	 * Runs install from an extracted plugin archive that the entry command downloaded, from another environment than the
+	 * recorded one, and returns its refusal.
+	 *
+	 * @param installation the installation
+	 * @param archive      the extracted plugin archive
+	 * @return the refusal's message
+	 * @throws IOException if the output cannot be read
+	 */
+	private static String refusedArchive(Installation installation, Path archive) throws IOException
+	{
+		Run run = run(archive, installation.root, installEnvironment(installation.root.resolve("user"),
+			installation.root.resolve("tools")), List.of(new RegisteredProvider()), new RecordingIntegration(),
+			Platform.LINUX_X64, command ->
+			{
+				throw new AssertionError("Started " + command);
+			}, "--home", installation.home.toString(), "install", "--harness", "harness-a");
+		requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(3);
+		requireThat(run.result().path("result").stringValue(), "result").isEqualTo("refused");
+		return run.result().path("message").stringValue();
+	}
+
+	/**
+	 * A first install into a harness home whose installation state holds a record of another environment, such as
+	 * when the policy was deleted or the plugin was removed by other means, is refused before anything changes, and
+	 * with {@code --switch-environment} installs for the current environment and warns about the earlier one.
+	 *
+	 * @throws IOException    if the fixture cannot be created or the output cannot be read
+	 * @throws TrustException if the release's policy is invalid
+	 */
+	@Test
+	public void firstInstallRefusesOtherEnvironment() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Archive archive = new Archive(cleanup.add(testDirectory("invocation-first-env-")));
+			Path data = archive.home.resolve("plugins/data/cat-cat");
+			Path record = InstallerState.of(data, "harness-a").environment();
+			String variable = Platform.current().homeVariable();
+			Path recorded = archive.root.resolve("recorded");
+			EnvironmentRecord.write(record, Map.of(variable, recorded));
+			byte[] before = Files.readAllBytes(record);
+
+			Run refused = archive.run(new RecordingIntegration(), _ -> Optional.empty());
+
+			requireThat(refused.status, "status").withContext(refused.output, "output").isEqualTo(3);
+			requireThat(refused.result().path("result").stringValue(), "result").isEqualTo("refused");
+			requireThat(refused.result().path("message").stringValue(), "message").contains(recorded.toString()).
+				contains("--switch-environment");
+			requireThat(refused.result().path("paths").get(0).stringValue(), "path").isEqualTo(record.toString());
+			requireThat(Files.exists(data.resolve("policy.json")), "policyWritten").isFalse();
+			requireThat(Files.readAllBytes(record), "record").isEqualTo(before);
+
+			Run switched = archive.run(new RecordingIntegration(), _ -> Optional.empty(), "--switch-environment");
+
+			requireThat(switched.status, "switched").withContext(switched.output, "output").isEqualTo(0);
+			requireThat(switched.result().path("result").stringValue(), "switchedResult").isEqualTo("installed");
+			requireThat(switched.result().path("warnings").get(0).stringValue(), "warning").
+				startsWith("CAT now installs this harness home for the current environment.").
+				contains(variable + "=" + recorded);
+			requireThat(EnvironmentRecord.read(record).orElseThrow().get(variable), "recordedAfter").
+				isEqualTo(Path.of(archive.environment.get(variable)));
+		}
+	}
+
+	/**
+	 * Install from another environment than the recorded one is refused before it replaces a missing harness program
+	 * in the installation's policy, whether the version folder's installer or an extracted plugin archive runs it:
+	 * the policy stays as it was.
+	 *
+	 * @throws IOException    if the fixture cannot be created or the output cannot be read
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void environmentRefusalKeepsPolicy() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Installation installation = new Installation(cleanup.add(testDirectory("invocation-env-policy-")));
+			installation.writePolicy(installation.trustPolicy());
+			Path archive = installation.archiveInstallation();
+			Files.delete(installation.program);
+			Path replacement = RecordingIntegration.program(installation.root.resolve("other-tools"));
+			recordEnvironment(installation, Map.of("HOME", installation.root.resolve("recorded")));
+			byte[] policy = Files.readAllBytes(installation.policyFile);
+
+			Run folder = installation.run(Map.of("PATH", replacement.getParent().toString()),
+				List.of(new RegisteredProvider()), new RecordingIntegration(), "install", "--harness", "harness-a");
+
+			requireThat(folder.status, "folderStatus").withContext(folder.output, "output").isEqualTo(3);
+			requireThat(folder.result().path("message").stringValue(), "folderMessage").contains("--switch-environment");
+			requireThat(Files.readAllBytes(installation.policyFile), "folderPolicy").isEqualTo(policy);
+
+			Run extracted = run(archive, installation.root, installEnvironment(installation.root.resolve("user"),
+				replacement.getParent()), List.of(new RegisteredProvider()), new RecordingIntegration(), Platform.LINUX_X64,
+				command ->
+				{
+					throw new AssertionError("Started " + command);
+				}, "--home", installation.home.toString(), "install", "--harness", "harness-a");
+
+			requireThat(extracted.status, "extractedStatus").withContext(extracted.output, "output").isEqualTo(3);
+			requireThat(extracted.result().path("message").stringValue(), "extractedMessage").
+				contains("--switch-environment");
+			requireThat(Files.readAllBytes(installation.policyFile), "extractedPolicy").isEqualTo(policy);
+		}
+	}
+
+	/**
+	 * Records the folders of the environment that the harness home is installed for.
+	 *
+	 * @param installation the installation
+	 * @param folders      the folders by the variable that selects each
+	 * @throws IOException if the record cannot be written
+	 */
+	private static void recordEnvironment(Installation installation, Map<String, Path> folders) throws IOException
+	{
+		EnvironmentRecord.write(InstallerState.of(installation.data, "harness-a").environment(), folders);
 	}
 
 	/**
