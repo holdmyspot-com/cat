@@ -106,3 +106,7 @@ place of `codex-plugin-launchers.bats`, `jlink-launchers.bats` and `installer-la
 
 Java tests call production classes directly. Bats is reserved for shell, entry-script, and generated-launcher boundaries
 that Java tests cannot exercise directly.
+
+The Bats tests start no built program, harness or Java runtime: a stub stands in for each program that a script starts,
+and the generated launchers are filled in from the templates in the distribution module's resources, so the tests need
+no Maven build.
