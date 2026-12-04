@@ -1535,6 +1535,118 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses a request for a session in a harness home when the requesting session's sandbox
+	 * lets its commands write a file that the harness reads from the folder, or the target of a symbolic link that is
+	 * such a file or lies below a folder that it reads, naming the first writable path, without starting a session or
+	 * changing the folder. The folder itself is not writable in any of these cases, so only the entries decide.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 120_000)
+	public void refusesWritableHarnessHomeEntries() throws IOException, InterruptedException
+	{
+		// The entry that is writable itself, a link to a file of the requester's project, a link below a folder that the
+		// harness reads, a link to a folder, and a link to a folder that holds a writable root
+		for (String entry : List.of("settings.json", "config.toml", "link-to-file", "nested-link", "link-to-folder",
+			"link-to-holder"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+				Files.writeString(home.resolve("settings.json"), "{}");
+				Files.writeString(home.resolve("config.toml"), "");
+				Path shared = Files.createDirectories(fixture.root.resolve("shared"));
+				List<Path> writeRoots = new ArrayList<>(List.of(fixture.project));
+				Path named;
+				switch (entry)
+				{
+					case "settings.json", "config.toml" ->
+					{
+						named = home.resolve(entry);
+						writeRoots.add(named);
+					}
+					case "link-to-file" ->
+					{
+						named = Files.writeString(fixture.project.resolve("mine.json"), "{}");
+						Files.delete(home.resolve("settings.json"));
+						Files.createSymbolicLink(home.resolve("settings.json"), named);
+					}
+					case "nested-link" ->
+					{
+						named = Files.writeString(fixture.project.resolve("hook.sh"), "echo");
+						Path plugins = Files.createDirectories(home.resolve("plugins/cache/cat"));
+						Files.createSymbolicLink(plugins.resolve("hook.sh"), named);
+					}
+					case "link-to-folder" ->
+					{
+						named = Files.createDirectories(fixture.project.resolve("my-rules"));
+						Files.createSymbolicLink(home.resolve("rules"), named);
+					}
+					default ->
+					{
+						named = Files.createDirectories(shared.resolve("agents/mine"));
+						writeRoots.add(named);
+						Files.createSymbolicLink(home.resolve("agents"), shared.resolve("agents"));
+					}
+				}
+				fixture.policy = new FakeParentPolicySource("Claude Code", fixture.policy(writeRoots));
+				fixture.child = _ ->
+				{
+					throw new AssertionError("The server started a session for a refused request");
+				};
+				try (Fixture.Running server = fixture.start())
+				{
+					JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+					requireThat(response.path("status").asString(), "status").withContext(entry, "entry").
+						isEqualTo("refused");
+					requireThat(response.path("reason").asString(), "reason").withContext(entry, "entry").
+						contains(named.toString()).contains("Deny the session's commands writes to");
+				}
+				requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server serves a request for a session in a harness home whose entries are links that the
+	 * requesting session's sandbox does not let its commands write, such as the folder's own link to a plugin store
+	 * outside the requester's write roots.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void servesHarnessHomeWithReadOnlyLinks() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+			Path store = Files.createDirectories(fixture.root.resolve("store/plugins"));
+			Files.createSymbolicLink(home.resolve("plugins"), store);
+			Files.writeString(Files.createDirectories(home.resolve("rules")).resolve("a.rules"), "");
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server refuses a request that carries a bound or another option that only CAT's own starters
 	 * pass, without starting a session.
 	 *
