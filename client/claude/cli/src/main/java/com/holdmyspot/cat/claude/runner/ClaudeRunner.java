@@ -97,6 +97,7 @@ public final class ClaudeRunner
 	 */
 	static final Path MANIFEST = Path.of(".claude-plugin/plugin.json");
 	private final Waiting waiting;
+	private final ArtifactCheck artifactCheck;
 
 	/**
 	 * Resolves the launch configuration Bubblewrap inspects beside one nested session's Claude temporary directory.
@@ -121,8 +122,40 @@ public final class ClaudeRunner
 	 */
 	public ClaudeRunner(Waiting waiting)
 	{
+		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST));
+	}
+
+	/**
+	 * Creates a Claude artifact runner that checks the artifact of each launch with a check of its own, for a caller
+	 * that has no installed CAT plugin to check, such as a test of the runner's effect on the folders that a launch
+	 * names.
+	 *
+	 * @param waiting       how each nested session waits between the attempts of a retried operation
+	 * @param artifactCheck checks the artifact that a launch names
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public ClaudeRunner(Waiting waiting, ArtifactCheck artifactCheck)
+	{
 		requireThat(waiting, "waiting").isNotNull();
+		requireThat(artifactCheck, "artifactCheck").isNotNull();
 		this.waiting = waiting;
+		this.artifactCheck = artifactCheck;
+	}
+
+	/**
+	 * Checks the artifact of a launch.
+	 */
+	@FunctionalInterface
+	public interface ArtifactCheck
+	{
+		/**
+		 * Returns the artifact's folder.
+		 *
+		 * @param artifact the artifact that the launch names
+		 * @return the artifact's normalized folder
+		 * @throws IOException if the artifact cannot be used
+		 */
+		Path check(Path artifact) throws IOException;
 	}
 
 	/**
@@ -299,7 +332,7 @@ public final class ClaudeRunner
 		// Before the nested session is created or resumed, so that a refused launch leaves nothing behind
 		if (confined)
 			requireSandboxStart(project, environment);
-		Path artifactRoot = HarnessArtifact.validate(artifact, MANIFEST);
+		Path artifactRoot = artifactCheck.check(artifact);
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
 		if (resumes)
@@ -369,7 +402,7 @@ public final class ClaudeRunner
 				readOnlyEvidence, instructionFilesMode, requestAccess, worktree, nestedSession.directory(), bound,
 				extraPermissions, authentication.modelHost(), promptCacheTtl(role), sandboxed(role), tools(role),
 				authentication, readOnlyLinks, harnessHome != null);
-			requireNoWidening(scope, Platform.current(), worktree, policy, isolatedProcessHome);
+			requireNoWidening(scope, Platform.current(), worktree, policy, isolatedProcessHome, harnessHome);
 			policyListener.accept(policy);
 			// The copied project already has its owned baseline. A second initial commit
 			// would be empty, so Git would reject it before Claude can start.
@@ -815,17 +848,24 @@ public final class ClaudeRunner
 	 * @param platform the platform that the session runs on
 	 * @param project  the session's project
 	 * @param policy   the session's sandbox policy
-	 * @param home     the session's home directory
+	 * @param home        the session's home directory
+	 * @param harnessHome the session's harness home, whose {@code settings.json} Claude Code loads as the user's settings
+	 *                    and merges with the runner's, or {@code null} if the session has an isolated one
 	 * @throws SessionRefusedException if a settings file would widen the session
 	 * @throws IOException             if a settings file cannot be read
 	 */
 	private static void requireNoWidening(AbstractHarnessRunnerScope scope, Platform platform, Path project,
-		ChildPolicy policy, Path home) throws IOException
+		ChildPolicy policy, Path home, Path harnessHome) throws IOException
 	{
 		List<Path> files = new ArrayList<>(ClaudeConnectionSettings.managedSettings(platform));
 		files.add(project.resolve(".claude/settings.json"));
 		files.add(project.resolve(".claude/settings.local.json"));
 		Optional<String> widening = ClaudeConnectionSettings.findWidening(scope.json(), files, policy, home);
+		if (widening.isEmpty() && harnessHome != null)
+		{
+			widening = ClaudeConnectionSettings.findHarnessHomeWidening(scope.json(),
+				harnessHome.resolve("settings.json"), policy, home);
+		}
 		if (widening.isPresent())
 			throw new SessionRefusedException(widening.get());
 	}

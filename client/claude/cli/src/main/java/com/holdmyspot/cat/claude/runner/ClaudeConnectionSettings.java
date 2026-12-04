@@ -1120,6 +1120,46 @@ public final class ClaudeConnectionSettings
 	public static Optional<String> findWidening(JsonMapper json, List<Path> files, ChildPolicy policy, Path home)
 		throws IOException
 	{
+		return findWidening(json, files, policy, home, true);
+	}
+
+	/**
+	 * Looks for a setting that would give a session's commands an access that its sandbox policy does not give, in the
+	 * settings file of a harness home of the caller's choice, which Claude Code loads as the user's settings. The
+	 * settings widen the session as {@link #findWidening} describes, except that the file's {@code env} credentials and
+	 * {@code apiKeyHelper} are the session's login, so they are not refused.
+	 *
+	 * @param json   the JSON mapper
+	 * @param file   the harness home's settings file; a path that is not a regular file is skipped
+	 * @param policy the instance's sandbox policy
+	 * @param home   the instance's home directory, which {@code ~} in a path names
+	 * @return why the first widening setting is refused, naming the file and the setting, or an empty value if the file
+	 *   does not widen the session
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the settings file cannot be read
+	 */
+	public static Optional<String> findHarnessHomeWidening(JsonMapper json, Path file, ChildPolicy policy, Path home)
+		throws IOException
+	{
+		requireThat(file, "file").isNotNull();
+		return findWidening(json, List.of(file), policy, home, false);
+	}
+
+	/**
+	 * Looks for a widening setting, as {@link #findWidening(JsonMapper, List, ChildPolicy, Path)} does.
+	 *
+	 * @param json                the JSON mapper
+	 * @param files               the settings files; a path that is not a regular file is skipped
+	 * @param policy              the instance's sandbox policy
+	 * @param home                the instance's home directory
+	 * @param refuseCredentials   {@code true} to refuse a setting that replaces the session's credential
+	 * @return why the first widening setting is refused, or an empty value if no file widens the session
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a settings file cannot be read
+	 */
+	private static Optional<String> findWidening(JsonMapper json, List<Path> files, ChildPolicy policy, Path home,
+		boolean refuseCredentials) throws IOException
+	{
 		requireThat(json, "json").isNotNull();
 		requireThat(files, "files").isNotNull();
 		requireThat(policy, "policy").isNotNull();
@@ -1139,9 +1179,12 @@ public final class ClaudeConnectionSettings
 			}
 			if (!settings.isObject())
 				return Optional.of(refusal(file, "its content", "is not a JSON object, so CAT cannot tell what it allows"));
-			Optional<String> credential = credentialSetting(file, settings);
-			if (credential.isPresent())
-				return credential;
+			if (refuseCredentials)
+			{
+				Optional<String> credential = credentialSetting(file, settings);
+				if (credential.isPresent())
+					return credential;
+			}
 			Optional<String> widening = new WideningSettings(file, settings, policy, home.toAbsolutePath()).find();
 			if (widening.isPresent())
 				return widening;

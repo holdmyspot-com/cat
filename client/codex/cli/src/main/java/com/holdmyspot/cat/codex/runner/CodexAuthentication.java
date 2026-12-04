@@ -380,7 +380,8 @@ public final class CodexAuthentication
 	 * @param harnessHome the absolute folder that the session uses as its Codex home
 	 * @return the authentication
 	 * @throws NullPointerException    if {@code harnessHome} is null
-	 * @throws SessionRefusedException if the folder's configuration cannot be parsed or names a provider without a table
+	 * @throws SessionRefusedException if the folder's configuration cannot be parsed, names a provider without a table
+	 *                                 or has entries in a permission profile that CAT gives the session
 	 * @throws IOException             if the folder's configuration cannot be read
 	 */
 	public static CodexAuthentication ofHarnessHome(Path harnessHome) throws IOException
@@ -389,6 +390,7 @@ public final class CodexAuthentication
 		SourceHome source = new SourceHome(harnessHome, true);
 		Path configuration = harnessHome.resolve(CONFIGURATION);
 		JsonNode values = readConfiguration(configuration);
+		CodexConnectionConfiguration.requireNoProfileEntries(configuration, values);
 		String providerId = values.path("model_provider").asString(DEFAULT_PROVIDER);
 		JsonNode table = values.path("model_providers").path(providerId);
 		ObjectNode provider = null;

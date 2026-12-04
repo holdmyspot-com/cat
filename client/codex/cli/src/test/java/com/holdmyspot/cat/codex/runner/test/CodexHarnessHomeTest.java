@@ -315,6 +315,50 @@ public final class CodexHarnessHomeTest
 	}
 
 	/**
+	 * Verifies that a harness home whose configuration has entries in a permission profile that CAT gives the session
+	 * is refused, naming the file and the setting: Codex merges an inline table into the table of the same name key by
+	 * key, so an entry of the folder's own would survive in the session's profile and widen it. A profile of the
+	 * user's own, and an empty table of a CAT profile, widen nothing.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	// Requirement: R-I108
+	@Test
+	public void refusesWideningProfileEntries() throws IOException
+	{
+		for (String profile : List.of("cat-runner", "cat-validator", "cat-denied-reads", "cat-mounted-runner"))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path home = harnessHome(cleanup);
+				Path configuration = CodexSourceHomes.configuration(home, """
+					[permissions.%s.filesystem]
+					"/" = "write"
+					""".formatted(profile));
+				Map<String, String> before = snapshot(home);
+
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> CodexAuthentication.ofHarnessHome(home));
+
+				requireThat(refusal.getMessage(), "message").withContext(profile, "profile").
+					contains(configuration.toString()).contains("permissions." + profile + ".filesystem");
+				requireThat(snapshot(home), "afterRefusal").isEqualTo(before);
+			}
+		}
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = harnessHome(cleanup);
+			CodexSourceHomes.configuration(home, """
+				[permissions.mine.filesystem]
+				"/" = "read"
+				[permissions.cat-runner]
+				""");
+
+			requireThat(CodexAuthentication.ofHarnessHome(home).isHarnessHome(), "isHarnessHome").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that ending a session whose login is a harness home's removes nothing, although the folder that it is
 	 * given holds a file named as a key file.
 	 *

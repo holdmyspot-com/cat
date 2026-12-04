@@ -120,6 +120,7 @@ public final class CodexRunner
 	 */
 	private static final String EARLIER_LAYOUT_STAGING = ".codex-moving";
 	private final Waiting waiting;
+	private final ArtifactCheck artifactCheck;
 
 	/**
 	 * Creates a Codex artifact runner. Each nested session obtains executable-file services from its owned scope.
@@ -129,8 +130,40 @@ public final class CodexRunner
 	 */
 	public CodexRunner(Waiting waiting)
 	{
+		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST));
+	}
+
+	/**
+	 * Creates a Codex artifact runner that checks the artifact of each launch with a check of its own, for a caller
+	 * that has no installed CAT plugin to check, such as a test of the runner's effect on the folders that a launch
+	 * names.
+	 *
+	 * @param waiting       how each nested session waits between the attempts of a retried operation
+	 * @param artifactCheck checks the artifact that a launch names
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public CodexRunner(Waiting waiting, ArtifactCheck artifactCheck)
+	{
 		requireThat(waiting, "waiting").isNotNull();
+		requireThat(artifactCheck, "artifactCheck").isNotNull();
 		this.waiting = waiting;
+		this.artifactCheck = artifactCheck;
+	}
+
+	/**
+	 * Checks the artifact of a launch.
+	 */
+	@FunctionalInterface
+	public interface ArtifactCheck
+	{
+		/**
+		 * Returns the artifact's folder.
+		 *
+		 * @param artifact the artifact that the launch names
+		 * @return the artifact's normalized folder
+		 * @throws IOException if the artifact cannot be used
+		 */
+		Path check(Path artifact) throws IOException;
 	}
 
 	/**
@@ -279,7 +312,7 @@ public final class CodexRunner
 	 * @throws IOException             if validation, copying, or process startup fails
 	 */
 	@SuppressWarnings("PMD.CloseResource")
-	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
+	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
 		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
 		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
 		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
@@ -303,7 +336,7 @@ public final class CodexRunner
 		if (agent != null && !installCat)
 			throw new IOException("A direct CAT agent requires --install-cat");
 		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent);
-		artifact = HarnessArtifact.validate(artifact, Path.of(".codex-plugin/plugin.json"));
+		artifact = artifactCheck.check(artifact);
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
 		if (resumes)

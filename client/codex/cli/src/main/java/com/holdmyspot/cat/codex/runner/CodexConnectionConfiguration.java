@@ -193,6 +193,40 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
+	 * Refuses a session in a harness home whose configuration has entries in a permission profile that CAT gives the
+	 * session. The runner gives the session its profile on the command line, as an inline table, and Codex merges an
+	 * inline table into the table of the same name that its files hold, key by key, so an entry of the folder's own in
+	 * that table survives in the session's profile and could give the session access that its sandbox policy does not.
+	 * A table of another name, such as a profile of the user's own, is not the session's, and an empty one has no entry.
+	 *
+	 * @param configuration the harness home's {@code config.toml}, which names the refusal
+	 * @param values        the parsed configuration
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if one of the session's profiles has an entry in the configuration
+	 */
+	public static void requireNoProfileEntries(Path configuration, JsonNode values) throws SessionRefusedException
+	{
+		requireThat(configuration, "configuration").isNotNull();
+		requireThat(values, "values").isNotNull();
+		JsonNode permissions = values.path("permissions");
+		for (String profile : SESSION_PERMISSION_PROFILES)
+		{
+			JsonNode entries = permissions.path(profile);
+			if (entries.isMissingNode() || entries.isObject() && entries.isEmpty())
+				continue;
+			String table = "permissions." + profile;
+			String setting = table;
+			if (entries.isObject())
+				setting = table + "." + entries.propertyNames().iterator().next();
+			throw new SessionRefusedException("CAT does not start the session: " + configuration + " sets " + setting +
+				", an entry in the permission profile that CAT gives the session. Codex merges the profile that CAT " +
+				"passes with the entries of the same profile that the folder holds, so the entry would give the " +
+				"session access that its sandbox policy does not. Remove the entries of [permissions." + profile +
+				"] from that file.");
+		}
+	}
+
+	/**
 	 * Refuses a session whose Codex configuration layer would give it more than its policy allows.
 	 *
 	 * @param layer   the layer, which may not exist

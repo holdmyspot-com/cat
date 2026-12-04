@@ -1,0 +1,346 @@
+package com.holdmyspot.cat.claude.runner.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
+import com.holdmyspot.cat.claude.runner.ClaudeRunner;
+import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
+import com.holdmyspot.cat.claude.runner.ClaudeSessionRole;
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.LiveNestedSession;
+import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Clock;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+import org.testng.SkipException;
+import org.testng.annotations.Test;
+
+/**
+ * Starts Claude Code sessions in a harness home of the caller's choice through {@link ClaudeRunner#start}, with a
+ * stand-in for the {@code claude} program, and shows that the runner leaves the folder as it was: the login, the
+ * settings, the key file's name and a marker that the user keeps there, however the session ends.
+ */
+public final class ClaudeHarnessHomeLaunchTest
+{
+	/**
+	 * Creates the test.
+	 */
+	public ClaudeHarnessHomeLaunchTest()
+	{
+	}
+
+	/**
+	 * Verifies that a session that ends normally leaves the harness home as it was, apart from the transcript that the
+	 * session's Claude Code writes below the folder's {@code projects} directory.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test
+	public void endingSessionLeavesHome() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Map<String, String> before = snapshot(launch.home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				requireThat(session.processIsAlive(), "alive").isTrue();
+			}
+
+			requireThat(Files.readString(launch.configurationLog), "configurationDirectory").
+				isEqualTo(launch.home + "\n");
+			requireThat(snapshot(launch.home), "afterEnd").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a launch that fails after its nested session exists, because the Claude program cannot start,
+	 * leaves the harness home as it was and does not delete the key file's name, which is the user's own file there.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test
+	public void failedLaunchLeavesHome() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Map<String, String> before = snapshot(launch.home);
+
+			try
+			{
+				launch.start(launch.root.resolve("no-such-claude").toString());
+				throw new AssertionError("The launch started");
+			}
+			catch (IOException _)
+			{
+				// The program does not exist
+			}
+
+			requireThat(Files.isDirectory(launch.results.resolve("claude")), "nestedSessionCreated").isTrue();
+			requireThat(snapshot(launch.home), "afterFailure").isEqualTo(before);
+			requireThat(Files.readString(ClaudeAuthentication.keyFile(launch.home)), "keyFile").
+				isEqualTo(Launch.KEY_FILE_CONTENT);
+		}
+	}
+
+	/**
+	 * Verifies that a session that is interrupted while its Claude Code runs, and then closed, leaves the harness home
+	 * as it was.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test
+	public void interruptedSessionLeavesHome() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Map<String, String> before = snapshot(launch.home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude()))
+			{
+				session.interrupt();
+			}
+
+			requireThat(snapshot(launch.home), "afterInterrupt").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a launch is refused, with a {@link SessionRefusedException} that names the folder's settings file
+	 * and the setting, before Claude Code starts, when the harness home's {@code settings.json} would widen the
+	 * session's sandbox beyond its policy, and that the refusal leaves the folder as it was. A credential in the same
+	 * file is the session's login, so it does not refuse the launch.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test
+	public void refusesWideningSettings() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Files.writeString(launch.home.resolve("settings.json"), """
+				{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example/v1", "ANTHROPIC_API_KEY": "sk-ant-mine"},
+				 "sandbox": {"filesystem": {"allowWrite": ["/"]}}}
+				""");
+			Map<String, String> before = snapshot(launch.home);
+
+			try
+			{
+				launch.start(launch.fakeClaude());
+				throw new AssertionError("The launch was not refused");
+			}
+			catch (SessionRefusedException e)
+			{
+				requireThat(e.getMessage(), "message").contains(launch.home.resolve("settings.json").toString()).
+					contains("sandbox.filesystem.allowWrite").doesNotContain("credential");
+			}
+
+			requireThat(Files.exists(launch.configurationLog), "claudeStarted").isFalse();
+			requireThat(snapshot(launch.home), "afterRefusal").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a launch that continues a nested session whose recorded harness home no longer exists is refused
+	 * with the refusal status and a message that names the folder, and that nothing starts.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I108
+	@Test
+	public void resumeRefusesMissingHome() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-claude-resume-home-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path gone = root.resolve("gone-home");
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path recorded = Files.createDirectories(root.resolve("results/claude").resolve(slot));
+			Files.writeString(recorded.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--harness-home", "%s"]}
+				""".formatted(project, gone));
+			Path bound = Files.writeString(root.resolve("bound.json"), """
+				{"format_version": 2, "sandboxed": false, "write_roots": ["%s"], "write_denials": [],
+				 "read_denials": [], "read_reallowances": [], "hosts": [], "allow_local_binding": false,
+				 "sandbox_selection": {}}
+				""".formatted(root));
+			StringWriter errors = new StringWriter();
+			PrintWriter writer = new PrintWriter(errors, true);
+
+			String[] arguments = {"--results", root.resolve("results").toString(), "--model", "sonnet", "--effort",
+				"low", PolicyBoundFile.OPTION, bound.toString(), "--slot-id", slot, "--resume-slot",
+				"5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f"};
+
+			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> ClaudeRunnerCli.launch(arguments,
+				Map.of("PATH", "", Platform.current().homeVariable(), root.toString()), Yielding.waiting(),
+				new StringReader(""), new ByteArrayOutputStream(), writer,
+				() -> root.resolve("plugin"), List::of, () ->
+				{
+					throw new AssertionError("No session's tool scope is opened");
+				}), writer);
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").
+				contains(gone.toString()).contains("existing folder");
+			requireThat(Files.exists(gone), "goneCreated").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the content of every file of a folder below its {@code projects} directory, which the session's Claude
+	 * Code writes, and a marker for every directory and link.
+	 *
+	 * @param folder the folder
+	 * @return the content by relative path, in path order
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static Map<String, String> snapshot(Path folder) throws IOException
+	{
+		Map<String, String> entries = new TreeMap<>();
+		try (Stream<Path> paths = Files.walk(folder))
+		{
+			for (Path path : paths.toList())
+			{
+				Path relative = folder.relativize(path);
+				if (relative.startsWith("projects") && !relative.equals(Path.of("projects")))
+					continue;
+				String name = relative.toString();
+				if (Files.isSymbolicLink(path))
+					entries.put(name, "<link " + Files.readSymbolicLink(path) + ">");
+				else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+					entries.put(name, "<directory>");
+				else
+					entries.put(name, Files.readString(path) + "|" + Files.getLastModifiedTime(path));
+			}
+		}
+		return entries;
+	}
+
+	/**
+	 * A launch's fixture: the harness home, the project and results folders, and a runner that checks no artifact.
+	 */
+	private static final class Launch implements AutoCloseable
+	{
+		/**
+		 * The content of the key file's name in the harness home.
+		 */
+		static final String KEY_FILE_CONTENT = "the user's own file";
+		private final TestJvmScope jvm = new TestJvmScope();
+		private final TemporaryDirectories cleanup = new TemporaryDirectories();
+		private final Path root;
+		private final Path home;
+		private final Path project;
+		private final Path results;
+		private final Path configurationLog;
+
+		/**
+		 * Creates the fixture.
+		 *
+		 * @throws IOException if a folder cannot be created
+		 */
+		Launch() throws IOException
+		{
+			if (!Platform.current().isLinux())
+				throw new SkipException("The stand-in for the claude program is a shell script");
+			root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-claude-launch-home-")).
+				toRealPath();
+			home = Files.createDirectories(root.resolve("harness-home"));
+			project = Files.createDirectories(root.resolve("project"));
+			Files.writeString(project.resolve("README.md"), "project");
+			results = root.resolve("results");
+			configurationLog = root.resolve("configuration-directory");
+			Files.writeString(home.resolve("settings.json"), """
+				{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example/v1"}}
+				""");
+			Files.writeString(home.resolve(".credentials.json"), "{\"login\":\"mine\"}");
+			Files.writeString(ClaudeAuthentication.keyFile(home), KEY_FILE_CONTENT);
+			Files.writeString(home.resolve("marker"), "kept");
+			Files.writeString(Files.createDirectories(home.resolve("plugins/cache")).resolve("hook.sh"), "echo hook");
+			Files.createDirectories(home.resolve("projects"));
+		}
+
+		/**
+		 * Writes a stand-in for the {@code claude} program that records its configuration directory, writes a
+		 * transcript there as Claude Code does, and runs until its input closes.
+		 *
+		 * @return the program's path
+		 * @throws IOException if the file cannot be written
+		 */
+		String fakeClaude() throws IOException
+		{
+			Path program = Files.writeString(root.resolve("claude-fixture.sh"), "#!/bin/sh\n" +
+				"echo \"$CLAUDE_CONFIG_DIR\" > '" + configurationLog + "'\n" +
+				"echo '{}' > \"$CLAUDE_CONFIG_DIR/projects/transcript.jsonl\"\n" +
+				"cat > /dev/null\n");
+			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwxr-xr-x"));
+			return program.toString();
+		}
+
+		/**
+		 * Starts a session in the harness home.
+		 *
+		 * @param executable the Claude program
+		 * @return the live session
+		 * @throws IOException if the launch fails
+		 */
+		LiveNestedSession start(String executable) throws IOException
+		{
+			Map<String, String> environment = new HashMap<>();
+			environment.put("PATH", System.getenv("PATH"));
+			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
+				toString());
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
+				unsandboxed();
+			ClaudeAuthentication authentication;
+			try (TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+			{
+				authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
+			}
+			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
+				null, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(), List.of(),
+				"", false, 0, bound, _ ->
+				{
+				}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, authentication, false, home);
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			cleanup.close();
+			jvm.close();
+		}
+	}
+}

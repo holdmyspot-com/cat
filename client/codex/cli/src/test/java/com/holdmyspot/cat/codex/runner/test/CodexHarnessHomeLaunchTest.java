@@ -1,0 +1,380 @@
+package com.holdmyspot.cat.codex.runner.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.codex.runner.CodexAuthentication;
+import com.holdmyspot.cat.codex.runner.CodexRunner;
+import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
+import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.LiveNestedSession;
+import com.holdmyspot.cat.common.runner.NestedSessionManager;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+import org.testng.SkipException;
+import org.testng.annotations.Test;
+
+/**
+ * Starts Codex sessions in a harness home of the caller's choice through {@link CodexRunner#start}, with a stand-in for
+ * the Codex app-server, and shows that the runner leaves the folder as it was: the login, the configuration, the key
+ * file's name and a marker that the user keeps there, however the session ends.
+ */
+public final class CodexHarnessHomeLaunchTest
+{
+	/**
+	 * Creates the test.
+	 */
+	public CodexHarnessHomeLaunchTest()
+	{
+	}
+
+	/**
+	 * Verifies that a session that ends normally leaves the harness home as it was, apart from the rollout that the
+	 * session's Codex writes below the folder's {@code sessions} directory.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void endingSessionLeavesHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Map<String, String> before = snapshot(launch.home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				requireThat(session.processIsAlive(), "alive").isTrue();
+			}
+
+			requireThat(Files.readString(launch.homeLog), "codexHome").isEqualTo(launch.home + "\n");
+			requireThat(Files.readString(launch.arguments), "arguments").contains("-c").contains("app-server");
+			requireThat(snapshot(launch.home), "afterEnd").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a launch that fails after its nested session exists, because the app-server ends before it answers,
+	 * leaves the harness home as it was and does not delete the key file's name, which is the user's own file there.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void failedLaunchLeavesHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Map<String, String> before = snapshot(launch.home);
+
+			try
+			{
+				launch.start(launch.fakeCodex(false));
+				throw new AssertionError("The launch started");
+			}
+			catch (IOException _)
+			{
+				// The app-server ended before it answered
+			}
+
+			requireThat(Files.isDirectory(launch.results.resolve("codex")), "nestedSessionCreated").isTrue();
+			requireThat(snapshot(launch.home), "afterFailure").isEqualTo(before);
+			requireThat(Files.readString(CodexAuthentication.keyFile(launch.home)), "keyFile").
+				isEqualTo(Launch.KEY_FILE_CONTENT);
+		}
+	}
+
+	/**
+	 * Verifies that a session that is interrupted while its app-server runs, and then closed, leaves the harness home as
+	 * it was.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void interruptedSessionLeavesHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Map<String, String> before = snapshot(launch.home);
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				try
+				{
+					session.interrupt();
+				}
+				catch (IOException _)
+				{
+					// The stand-in has no turn to interrupt
+				}
+			}
+
+			requireThat(snapshot(launch.home), "afterInterrupt").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a launch is refused with the refusal status, naming the folder's configuration file and the setting,
+	 * before any session starts, when the harness home's {@code config.toml} has entries in the permission profile that
+	 * CAT gives the session, and that the refusal leaves the folder as it was.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void refusesWideningConfiguration() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path configuration = Files.writeString(launch.home.resolve("config.toml"), """
+				[permissions.cat-runner.filesystem]
+				"/" = "write"
+				""");
+			Map<String, String> before = snapshot(launch.home);
+			StringWriter errors = new StringWriter();
+
+			int status = launch.run(List.of("--harness-home", launch.home.toString()), errors);
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(configuration.toString()).
+				contains("permissions.cat-runner.filesystem");
+			requireThat(Files.exists(launch.results), "results").isFalse();
+			requireThat(snapshot(launch.home), "afterRefusal").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that a launch that continues a nested session whose recorded harness home no longer exists is refused
+	 * with the refusal status and a message that names the folder, and that nothing starts.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void resumeRefusesMissingHome() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path gone = launch.root.resolve("gone-home");
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path recorded = Files.createDirectories(launch.results.resolve("codex").resolve(slot));
+			Files.writeString(recorded.resolve("launch.json"), """
+				{"schema_version": 1, "arguments": ["--project", "%s", "--harness-home", "%s"]}
+				""".formatted(launch.project, gone));
+			StringWriter errors = new StringWriter();
+
+			int status = launch.run(List.of("--slot-id", slot, "--resume-slot", "thread-1"), errors);
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(gone.toString()).contains("existing folder");
+			requireThat(Files.exists(gone), "goneCreated").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
+	 * writes, and a marker for every directory and link.
+	 *
+	 * @param folder the folder
+	 * @return the content by relative path, in path order
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static Map<String, String> snapshot(Path folder) throws IOException
+	{
+		Map<String, String> entries = new TreeMap<>();
+		try (Stream<Path> paths = Files.walk(folder))
+		{
+			for (Path path : paths.toList())
+			{
+				Path relative = folder.relativize(path);
+				if (relative.startsWith("sessions") && !relative.equals(Path.of("sessions")))
+					continue;
+				String name = relative.toString();
+				if (Files.isSymbolicLink(path))
+					entries.put(name, "<link " + Files.readSymbolicLink(path) + ">");
+				else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+					entries.put(name, "<directory>");
+				else
+					entries.put(name, Files.readString(path) + "|" + Files.getLastModifiedTime(path));
+			}
+		}
+		return entries;
+	}
+
+	/**
+	 * A launch's fixture: the harness home, the project and results folders, and a runner that checks no artifact.
+	 */
+	private static final class Launch implements AutoCloseable
+	{
+		/**
+		 * The content of the key file's name in the harness home.
+		 */
+		static final String KEY_FILE_CONTENT = "the user's own file";
+		private final TestJvmScope jvm = new TestJvmScope();
+		private final TemporaryDirectories cleanup = new TemporaryDirectories();
+		private final Path root;
+		private final Path home;
+		private final Path project;
+		private final Path results;
+		private final Path homeLog;
+		private final Path arguments;
+		private CodexSessionLogin login;
+
+		/**
+		 * Creates the fixture.
+		 *
+		 * @throws IOException if a folder cannot be created
+		 */
+		Launch() throws IOException
+		{
+			if (!Platform.current().isLinux())
+				throw new SkipException("The stand-in for the app-server is a shell script");
+			root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-codex-launch-home-")).
+				toRealPath();
+			home = Files.createDirectories(root.resolve("harness-home"));
+			project = Files.createDirectories(root.resolve("project"));
+			Files.writeString(project.resolve("README.md"), "project");
+			results = root.resolve("results");
+			homeLog = root.resolve("codex-home");
+			arguments = root.resolve("codex-arguments");
+			Files.writeString(home.resolve("config.toml"), "model = \"mine\"\n");
+			CodexSourceHomes.apiKeyLogin(home);
+			Files.writeString(CodexAuthentication.keyFile(home), KEY_FILE_CONTENT);
+			Files.writeString(home.resolve("marker"), "kept");
+			Files.writeString(Files.createDirectories(home.resolve("plugins/cache")).resolve("hook.sh"), "echo hook");
+			Files.createDirectories(home.resolve("rules"));
+			Files.createDirectories(home.resolve("sessions"));
+		}
+
+		/**
+		 * Writes a stand-in for the {@code codex} program that records its arguments and its Codex home, answers the
+		 * app-server handshake and writes a rollout there as Codex does, and runs until its input closes.
+		 *
+		 * @param answers {@code true} if the stand-in answers the handshake, {@code false} if it ends at once
+		 * @return the program's path
+		 * @throws IOException if the file cannot be written
+		 */
+		String fakeCodex(boolean answers) throws IOException
+		{
+			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
+				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
+				append("echo \"$@\" > '").append(arguments).append("'\n");
+			if (answers)
+			{
+				script.append("read line\n").
+					append("echo '{\"id\":1,\"result\":{}}'\n").
+					append("read line\n").
+					append("read line\n").
+					append("echo '{\"id\":2,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}'\n").
+					append("mkdir -p \"$CODEX_HOME/sessions\"\n").
+					append("echo '{}' > \"$CODEX_HOME/sessions/rollout.jsonl\"\n").
+					append("cat > /dev/null\n");
+			}
+			Path program = Files.writeString(root.resolve("codex-fixture.sh"), script);
+			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwxr-xr-x"));
+			return program.toString();
+		}
+
+		/**
+		 * Starts a session in the harness home.
+		 *
+		 * @param executable the Codex program
+		 * @return the live session
+		 * @throws IOException if the launch fails
+		 */
+		LiveNestedSession start(String executable) throws IOException
+		{
+			Map<String, String> environment = environment();
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
+				unsandboxed();
+			login = CodexAuthentication.ofHarnessHome(home).open(environment);
+			return new CodexRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
+				null, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
+				List.of(), 0, false, 0, bound, _ ->
+				{
+				}, ExtraPermissions.NONE, null, login, false, home);
+		}
+
+		/**
+		 * Returns the runner's environment.
+		 *
+		 * @return the environment, which finds the programs on the {@code PATH} and has a home folder of its own
+		 * @throws IOException if the home folder cannot be created
+		 */
+		private Map<String, String> environment() throws IOException
+		{
+			Map<String, String> environment = new HashMap<>();
+			environment.put("PATH", System.getenv("PATH"));
+			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
+				toString());
+			return environment;
+		}
+
+		/**
+		 * Runs a launch through the command line, as CAT's own starter starts it, with the harness home and the options
+		 * given, and returns its exit status.
+		 *
+		 * @param options the options beyond the project, the results folder, the profile and the bound
+		 * @param errors  receives why the launch was refused
+		 * @return the exit status
+		 * @throws IOException if the launch fails without being refused
+		 */
+		int run(List<String> options, StringWriter errors) throws IOException
+		{
+			Path bound = Files.writeString(root.resolve("bound.json"), """
+				{"format_version": 2, "sandboxed": false, "write_roots": ["%s"], "write_denials": [],
+				 "read_denials": [], "read_reallowances": [], "hosts": [], "allow_local_binding": false,
+				 "sandbox_selection": {}}
+				""".formatted(root));
+			boolean resumes = options.contains("--resume-slot");
+			List<String> arguments = new ArrayList<>(List.of("serve"));
+			if (!resumes)
+				arguments.addAll(List.of("--project", project.toString()));
+			arguments.addAll(List.of("--results", results.toString(), "--model", "gpt-6-luna", "--effort", "low",
+				PolicyBoundFile.OPTION, bound.toString()));
+			arguments.addAll(options);
+			PrintWriter writer = new PrintWriter(errors, true);
+			Map<String, String> environment = environment();
+			return HarnessRunnerOptions.refusingInvalidArguments(() -> CodexRunnerCli.launch(
+				arguments.toArray(String[]::new), environment, Yielding.waiting(), new StringReader(""),
+				new ByteArrayOutputStream(), writer, () -> root.resolve("plugin"), List::of, () ->
+				{
+					throw new AssertionError("No session's tool scope is opened");
+				}), writer);
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			if (login != null)
+				login.close();
+			cleanup.close();
+			jvm.close();
+		}
+	}
+}
