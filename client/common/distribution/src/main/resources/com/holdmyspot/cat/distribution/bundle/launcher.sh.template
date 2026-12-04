@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts @PROGRAM@ on the plugin's selected Java runtime.
+# Starts @PROGRAM@ on the Java runtime in the plugin's bin/@RUNTIME@ folder.
 unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS
 unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV
 for cat_launcher_name in $(env | sed -n 's/=.*//p'); do
@@ -17,36 +17,13 @@ while [ -L "$cat_launcher_self" ]; do
   esac
 done
 cat_launcher_bin=$(CDPATH= cd -P -- "$(dirname -- "$cat_launcher_self")" && pwd -P) || exit @STATUS@
-cat_launcher_binding=$cat_launcher_bin/runtime-binding
-fail()
-{
-  printf 'CAT cannot start: %s %s; run the CAT entry command again to repair the installation.\n' \
-    "$cat_launcher_binding" "$1" >&2
-  exit @STATUS@
-}
-cat_launcher_selector=$cat_launcher_bin/@SELECTOR@
-if [ -e "$cat_launcher_selector" ] || [ -L "$cat_launcher_selector" ]; then
-  cat_launcher_binding=$cat_launcher_selector
-  [ -f "$cat_launcher_selector" ] && [ ! -L "$cat_launcher_selector" ] || fail 'is not a regular file'
-  cat_launcher_runtime=$cat_launcher_bin/runtime
-else
-  [ -f "$cat_launcher_binding" ] && [ -r "$cat_launcher_binding" ] || fail 'is missing'
-  cat_launcher_extra=
-  { IFS= read -r cat_launcher_runtime && ! IFS= read -r cat_launcher_extra && [ -z "$cat_launcher_extra" ]; } \
-    < "$cat_launcher_binding" ||
-    fail 'must hold exactly one line, the absolute path of a Java runtime'
-  case $cat_launcher_runtime in
-    /* | [A-Za-z]:[\\/]*) ;;
-    *) fail 'names a relative path' ;;
-  esac
-  case $cat_launcher_runtime in
-    ?*[\\/] | *[\\/][\\/]* | *[\\/]. | *[\\/].. | *[\\/].[\\/]* | *[\\/]..[\\/]*)
-      fail 'names a path that is not normalized' ;;
-  esac
-fi
+cat_launcher_runtime=$cat_launcher_bin/@RUNTIME@
 cat_launcher_java=$cat_launcher_runtime/bin/@JAVA@
-[ -f "$cat_launcher_java" ] && [ -x "$cat_launcher_java" ] ||
-  fail 'names a runtime without an executable bin/@JAVA@'
+if [ ! -f "$cat_launcher_java" ] || [ ! -x "$cat_launcher_java" ]; then
+  printf 'CAT cannot start: the Java runtime %s has no executable bin/@JAVA@; %s\n' "$cat_launcher_runtime" \
+    'run the CAT entry command again to repair the installation.' >&2
+  exit @STATUS@
+fi
 case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
   *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
   *)

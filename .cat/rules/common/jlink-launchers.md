@@ -36,7 +36,7 @@ The launcher templates are text files in
 `client/common/distribution/src/main/resources/com/holdmyspot/cat/distribution/bundle/`: `launcher.sh.template` and
 `launcher.cmd.template` for a plugin's programs, and `installer.sh.template` and `installer.ps1.template` for its
 installer. The values that the templates share, such as the JVM options, the startup cache's path and the exit status of
-an unusable binding, are lines of `launcher-values.txt` in the same folder, which is their only source.
+an unusable runtime, are lines of `launcher-values.txt` in the same folder, which is their only source.
 `PluginLaunchers` and `InstallerLaunchers` fill in the templates' `@NAME@` tokens through `LauncherTemplates`, and the
 Bats helpers in `launcher-helpers.bash` fill in the same files with the same values, so change a launcher in its
 template, a shared value in `launcher-values.txt`, and copy neither into a test.
@@ -80,13 +80,12 @@ behavior, such as its arguments, output and exit status, with Java tests that ca
 
 ## Launchers That Agents Run
 
-A plugin's top-level `bin/` folder holds only the launchers that agents run, such as `plugin-info`, `get-history` and
-`run-part`; hook launchers and the `java` wrapper stay in the plugin's `client/bin/`. `PluginArtifactBuilder` moves each
-launcher that `DistributionMain` lists as agent-run out of `client/bin/` with `PluginLaunchers.move`, which rewrites its
-path to `client/` relative to `bin/`, so `bin/<name>` starts the Java that `client/runtime-binding` names directly. Do
-not put a symbolic link or a forwarding script in `bin/` instead: Codex drops symbolic links when it installs a plugin,
-and a forwarding script adds a second launcher to keep in step. A moved batch launcher takes the extension `.cmd`, the
-name under which this project's Windows rules tell agents to run it.
+A plugin's `bin/` folder holds the launchers that agents run, such as `plugin-info`, `get-history` and `run-part`,
+beside the `runtime` folder, and every launcher runs the Java in `bin/runtime` of the plugin that holds it, whatever
+the path of the plugin or the way the launcher is reached, and reads no runtime binding. Do not put a symbolic link or
+a forwarding script in `bin/` instead of a launcher: Codex drops symbolic links when it installs a plugin, and a
+forwarding script adds a second launcher to keep in step. A batch launcher takes the extension `.cmd`, the name under
+which this project's Windows rules tell agents to run it.
 
 ## Windows Launchers
 

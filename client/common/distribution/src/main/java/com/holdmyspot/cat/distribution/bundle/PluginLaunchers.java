@@ -17,18 +17,17 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Writes the launchers of a plugin's {@code bin} folder, which start the plugin's Java programs on the installation's
- * bundled Java runtime selected by the package, or the runtime that a legacy installation binds.
+ * Writes the launchers of a plugin's {@code bin} folder, which start the plugin's Java programs on the Java runtime in
+ * the {@code runtime} folder of that same {@code bin} folder.
  * <p>
- * A launcher finds {@code bin/} from its own real folder, reads the binding, and runs nothing when the binding is
- * missing, holds anything but one line naming the bundled runtime or an absolute normalized path, or names a
- * runtime without an executable {@code bin/java}. It writes one line naming the binding and exits with status
- * {@link #UNUSABLE_BINDING_STATUS}. Otherwise it runs {@code java} with fixed JVM options, the plugin's
- * {@code bin/runtime/modules} as the module path, {@code org.slf4j.nop} added so that logging never depends on
- * incidental service binding, and the program's module and main class, followed by the caller's arguments. It discards
- * the JVM options that the environment can supply, and the POSIX launcher also discards the variables by which the
- * environment can load code into Java or the shells that Java starts: {@code LD_PRELOAD}, {@code LD_LIBRARY_PATH},
- * {@code LD_AUDIT}, {@code BASH_ENV}, {@code ENV} and every {@code DYLD_} variable.
+ * A launcher finds {@code bin/} from its own real folder and runs nothing when the runtime there has no executable
+ * {@code bin/java}. It writes one line naming the runtime and exits with status {@link #UNUSABLE_RUNTIME_STATUS}.
+ * Otherwise it runs {@code java} with fixed JVM options, the plugin's {@code bin/runtime/modules} as the module path,
+ * {@code org.slf4j.nop} added so that logging never depends on incidental service binding, and the program's module
+ * and main class, followed by the caller's arguments. It discards the JVM options that the environment can supply, and
+ * the POSIX launcher also discards the variables by which the environment can load code into Java or the shells that
+ * Java starts: {@code LD_PRELOAD}, {@code LD_LIBRARY_PATH}, {@code LD_AUDIT}, {@code BASH_ENV}, {@code ENV} and every
+ * {@code DYLD_} variable.
  * <p>
  * When the plugin holds its installation-written {@link StartupCache startup cache}, a launcher passes it to Java with
  * {@code -XX:AOTCache}. Java skips a cache that it cannot use, such as one trained at another path or a truncated one,
@@ -51,8 +50,7 @@ import java.util.Set;
  * <p>
  * On Windows, a batch launcher {@code <name>.cmd} accompanies each POSIX launcher: {@code cmd.exe} and PowerShell run
  * the batch launcher, and Git Bash, which Claude Code runs hooks in, runs the POSIX launcher. A batch launcher cannot
- * resolve symbolic links in its own path and accepts a binding whose only line lacks its line ending; it applies the
- * other checks of the POSIX launcher.
+ * resolve symbolic links in its own path; it applies the other checks of the POSIX launcher.
  * <p>
  * The program receives every variable of the caller's environment as the caller had it, except the changes above: the
  * discarded variables, the locale variables, and the {@code CAT_CALLER_} variables that hold the caller's locale.
@@ -65,11 +63,11 @@ import java.util.Set;
 public final class PluginLaunchers
 {
 	/**
-	 * The exit status of a launcher whose runtime binding is unusable.
+	 * The exit status of a launcher whose runtime has no executable {@code java}.
 	 */
-	public static final int UNUSABLE_BINDING_STATUS = Integer.parseInt(LauncherTemplates.value("STATUS"));
+	public static final int UNUSABLE_RUNTIME_STATUS = Integer.parseInt(LauncherTemplates.value("STATUS"));
 	/**
-	 * The name of the wrapper that runs the bound {@code java} with the plugin's module path.
+	 * The name of the wrapper that runs the plugin's {@code java} with the plugin's module path.
 	 */
 	public static final String JAVA_WRAPPER = "java";
 	/**
@@ -106,9 +104,9 @@ public final class PluginLaunchers
 	 */
 	private static final String MODULES_FROM_BIN = LauncherTemplates.value("MODULES");
 	/**
-	 * The name of the file that selects the bundled runtime.
+	 * The path from the plugin's {@code bin/} folder to the plugin's Java runtime, with {@code /} separators.
 	 */
-	private static final String SELECTOR = LauncherTemplates.value("SELECTOR");
+	private static final String RUNTIME_FROM_BIN = LauncherTemplates.value("RUNTIME");
 	/**
 	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
 	 * plugin on a platform other than Windows.
@@ -122,9 +120,9 @@ public final class PluginLaunchers
 	/**
 	 * The resource that holds the POSIX launcher. Its tokens are {@code PROGRAM}, the program that its comment names,
 	 * {@code JAVA}, the name of the runtime's {@code java} program, {@code STATUS}, the exit status of an unusable
-	 * binding, {@code VM_OPTIONS}, {@code ARGUMENTS}, the arguments that precede the caller's, {@code CACHE} and
-	 * {@code MODULES}, the paths from {@code bin/} to the startup cache and to the modules, {@code TMPDIR}, the lines
-	 * that pass {@code TMPDIR} to Java, and {@code SELECTOR}, the name of the file that selects the bundled runtime.
+	 * runtime, {@code VM_OPTIONS}, {@code ARGUMENTS}, the arguments that precede the caller's, {@code CACHE},
+	 * {@code RUNTIME} and {@code MODULES}, the paths from {@code bin/} to the startup cache, to the runtime and to the
+	 * modules, and {@code TMPDIR}, the lines that pass {@code TMPDIR} to Java.
 	 */
 	private static final String POSIX_TEMPLATE = "launcher.sh.template";
 	/**
@@ -163,9 +161,9 @@ public final class PluginLaunchers
 	}
 
 	/**
-	 * Writes the launchers of a plugin's {@code bin} folder and the {@value #JAVA_WRAPPER} wrapper, which runs the bound
-	 * {@code java} with the launchers' JVM options and the plugin's module path before its own arguments. On Windows,
-	 * each launcher also has a batch form, {@code <name>.cmd}.
+	 * Writes the launchers of a plugin's {@code bin} folder and the {@value #JAVA_WRAPPER} wrapper, which runs the
+	 * plugin's {@code java} with the launchers' JVM options and the plugin's module path before its own arguments. On
+	 * Windows, each launcher also has a batch form, {@code <name>.cmd}.
 	 *
 	 * @param launchers the programs' launchers
 	 * @param platform  the platform that the plugin runs on
@@ -230,9 +228,9 @@ public final class PluginLaunchers
 			tmpdirLines = IGNORE_TMPDIR;
 		}
 		Files.writeString(path, LauncherTemplates.fill(POSIX_TEMPLATE, Map.of("PROGRAM", program, "JAVA", javaName,
-			"STATUS", String.valueOf(UNUSABLE_BINDING_STATUS), "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
+			"STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS), "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
 			"CACHE", CACHE_FROM_BIN.replace('\\', '/'), "MODULES", MODULES_FROM_BIN.replace('\\', '/'),
-			"TMPDIR", tmpdirLines, "SELECTOR", SELECTOR)), UTF_8);
+			"TMPDIR", tmpdirLines, "RUNTIME", RUNTIME_FROM_BIN)), UTF_8);
 		PosixFileAttributeView attributes = Files.getFileAttributeView(path, PosixFileAttributeView.class);
 		if (attributes != null)
 			attributes.setPermissions(LAUNCHER_PERMISSIONS);
@@ -249,9 +247,9 @@ public final class PluginLaunchers
 	private static void writeBatch(Path path, String program, String arguments) throws IOException
 	{
 		String content = LauncherTemplates.fill(BATCH_TEMPLATE, Map.of("PROGRAM", program, "VM_OPTIONS", VM_OPTIONS,
-			"ARGUMENTS", arguments, "STATUS", String.valueOf(UNUSABLE_BINDING_STATUS),
+			"ARGUMENTS", arguments, "STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS),
 			"CACHE", CACHE_FROM_BIN.replace('/', '\\'), "MODULES", MODULES_FROM_BIN.replace('/', '\\'),
-			"SELECTOR", SELECTOR));
+			"RUNTIME", RUNTIME_FROM_BIN.replace('/', '\\')));
 		Files.writeString(path, content.replace("\n", "\r\n"), UTF_8);
 	}
 }

@@ -3,7 +3,6 @@ package com.holdmyspot.cat.distribution.bundle.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.runner.PluginDirectory;
-import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,8 +28,8 @@ public final class LauncherValuesTest
 	}
 
 	/**
-	 * Verifies that the paths and the file name in the shared values are the ones that the plugin's runtime uses to
-	 * find its startup cache, Java runtime, modules and runtime selector.
+	 * Verifies that the paths in the shared values are the ones that the plugin's runtime uses to find its startup
+	 * cache, Java runtime and modules.
 	 */
 	@Test
 	public void pathsMatchThePluginLayout() throws IOException
@@ -39,8 +38,6 @@ public final class LauncherValuesTest
 		requireThat(values.get("CACHE"), "cache").isEqualTo(fromBin(StartupCache.FILE));
 		requireThat(values.get("RUNTIME"), "runtime").isEqualTo(fromBin(PluginDirectory.RUNTIME));
 		requireThat(values.get("MODULES"), "modules").isEqualTo(fromBin(PluginDirectory.MODULES));
-		requireThat(values.get("SELECTOR"), "selector").
-			isEqualTo(RuntimeBinding.BUNDLED_PATH.getFileName().toString());
 	}
 
 	/**

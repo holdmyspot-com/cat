@@ -135,13 +135,36 @@ public final class PluginLaunchersTest
 			PluginLaunchers.write(List.of(READ_PART, SESSION_START), Platform.WINDOWS_X64, true, bin);
 
 			requireThat(Files.readString(bin.resolve("read-part")), "posixLauncher").
-				contains("cat_launcher_bin=$(CDPATH= cd -P -- \"$(dirname -- \"$cat_launcher_self\")\" && pwd -P)").
-				contains("cat_launcher_binding=$cat_launcher_bin/runtime-binding\n");
+				contains("cat_launcher_bin=$(CDPATH= cd -P -- \"$(dirname -- \"$cat_launcher_self\")\" && pwd -P)");
 			requireThat(Files.readString(bin.resolve("read-part.cmd")), "batchLauncher").
-				contains("for %%I in (\"%~dp0.\") do set \"BIN=%%~fI\"\r\n").
-				contains("set \"BINDING=%BIN%\\runtime-binding\"\r\n");
+				contains("for %%I in (\"%~dp0.\") do set \"BIN=%%~fI\"\r\n");
 			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "read-part", "read-part.cmd",
 				"session-start", "session-start.cmd"));
+		}
+	}
+
+	/**
+	 * Verifies that a launcher, in both forms, runs the Java in the {@code runtime} folder of the {@code bin/} folder
+	 * that holds it, and reads neither a runtime binding nor the marker of a bundled runtime.
+	 * {@code jlink-launchers.bats} runs the POSIX launcher template against stubs in place of Java.
+	 *
+	 * @throws IOException if the launchers cannot be written or read
+	 */
+	@Test
+	public void launchersRunTheRuntimeOfTheirOwnPlugin() throws IOException
+	{
+		// Requirement: R-I110
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path bin = cleanup.add(Files.createTempDirectory("plugin-launchers-")).resolve("bin");
+			PluginLaunchers.write(List.of(READ_PART), Platform.WINDOWS_X64, true, bin);
+
+			requireThat(Files.readString(bin.resolve("read-part")), "posixLauncher").
+				contains("cat_launcher_runtime=$cat_launcher_bin/runtime\n").
+				doesNotContain("runtime-binding").doesNotContain("bundled-runtime");
+			requireThat(Files.readString(bin.resolve("read-part.cmd")), "batchLauncher").
+				contains("set \"RUNTIME=%BIN%\\runtime\"\r\n").
+				doesNotContain("runtime-binding").doesNotContain("bundled-runtime");
 		}
 	}
 

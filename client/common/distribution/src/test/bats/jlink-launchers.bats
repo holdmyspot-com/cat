@@ -2,10 +2,11 @@
 
 # Tests the template that every generated plugin launcher shares, with launchers generated from it and a stub in place of
 # the Java runtime that they start: a launcher runs its program from a plugin path that contains spaces or through a
-# symbolic link, and runs Java in a UTF-8 locale when the caller's is not. A launcher uses bundled Java or a legacy runtime binding. It passes the caller's arguments, standard
-# input and environment to the program unchanged, apart from the JVM options and loader variables that it discards, and
-# passes the program's output and exit status through. It sets Java's temporary folder to a set, non-empty TMPDIR, and
-# refuses an unusable binding with one line naming it and exit status 3. A launcher passes Java the plugin's startup
+# symbolic link, and runs Java in a UTF-8 locale when the caller's is not. A launcher always runs the Java of its own
+# plugin's bin/runtime folder. It passes the caller's arguments, standard input and environment to the program
+# unchanged, apart from the JVM options and loader variables that it discards, and passes the program's output and exit
+# status through. It sets Java's temporary folder to a set, non-empty TMPDIR, and refuses a runtime without an
+# executable java with one line naming the runtime and exit status 3. A launcher passes Java the plugin's startup
 # cache when the cache exists. What Java does with the cache, and the programs' own behavior, are tested in Java.
 
 bats_require_minimum_version 1.5.0
@@ -30,8 +31,8 @@ write_stub_java()
 	chmod +x "$1/bin/java"
 }
 
-# Creates a plugin with the launcher of a program, whose bundled runtime selector names its own runtime, in a folder whose
-# path holds spaces. The runtime's java reports the path that the launcher ran it by.
+# Creates a plugin with the launcher of a program and a runtime, in a folder whose path holds spaces. The runtime's
+# java reports the path that the launcher ran it by.
 #
 # Outputs:
 #   PLUGIN - the plugin
@@ -41,29 +42,26 @@ create_bundled_plugin()
 	PLUGIN="${TEST_ROOT}/bundled plugin"
 	mkdir -p "${PLUGIN}/bin"
 	write_plugin_launcher "${PLUGIN}/bin/plugin-info" app/example.Main
-	: > "${PLUGIN}/bin/bundled-runtime"
 	write_stub_java "${PLUGIN}/bin/runtime" <<'SCRIPT'
 printf 'ran %s\n' "$0"
 SCRIPT
 	REAL_PLUGIN="$(cd -P "${PLUGIN}" && pwd -P)"
 }
 
-# Creates a plugin with the launcher of a program and the java wrapper, in a folder whose path holds spaces, and binds
-# it, through a link whose path also holds spaces, to a runtime whose java prints the environment's JVM options and its
-# arguments, one per line.
+# Creates a plugin with the launcher of a program and the java wrapper, in a folder whose path holds spaces, with a
+# runtime whose java prints the environment's JVM options and its arguments, one per line.
 #
 # Outputs:
 #   PLUGIN - the plugin
-#   BINDING - the plugin's runtime binding
+#   RUNTIME - the plugin's runtime
 create_echo_runtime_plugin()
 {
 	PLUGIN="${TEST_ROOT}/copied plugin"
 	mkdir -p "${PLUGIN}/bin"
 	write_plugin_launcher "${PLUGIN}/bin/plugin-info" app/example.Main
 	write_plugin_launcher "${PLUGIN}/bin/java"
-	BINDING="${PLUGIN}/bin/runtime-binding"
-	local runtime="${TEST_ROOT}/echo runtime"
-	write_stub_java "${runtime}" <<'SCRIPT'
+	RUNTIME="${PLUGIN}/bin/runtime"
+	write_stub_java "${RUNTIME}" <<'SCRIPT'
 for name in LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH; do
 	eval "printf '%s=%s\\n' \"\${name}\" \"\${${name}-unset}\""
 done
@@ -74,23 +72,18 @@ for argument in "$@"; do
 	printf '[%s]\n' "${argument}"
 done
 SCRIPT
-	ln -s "${runtime}" "${TEST_ROOT}/linked runtime"
-	printf '%s\n' "${TEST_ROOT}/linked runtime" > "${BINDING}"
 }
 
-# Asserts that the last run printed only one line, naming the binding, and exited with the status of an unusable
-# binding. The line names the binding in the launcher's real folder, which differs from BINDING where the test's
-# temporary folder lies under a link, as /var does on macOS.
-#
-# Arguments:
-#   $1 - the text that the line holds after the binding's path
-assert_unusable_binding()
+# Asserts that the last run printed only one line, naming the plugin's runtime, and exited with the status of an
+# unusable runtime. The line names the runtime in the launcher's real folder, which differs from RUNTIME where the
+# test's temporary folder lies under a link, as /var does on macOS.
+assert_unusable_runtime()
 {
-	local binding
-	binding="$(cd -P "${BINDING%/*}" && pwd -P)/${BINDING##*/}"
+	local runtime
+	runtime="$(cd -P "${RUNTIME%/*}" && pwd -P)/${RUNTIME##*/}"
 	[ "${status}" -eq 3 ]
 	[ "${#lines[@]}" -eq 1 ]
-	[[ "${output}" == "CAT cannot start: ${binding} $1; run the CAT entry command again to repair the installation." ]]
+	[[ "${output}" == "CAT cannot start: the Java runtime ${runtime} has no executable bin/java; run the CAT entry command again to repair the installation." ]]
 }
 
 # Prints the arguments that the last run's java received after the main class that -m names, one [argument] per line.
@@ -107,7 +100,7 @@ program_arguments()
 
 @test "a launcher runs Java in a UTF-8 locale when the caller's is not, keeping the caller's locale for the program" {
 	create_echo_runtime_plugin
-	write_stub_java "${TEST_ROOT}/echo runtime" <<'SCRIPT'
+	write_stub_java "${RUNTIME}" <<'SCRIPT'
 for probe in LC_ALL LC_CTYPE LANG CAT_CALLER_LC_ALL CAT_CALLER_LC_CTYPE; do
 	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
 done
@@ -143,9 +136,13 @@ CAT_CALLER_LC_ALL=unset
 CAT_CALLER_LC_CTYPE=unset" ]
 }
 
-@test "a launcher with a bundled runtime selector runs Java from its relocated plugin copy" {
+# Requirement: R-I110
+@test "a launcher runs the java of its plugin's runtime, whatever runtime-binding the plugin holds and without a marker" {
 	create_bundled_plugin
-	printf '%s\n' "${TEST_ROOT}/removed runtime" > "${PLUGIN}/bin/runtime-binding"
+	write_stub_java "${TEST_ROOT}/other runtime" <<'SCRIPT'
+printf 'ran the runtime that the binding names\n'
+SCRIPT
+	printf '%s\n' "${TEST_ROOT}/other runtime" > "${PLUGIN}/bin/runtime-binding"
 
 	run "${PLUGIN}/bin/plugin-info"
 
@@ -153,24 +150,7 @@ CAT_CALLER_LC_CTYPE=unset" ]
 	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
 }
 
-@test "a launcher refuses a bundled runtime selector that is not a regular file" {
-	create_echo_runtime_plugin
-	BINDING="${PLUGIN}/bin/bundled-runtime"
-	mkdir "${BINDING}"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'is not a regular file'
-
-	rmdir "${BINDING}"
-	ln -s "${PLUGIN}/bin/runtime-binding" "${BINDING}"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'is not a regular file'
-}
-
-@test "a launcher passes the caller's arguments unchanged to the bound java and discards the environment's JVM options and loader variables" {
+@test "a launcher passes the caller's arguments unchanged to the plugin's java and discards the environment's JVM options and loader variables" {
 	create_echo_runtime_plugin
 
 	# The loader variables are empty or name no file, so that the commands that run before the launcher removes them
@@ -197,7 +177,7 @@ CLASSPATH=unset"
 
 @test "a launcher gives its program the standard input and passes the program's output, standard error and exit status through" {
 	create_echo_runtime_plugin
-	write_stub_java "${TEST_ROOT}/echo runtime" <<'SCRIPT'
+	write_stub_java "${RUNTIME}" <<'SCRIPT'
 cat
 printf 'diagnostic\n' >&2
 exit 7
@@ -251,11 +231,11 @@ SCRIPT
 }
 
 # Requirement: R-I65
-@test "a launcher passes every variable that the caller had to the bound java as the caller had it" {
+@test "a launcher passes every variable that the caller had to the plugin's java as the caller had it" {
 	create_echo_runtime_plugin
 	# The names that the launcher template used for its own working values before it kept them out of the environment
 	local names=(self link bin binding selector runtime extra java cache tmpdir name)
-	write_stub_java "${TEST_ROOT}/echo runtime" <<'SCRIPT'
+	write_stub_java "${RUNTIME}" <<'SCRIPT'
 for probe in self link bin binding selector runtime extra java cache tmpdir name; do
 	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
 done
@@ -315,71 +295,19 @@ SCRIPT
 	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
 }
 
-@test "a launcher refuses a missing binding" {
+@test "a launcher refuses a runtime without an executable java" {
 	create_echo_runtime_plugin
-	rm "${BINDING}"
+	rm -r "${RUNTIME}"
+	mkdir "${RUNTIME}"
 
 	run "${PLUGIN}/bin/plugin-info"
 
-	assert_unusable_binding 'is missing'
-}
+	assert_unusable_runtime
 
-@test "a launcher refuses a binding that names a relative path" {
-	create_echo_runtime_plugin
-	printf 'linked runtime\n' > "${BINDING}"
+	mkdir "${RUNTIME}/bin"
+	printf '#!/bin/sh\n' > "${RUNTIME}/bin/java"
 
 	run "${PLUGIN}/bin/plugin-info"
 
-	assert_unusable_binding 'names a relative path'
-}
-
-@test "a launcher refuses a binding that holds more than one line or lacks its line ending" {
-	create_echo_runtime_plugin
-	runtime="$(cat "${BINDING}")"
-	printf '%s\n%s\n' "${runtime}" "${runtime}" > "${BINDING}"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'must hold exactly one line, the absolute path of a Java runtime'
-
-	printf '%s' "${runtime}" > "${BINDING}"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'must hold exactly one line, the absolute path of a Java runtime'
-
-	: > "${BINDING}"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'must hold exactly one line, the absolute path of a Java runtime'
-}
-
-@test "a launcher refuses a binding that names a path that is not normalized" {
-	create_echo_runtime_plugin
-	for runtime in "${TEST_ROOT}/linked runtime/" "${TEST_ROOT}//linked runtime" "${TEST_ROOT}/./linked runtime" \
-		"${TEST_ROOT}/../${TEST_ROOT##*/}/linked runtime" "${TEST_ROOT}/linked runtime/."; do
-		printf '%s\n' "${runtime}" > "${BINDING}"
-
-		run "${PLUGIN}/bin/plugin-info"
-
-		assert_unusable_binding 'names a path that is not normalized'
-	done
-}
-
-@test "a launcher refuses a binding that names a runtime without an executable java" {
-	create_echo_runtime_plugin
-	mkdir "${TEST_ROOT}/empty runtime"
-	printf '%s\n' "${TEST_ROOT}/empty runtime" > "${BINDING}"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'names a runtime without an executable bin/java'
-
-	mkdir "${TEST_ROOT}/empty runtime/bin"
-	printf '#!/bin/sh\n' > "${TEST_ROOT}/empty runtime/bin/java"
-
-	run "${PLUGIN}/bin/plugin-info"
-
-	assert_unusable_binding 'names a runtime without an executable bin/java'
+	assert_unusable_runtime
 }

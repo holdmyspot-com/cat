@@ -21,8 +21,8 @@ setup_file()
 	build_fake_java "${FAKE_JAVA}"
 }
 
-# Creates a plugin with the batch launcher of a program, whose bundled runtime selector names its own runtime, whose
-# java.exe is the fake. The fake's folder of files is the plugin's bin folder.
+# Creates a plugin with the batch launcher of a program, whose runtime's java.exe is the fake. The fake's folder of
+# files is the plugin's bin folder.
 #
 # Arguments:
 #   $1 - The plugin's directory.
@@ -34,11 +34,11 @@ create_bundled_plugin()
 	PLUGIN="$1"
 	mkdir -p "${PLUGIN}/bin/runtime/bin"
 	write_batch_launcher "${PLUGIN}/bin/plugin-info.cmd" app/example.Main
-	: > "${PLUGIN}/bin/bundled-runtime"
 	cp "${FAKE_JAVA}" "${PLUGIN}/bin/runtime/bin/java.exe"
 }
 
-@test "a Windows launcher with a bundled runtime selector runs Java from its relocated plugin copy" {
+# Requirement: R-I110
+@test "a Windows launcher runs the java.exe of its plugin's runtime, whatever runtime-binding the plugin holds" {
 	create_bundled_plugin "${TEST_ROOT}/relocated plugin"
 	printf '%s\n' "$(cygpath -w "${TEST_ROOT}/removed runtime")" > "${PLUGIN}/bin/runtime-binding"
 	printf 'fake java output\n' > "${PLUGIN}/bin/java-output"
@@ -76,12 +76,10 @@ create_bundled_plugin()
 
 # Requirement: R-I65
 @test "a Windows batch launcher passes the caller's variables to Java without its own variables or JVM options" {
-	bin="${TEST_ROOT}/bound plugin/bin"
-	runtime="${TEST_ROOT}/external runtime"
-	mkdir -p "${bin}" "${runtime}/bin"
+	bin="${TEST_ROOT}/own plugin/bin"
+	mkdir -p "${bin}/runtime/bin"
 	write_batch_launcher "${bin}/plugin-info.cmd" app/example.Main
-	printf '%s\r\n' "$(cygpath -w "${runtime}")" > "${bin}/runtime-binding"
-	cp "${FAKE_JAVA}" "${runtime}/bin/java.exe"
+	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
 
 	launcher_variables=(BIN BINDING RUNTIME LINES JAVA CACHE REASON)
 	jvm_options=(JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS)
@@ -130,7 +128,6 @@ create_bundled_plugin()
 	for name in plugin-info read-part run-part; do
 		write_batch_launcher "${bin}/${name}.cmd" app/example.Main
 	done
-	: > "${bin}/bundled-runtime"
 	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
 	printf 'fake java output\n' > "${bin}/java-output"
 	script='foreach ($launcher in Get-ChildItem -LiteralPath $env:BIN -Filter *.cmd) {
@@ -151,7 +148,6 @@ create_bundled_plugin()
 	bin="${TEST_ROOT}/cached plugin/bin"
 	mkdir -p "${bin}/runtime/bin"
 	write_batch_launcher "${bin}/java.cmd"
-	: > "${bin}/bundled-runtime"
 	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
 
 	run --separate-stderr powershell_command '& $env:LAUNCHER --version' "LAUNCHER=$(cygpath -w "${bin}/java.cmd")" \

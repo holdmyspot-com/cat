@@ -5,10 +5,8 @@
 
 # The options of every launcher's JVM
 VM_OPTIONS=-Xlog:all=off:stdout -Xlog:all=warning:stderr "-Xlog:aot*=off:stderr" "-Xlog:cds*=off:stderr" -XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli
-# The exit status of a launcher whose runtime binding is unusable
+# The exit status of a launcher whose runtime is unusable
 STATUS=3
-# The file that selects the bundled runtime
-SELECTOR=bundled-runtime
 # The startup cache
 CACHE=aot/session-start.aot
 # The plugin's Java runtime

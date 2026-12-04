@@ -74,7 +74,7 @@ fill_launcher_template()
 #   Returns 1 when the template has a token without a value, and writes no launcher.
 write_plugin_launcher()
 {
-	local program="${2:-}" arguments="" vm_options status cache modules selector tmpdir text
+	local program="${2:-}" arguments="" vm_options status cache modules runtime tmpdir text
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
 	else
@@ -84,12 +84,12 @@ write_plugin_launcher()
 	status="$(launcher_value STATUS)" || return 1
 	cache="$(launcher_value CACHE)" || return 1
 	modules="$(launcher_value MODULES)" || return 1
-	selector="$(launcher_value SELECTOR)" || return 1
+	runtime="$(launcher_value RUNTIME)" || return 1
 	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/launcher-tmpdir.sh.fragment")"
 	# The marker keeps the substitution from removing the launcher's last line ending
 	text="$(fill_launcher_template launcher.sh.template "PROGRAM=${program}" JAVA=java "STATUS=${status}" \
 		"VM_OPTIONS=${vm_options}" "ARGUMENTS=${arguments}" "CACHE=${cache}" "MODULES=${modules}" "TMPDIR=${tmpdir}" \
-		"SELECTOR=${selector}" && printf x)" || return 1
+		"RUNTIME=${runtime}" && printf x)" || return 1
 	printf '%s' "${text%x}" > "$1"
 	chmod +x "$1"
 }
@@ -109,7 +109,7 @@ write_plugin_launcher()
 #   Returns 1 when the template has a token without a value, and writes no launcher.
 write_batch_launcher()
 {
-	local program="${2:-}" arguments="" vm_options status cache modules selector text
+	local program="${2:-}" arguments="" vm_options status cache modules runtime text
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
 	else
@@ -119,10 +119,10 @@ write_batch_launcher()
 	status="$(launcher_value STATUS)" || return 1
 	cache="$(launcher_value CACHE)" || return 1
 	modules="$(launcher_value MODULES)" || return 1
-	selector="$(launcher_value SELECTOR)" || return 1
+	runtime="$(launcher_value RUNTIME)" || return 1
 	text="$(fill_launcher_template launcher.cmd.template "PROGRAM=${program}" "VM_OPTIONS=${vm_options}" \
 		"ARGUMENTS=${arguments}" "STATUS=${status}" "CACHE=${cache//\//\\}" "MODULES=${modules//\//\\}" \
-		"SELECTOR=${selector}" && printf x)" || return 1
+		"RUNTIME=${runtime//\//\\}" && printf x)" || return 1
 	text="${text%x}"
 	printf '%s' "${text//$'\n'/$'\r\n'}" > "$1"
 }

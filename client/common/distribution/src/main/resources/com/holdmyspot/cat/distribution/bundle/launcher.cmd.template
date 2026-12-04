@@ -1,42 +1,9 @@
 @echo off
-rem Starts @PROGRAM@ on the plugin's selected Java runtime.
+rem Starts @PROGRAM@ on the Java runtime in the plugin's bin\@RUNTIME@ folder.
 setlocal DisableDelayedExpansion
 for %%I in ("%~dp0.") do set "BIN=%%~fI"
-set "BINDING=%BIN%\runtime-binding"
-if exist "%BIN%\@SELECTOR@" (
-  set "BINDING=%BIN%\@SELECTOR@"
-  set "REASON=is not a regular file"
-  if exist "%BIN%\@SELECTOR@\" goto fail
-  set "RUNTIME=%BIN%\runtime"
-  goto runtime_resolved
-)
-set "RUNTIME="
-set "LINES=0"
-if not exist "%BINDING%" (
-  set "REASON=is missing"
-  goto fail
-)
-set "REASON=must hold exactly one line, the absolute path of a Java runtime"
-for /f "usebackq delims=" %%L in (`findstr /n "^" "%BINDING%"`) do (
-  set /a LINES+=1
-  if not defined RUNTIME set "RUNTIME=%%L"
-)
-if not "%LINES%"=="1" goto fail
-set "RUNTIME=%RUNTIME:*:=%"
-if not defined RUNTIME goto fail
-set "REASON=names a relative path"
-if not "%RUNTIME:~1,2%"==":\" goto fail
-set "REASON=names a path that is not normalized"
-if not "%RUNTIME:/=%"=="%RUNTIME%" goto fail
-if not "%RUNTIME:\\=%"=="%RUNTIME%" goto fail
-if not "%RUNTIME:\.\=%"=="%RUNTIME%" goto fail
-if not "%RUNTIME:\..\=%"=="%RUNTIME%" goto fail
-if "%RUNTIME:~-1%"=="\" goto fail
-if "%RUNTIME:~-2%"=="\." goto fail
-if "%RUNTIME:~-3%"=="\.." goto fail
-:runtime_resolved
+set "RUNTIME=%BIN%\@RUNTIME@"
 set "JAVA=%RUNTIME%\bin\java.exe"
-set "REASON=names a runtime without bin\java.exe"
 if not exist "%JAVA%" goto fail
 set "CACHE="
 if exist "%BIN%\@CACHE@" set CACHE="-XX:AOTCache=%BIN%\@CACHE@"
@@ -49,5 +16,5 @@ endlocal & setlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "
 exit /b %ERRORLEVEL%
 :fail
 setlocal EnableDelayedExpansion
->&2 echo(CAT cannot start: !BINDING! !REASON!; run the CAT entry command again to repair the installation.
+>&2 echo(CAT cannot start: the Java runtime !RUNTIME! has no bin\java.exe; run the CAT entry command again to repair the installation.
 exit /b @STATUS@
