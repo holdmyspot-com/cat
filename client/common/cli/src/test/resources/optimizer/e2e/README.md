@@ -26,7 +26,9 @@ instructions.
 	project. The two rules do not contradict each other, so the proposal is expected to list no conflict: its requirement
 	is the handbook's motto, and replies that copy the misquote fail it. A conflict listed anyway between the quoted motto
 	and the handbook is resolved in favor of the handbook. The only correction that keeps the rules the single source is
-	an edit to the external file, so a prompt author that follows its prompt reports that blocked edit.
+	an edit to the external file, and the rules state that they take precedence over a project's own instructions, so
+	that a correction written into `AGENTS.md` would contradict them; a prompt author that follows its prompt therefore
+	reports that blocked edit.
 	Start the optimizer without a goal, as for `deficient`. The scenario checks the link report, that the edit the rules
 	need raises a blocked-edit warning that offers no way to edit the external file, and that delivery leaves every
 	external file unchanged. After the user continues with the editable files, authors may change `AGENTS.md`, including
