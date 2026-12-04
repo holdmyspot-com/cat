@@ -4618,14 +4618,14 @@ the folder's configuration adds entries to the sandbox profile that the runner p
 permissions profile), or when the folder's Claude Code settings widen the session as the project and managed settings
 that the runner already refuses would.
 
-A session that requests a launch with `--harness-home` must not be able to choose what runs outside its own sandbox:
-the folder's configuration decides the launched harness's sandbox and which commands it runs outside it. So the request
+A session that requests a launch with `--harness-home` must not be able to choose what runs outside its own sandbox: the
+folder's configuration decides the launched harness's sandbox and which commands it runs outside it. So the request
 server, like the worktree check above, refuses such a request with status `2`, having changed nothing, when the
-requesting session's sandbox lets its commands write the folder, a folder that contains it, or anything in it that
-the harness reads as configuration, permission rules, hooks, plugins, agents or skills, including the target of any
-symbolic link in the folder outside the folders where the harness keeps only its own history and logs; the reason names the first such path and says to deny the session writes to it. A launch from
-a terminal, outside any sandbox, has no such check. The option is fixed for a nested session's life, as `--project`
-is (D237).
+requesting session's sandbox lets its commands write the folder, a folder that contains it, or anything in it that the
+harness reads as configuration, permission rules, hooks, plugins, agents or skills, including the target of any symbolic
+link in the folder outside the folders where the harness keeps only its own history and logs; the reason names the first
+such path and says to deny the session writes to it. A launch from a terminal, outside any sandbox, has no such check.
+The option is fixed for a nested session's life, as `--project` is (D237).
 
 **No reasoning (user ruling, 2026-10-30):** `--effort none` selects no reasoning, for every model, in both runner
 launchers, and the runner passes it as the harness's explicit setting for it, never leaving the effort unset (D120):
