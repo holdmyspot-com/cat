@@ -2900,6 +2900,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I105 | `requirements-low`, `requirements-medium` and `requirements-high` check a plan or a change against the request and the design, plan or work item that the launch names, as D234 states; their shared body `stakeholder-requirements.md` holds the plan-only checks. Neither harness ships a `feasibility-*` agent or `feasibility.md`, and an update leaves none in the plugin that the harness runs. The delegation rule lists `requirements-*` on its own line: "checks a plan or a change against the request, design or plan that it implements." | §8, D234 | WI-236 | U: `AgentDescriptionsTest`, `BundledRuleAudienceTest` |
 | R-I106 | `install`, an update and a repair record the user's home folder and the other harness's home that they used. A later one whose values differ changes nothing and returns `refused`, with a message that names each recorded and current value, says that sessions started with the recorded values would lose the protection of their startup files and the other harness's CAT folders, and gives two complete fix commands: the same command with the recorded values assigned in front of the launcher in the platform's shell syntax, and the same command with `--switch-environment`, which replaces the recorded environment's entries, records the current one and warns that sessions started with the earlier values are no longer protected. A record without an environment adopts the current one. `status` reports a differing environment as inconsistent with the same message and fixes. The update skill passes `--switch-environment` only when the user asks. | §8 "One environment per harness home", D235 | WI-240 | U: installer engine and integration tests named in WI-240 |
 | R-I107 | The Claude Code plugin ships its agent definitions directly in `agents/` and the Codex plugin directly in its `agents/` folder, with no harness-named subfolder, so Claude Code lists them as `cat:<agent>`, such as `cat:executor-high`; no skill, agent or hook-command name that either plugin declares contains `claude` or `codex`, except commands named for the harness they launch. An update leaves no `agents/claude` or `agents/codex` folder in the plugin that the harness runs. | D236 | WI-241 | U: distribution and installer tests named in WI-241 |
+| R-I108 | `claude-runner` and `codex-runner` accept `--harness-home <dir>`; the session's `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is that folder, the runner writes nothing into it and never deletes, moves or empties it or anything in it (end, failure, interruption, slot retention, reuse, cleanup, resume), the results copy leaves it out, and a resume reuses it; a setting the launch needs that the harness takes only from a home file makes the launch refuse the option; the request server refuses the option when the requesting session's sandbox can write the folder or what the harness reads from it. | §8 "A harness home of the caller's choice", D237 | WI-242 | U: runner and request-server tests named in WI-242; L: one Codex launch from Claude Code with a scratch harness home |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -10257,6 +10258,39 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `optimize-medium`. Nothing.
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
+
+### WI-242 — Runner option `--harness-home` (runner feature, 2026-12-04)
+
+- **Problem:** every launched session gets an isolated harness home, so a Codex session started from Claude Code cannot
+	act on the user's own Codex home, for example to update CAT there through its own request server. User ruling,
+	2026-12-04: "add the --harness-home option and test it. make sure that the runner does not remove the custom harness
+	home."
+- **Scope:** the shared runner options, the nested-session launch and its fixed options, the request broker, the slot
+	lifecycle (end, interruption, retention, reuse, cleanup, resume), the results copy, `session.json`, and the Claude
+	and Codex runners' home and settings setup; their tests and the runner documentation. Closes R-I108.
+- **Change:** as design.md "A harness home of the caller's choice" and D237 state:
+	1. Parse `--harness-home <dir>` in both runners: an existing folder given by absolute path, else a usage refusal.
+	2. Point `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the harness and of its commands at the folder; keep the isolated
+		home as the commands' home folder, and the project copy, results and `session.json` as now.
+	3. Write nothing into the folder. Pass each setting that the runner writes into an isolated home's configuration on
+		the command line instead; where the harness takes a needed setting only from a home file, refuse the option with
+		status `2` naming the setting. List each such setting in the item's report.
+	4. Exclude the folder from every deletion, move and cleanup of the slot, and from the results copy. Record it in
+		`session.json`; a resume reuses it and refuses when it is gone.
+	5. Carry the option through a session request as a fixed option, and refuse it in the request server when the
+		requesting session's sandbox can write the folder, a folder containing it, or what the harness reads from it as
+		configuration, permission rules, hooks, plugins, agents or skills, naming the first such path.
+- **Verification:** failing-first tests, for each harness: the session's harness home variable names the folder; the
+	folder's files are byte-for-byte unchanged by the launch apart from what the (fake) harness writes; after a normal
+	end, a failed launch, an interruption, a slot reuse and a cleanup, the folder and a marker file in it still exist; a
+	resume uses the folder and refuses when it is gone; the results copy leaves it out; a relative or missing path is
+	refused; a request whose requester can write the folder or its `config.toml` / `settings.json` is refused naming the
+	path, and one that cannot is served. One live check, Claude Code only, after release: launch `codex-runner` with
+	`--harness-home` naming a scratch copy of a Codex home and confirm the session reports that folder as `CODEX_HOME`
+	and that the folder remains afterwards. Uncached clean verify and the gate-1 Bats files.
+- **Tier and dependencies:** `executor-high`, in its own clone from the commit that adds this item; independent of
+	WI-240, integrated with it before the next release.
+- **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
 
 ### WI-241 — Agent definitions ship with no harness-named folder (distribution fix, 2026-12-03)
 
