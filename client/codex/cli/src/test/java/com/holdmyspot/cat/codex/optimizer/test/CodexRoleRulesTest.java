@@ -38,7 +38,7 @@ import org.testng.annotations.Test;
 public final class CodexRoleRulesTest
 {
 	private static final Path RULES = Path.of("../../common/rules/src/main/resources/rules");
-	private static final Path AGENTS = Path.of("../plugin/src/main/resources/agents/codex");
+	private static final Path AGENTS = Path.of("../plugin/src/main/resources/agents");
 
 	/**
 	 * Creates the test.
@@ -80,7 +80,7 @@ public final class CodexRoleRulesTest
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-role-rules-"));
-			Path artifact = PackagedRuleArtifact.write(root.resolve("artifact"), RULES, AGENTS, "codex");
+			Path artifact = PackagedRuleArtifact.write(root.resolve("artifact"), RULES, AGENTS);
 
 			String brief = deliver(jvm, root, artifact, role);
 
@@ -104,7 +104,7 @@ public final class CodexRoleRulesTest
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-role-rules-"));
-			Path artifact = PackagedRuleArtifact.write(root.resolve("artifact"), RULES, AGENTS, "codex");
+			Path artifact = PackagedRuleArtifact.write(root.resolve("artifact"), RULES, AGENTS);
 			CodexAgentDefinition.load(artifact, "executor-xhigh");
 
 			String brief = deliver(jvm, root, artifact, SessionRole.PROMPT_AUTHOR);

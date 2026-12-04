@@ -1,9 +1,0 @@
-name = "cat-requirements-medium"
-nickname_candidates = ["requirements-medium"]
-description = "Medium-tier CAT Requirements reviewer."
-model = "gpt-6-luna"
-model_reasoning_effort = "medium"
-developer_instructions = '''
-Reviewer tier: medium.
-<!-- cat:include ../common/stakeholder-requirements.md -->
-'''

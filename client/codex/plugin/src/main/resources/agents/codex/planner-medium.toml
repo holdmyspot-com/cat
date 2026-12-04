@@ -1,9 +1,0 @@
-name = "cat-planner-medium"
-nickname_candidates = ["planner-medium"]
-description = "Medium-tier CAT design and plan drafter."
-model = "gpt-6-luna"
-model_reasoning_effort = "medium"
-developer_instructions = '''
-Drafter tier: medium.
-<!-- cat:include ../common/planner.md -->
-'''

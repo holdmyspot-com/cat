@@ -39,7 +39,7 @@ public record CodexAgentDefinition(String model, String effort, String developer
 		requireThat(agent, "agent").isNotBlank();
 		if (!agent.matches("[a-z0-9]+(?:-[a-z0-9]+)*"))
 			throw new IOException("Invalid CAT Codex agent name: " + agent);
-		Path directory = artifact.resolve("agents/codex");
+		Path directory = artifact.resolve("agents");
 		Path definition = directory.resolve(agent + ".toml").normalize();
 		if (!definition.startsWith(directory) || !Files.isRegularFile(definition, NOFOLLOW_LINKS))
 			throw new IOException("CAT Codex agent does not exist: " + agent);

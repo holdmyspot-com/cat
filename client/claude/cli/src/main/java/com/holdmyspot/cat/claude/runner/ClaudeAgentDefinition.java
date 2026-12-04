@@ -38,7 +38,7 @@ public record ClaudeAgentDefinition(String name, String model, String effort)
 		requireThat(agent, "agent").isNotBlank();
 		if (!agent.matches("[a-z0-9]+(?:-[a-z0-9]+)*"))
 			throw new IOException("Invalid CAT Claude agent name: " + agent);
-		Path directory = artifact.resolve("agents/claude");
+		Path directory = artifact.resolve("agents");
 		Path definition = directory.resolve(agent + ".md").normalize();
 		if (!definition.startsWith(directory) || !Files.isRegularFile(definition, NOFOLLOW_LINKS))
 			throw new IOException("CAT Claude agent does not exist: " + agent);

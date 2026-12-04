@@ -24,7 +24,7 @@ public final class CodexAgentsTest
 		{
 			Path artifact = cleanup.add(Files.createTempDirectory("cat-artifact-"));
 			Path home = cleanup.add(Files.createTempDirectory("codex-home-"));
-			Path agents = Files.createDirectories(artifact.resolve("agents/codex"));
+			Path agents = Files.createDirectories(artifact.resolve("agents"));
 			Files.writeString(agents.resolve("reviewer.toml"), "name = \"cat-reviewer\"\n");
 			Files.writeString(agents.resolve("ignored.md"), "not an agent definition\n");
 

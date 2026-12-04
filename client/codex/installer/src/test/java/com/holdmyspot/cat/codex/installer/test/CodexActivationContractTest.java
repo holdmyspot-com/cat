@@ -44,7 +44,7 @@ public final class CodexActivationContractTest
 			@Override
 			public Map<Path, Path> companionFiles(Path home, Path versionFolder) throws IOException
 			{
-				Path source = versionFolder.resolve("agents/codex/contract.toml");
+				Path source = versionFolder.resolve("agents/contract.toml");
 				Files.createDirectories(source.getParent());
 				Files.writeString(source, "contract companion\n");
 				return Map.of(source, home.resolve("agents/cat-contract.toml"));

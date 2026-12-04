@@ -210,12 +210,12 @@ public final class PluginArtifactBuilderTest
 				new JarResource("agents/common/review.md", "Follow:\n<!-- cat:include ../../rules/common/audience.md -->\n"),
 				new JarResource("rules/common/audience.md", "the authoritative language rule\\n")));
 			Path codex = jar(temporary.resolve("codex.jar"),
-				"agents/codex/reviewer.toml", "<!-- cat:include ../common/review.md -->\n");
+				"agents/reviewer.toml", "<!-- cat:include common/review.md -->\n");
 
 			Path artifact = buildMinimal(temporary, List.of(new ArtifactLayer("common", common),
 				new ArtifactLayer("codex", codex)));
 
-			requireThat(Files.readString(artifact.resolve("agents/codex/reviewer.toml")), "reviewer").
+			requireThat(Files.readString(artifact.resolve("agents/reviewer.toml")), "reviewer").
 				contains("Follow:\nthe authoritative language rule").doesNotContain("cat:include");
 			requireThat(Files.exists(artifact.resolve("agents/common/review.md")), "sourceOnlyAgentBody").isFalse();
 			requireThat(Files.readString(artifact.resolve("rules/common/audience.md")), "authoritativeRule").
@@ -248,8 +248,8 @@ public final class PluginArtifactBuilderTest
 				new JarResource("skills/shared-route.md", "# Route\n\n" + goals + "## Route\n\nRead it.\n"),
 				new JarResource("skills/example/first-use.md", "# First Use\n\n" + goals + "## Steps\n\nRun it.\n"),
 				new JarResource("agents/common/body.md", "# Body\n\n" + goals + "## Guidance\n\nReview it.\n"),
-				new JarResource("agents/codex/reviewer.toml", "developer_instructions = \'\'\'\n" +
-					"<!-- cat:include ../common/body.md -->\n\'\'\'\n")));
+				new JarResource("agents/reviewer.toml", "developer_instructions = \'\'\'\n" +
+					"<!-- cat:include common/body.md -->\n\'\'\'\n")));
 
 			Path artifact = buildMinimal(temporary, List.of(new ArtifactLayer("common", common)));
 
@@ -263,7 +263,7 @@ public final class PluginArtifactBuilderTest
 				isEqualTo("# First Use\n\n## Steps\n\nRun it.\n");
 			requireThat(Files.readString(artifact.resolve("skills/example/SKILL.md")), "skill").
 				doesNotContain("Design Goals").doesNotContain("Maintainer goal").contains("Read it.");
-			requireThat(Files.readString(artifact.resolve("agents/codex/reviewer.toml")), "agent").
+			requireThat(Files.readString(artifact.resolve("agents/reviewer.toml")), "agent").
 				doesNotContain("Design Goals").doesNotContain("Maintainer goal").doesNotContain("Why the goal").
 				contains("Review it.");
 		}

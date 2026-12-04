@@ -1037,7 +1037,7 @@ public final class ClaudeRunnerCliTest
 	private static Path artifactWithAgent(Path root, String frontmatter) throws IOException
 	{
 		Path artifact = root.resolve("artifact");
-		Path agents = Files.createDirectories(artifact.resolve("agents/claude"));
+		Path agents = Files.createDirectories(artifact.resolve("agents"));
 		Files.writeString(agents.resolve(AGENT + ".md"), "---\nname: " + AGENT + "\n" + frontmatter +
 			"---\nReview the change.\n");
 		return artifact;

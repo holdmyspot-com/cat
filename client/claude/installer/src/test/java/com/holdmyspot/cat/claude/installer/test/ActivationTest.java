@@ -102,7 +102,7 @@ public final class ActivationTest
 			Path home = cleanup.add(testDirectory());
 			install(home, VERSION);
 			Path folder = home.resolve(VERSION_FOLDERS).resolve(VERSION);
-			Files.writeString(Files.createDirectories(folder.resolve("agents/codex")).resolve("a.toml"), "agent");
+			Files.writeString(Files.createDirectories(folder.resolve("agents")).resolve("a.md"), "agent");
 			Map<Path, FileTime> before = modificationTimes(home);
 
 			provider().installCompanions(home, folder);

@@ -1,0 +1,9 @@
+name = "cat-security-medium"
+nickname_candidates = ["security-medium"]
+description = "Medium-tier CAT Security reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+developer_instructions = '''
+Reviewer tier: medium.
+<!-- cat:include common/stakeholder-security.md -->
+'''

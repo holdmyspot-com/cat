@@ -59,7 +59,7 @@ public final class CodexActivation implements PluginActivation
 	/**
 	 * The release directory that holds CAT's custom agents, written with {@code /} between names.
 	 */
-	static final String AGENT_SOURCES = "agents/codex";
+	static final String AGENT_SOURCES = "agents";
 	/**
 	 * The file in CAT's data directory that holds the last data migration applied to this installation.
 	 */
@@ -122,7 +122,7 @@ public final class CodexActivation implements PluginActivation
 	}
 
 	/**
-	 * Installs the version's custom agents, each {@code agents/codex/<name>.toml} of the version folder, as
+	 * Installs the version's custom agents, each {@code agents/<name>.toml} of the version folder, as
 	 * {@code cat-<name>.toml} in Codex's agents directory, and records them as CAT's. Agents that CAT installed earlier
 	 * are replaced, and those that the version no longer ships are deleted. The record lists every agent that this call
 	 * may write before it writes any, so that an install that stops part way leaves no agent of CAT's unrecorded.

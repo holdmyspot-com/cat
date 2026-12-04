@@ -1,0 +1,9 @@
+name = "cat-legal-low"
+nickname_candidates = ["legal-low"]
+description = "Low-tier CAT Legal reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+developer_instructions = '''
+Reviewer tier: low.
+<!-- cat:include common/stakeholder-legal.md -->
+'''

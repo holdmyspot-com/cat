@@ -137,7 +137,7 @@ public final class ClaudeProfileInventoryTest
 	 */
 	private static void writeAgent(Path artifact, String agent, String fields) throws IOException
 	{
-		Path agents = Files.createDirectories(artifact.resolve("agents/claude"));
+		Path agents = Files.createDirectories(artifact.resolve("agents"));
 		Files.writeString(agents.resolve(agent + ".md"), "---\nname: " + agent + "\n" + fields +
 			"---\nImplementer tier.\n", UTF_8);
 	}
@@ -409,7 +409,7 @@ public final class ClaudeProfileInventoryTest
 		{
 			ClaudeProfileInventory port = new ClaudeProfileInventory(
 				cleanup.add(Files.createTempDirectory("cat-profiles-")));
-			for (String name : List.of(".claude/agents/reviewer.md", "plugin/agents/claude/reviewer.md",
+			for (String name : List.of(".claude/agents/reviewer.md", "plugin/agents/reviewer.md",
 				"plugin/skills/review/SKILL.md"))
 			{
 				requireThat(port.canBind(Path.of(name)), "canBind(" + name + ")").isTrue();

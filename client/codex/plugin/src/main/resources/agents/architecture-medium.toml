@@ -1,0 +1,9 @@
+name = "cat-architecture-medium"
+nickname_candidates = ["architecture-medium"]
+description = "Medium-tier CAT Architecture reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+developer_instructions = '''
+Reviewer tier: medium.
+<!-- cat:include common/stakeholder-architecture.md -->
+'''

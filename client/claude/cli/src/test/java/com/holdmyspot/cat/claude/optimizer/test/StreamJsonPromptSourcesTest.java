@@ -127,7 +127,7 @@ public final class StreamJsonPromptSourcesTest
 		String value = observe(recorded(), SESSION_FOLDER);
 		List<String> entries = value.lines().toList();
 		requireThat(entries.contains("skill:cat:git-squash"), "skill").isTrue();
-		requireThat(entries.contains("agent:cat:claude:optimize-medium"), "agent").isTrue();
+		requireThat(entries.contains("agent:cat:optimize-medium"), "agent").isTrue();
 		requireThat(entries.contains("hook:SessionStart SessionStart:startup"), "hook").isTrue();
 		requireThat(entries.contains(
 			"plugin:cat cat@cat <session>/home/.claude/plugins/cat-marketplace/plugins/cat"), "plugin").isTrue();

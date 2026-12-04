@@ -1,0 +1,9 @@
+name = "cat-performance-high"
+nickname_candidates = ["performance-high"]
+description = "High-tier CAT Performance reviewer."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Reviewer tier: high.
+<!-- cat:include common/stakeholder-performance.md -->
+'''

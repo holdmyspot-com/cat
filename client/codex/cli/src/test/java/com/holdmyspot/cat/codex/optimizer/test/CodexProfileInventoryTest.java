@@ -121,7 +121,7 @@ public final class CodexProfileInventoryTest
 	 */
 	private static void writeAgent(Path artifact, String agent, String fields) throws IOException
 	{
-		Path agents = Files.createDirectories(artifact.resolve("agents/codex"));
+		Path agents = Files.createDirectories(artifact.resolve("agents"));
 		Files.writeString(agents.resolve(agent + ".toml"), "name = \"cat-" + agent + "\"\n" + fields +
 			"developer_instructions = '''\nImplementer tier.\n'''\n", UTF_8);
 	}
@@ -527,7 +527,7 @@ public final class CodexProfileInventoryTest
 			CodexProfileInventory port = new CodexProfileInventory(
 				cleanup.add(Files.createTempDirectory("cat-profiles-")), "codex",
 				launcher("", new CopyOnWriteArrayList<>()));
-			requireThat(port.canBind(Path.of("plugin/agents/codex/reviewer.toml")), "pluginAgent").isTrue();
+			requireThat(port.canBind(Path.of("plugin/agents/reviewer.toml")), "pluginAgent").isTrue();
 			for (String name : List.of(".codex/skills/review/SKILL.md", ".codex/config.toml",
 				".codex/agents/reviewer.md"))
 			{

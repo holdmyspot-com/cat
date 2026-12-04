@@ -1360,7 +1360,7 @@ public final class CodexRunnerCliTest
 	private static Path artifactWithAgent(Path root, String fields) throws IOException
 	{
 		Path artifact = root.resolve("artifact");
-		Path agents = Files.createDirectories(artifact.resolve("agents/codex"));
+		Path agents = Files.createDirectories(artifact.resolve("agents"));
 		Files.writeString(agents.resolve(AGENT + ".toml"), "name = \"" + AGENT + "\"\n" + fields +
 			"developer_instructions = '''\nReview the change.\n'''\n");
 		return artifact;

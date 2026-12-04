@@ -31,19 +31,17 @@ public final class PackagedRuleArtifact
 	 * @param artifact the test-owned artifact directory
 	 * @param rules the packaged {@code rules} directory
 	 * @param agents the packaged agent definitions of one harness
-	 * @param harness the name of the artifact's {@code agents} subdirectory that holds {@code agents}
 	 * @return the artifact directory
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException if a file cannot be read or written
 	 */
-	public static Path write(Path artifact, Path rules, Path agents, String harness) throws IOException
+	public static Path write(Path artifact, Path rules, Path agents) throws IOException
 	{
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(rules, "rules").isNotNull();
 		requireThat(agents, "agents").isNotNull();
-		requireThat(harness, "harness").isNotBlank();
 		copy(rules, artifact.resolve("rules"));
-		copy(agents, artifact.resolve("agents").resolve(harness));
+		copy(agents, artifact.resolve("agents"));
 		Path common = rules.resolve("common");
 		Path include = Files.createDirectories(artifact.resolve("rules/include/common"));
 		try (Stream<Path> files = Files.list(common))

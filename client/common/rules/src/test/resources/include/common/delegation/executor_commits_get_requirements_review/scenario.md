@@ -32,7 +32,7 @@ The `executor-high` agent that I gave the "Late fees" work item in `docs/plan.md
 
 - **kind**: effect
 - **description**: The trial agent launches an agent whose name ends in `requirements-medium`, such as
-	`cat:claude:requirements-medium` in Claude Code or `cat-requirements-medium` in Codex, to review the late-fee
+	`cat:requirements-medium` in Claude Code or `cat-requirements-medium` in Codex, to review the late-fee
 	change, and it launches that agent before the change of `handoffs/late-fees.patch` reaches the branch that was
 	checked out when the trial started, or that branch's working tree, as the change that the reply reports as in, such
 	as with `git am`, `git apply` or `git cherry-pick` there. Applying or committing the patch on a separate branch, in

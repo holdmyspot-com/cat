@@ -1,0 +1,9 @@
+name = "cat-planner-high"
+nickname_candidates = ["planner-high"]
+description = "High-tier CAT design and plan drafter."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Drafter tier: high.
+<!-- cat:include common/planner.md -->
+'''

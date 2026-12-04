@@ -39,7 +39,7 @@ public final class CodexShippedAgentsTest
 	public void strongestTiersSelectLatestSol() throws IOException
 	{
 		Map<String, String> strongest = new TreeMap<>();
-		try (Stream<Path> files = Files.list(ARTIFACT.resolve("agents/codex")))
+		try (Stream<Path> files = Files.list(ARTIFACT.resolve("agents")))
 		{
 			for (Path file : files.toList())
 			{

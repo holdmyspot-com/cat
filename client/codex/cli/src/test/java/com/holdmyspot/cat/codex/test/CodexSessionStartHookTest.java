@@ -62,7 +62,7 @@ public final class CodexSessionStartHookTest
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
 			writeReadingGuidance(plugin);
-			Path agent = Files.createDirectories(plugin.resolve("agents/codex")).
+			Path agent = Files.createDirectories(plugin.resolve("agents")).
 				resolve("executor-xhigh.toml");
 			String definition = """
 				model = "%s"

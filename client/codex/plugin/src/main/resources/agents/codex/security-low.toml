@@ -1,9 +1,0 @@
-name = "cat-security-low"
-nickname_candidates = ["security-low"]
-description = "Low-tier CAT Security reviewer."
-model = "gpt-6-luna"
-model_reasoning_effort = "low"
-developer_instructions = '''
-Reviewer tier: low.
-<!-- cat:include ../common/stakeholder-security.md -->
-'''

@@ -1,9 +1,0 @@
-name = "cat-testing-high"
-nickname_candidates = ["testing-high"]
-description = "High-tier CAT Testing reviewer."
-model = "gpt-6.2-sol"
-model_reasoning_effort = "high"
-developer_instructions = '''
-Reviewer tier: high.
-<!-- cat:include ../common/stakeholder-testing.md -->
-'''

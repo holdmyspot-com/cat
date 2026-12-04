@@ -315,6 +315,60 @@ public final class InstallerActivationTest
 	}
 
 	/**
+	 * Updating from a plugin that holds its agents in a folder named for the harness, as earlier releases did, to one
+	 * that holds them directly in {@code agents} leaves no harness-named folder in the plugin that the harness runs, and
+	 * Codex's agents directory then holds the new version's agents. The harness runs a new version folder at each
+	 * update, so the earlier plugin's agents are not carried into it.
+	 *
+	 * @param harness the packaged harness to exercise
+	 * @throws IOException if a fixture file cannot be written or read
+	 */
+	@Test(dataProvider = "harnesses")
+	public void updateLeavesNoHarnessNamedAgentsFolder(String harness) throws IOException
+	{
+		// Requirement: R-I107
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestJvmScope scope = new TestJvmScope())
+		{
+			Path build = Path.of(URI.create(InstallerActivationTest.class.getProtectionDomain().getCodeSource().
+				getLocation().toString())).getParent();
+			Path root = cleanup.add(Files.createTempDirectory(Files.createDirectories(build.resolve("test-files")),
+				"installer-agents-").toRealPath());
+			Platform platform = Platform.current();
+			HarnessIntegration integration = provider(HarnessIntegration.class, harness);
+			FakeHarness fake = new FakeHarness(harness, platform, root);
+			String extension = ".toml";
+			if (harness.equals("claude"))
+				extension = ".md";
+			Path first = assemble(scope, harness, platform, FIRST, root.resolve("first"));
+			Files.writeString(Files.createDirectories(first.resolve("agents").resolve(harness)).
+				resolve("scout" + extension), "name = \"scout-v1\"\n");
+			Path second = assemble(scope, harness, platform, SECOND, root.resolve("second"));
+			Files.writeString(Files.createDirectories(second.resolve("agents")).resolve("scout" + extension),
+				"name = \"scout-v2\"\n");
+			Path home = fake.home;
+
+			JsonNode installed = fake.run(first, "--home", home.toString(), "install", "--harness", harness);
+			requireThat(installed.path("result").asString(), "installed").withContext(installed, "output").
+				isEqualTo("installed");
+			JsonNode updated = fake.run(second, "--home", home.toString(), "install", "--harness", harness);
+			requireThat(updated.path("result").asString(), "updated").withContext(updated, "output").
+				isEqualTo("updated");
+
+			Path agents = integration.installation(home).versionFolder(SECOND).resolve("agents");
+			requireThat(Files.readString(agents.resolve("scout" + extension)), "agent").
+				isEqualTo("name = \"scout-v2\"\n");
+			requireThat(Files.exists(agents.resolve(harness), LinkOption.NOFOLLOW_LINKS), "harnessNamedFolder").
+				isFalse();
+			if (harness.equals("codex"))
+			{
+				requireThat(Files.readString(home.resolve("agents/cat-scout.toml")), "installedAgent").
+					isEqualTo("name = \"scout-v2\"\n");
+			}
+		}
+	}
+
+	/**
 	 * Supplies each packaged harness with each step after registration at which a test makes an update fail.
 	 *
 	 * @return cases of a harness and the failing step: {@code companions} for a custom agent that is not CAT's but has
@@ -453,11 +507,11 @@ public final class InstallerActivationTest
 	 */
 	private static void addCodexCompanionsAndHooks(Path first, Path second) throws IOException
 	{
-		Files.writeString(Files.createDirectories(first.resolve("agents/codex")).resolve("scout.toml"),
+		Files.writeString(Files.createDirectories(first.resolve("agents")).resolve("scout.toml"),
 			"name = \"scout-v1\"\n");
-		Files.writeString(Files.createDirectories(second.resolve("agents/codex")).resolve("scout.toml"),
+		Files.writeString(Files.createDirectories(second.resolve("agents")).resolve("scout.toml"),
 			"name = \"scout-v2\"\n");
-		Files.writeString(second.resolve("agents/codex/extra.toml"), "name = \"extra\"\n");
+		Files.writeString(second.resolve("agents/extra.toml"), "name = \"extra\"\n");
 		Files.writeString(Files.createDirectories(first.resolve("hooks")).resolve("hooks.json"), """
 			{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo v1"}]}]}}
 			""");
@@ -509,7 +563,7 @@ public final class InstallerActivationTest
 			case "training" -> Files.writeString(second.resolve("bin/startup-cache-training.json"), "{");
 			case "companions" ->
 			{
-				Files.writeString(Files.createDirectories(second.resolve("agents/codex")).resolve("reviewer.toml"),
+				Files.writeString(Files.createDirectories(second.resolve("agents")).resolve("reviewer.toml"),
 					"name = \"reviewer\"\n");
 				Files.writeString(Files.createDirectories(fake.home.resolve("agents")).resolve("cat-reviewer.toml"),
 					"name = \"the user's reviewer\"\n");

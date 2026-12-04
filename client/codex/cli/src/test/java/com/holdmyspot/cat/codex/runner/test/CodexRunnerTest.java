@@ -473,8 +473,8 @@ public final class CodexRunnerTest
 	private static Path artifact(Path root) throws IOException
 	{
 		Path artifact = plugin(root, "cat");
-		Files.createDirectories(artifact.resolve("agents/codex"));
-		Files.writeString(artifact.resolve("agents/codex/worker.toml"), "name = \"worker\"\n");
+		Files.createDirectories(artifact.resolve("agents"));
+		Files.writeString(artifact.resolve("agents/worker.toml"), "name = \"worker\"\n");
 		return artifact;
 	}
 

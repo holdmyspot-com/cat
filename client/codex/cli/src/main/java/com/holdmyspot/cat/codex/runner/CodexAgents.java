@@ -26,7 +26,7 @@ public final class CodexAgents
 	{
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(home, "home").isNotNull();
-		Path sourceDirectory = artifact.resolve("agents/codex");
+		Path sourceDirectory = artifact.resolve("agents");
 		if (!Files.isDirectory(sourceDirectory, NOFOLLOW_LINKS))
 			throw new IOException("CAT artifact is missing Codex custom agents: " + sourceDirectory);
 		List<Path> agents;

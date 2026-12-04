@@ -509,8 +509,8 @@ public final class BundledRuleAudienceTest
 			for (String tier : List.of("low", "medium", "high", "xhigh"))
 			{
 				requireThat(guidance, "guidance").contains("`executor-" + tier + "`");
-				for (String definition : List.of("agents/claude/executor-" + tier + ".md",
-					"agents/codex/executor-" + tier + ".toml"))
+				for (String definition : List.of("agents/executor-" + tier + ".md",
+					"agents/executor-" + tier + ".toml"))
 				{
 					try (InputStream in = loader.getResourceAsStream(definition))
 					{
@@ -569,7 +569,7 @@ public final class BundledRuleAudienceTest
 			Pattern tools = Pattern.compile("(?m)^tools:\\s*(.*)$");
 			for (String tier : List.of("low", "medium", "high"))
 			{
-				try (InputStream in = loader.getResourceAsStream("agents/claude/research-" + tier + ".md"))
+				try (InputStream in = loader.getResourceAsStream("agents/research-" + tier + ".md"))
 				{
 					requireThat(in, "research-" + tier).isNotNull();
 					Matcher matcher = tools.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));

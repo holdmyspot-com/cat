@@ -1,0 +1,9 @@
+name = "cat-testing-low"
+nickname_candidates = ["testing-low"]
+description = "Low-tier CAT Testing reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+developer_instructions = '''
+Reviewer tier: low.
+<!-- cat:include common/stakeholder-testing.md -->
+'''

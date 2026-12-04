@@ -1,0 +1,9 @@
+name = "cat-ux-low"
+nickname_candidates = ["ux-low"]
+description = "Low-tier CAT User Experience reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+developer_instructions = '''
+Reviewer tier: low.
+<!-- cat:include common/stakeholder-ux.md -->
+'''

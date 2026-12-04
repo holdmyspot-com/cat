@@ -286,7 +286,7 @@ public final class CodexProfileInventory implements ProfileInventory
 		CodexAgentDefinition definition = CodexAgentDefinition.load(artifact, ROLE_AGENT);
 		if (!CodexModelVersions.isSixOrLater(definition.model()))
 		{
-			throw new IOException("The role profile " + artifact.resolve("agents/codex").resolve(ROLE_AGENT + ".toml") +
+			throw new IOException("The role profile " + artifact.resolve("agents").resolve(ROLE_AGENT + ".toml") +
 				" binds the model " + definition.model() + ", which is not of version 6 or later.");
 		}
 		return new TrialProfile(definition.model(), definition.effort());
@@ -308,7 +308,7 @@ public final class CodexProfileInventory implements ProfileInventory
 			CodexAgentDefinition definition = CodexAgentDefinition.load(artifact, agent);
 			if (!CodexModelVersions.isSixOrLater(definition.model()))
 			{
-				throw new IOException("The candidate judge profile " + artifact.resolve("agents/codex").
+				throw new IOException("The candidate judge profile " + artifact.resolve("agents").
 					resolve(agent + ".toml") + " binds the model " + definition.model() + ", which is not of version 6 " +
 					"or later.");
 			}

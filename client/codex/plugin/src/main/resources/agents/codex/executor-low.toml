@@ -1,9 +1,0 @@
-name = "cat-executor-low"
-nickname_candidates = ["executor-low"]
-description = "Low-tier CAT work-item implementer."
-model = "gpt-6-luna"
-model_reasoning_effort = "low"
-developer_instructions = '''
-Implementer tier: low.
-<!-- cat:include ../common/executor.md -->
-'''

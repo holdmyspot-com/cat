@@ -1,0 +1,9 @@
+name = "cat-architecture-low"
+nickname_candidates = ["architecture-low"]
+description = "Low-tier CAT Architecture reviewer."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+developer_instructions = '''
+Reviewer tier: low.
+<!-- cat:include common/stakeholder-architecture.md -->
+'''

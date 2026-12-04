@@ -38,7 +38,7 @@ public final class AgentDescriptionsTest
 	/**
 	 * The shared body that an agent's wrapper includes.
 	 */
-	private static final Pattern BODY = Pattern.compile("<!-- cat:include \\.\\./common/([a-z-]+)\\.md -->");
+	private static final Pattern BODY = Pattern.compile("<!-- cat:include common/([a-z-]+)\\.md -->");
 
 	/**
 	 * Creates the test.
@@ -136,7 +136,7 @@ public final class AgentDescriptionsTest
 					String context = harness + "-" + name;
 					String definition = agents.get(name);
 					requireThat(definition, context).isNotNull();
-					requireThat(definition, context).contains("../common/" + role.getKey() + ".md");
+					requireThat(definition, context).contains("common/" + role.getKey() + ".md");
 					if (harness.equals("codex"))
 					{
 						requireThat(definition, context).contains("name = \"cat-" + name + "\"").
@@ -214,7 +214,8 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Returns every agent wrapper that one harness's plugin ships.
+	 * Returns every agent wrapper that one harness's plugin ships. The plugins of both harnesses hold their wrappers in
+	 * the same {@code agents} folder on the class path, so a wrapper belongs to the harness whose extension it has.
 	 *
 	 * @param harness {@code claude} or {@code codex}
 	 * @return each agent's name mapped to its wrapper's text
@@ -224,42 +225,48 @@ public final class AgentDescriptionsTest
 	private static Map<String, String> agents(String harness) throws IOException, URISyntaxException
 	{
 		Map<String, String> agents = new TreeMap<>();
-		String folder = "agents/" + harness;
-		List<URL> roots = Collections.list(AgentDescriptionsTest.class.getClassLoader().getResources(folder));
-		requireThat(roots, folder).isNotEmpty();
+		String extension = ".toml";
+		if (harness.equals("claude"))
+			extension = ".md";
+		List<URL> roots = Collections.list(AgentDescriptionsTest.class.getClassLoader().getResources("agents"));
+		requireThat(roots, "agents").isNotEmpty();
 		for (URL url : roots)
 		{
 			URI root = url.toURI();
 			if (!root.getScheme().equals("jar"))
 			{
-				read(Path.of(root), agents);
+				read(Path.of(root), extension, agents);
 				continue;
 			}
 			String location = root.getSchemeSpecificPart();
 			try (FileSystem contents = FileSystems.newFileSystem(Path.of(new URI(location.substring(0,
 				location.indexOf("!/"))))))
 			{
-				read(contents.getPath("/" + folder), agents);
+				read(contents.getPath("/agents"), extension, agents);
 			}
 		}
+		requireThat(agents, harness + ".agents").isNotEmpty();
 		return agents;
 	}
 
 	/**
 	 * Reads the agent wrappers of one folder.
 	 *
-	 * @param folder the folder
-	 * @param agents receives each agent's name mapped to its wrapper's text
+	 * @param folder    the folder
+	 * @param extension the extension of the wrappers to read
+	 * @param agents    receives each agent's name mapped to its wrapper's text
 	 * @throws IOException if the folder cannot be read
 	 */
-	private static void read(Path folder, Map<String, String> agents) throws IOException
+	private static void read(Path folder, String extension, Map<String, String> agents) throws IOException
 	{
 		try (Stream<Path> files = Files.list(folder))
 		{
 			for (Path file : files.filter(Files::isRegularFile).toList())
 			{
-				String name = file.getFileName().toString().replaceFirst("\\.(md|toml)$", "");
-				agents.put(name, Files.readString(file));
+				String fileName = file.getFileName().toString();
+				if (!fileName.endsWith(extension))
+					continue;
+				agents.put(fileName.substring(0, fileName.length() - extension.length()), Files.readString(file));
 			}
 		}
 	}

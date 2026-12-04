@@ -348,8 +348,8 @@ public final class ActivationTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			Path folder = home.resolve("plugins/cache/cat/cat/1.1");
-			write(folder.resolve("agents/codex/a.toml"), "agent a");
-			write(folder.resolve("agents/codex/b.toml"), "agent b");
+			write(folder.resolve("agents/a.toml"), "agent a");
+			write(folder.resolve("agents/b.toml"), "agent b");
 			write(home.resolve("agents/user.toml"), "user agent");
 
 			provider().installCompanions(home, folder);
@@ -378,8 +378,8 @@ public final class ActivationTest
 			write(home.resolve("agents/cat-retired.toml"), "retired agent");
 			write(home.resolve(OWNERSHIP), "cat-a.toml\ncat-retired.toml\n");
 			Path folder = home.resolve("plugins/cache/cat/cat/1.1");
-			write(folder.resolve("agents/codex/a.toml"), "new agent a");
-			write(folder.resolve("agents/codex/b.toml"), "new agent b");
+			write(folder.resolve("agents/a.toml"), "new agent a");
+			write(folder.resolve("agents/b.toml"), "new agent b");
 			String user = Files.readString(home.resolve("agents/user.toml"));
 
 			provider().installCompanions(home, folder);
@@ -429,8 +429,8 @@ public final class ActivationTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			write(home.resolve("agents/cat-a.toml"), "the user's agent");
 			Path folder = home.resolve("plugins/cache/cat/cat/1.1");
-			write(folder.resolve("agents/codex/a.toml"), "agent a");
-			write(folder.resolve("agents/codex/b.toml"), "agent b");
+			write(folder.resolve("agents/a.toml"), "agent a");
+			write(folder.resolve("agents/b.toml"), "agent b");
 
 			try
 			{
@@ -462,7 +462,7 @@ public final class ActivationTest
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			install(home, "1.0", "1.0", "1.0");
 			Path folder = home.resolve("plugins/cache/cat/cat/1.1");
-			write(folder.resolve("agents/codex/a.toml"), "new agent a");
+			write(folder.resolve("agents/a.toml"), "new agent a");
 			Path redirected = home.resolve(component);
 			Path outside = Files.createDirectories(home.resolve("outside")).resolve(redirected.getFileName());
 			Files.move(redirected, outside);
@@ -506,8 +506,8 @@ public final class ActivationTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			install(home, "1.0", "1.0", "1.0");
-			write(home.resolve("plugins/cat-marketplace/plugins/cat/agents/codex/a.toml"), "agent a");
-			write(home.resolve("plugins/cat-marketplace/plugins/cat/agents/codex/b.toml"), "agent b");
+			write(home.resolve("plugins/cat-marketplace/plugins/cat/agents/a.toml"), "agent a");
+			write(home.resolve("plugins/cat-marketplace/plugins/cat/agents/b.toml"), "agent b");
 			write(home.resolve("agents/cat-a.toml"), "agent a");
 			write(home.resolve("agents/cat-b.toml"), "agent b, edited by the user");
 			write(home.resolve("plugins/data/cat-cat/codex-agent-files"), "cat-a.toml\ncat-b.toml\ncat-c.toml\n");
@@ -530,7 +530,7 @@ public final class ActivationTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory(testRoot(), "home-"));
 			cache(home, "1.0", "1.0");
-			write(home.resolve("plugins/cache/cat/cat/1.0/agents/codex/a.toml"), "agent a");
+			write(home.resolve("plugins/cache/cat/cat/1.0/agents/a.toml"), "agent a");
 			write(home.resolve("agents/cat-a.toml"), "agent a");
 			write(home.resolve("plugins/data/cat-cat/codex-agent-files"), "cat-a.toml\n");
 

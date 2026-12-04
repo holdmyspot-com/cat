@@ -795,7 +795,7 @@ public final class ClaudeSessionsTest
 				requireThat(Files.exists(completed.effects().resolveSibling("home")), "homeExists").isFalse();
 				List<String> sources = completed.promptSources().lines().toList();
 				requireThat(sources, "promptSources").contains("skill:cat:git-squash");
-				requireThat(sources, "promptSources").contains("agent:cat:claude:optimize-medium");
+				requireThat(sources, "promptSources").contains("agent:cat:optimize-medium");
 			}
 		}
 	}

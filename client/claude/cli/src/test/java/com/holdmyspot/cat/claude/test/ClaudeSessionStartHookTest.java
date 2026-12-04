@@ -59,7 +59,7 @@ public final class ClaudeSessionStartHookTest
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
-			Path agent = Files.createDirectories(plugin.resolve("agents/claude")).
+			Path agent = Files.createDirectories(plugin.resolve("agents")).
 				resolve("executor-xhigh.md");
 			String definition = """
 				---
