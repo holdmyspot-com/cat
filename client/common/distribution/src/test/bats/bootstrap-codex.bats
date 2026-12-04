@@ -159,7 +159,9 @@ codex_manifest_command()
 	command=$(manifest_commands "$1/hooks/hooks.json" "$2" "${field}" | sed -n "$(($3 + 1))p")
 	# shellcheck disable=SC2016 # The placeholder that Codex replaces, not an expansion
 	local placeholder='${PLUGIN_ROOT}'
-	command="${command//"${placeholder}"/"${root}"}"
+	# The assignment is not in double quotes, because bash 3.2, which macOS ships, leaves the quotes around the
+	# replacement in the text when the whole substitution is in double quotes
+	command=${command//"${placeholder}"/"${root}"}
 	case "$(current_platform)" in
 		windows-*) printf '%s\n' "$4" | powershell_command "${command}" "PLUGIN_ROOT=${root}" ;;
 		*) printf '%s\n' "$4" | env PLUGIN_ROOT="${root}" sh -c "${command}" ;;
