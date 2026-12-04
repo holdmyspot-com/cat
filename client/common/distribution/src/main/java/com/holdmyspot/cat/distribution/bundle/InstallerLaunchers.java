@@ -34,13 +34,11 @@ final class InstallerLaunchers
 	/**
 	 * The path from the plugin's {@code bin/} folder to its Java runtime, with {@code /} separators.
 	 */
-	private static final String RUNTIME_FROM_BIN = PluginDirectory.BIN.relativize(PluginDirectory.RUNTIME).
-		toString().replace('\\', '/');
+	private static final String RUNTIME_FROM_BIN = LauncherTemplates.value("RUNTIME");
 	/**
 	 * The path from the plugin's {@code bin/} folder to its modules, with {@code /} separators.
 	 */
-	private static final String MODULES_FROM_BIN = PluginDirectory.BIN.relativize(PluginDirectory.MODULES).
-		toString().replace('\\', '/');
+	private static final String MODULES_FROM_BIN = LauncherTemplates.value("MODULES");
 	/**
 	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
 	 * plugin on a platform other than Windows.

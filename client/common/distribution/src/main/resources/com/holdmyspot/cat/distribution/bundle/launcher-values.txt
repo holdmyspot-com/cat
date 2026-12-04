@@ -1,0 +1,17 @@
+# The values of the tokens that the launcher templates share, one NAME=VALUE per line, where the line's text after the
+# first = is the value. PluginLaunchers and InstallerLaunchers read this file to fill in the templates, and the Bats
+# helpers in launcher-helpers.bash read it to fill in the same templates, so that no test keeps its own copy.
+# Paths are relative to the plugin's bin/ folder and use / separators; a batch or PowerShell launcher gets \ instead.
+
+# The options of every launcher's JVM
+VM_OPTIONS=-Xlog:all=off:stdout -Xlog:all=warning:stderr "-Xlog:aot*=off:stderr" "-Xlog:cds*=off:stderr" -XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli
+# The exit status of a launcher whose runtime binding is unusable
+STATUS=3
+# The file that selects the bundled runtime
+SELECTOR=bundled-runtime
+# The startup cache
+CACHE=aot/session-start.aot
+# The plugin's Java runtime
+RUNTIME=runtime
+# The plugin's application modules
+MODULES=runtime/modules

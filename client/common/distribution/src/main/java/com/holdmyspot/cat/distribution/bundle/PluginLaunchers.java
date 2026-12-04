@@ -4,8 +4,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.runner.PluginDirectory;
-import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,7 +23,7 @@ import java.util.Set;
  * A launcher finds {@code bin/} from its own real folder, reads the binding, and runs nothing when the binding is
  * missing, holds anything but one line naming the bundled runtime or an absolute normalized path, or names a
  * runtime without an executable {@code bin/java}. It writes one line naming the binding and exits with status
- * {@value #UNUSABLE_BINDING_STATUS}. Otherwise it runs {@code java} with fixed JVM options, the plugin's
+ * {@link #UNUSABLE_BINDING_STATUS}. Otherwise it runs {@code java} with fixed JVM options, the plugin's
  * {@code bin/runtime/modules} as the module path, {@code org.slf4j.nop} added so that logging never depends on
  * incidental service binding, and the program's module and main class, followed by the caller's arguments. It discards
  * the JVM options that the environment can supply, and the POSIX launcher also discards the variables by which the
@@ -69,7 +67,7 @@ public final class PluginLaunchers
 	/**
 	 * The exit status of a launcher whose runtime binding is unusable.
 	 */
-	public static final int UNUSABLE_BINDING_STATUS = 3;
+	public static final int UNUSABLE_BINDING_STATUS = Integer.parseInt(LauncherTemplates.value("STATUS"));
 	/**
 	 * The name of the wrapper that runs the bound {@code java} with the plugin's module path.
 	 */
@@ -94,22 +92,23 @@ public final class PluginLaunchers
 	 * those logs off follow the one that shows warnings and errors, because a later option overrides an earlier one
 	 * for the same output. They are quoted, so that the POSIX shell never expands their {@code *} as a file name pattern.
 	 */
-	private static final String VM_OPTIONS = "-Xlog:all=off:stdout -Xlog:all=warning:stderr " +
-		"\"-Xlog:aot*=off:stderr\" \"-Xlog:cds*=off:stderr\" -XX:+PerfDisableSharedMem " +
-		"-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 " +
-		"-Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli";
+	private static final String VM_OPTIONS = LauncherTemplates.value("VM_OPTIONS");
 	/**
 	 * The modules that every program's launcher adds to the module graph.
 	 */
 	private static final List<String> ADDED_MODULES = List.of("--add-modules", "org.slf4j.nop");
 	/**
-	 * The path from the plugin's {@code bin/} folder to the startup cache.
+	 * The path from the plugin's {@code bin/} folder to the startup cache, with {@code /} separators.
 	 */
-	private static final String CACHE_FROM_BIN = PluginDirectory.BIN.relativize(StartupCache.FILE).toString();
+	private static final String CACHE_FROM_BIN = LauncherTemplates.value("CACHE");
 	/**
-	 * The path from the plugin's {@code bin/} folder to the plugin's application modules.
+	 * The path from the plugin's {@code bin/} folder to the plugin's application modules, with {@code /} separators.
 	 */
-	private static final String MODULES_FROM_BIN = PluginDirectory.BIN.relativize(PluginDirectory.MODULES).toString();
+	private static final String MODULES_FROM_BIN = LauncherTemplates.value("MODULES");
+	/**
+	 * The name of the file that selects the bundled runtime.
+	 */
+	private static final String SELECTOR = LauncherTemplates.value("SELECTOR");
 	/**
 	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
 	 * plugin on a platform other than Windows.
@@ -233,7 +232,7 @@ public final class PluginLaunchers
 		Files.writeString(path, LauncherTemplates.fill(POSIX_TEMPLATE, Map.of("PROGRAM", program, "JAVA", javaName,
 			"STATUS", String.valueOf(UNUSABLE_BINDING_STATUS), "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
 			"CACHE", CACHE_FROM_BIN.replace('\\', '/'), "MODULES", MODULES_FROM_BIN.replace('\\', '/'),
-			"TMPDIR", tmpdirLines, "SELECTOR", RuntimeBinding.BUNDLED_PATH.getFileName().toString())), UTF_8);
+			"TMPDIR", tmpdirLines, "SELECTOR", SELECTOR)), UTF_8);
 		PosixFileAttributeView attributes = Files.getFileAttributeView(path, PosixFileAttributeView.class);
 		if (attributes != null)
 			attributes.setPermissions(LAUNCHER_PERMISSIONS);
@@ -252,7 +251,7 @@ public final class PluginLaunchers
 		String content = LauncherTemplates.fill(BATCH_TEMPLATE, Map.of("PROGRAM", program, "VM_OPTIONS", VM_OPTIONS,
 			"ARGUMENTS", arguments, "STATUS", String.valueOf(UNUSABLE_BINDING_STATUS),
 			"CACHE", CACHE_FROM_BIN.replace('/', '\\'), "MODULES", MODULES_FROM_BIN.replace('/', '\\'),
-			"SELECTOR", RuntimeBinding.BUNDLED_PATH.getFileName().toString()));
+			"SELECTOR", SELECTOR));
 		Files.writeString(path, content.replace("\n", "\r\n"), UTF_8);
 	}
 }
