@@ -49,7 +49,9 @@ fill_launcher_template()
 	text="${text%x}"
 	shift
 	for assignment in "$@"; do
-		text="${text//"@${assignment%%=*}@"/"${assignment#*=}"}"
+		# The assignment is not in double quotes, because bash 3.2, which macOS ships, leaves the quotes around the
+		# replacement in the text when the whole substitution is in double quotes
+		text=${text//"@${assignment%%=*}@"/"${assignment#*=}"}
 	done
 	if printf '%s' "${text}" | grep -Eq '@[A-Z_]+@'; then
 		printf 'The launcher template has the token %s without a value\n' \
