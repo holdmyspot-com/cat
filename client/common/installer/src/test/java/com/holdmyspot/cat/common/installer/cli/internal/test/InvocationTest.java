@@ -1700,6 +1700,9 @@ public final class InvocationTest
 			String tag = "v1.2";
 			String url = policy.releaseBaseUrl().toString().replaceAll("/$", "") + "/" + tag + "/harness-a-installer.sh";
 			String options = "--home " + installation.home + " ";
+			String twoStep = "The installer of the downloaded release is not installed yet, so to make the current " +
+				"environment the only one that uses this harness home, first run that command, which installs it, and " +
+				"then run the downloaded release's installer with --switch-environment: `";
 
 			// No installer is installed
 			String message = refusedArchive(installation, archive);
@@ -1707,7 +1710,7 @@ public final class InvocationTest
 				contains("run the entry command that installs the release from it, with the recorded values " +
 					"assigned: `curl -fsSL " + url + " | HOME=" + recorded + " HARNESS_A_HOME=" + installation.home +
 					" sh`").
-				contains("first run that command").
+				contains(twoStep).
 				contains(ConsentCommand.launcher(owner, Platform.LINUX_X64) + " " + options +
 					"--switch-environment install --harness harness-a " + tag + "`");
 
@@ -1717,7 +1720,7 @@ public final class InvocationTest
 			String keep = "HOME=" + recorded + " " + ConsentCommand.launcher(installation.image, Platform.LINUX_X64) +
 				" " + options + "install --harness harness-a " + tag;
 			requireThat(message, "withInstaller").contains("`" + keep + "`").doesNotContain("curl").
-				contains("first run that command").
+				contains(twoStep).
 				contains(ConsentCommand.launcher(owner, Platform.LINUX_X64) + " " + options +
 					"--switch-environment install --harness harness-a " + tag + "`");
 
@@ -1732,7 +1735,7 @@ public final class InvocationTest
 					"`").
 				contains("`" + launcher + " " + options + "--switch-environment install --harness harness-a " + tag +
 					"`").
-				doesNotContain("curl").doesNotContain("first run that command");
+				doesNotContain("curl").doesNotContain(twoStep);
 		}
 	}
 

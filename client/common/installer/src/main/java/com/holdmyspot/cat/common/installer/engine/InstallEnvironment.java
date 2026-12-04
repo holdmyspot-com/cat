@@ -189,9 +189,9 @@ public record InstallEnvironment(List<Home> homes, String rerun, String switchRe
 		message.append(keep(recorded, windows)).append("`. ");
 		if (switchAfterKeep)
 		{
-			message.append("No installer that is installed accepts --switch-environment, so to make the current " +
-				"environment the only one that uses this harness home, first run that command, which installs a " +
-				"release whose installer accepts it, and then run the same command with --switch-environment: `").
+			message.append("The installer of the downloaded release is not installed yet, so to make the current " +
+				"environment the only one that uses this harness home, first run that command, which installs it, " +
+				"and then run the downloaded release's installer with --switch-environment: `").
 				append(switchRerun).append("`.");
 		}
 		else

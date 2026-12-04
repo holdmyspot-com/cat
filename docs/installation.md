@@ -101,9 +101,11 @@ complete commands:
 Your agent reports both commands and runs the second only when you ask it to. `status` reports a differing environment
 as inconsistent, with the same message. An installation that an earlier release made records no environment, so the
 first run adopts the current one without a refusal. The entry command takes no argument, so when the refusal comes from
-the entry command the commands run your installed version's installer, which names the release that the entry command
-downloaded. When no installed installer can run them, the refusal gives the entry command itself with the recorded
-values assigned for the first command, and says to run the second after it.
+the entry command the commands name the release that it downloaded. The switch command runs the downloaded release's
+installer. Whenever the installed version is not that release, including when no installer is installed, that installer
+is not installed yet, so the refusal says to run the keep command first, which installs it, and the switch command
+after it. The keep command then runs your installed version's installer, or, when none is installed, is the entry
+command itself with the recorded values assigned.
 
 ## 2. Answer the Codex prompts (Codex only)
 
