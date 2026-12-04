@@ -89,7 +89,7 @@ Use the installed version folder's `bin/installer uninstall`, as described in th
 the same `install --harness <harness>` command from a newly built plugin tree to test an upgrade: it installs the new
 tree's version as a new version folder and keeps the previous one.
 
-Run the external launcher and entry-script boundary tests, which also need jq:
+Run the external launcher and entry-script boundary tests:
 
 ```bash
 bats client/common/distribution/src/test/bats/bootstrap-common.bats \
