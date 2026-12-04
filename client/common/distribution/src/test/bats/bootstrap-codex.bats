@@ -2,49 +2,15 @@
 
 # Tests how the release's entry script codex-installer.sh runs the installer's install for Codex, from installing for
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
-# Codex, and the PowerShell command that it prints for that, that the generated Codex hook launchers give their programs
-# the event that Codex runs them with on this platform and pass the response through, that each command of the hooks'
-# manifest starts its hook, that the PostToolUse command passes on only the events of run-part and read-part, and that each
-# POSIX hook launcher gives its program the caller's environment. The programs' own behavior is tested in Java,
-# including that the read-file rule's run-part command reaches a program from a path with a quote.
+# Codex, and the PowerShell command that it prints for that, that each command of the plugin's hooks manifest starts its
+# hook, that the PostToolUse command passes on only the events of run-part and read-part, and that each POSIX hook
+# launcher gives its program the caller's environment and passes its exit status through. A stub stands in for each
+# program that a hook launcher starts, whose own behavior is tested in Java.
 
 bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
 load windows-helpers
-
-# Runs a generated Codex hook the way that Codex runs it on this platform: on Windows, PowerShell starts the hook's .cmd
-# launcher with the call operator, as the hook's commandWindows does, because the Windows plugin has no POSIX launchers;
-# elsewhere, the shell starts the hook's .sh launcher, as its command does.
-#
-# Arguments:
-#   $1 - The hook's name, such as session-start.
-#   $2 - The event, which the hook reads from its standard input.
-#   $3 - The plugin's root directory; the generated Codex plugin when absent.
-#
-# Environment:
-#   GENERATED_RUNTIME_DIRECTORY - The directory of the plugins that the build generated.
-#   FAKE_BIN - The directory of the fake programs, which PATH searches first.
-#   HOME - The user's home directory, which Codex gives a Windows hook as USERPROFILE instead.
-#
-# Output:
-#   Writes the hook's standard output and standard error.
-#
-# Exit status:
-#   Returns the hook's exit status.
-codex_hook()
-{
-	local runtime="${3:-${GENERATED_RUNTIME_DIRECTORY}/codex}"
-	case "$(current_platform)" in
-		windows-*)
-			printf '%s\n' "$2" | powershell_command "& \"\$env:PLUGIN_ROOT\\hooks\\$1.cmd\"" \
-				"PATH=${FAKE_BIN}:${PATH}" "PLUGIN_ROOT=$(cygpath -w "${runtime}")" "USERPROFILE=$(cygpath -w "${HOME}")"
-			;;
-		*)
-			printf '%s\n' "$2" | env PATH="${FAKE_BIN}:${PATH}" PLUGIN_ROOT="${runtime}" "${runtime}/hooks/$1.sh"
-			;;
-	esac
-}
 
 # The script's harness is fixed, so a shell that names Claude Code, or both harnesses, does not change it
 # Requirement: R-I72
@@ -159,38 +125,6 @@ refuse_codex_on_windows()
 	[[ "${output}" == *"  \$env:CODEX_HOME='${TEST_ROOT}/it''s home'; irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
 }
 
-@test "generated Codex SessionStart launcher gives its program the event from standard input and passes the response through" {
-	project="${TEST_ROOT}/generated session project"
-	mkdir -p "${project}/.cat/rules/common"
-	printf 'project session rule\n' > "${project}/.cat/rules/common/session.md"
-	write_codex_rollout 123e4567-e89b-12d3-a456-426614174000 "${project}"
-
-	run codex_hook session-start \
-		"{\"cwd\":\"$(json_path "${project}")\",\"session_id\":\"123e4567-e89b-12d3-a456-426614174000\"}"
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *'"hookSpecificOutput"'* ]]
-	# The rules hold the rule of the project that the event's session names only when the event reached the program
-	context_file=$(printf '%s\n' "${output}" | sed -n 's/.*rules for this session are in `\([^`]*\)`.*/\1/p')
-	grep -F "project session rule" "${context_file}"
-}
-
-@test "generated Codex SubagentStart launcher gives its program the event from standard input and passes the response through" {
-	project="${TEST_ROOT}/generated subagent project"
-	mkdir -p "${project}/.cat/rules/codex"
-	printf '%s\n' '---' 'agents: ["cat:reviewer"]' '---' 'reviewer rule' > "${project}/.cat/rules/codex/reviewer.md"
-	write_codex_rollout 123e4567-e89b-12d3-a456-426614174000 "${project}"
-
-	session='"session_id":"123e4567-e89b-12d3-a456-426614174000"'
-	run codex_hook subagent-start "{\"cwd\":\"$(json_path "${project}")\",\"agent_type\":\"cat:reviewer\",${session}}"
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *'"hookEventName":"SubagentStart"'* ]]
-	# The response holds the project's rule for the agent type that the event names only when the event reached the
-	# program
-	[[ "${output}" == *"reviewer rule"* ]]
-}
-
 # An event of a shell command that runs run-part, with text that is not ASCII
 PART_EVENT='{"tool_input":{"command":"run-part café —"}}'
 # The byte-order mark that Windows PowerShell 5.1 can put before the text that it pipes to a program, which run-part and
@@ -258,10 +192,9 @@ replace_codex_program()
 	esac
 }
 
-@test "each generated Codex hook command starts its hook from a path with a space, a quote and a dollar sign" {
+@test "each Codex hook command starts its hook from a path with a space, a quote and a dollar sign" {
 	plugin="${TEST_ROOT}/cat plugin's \$HOME hooks"
-	mkdir -p "${plugin}/bin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex/hooks" "${plugin}/hooks"
+	install_plugin_hooks codex "${plugin}"
 	commands=0
 	for event in $(jq -r '.hooks | keys_unsorted[]' < "${plugin}/hooks/hooks.json" | tr -d '\r'); do
 		case "${event}" in
@@ -288,10 +221,9 @@ replace_codex_program()
 	[ "${commands}" -eq 2 ]
 }
 
-@test "the generated Codex PostToolUse hook passes only a run-part or read-part event to the plugin's program" {
+@test "the Codex PostToolUse hook passes only a run-part or read-part event to the plugin's program" {
 	plugin="${TEST_ROOT}/cat plugin's \$HOME hooks"
-	mkdir -p "${plugin}/bin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex/hooks" "${plugin}/hooks"
+	install_plugin_hooks codex "${plugin}"
 	replace_codex_program "${plugin}" post-tool-use started
 	read_part_event="${PART_EVENT/run-part/read-part}"
 
@@ -317,13 +249,12 @@ replace_codex_program()
 # The caller's variables include the names that the launchers once used for their own working values, and a
 # variable that the caller has not set must not reach the program either
 # Requirement: R-I65
-@test "each generated Codex POSIX hook launcher gives its program the caller's environment unchanged" {
+@test "each Codex POSIX hook launcher gives its program the caller's environment unchanged" {
 	case "$(current_platform)" in
 		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
 	esac
 	plugin="${TEST_ROOT}/cat plugin hooks"
-	mkdir -p "${plugin}/bin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex/hooks" "${plugin}/hooks"
+	install_plugin_hooks codex "${plugin}"
 	local names=(plugin_dir event)
 	local program caller_state arguments expected variable
 	for program in session-start subagent-start post-tool-use; do
@@ -348,5 +279,23 @@ replace_codex_program()
 			[ "${status}" -eq 0 ]
 			[ "$(printf '%s\n' "${output}" | comparable_environment)" = "${expected}" ]
 		done
+	done
+}
+
+@test "each Codex POSIX hook launcher passes its program's exit status through" {
+	case "$(current_platform)" in
+		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
+	esac
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	install_plugin_hooks codex "${plugin}"
+	local program
+	for program in session-start subagent-start post-tool-use; do
+		# The program reads its event and fails
+		printf '#!/bin/sh\ncat > /dev/null\nexit 7\n' > "${plugin}/bin/${program}"
+		chmod +x "${plugin}/bin/${program}"
+
+		run "${plugin}/hooks/${program}.sh" <<<"${PART_EVENT}"
+
+		[ "${status}" -eq 7 ]
 	done
 }

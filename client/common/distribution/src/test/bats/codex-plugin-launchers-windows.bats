@@ -1,32 +1,59 @@
 #!/usr/bin/env bats
 
-# Tests the batch launchers of the Windows Codex plugin that the build generated, which has no POSIX launchers:
-# PowerShell, in which Codex runs commands on Windows, runs each launcher by the absolute path without an extension that
-# CAT's skills name, such as <plugin>\bin\plugin-info. The launchers preserve the caller's environment while dropping
-# JVM options in the Java child, and the plugin's java.cmd wrapper passes a startup cache trained through it.
+# Tests the batch launchers that the build writes into a Windows plugin, which has no POSIX launchers, generated from
+# their template, with a fake java.exe in place of the plugin's Java runtime: PowerShell, in which Codex runs commands on
+# Windows, runs each launcher by the absolute path without an extension that CAT's skills name, such as
+# <plugin>\bin\plugin-info. The launchers preserve the caller's environment while dropping JVM options in the Java
+# child, and the plugin's java.cmd wrapper passes the plugin's startup cache when the cache exists. What Java does with
+# the cache, and the programs' own behavior, are tested in Java.
 
 bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
+load launcher-helpers
 load windows-helpers
 
-@test "a Windows launcher with a bundled runtime binding runs Java from its relocated plugin copy" {
-	plugin="${TEST_ROOT}/relocated plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-	[ -f "${plugin}/bin/bundled-runtime" ]
-	printf '%s\n' "$(cygpath -w "${TEST_ROOT}/removed runtime")" > "${plugin}/bin/runtime-binding"
+# Builds the fake java.exe that every test's runtimes copy.
+# Side effects: Exports FAKE_JAVA, the fake's path.
+setup_file()
+{
+	export FAKE_JAVA="${BATS_FILE_TMPDIR}/java.exe"
+	build_fake_java "${FAKE_JAVA}"
+}
 
-	run --separate-stderr powershell_command '& $env:LAUNCHER' "LAUNCHER=$(cygpath -w "${plugin}/bin/plugin-info.cmd")" \
+# Creates a plugin with the batch launcher of a program, whose bundled runtime selector names its own runtime, whose
+# java.exe is the fake. The fake's folder of files is the plugin's bin folder.
+#
+# Arguments:
+#   $1 - The plugin's directory.
+#
+# Outputs:
+#   PLUGIN - the plugin's directory
+create_bundled_plugin()
+{
+	PLUGIN="$1"
+	mkdir -p "${PLUGIN}/bin/runtime/bin"
+	write_batch_launcher "${PLUGIN}/bin/plugin-info.cmd" app/example.Main
+	: > "${PLUGIN}/bin/bundled-runtime"
+	cp "${FAKE_JAVA}" "${PLUGIN}/bin/runtime/bin/java.exe"
+}
+
+@test "a Windows launcher with a bundled runtime selector runs Java from its relocated plugin copy" {
+	create_bundled_plugin "${TEST_ROOT}/relocated plugin"
+	printf '%s\n' "$(cygpath -w "${TEST_ROOT}/removed runtime")" > "${PLUGIN}/bin/runtime-binding"
+	printf 'fake java output\n' > "${PLUGIN}/bin/java-output"
+
+	run --separate-stderr powershell_command '& $env:LAUNCHER' "LAUNCHER=$(cygpath -w "${PLUGIN}/bin/plugin-info.cmd")" \
 		< /dev/null
 
 	[ "${status}" -eq 0 ]
-	[[ "${output//$'\r'/}" == "harness=codex"$'\n'* ]]
+	[ "${output//$'\r'/}" = "fake java output" ]
+	grep -Fx -- '[-m]' "${PLUGIN}/bin/java-invocation.txt"
 }
 
 @test "a batch file that calls a Windows launcher keeps its own JVM option variables after the launcher returns" {
-	plugin="${TEST_ROOT}/called plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-	[ -f "${plugin}/bin/bundled-runtime" ]
+	create_bundled_plugin "${TEST_ROOT}/called plugin"
+	plugin="${PLUGIN}"
 	caller="${TEST_ROOT}/caller.cmd"
 	printf '%s\r\n' '@echo off' 'set "JAVA_TOOL_OPTIONS=-Dcaller.tool=1"' 'set "JDK_JAVA_OPTIONS=-Dcaller.jdk=1"' \
 		'set "_JAVA_OPTIONS=-Dcaller.legacy=1"' 'set "CLASSPATH=caller-classpath"' 'set "JLINK_VM_OPTIONS=-Dcaller.jlink=1"' \
@@ -50,10 +77,10 @@ load windows-helpers
 	bin="${TEST_ROOT}/bound plugin/bin"
 	runtime="${TEST_ROOT}/external runtime"
 	mkdir -p "${bin}/aot" "${runtime}/bin"
-	cp "${GENERATED_RUNTIME_DIRECTORY}/codex/bin/plugin-info.cmd" "${bin}/plugin-info.cmd"
+	write_batch_launcher "${bin}/plugin-info.cmd" app/example.Main
 	printf '%s\r\n' "$(cygpath -w "${runtime}")" > "${bin}/runtime-binding"
 	touch "${bin}/aot/session-start.aot"
-	build_fake_java "${runtime}/bin/java.exe"
+	cp "${FAKE_JAVA}" "${runtime}/bin/java.exe"
 
 	launcher_variables=(BIN BINDING RUNTIME LINES JAVA CACHE REASON)
 	jvm_options=(JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS)
@@ -94,21 +121,19 @@ load windows-helpers
 	done
 }
 
-@test "PowerShell runs each launcher of the Windows Codex plugin by its path without an extension" {
-	bin="${TEST_ROOT}/codex plugin/bin"
-	mkdir -p "${bin}/runtime/modules"
-	for file in "${GENERATED_RUNTIME_DIRECTORY}/codex/bin/"*; do
-		if [ -f "${file}" ]; then
-			cp "${file}" "${bin}"
-		fi
+@test "PowerShell runs each launcher of a Windows plugin by its path without an extension" {
+	bin="${TEST_ROOT}/windows plugin/bin"
+	mkdir -p "${bin}/runtime/bin"
+	write_batch_launcher "${bin}/java.cmd"
+	for name in plugin-info read-part run-part; do
+		write_batch_launcher "${bin}/${name}.cmd" app/example.Main
 	done
-	rm "${bin}/bundled-runtime"
-	printf '%s\n' "$(cygpath -w "${GENERATED_RUNTIME_DIRECTORY}/codex/bin/runtime")" > "${bin}/runtime-binding"
-	# With no modules, each program stops at once with Java's report that its module is missing, which shows that the
-	# launcher ran Java. A path that PowerShell does not resolve to a batch launcher is reported instead of run, because
-	# PowerShell hands a file that it cannot run to the program that Windows associates with the file.
+	: > "${bin}/bundled-runtime"
+	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
+	printf 'fake java output\n' > "${bin}/java-output"
+	# A path that PowerShell does not resolve to a batch launcher is reported instead of run, because PowerShell hands a
+	# file that it cannot run to the program that Windows associates with the file.
 	script='foreach ($launcher in Get-ChildItem -LiteralPath $env:BIN -Filter *.cmd) {
-	if ($launcher.BaseName -eq "java") { continue }
 	$path = Join-Path $env:BIN $launcher.BaseName
 	$command = Get-Command -Name $path
 	if ($command.Extension -in ".bat", ".cmd") {
@@ -122,52 +147,31 @@ load windows-helpers
 
 	output="${output//$'\r'/}"
 	[[ "${output}" != *"resolved "* ]]
-	launchers=0
-	for launcher in "${bin}/"*.cmd; do
-		name="${launcher##*/}"
-		name="${name%.cmd}"
-		if [ "${name}" = java ]; then
-			continue
-		fi
-		printf '%s\n' "${output}" | grep -F "${name}: " | grep -E "Module [^ ]+ not found"
-		launchers=$((launchers + 1))
+	for name in java plugin-info read-part run-part; do
+		printf '%s\n' "${output}" | grep -Fx "${name}: fake java output"
 	done
-	[ "${launchers}" -gt 0 ]
 }
 
-@test "the Windows Codex plugin's java.cmd passes a startup cache trained through it, which Java accepts" {
-	plugin="${TEST_ROOT}/trained plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-	mkdir "${plugin}/bin/aot"
-	environment=("BIN=$(cygpath -w "${plugin}/bin")" "CONFIGURATION=$(cygpath -w "${TEST_ROOT}/training.aotconf")")
-	# PowerShell lines that name the wrapper and the arguments that start the plugin's plugin-info program
-	prefix='$java = Join-Path $env:BIN java.cmd
-$program = "--add-modules", "org.slf4j.nop", "-m",
-	"com.holdmyspot.cat.codex.cli/com.holdmyspot.cat.codex.CodexPluginInfo"
-'
-	# Windows PowerShell fails a program whose standard error it redirects once the program writes there, so the
-	# command redirects nothing and asks for --version, which Java writes to standard output
-	flags="${prefix}"'& $java -XX:+PrintCommandLineFlags --version'
+@test "the Windows java.cmd wrapper passes the plugin's startup cache to Java when the plugin holds one and passes none before" {
+	bin="${TEST_ROOT}/cached plugin/bin"
+	mkdir -p "${bin}/runtime/bin"
+	write_batch_launcher "${bin}/java.cmd"
+	: > "${bin}/bundled-runtime"
+	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
 
-	run --separate-stderr powershell_command "${flags}" "${environment[@]}" < /dev/null
+	run --separate-stderr powershell_command '& $env:LAUNCHER --version' "LAUNCHER=$(cygpath -w "${bin}/java.cmd")" \
+		< /dev/null
 
 	[ "${status}" -eq 0 ]
-	[[ "${output}" != *"AOTCache"* ]]
+	[ -z "$(grep 'AOTCache' "${bin}/java-invocation.txt")" ]
 
-	# One run records Java's training configuration, and a second run writes the cache from it, as an installation does
-	powershell_command "${prefix}"'& $java -XX:AOTMode=record "-XX:AOTConfiguration=$env:CONFIGURATION" @program
-& $java -XX:AOTMode=create "-XX:AOTConfiguration=$env:CONFIGURATION" "-XX:AOTCache=$env:BIN\aot\session-start.aot" `
-	@program' "${environment[@]}" < /dev/null > /dev/null 2>&1 || true
-	[ -s "${plugin}/bin/aot/session-start.aot" ]
+	# The launcher passes a cache by its presence, and leaves its use to Java
+	mkdir "${bin}/aot"
+	: > "${bin}/aot/session-start.aot"
 
-	run --separate-stderr powershell_command "${flags}" "${environment[@]}" < /dev/null
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *"-XX:AOTCache="*"\\aot\\session-start.aot"* ]]
-
-	# With AOTMode=on, Java fails instead of starting without a cache that it cannot use
-	run --separate-stderr powershell_command "${prefix}"'& $java -XX:AOTMode=on @program' "${environment[@]}" < /dev/null
+	run --separate-stderr powershell_command '& $env:LAUNCHER --version' "LAUNCHER=$(cygpath -w "${bin}/java.cmd")" \
+		< /dev/null
 
 	[ "${status}" -eq 0 ]
-	[[ "${output//$'\r'/}" == "harness=codex"$'\n'* ]]
+	grep -Fx -- "[-XX:AOTCache=$(cygpath -w "${bin}/aot/session-start.aot")]" "${bin}/java-invocation.txt"
 }

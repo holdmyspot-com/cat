@@ -16,8 +16,8 @@ import org.testng.annotations.Test;
 /**
  * Tests which launchers the Codex plugin's {@code bin} folder holds on each platform, so that the absolute path without
  * an extension that CAT's skills name, such as {@code <plugin>/bin/plugin-info}, resolves to a launcher that Codex's
- * shell can run. {@code codex-plugin-launchers-windows.bats} runs the Windows plugin's launchers by those paths from
- * PowerShell.
+ * shell can run. {@code codex-plugin-launchers-windows.bats} runs the Windows plugin's launchers, generated from their
+ * template, by those paths from PowerShell against a stub in place of Java.
  */
 public final class CodexImageLaunchersTest
 {

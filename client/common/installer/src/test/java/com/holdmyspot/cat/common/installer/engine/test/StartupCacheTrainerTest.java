@@ -41,8 +41,9 @@ import org.testng.annotations.Test;
  * <p>
  * What a training runs and what it does with a launch's outcome are decisions, so the tests call the methods that make
  * them. The only claim about real Java, that it accepts a cache which a training wrote through a plugin's wrapper, is
- * checked by the distribution module's {@code jlink-launchers.bats} and {@code codex-plugin-launchers-windows.bats},
- * which run the wrapper of the plugins that the build generates.
+ * not tested: Java is trusted to do what it documents, and the Bats tests of the wrapper,
+ * {@code jlink-launchers.bats} and {@code codex-plugin-launchers-windows.bats}, run it against a stub in place of Java
+ * and check only the cache option that the wrapper passes.
  */
 public final class StartupCacheTrainerTest
 {

@@ -135,7 +135,7 @@ make_native()
 }
 
 # Requirement: R-I20
-@test "a failed run and a running run are listed as the reason there is no Build to use" {
+@test "with no successful push run, the refusal lists the commit's failed and running runs" {
 	{
 		build_run 100 push completed failure "${FULL_COMMIT}" "${REPOSITORY}"
 		build_run 200 push in_progress "" "${FULL_COMMIT}" "${REPOSITORY}"

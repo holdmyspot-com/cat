@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 
 # Tests how the release's entry script claude-installer.sh runs the installer's install for Claude Code, from installing
-# for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, that the generated
-# Claude plugin launchers and hook launchers reach their own programs with the caller's arguments, standard input and
-# environment and pass the programs' output and exit status through, and that each command of the hooks' manifest starts
-# its hook. The programs' own behavior is tested in Java.
+# for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, that the plugin's
+# hook launchers reach their own programs with the caller's standard input and environment and pass the programs'
+# output and exit status through, and that each command of the hooks' manifest starts its hook. A stub stands in for
+# each program that a hook launcher starts, whose own behavior is tested in Java.
 
 load bootstrap-helpers
 
@@ -35,72 +35,33 @@ load bootstrap-helpers
 	expect_install_ran_for claude "${HOME}/.claude"
 }
 
-@test "generated Claude plugin-info launcher runs Claude's plugin-info program and passes its output through" {
-	run "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/plugin-info"
+# The event that Claude Code gives a hook on its standard input
+HOOK_EVENT='{"cwd":"/work/project","session_id":"123e4567-e89b-12d3-a456-426614174000"}'
 
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == "harness=claude"$'\n'* ]]
-}
-
-@test "generated Claude claude-credential launcher gives its program the arguments and standard input and passes its result and exit status through" {
-	# A home whose path holds a space shows that the launcher keeps the argument whole
-	home="${TEST_ROOT}/credential home"
-	mkdir -p "${home}"
-
-	# The command refuses to run in a nested session, so the session that runs the tests must not make it one
-	run env -u CAT_NESTED_SESSION -u CAT_SESSION_REQUESTS \
-		"${GENERATED_RUNTIME_DIRECTORY}/claude/bin/claude-credential" status --home "${home}" --json < /dev/null
-
-	# The program reports a home without a credential with status 2
-	[ "${status}" -eq 2 ]
-	[[ "${output}" == '{"result":"absent",'* ]]
-
-	run env -u CAT_NESTED_SESSION -u CAT_SESSION_REQUESTS sh -c 'printf "%s\n" "$1" | "$2" set --home "$3" --json' \
-		sh "sk-ant-oat01-fixture" "${GENERATED_RUNTIME_DIRECTORY}/claude/bin/claude-credential" "${home}"
-
-	# The program saves only a token that it read from its standard input, and it chooses where
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == '{"result":"saved",'* ]]
-}
-
-@test "generated Claude SessionStart launcher gives its program the event from standard input and passes the response through" {
-	project="${TEST_ROOT}/generated session project"
-	mkdir -p "${project}/.cat/rules/common"
-	printf 'project session rule\n' > "${project}/.cat/rules/common/session.md"
-	write_claude_transcript 123e4567-e89b-12d3-a456-426614174000 "${project}"
-	runtime="${GENERATED_RUNTIME_DIRECTORY}/claude"
-
-	run env PATH="${FAKE_BIN}:${PATH}" CLAUDE_PLUGIN_ROOT="${runtime}" sh -c 'printf "%s\\n" "$1" | "$2"' sh \
-		"{\"cwd\":\"$(json_path "${project}")\",\"session_id\":\"123e4567-e89b-12d3-a456-426614174000\"}" "${runtime}/hooks/session-start.sh"
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *'"hookEventName":"SessionStart"'* ]]
-	# The rules hold the rule of the project that the event names only when the event reached the program
-	context_file=$(printf '%s\n' "${output}" | sed -n 's/.*Read the whole file `\([^`]*\)`.*/\1/p')
-	grep -F "project session rule" "${context_file}"
-}
-
-@test "generated Claude SubagentStart launcher gives its program the event from standard input and passes the response through" {
-	project="${TEST_ROOT}/generated subagent project"
-	mkdir -p "${project}/.cat/rules/claude"
-	printf '%s\n' '---' 'agents: ["cat:reviewer"]' '---' 'reviewer rule' > "${project}/.cat/rules/claude/reviewer.md"
-	write_claude_transcript 123e4567-e89b-12d3-a456-426614174001 "${project}"
-	runtime="${GENERATED_RUNTIME_DIRECTORY}/claude"
-
-	run env PATH="${FAKE_BIN}:${PATH}" CLAUDE_PLUGIN_ROOT="${runtime}" sh -c 'printf "%s\\n" "$1" | "$2"' sh \
-		"{\"cwd\":\"$(json_path "${project}")\",\"agent_type\":\"cat:reviewer\",\"session_id\":\"123e4567-e89b-12d3-a456-426614174001\",\"agent_id\":\"reviewer-test\"}" "${runtime}/hooks/subagent-start.sh"
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *'"hookEventName":"SubagentStart"'* ]]
-	# The rules hold the project's rule for the agent type that the event names only when the event reached the program
-	context_file=$(printf '%s\n' "${output}" | sed -n 's/.*Read the whole file `\([^`]*\)`.*/\1/p')
-	grep -F "reviewer rule" "${context_file}"
-}
-
-@test "each generated Claude hook command starts its hook from a path with a space and a quote" {
+@test "each Claude hook launcher gives its program the event from standard input and the plugin's folder and passes its output and exit status through" {
 	plugin="${TEST_ROOT}/cat plugin's hooks"
-	mkdir -p "${plugin}/bin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/claude/hooks" "${plugin}/hooks"
+	install_plugin_hooks claude "${plugin}"
+	local program
+	for program in session-start subagent-start session-end; do
+		# The program reports the folder that it was told about, copies the event to its output and fails
+		cat > "${plugin}/bin/${program}" <<'SCRIPT'
+#!/bin/sh
+printf 'install=%s\n' "${CAT_INSTALL_DIR}"
+cat
+exit 7
+SCRIPT
+		chmod +x "${plugin}/bin/${program}"
+
+		run sh -c 'printf "%s\n" "$1" | "$2"' sh "${HOOK_EVENT}" "${plugin}/hooks/${program}.sh"
+
+		[ "${status}" -eq 7 ]
+		[ "${output}" = "install=${plugin}"$'\n'"${HOOK_EVENT}" ]
+	done
+}
+
+@test "each Claude hook command starts its hook from a path with a space and a quote" {
+	plugin="${TEST_ROOT}/cat plugin's hooks"
+	install_plugin_hooks claude "${plugin}"
 	# Claude Code names the plugin's root directory with / separators on every platform
 	root="${plugin}"
 	if command -v cygpath >/dev/null 2>&1; then
@@ -141,10 +102,9 @@ load bootstrap-helpers
 # The caller's variables include the names that the launchers once used for their own working values, and a
 # variable that the caller has not set must not reach the program either
 # Requirement: R-I65
-@test "each generated Claude hook launcher gives its program the caller's environment unchanged" {
+@test "each Claude hook launcher gives its program the caller's environment unchanged" {
 	plugin="${TEST_ROOT}/cat plugin hooks"
-	mkdir -p "${plugin}/bin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/claude/hooks" "${plugin}/hooks"
+	install_plugin_hooks claude "${plugin}"
 	local names=(plugin_dir event)
 	local program caller_state arguments expected variable
 	for program in session-start subagent-start session-end; do

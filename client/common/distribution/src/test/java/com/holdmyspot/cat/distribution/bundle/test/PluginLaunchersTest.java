@@ -149,7 +149,7 @@ public final class PluginLaunchersTest
 	 * Verifies that the POSIX launchers of a Windows plugin pass no {@code java.io.tmpdir}, while those of a Linux plugin
 	 * pass {@code TMPDIR} as {@code java.io.tmpdir}. The plugin's Java on Windows follows {@code TEMP} and {@code TMP},
 	 * and cannot use the {@code /c/...} path that Git Bash gives {@code TMPDIR}. {@code jlink-launchers.bats} runs the
-	 * Linux launchers with {@code TMPDIR} set, empty and unset.
+	 * Linux launcher template against a stub in place of Java with {@code TMPDIR} set, empty and unset.
 	 *
 	 * @throws IOException if the launchers cannot be written or read
 	 */

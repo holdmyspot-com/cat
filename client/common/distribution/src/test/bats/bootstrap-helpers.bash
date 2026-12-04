@@ -14,7 +14,7 @@ setup()
 	export CLAUDE_CONFIG_DIR="${HOME}/claude home"
 	export TMPDIR="${TEST_ROOT}/tmp"
 	export COMMON_RELEASE_DIRECTORY="${BATS_TEST_DIRNAME}/../../../../lifecycle/src/main/release"
-	export GENERATED_RUNTIME_DIRECTORY="${BATS_TEST_DIRNAME}/../../../target/runtime"
+	export CLIENT_DIRECTORY="${BATS_TEST_DIRNAME}/../../../../.."
 	export FAKE_RELEASE_DIRECTORY="${TEST_ROOT}/release"
 	# Every asset of the release under test, the entry scripts included, is downloaded from below this URL
 	export RELEASE_DOWNLOAD_URL="https://github.com/holdmyspot-com/cat/releases/download/v1.0"
@@ -25,6 +25,27 @@ setup()
 	mkdir -p "${FAKE_BIN}" "${HOME}" "${TMPDIR}"
 	: > "${COMMAND_LOG}"
 	: > "${URL_LOG}"
+}
+
+# Creates a plugin's hooks folder from the sources that the build packages it from: the hook launchers that every
+# plugin shares, and the hook launchers and the manifest of the harness's plugin. Also creates the plugin's bin folder,
+# where a test puts a stub in place of each program that a hook launcher starts.
+#
+# Arguments:
+#   $1 - The harness, claude or codex.
+#   $2 - The plugin's directory.
+#
+# Environment:
+#   CLIENT_DIRECTORY - The folder that holds the sources of the client's modules.
+#
+# Side effects:
+#   Creates $2/hooks and $2/bin; the hooks' .sh launchers are executable, as the build makes them.
+install_plugin_hooks()
+{
+	mkdir -p "$2/hooks" "$2/bin"
+	cp "${CLIENT_DIRECTORY}/common/plugin/src/main/resources/hooks/"* "$2/hooks"
+	cp "${CLIENT_DIRECTORY}/$1/plugin/src/main/resources/hooks/"* "$2/hooks"
+	chmod +x "$2/hooks/"*.sh
 }
 
 # Writes the address of a harness's POSIX entry script in the release under test, which the fake curl serves from
@@ -87,67 +108,6 @@ printf '%s\n' 'bwrap: No permissions to create new namespace' >&2
 exit 1
 SCRIPT
 	chmod +x "${FAKE_BIN}/bwrap"
-}
-
-# Writes a path as a JSON string's content in the form that harnesses give hooks: a Windows path under Git Bash, whose
-# own form names a folder that Windows programs cannot find, and the path unchanged elsewhere.
-#
-# Arguments:
-#   $1 - The path.
-json_path()
-{
-	if command -v cygpath >/dev/null 2>&1; then
-		cygpath -w "$1" | sed 's/\\/\\\\/g'
-	else
-		printf '%s\n' "$1"
-	fi
-}
-
-# Writes the transcript that Claude Code keeps of a session, in the layout of Claude Code 2.1.332: the file
-# projects/<project folder's name with every character outside letters and digits replaced by a hyphen>/<session>.jsonl
-# in Claude Code's configuration directory. Its first record, the permission mode, names no folder; the next record that
-# names one names the folder that Claude Code started in, and CAT takes the session's project from it.
-#
-# Arguments:
-#   $1 - The session's ID.
-#   $2 - The folder that Claude Code started in, which must exist.
-#
-# Environment:
-#   CLAUDE_CONFIG_DIR - Claude Code's configuration directory, which receives the transcript.
-#
-# Side effects:
-#   Writes the transcript below CLAUDE_CONFIG_DIR.
-write_claude_transcript()
-{
-	local folder
-	folder="${CLAUDE_CONFIG_DIR}/projects/$(printf '%s' "$2" | sed 's/[^A-Za-z0-9]/-/g')"
-	mkdir -p "${folder}"
-	printf '%s\n' \
-		"{\"type\":\"permission-mode\",\"permissionMode\":\"default\",\"sessionId\":\"$1\"}" \
-		"{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"attachment\",\"attachment\":{\"type\":\"hook_success\",\"hookName\":\"SessionStart:startup\"},\"uuid\":\"0f7e4c1a-0000-4000-8000-000000000002\",\"timestamp\":\"2026-11-28T12:00:00.000Z\",\"cwd\":\"$(json_path "$2")\",\"sessionId\":\"$1\",\"version\":\"2.1.332\"}" \
-		> "${folder}/$1.jsonl"
-}
-
-# Writes the rollout that Codex keeps of a thread, in the layout of Codex 0.172: the file
-# sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl in Codex's home. Its first record, session_meta, names the
-# folder that Codex started in, and CAT takes the session's project from it.
-#
-# Arguments:
-#   $1 - The thread's ID, which is the ID of the session that the hook's event names.
-#   $2 - The folder that Codex started in, which must exist.
-#
-# Environment:
-#   CODEX_HOME - Codex's home directory, which receives the rollout.
-#
-# Side effects:
-#   Writes the rollout below CODEX_HOME.
-write_codex_rollout()
-{
-	local folder="${CODEX_HOME}/sessions/2026/11/28"
-	mkdir -p "${folder}"
-	printf '%s\n' \
-		"{\"timestamp\":\"2026-11-28T12:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{\"session_id\":\"$1\",\"id\":\"$1\",\"timestamp\":\"2026-11-28T12:00:00.000Z\",\"cwd\":\"$(json_path "$2")\",\"originator\":\"codex_exec\",\"cli_version\":\"0.172.0\",\"source\":\"exec\"}}" \
-		> "${folder}/rollout-2026-11-28T12-00-00-$1.jsonl"
 }
 
 # Writes the CAT platform identifier of the current operating system and architecture.

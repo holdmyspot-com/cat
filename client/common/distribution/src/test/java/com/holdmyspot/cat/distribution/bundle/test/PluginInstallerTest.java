@@ -81,7 +81,8 @@ public final class PluginInstallerTest
 	 * Verifies that the POSIX installer launcher of a Windows plugin passes no {@code java.io.tmpdir}, while that of a
 	 * Linux plugin passes {@code TMPDIR} as {@code java.io.tmpdir}. The plugin's Java on Windows follows {@code TEMP} and
 	 * {@code TMP}, and cannot use the {@code /c/...} path that Git Bash gives {@code TMPDIR}.
-	 * {@code installer-launcher.bats} runs the Linux launcher with {@code TMPDIR} set, empty and unset.
+	 * {@code installer-launcher.bats} runs the Linux launcher template against a stub in place of Java with
+	 * {@code TMPDIR} set, empty and unset.
 	 *
 	 * @throws IOException if the launchers cannot be written or read
 	 */

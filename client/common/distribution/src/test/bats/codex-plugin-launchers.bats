@@ -1,45 +1,11 @@
 #!/usr/bin/env bats
 
-# Tests the run-part and read-part launchers in the Codex plugin's bin folder and the plugin's rg override: run-part,
-# started from an installed plugin path that contains spaces, runs the command that it reads, the line that ends a part
-# names the plugin's read-part, which receives the saved output and the position that the line names, and rg in a
+# Tests the Codex plugin's rg override, which run-part puts first on the PATH of the command that it runs: rg in a
 # command that run-part runs keeps the output that run-part saves short while receiving the caller's variables as the
-# caller had them.
+# caller had them. A stub stands in for ripgrep, and the tests run the override in the environment that run-part gives a
+# command, which run-part's own tests in Java check.
 
 load bootstrap-helpers
-
-# run-part prints a long output in parts only in a Codex thread, so the test runs it in a thread whose rollout names the
-# project. A read-part that lost the position would print the output's first line again.
-# The project is not in a Git work tree; Git's search for one stops at the test's folder, so a test folder inside
-# another work tree does not make run-part treat the project as part of it.
-@test "the installed plugin's run-part runs the command it reads, and the next part's command has the plugin's read-part continue the output" {
-	export GIT_CEILING_DIRECTORIES="${TEST_ROOT}"
-	runtime="${TEST_ROOT}/installed plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${runtime}"
-	project="${TEST_ROOT}/project"
-	thread=0b6f3c2e-6d1a-4c8e-9f3b-2a7d5e1c4b90
-	codex_home="${TEST_ROOT}/codex home"
-	mkdir -p "${project}/.cat" "${codex_home}"
-	CODEX_HOME="${codex_home}" write_codex_rollout "${thread}" "${project}"
-	cd "${project}"
-
-	run env CODEX_THREAD_ID="${thread}" CODEX_HOME="${codex_home}" LC_ALL=C LANG=C "${runtime}/bin/run-part" <<'EOF'
-seq 1 20000
-EOF
-
-	[ "${status}" -eq 0 ]
-	[ "${lines[0]}" = "1" ]
-	last="${lines[${#lines[@]}-2]}"
-	closing="${lines[${#lines[@]}-1]}"
-	[[ "${closing}" == *" To read the next part, run: '${runtime}/bin/read-part' "* ]]
-	command="${closing#*run: }"
-	command="${command%]}"
-
-	run env CODEX_THREAD_ID="${thread}" CODEX_HOME="${codex_home}" LC_ALL=C LANG=C bash -c "${command}"
-
-	[ "${status}" -eq 0 ]
-	[ "${lines[0]}" = "$((last + 1))" ]
-}
 
 # Creates a fake rg after the plugin's rg on PATH. It records its arguments in the command log, prints FAKE_RG_LINES
 # lines, and exits with FAKE_RG_STATUS.
@@ -59,26 +25,31 @@ SCRIPT
 	chmod +x "${FAKE_BIN}/rg"
 }
 
-# Runs a command through the installed plugin's run-part in a project, with the fake rg in FAKE_BIN on PATH.
+# Runs a command in bash the way run-part runs it: the plugin's run-part-overrides folder is first on PATH, and the
+# command's standard output and standard error go to the file that run-part saves, whose path is in
+# CAT_RUN_PART_OUTPUT.
 #
 # Arguments:
-#   $1 - the command that run-part reads from its standard input
+#   $1 - the command
 #   $2... - NAME=VALUE assignments that the caller's environment adds
+#
 # Environment:
-#   GENERATED_RUNTIME_DIRECTORY - the built runtime, whose Codex plugin is copied to a path that contains a space
-#   TEST_ROOT - the folder that receives the copied plugin and the project
+#   CLIENT_DIRECTORY - the folder that holds the sources of the client's modules, which hold the override
+#   TEST_ROOT - the folder that receives the copied override and the saved output
 #   FAKE_BIN - the folder that holds the fake rg
-# Output: none; Bats' run sets status, output and lines from run-part's exit status and standard output, and printed
-#   holds that output without the closing line that run-part adds after the command's output
+#
+# Output: none; Bats' run sets status from the command's exit status, and printed holds the saved output
 run_part()
 {
-	runtime="${TEST_ROOT}/installed plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${runtime}"
-	project="${TEST_ROOT}/project"
-	mkdir -p "${project}/.cat"
-	cd "${project}"
-	run env PATH="${FAKE_BIN}:${PATH}" "${@:2}" LC_ALL=C LANG=C "${runtime}/bin/run-part" <<<"$1"
-	printed="${output%$'\n'\[End of *}"
+	local overrides="${TEST_ROOT}/installed plugin/bin/run-part-overrides"
+	saved="${TEST_ROOT}/saved output"
+	mkdir -p "${overrides}"
+	cp "${CLIENT_DIRECTORY}/codex/plugin/src/main/resources/bin/run-part-overrides/rg" "${overrides}/rg"
+	chmod +x "${overrides}/rg"
+	: > "${saved}"
+	run env PATH="${overrides}:${FAKE_BIN}:${PATH}" CAT_RUN_PART_OUTPUT="${saved}" "${@:2}" LC_ALL=C LANG=C \
+		bash -c 'bash -c "$1" > "${CAT_RUN_PART_OUTPUT}" 2>&1' bash "$1"
+	printed="$(cat "${saved}")"
 }
 
 @test "rg in a run-part command shortens long lines and keeps rg's exit status" {
@@ -99,8 +70,8 @@ run_part()
 	run_part 'rg needle'
 
 	[ "${status}" -eq 2 ]
-	[[ "${output}" != *"match 1"* ]]
-	[[ "${lines[0]}" == "rg: "*"more than 250 lines"* ]]
+	[[ "${printed}" != *"match 1"* ]]
+	[[ "${printed}" == "rg: "*"more than 250 lines"* ]]
 }
 
 @test "rg in a run-part command prints every line when CAT_RG_LINE_LIMIT is 0" {
@@ -110,7 +81,7 @@ run_part()
 	run_part 'CAT_RG_LINE_LIMIT=0 rg needle'
 
 	[ "${status}" -eq 0 ]
-	[ "${lines[250]}" = "match 251" ]
+	[ "$(sed -n '251p' "${saved}")" = "match 251" ]
 }
 
 @test "rg in a run-part command that writes into a pipe runs unchanged" {
@@ -120,7 +91,7 @@ run_part()
 	run_part 'rg needle | wc -l'
 
 	[ "${status}" -eq 0 ]
-	[ "$(printf '%s' "${lines[0]}" | tr -d ' ')" = "300" ]
+	[ "$(printf '%s' "${printed}" | tr -d ' ')" = "300" ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg needle" ]
 }
 
@@ -131,17 +102,17 @@ run_part()
 	run_part 'rg --help'
 
 	[ "${status}" -eq 0 ]
-	[ "${lines[299]}" = "match 300" ]
+	[ "$(sed -n '300p' "${saved}")" = "match 300" ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg --help" ]
 }
 
 # Variables whose names the plugin's rg override once used for its own working values
 PROBED_VARIABLES=(overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES)
 
-# Runs rg through the installed plugin's run-part in each way that the rg override handles separately: into a pipe,
-# into the output that run-part saves with the default line limit and with none, and for help. The fake rg prints the
-# value of each probed variable, and the test fails unless every run of rg receives the probed variables as the
-# caller's environment had them.
+# Runs rg through run_part in each way that the rg override handles separately: into a pipe, into the output that
+# run-part saves with the default line limit and with none, and for help. The fake rg prints the value of each probed
+# variable, and the test fails unless every run of rg receives the probed variables as the caller's environment had
+# them.
 #
 # Arguments:
 #   $1 - how the caller's environment has each probed variable: set, empty or unset

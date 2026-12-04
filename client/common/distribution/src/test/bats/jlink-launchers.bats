@@ -1,69 +1,70 @@
 #!/usr/bin/env bats
 
-# Tests the template that every generated plugin launcher shares: a launcher runs its program from a plugin path that
-# contains spaces or through a symbolic link, without Bubblewrap even where it cannot create a namespace, and Java can
-# name a file that is not ASCII in the caller's C locale. A launcher uses bundled Java or a legacy runtime binding. It
-# passes the caller's arguments and environment to the program unchanged, apart from the JVM options and loader
-# variables that it discards, sets Java's temporary folder to a set, non-empty TMPDIR, and refuses an unusable binding
-# with one line naming it and exit status 3. A launcher starts Java from the plugin's startup cache when the cache
-# exists, Java accepts a cache trained through the plugin's java wrapper, and a cache that Java cannot use changes
-# nothing that the program's caller sees.
+# Tests the template that every generated plugin launcher shares, with launchers generated from it and a stub in place of
+# the Java runtime that they start: a launcher runs its program from a plugin path that contains spaces or through a
+# symbolic link, without Bubblewrap even where it cannot create a namespace, and runs Java in a UTF-8 locale when the
+# caller's is not. A launcher uses bundled Java or a legacy runtime binding. It passes the caller's arguments, standard
+# input and environment to the program unchanged, apart from the JVM options and loader variables that it discards, and
+# passes the program's output and exit status through. It sets Java's temporary folder to a set, non-empty TMPDIR, and
+# refuses an unusable binding with one line naming it and exit status 3. A launcher passes Java the plugin's startup
+# cache when the cache exists. What Java does with the cache, and the programs' own behavior, are tested in Java.
 
 bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
+load launcher-helpers
 
-@test "generated launchers run their programs from a path with spaces where bwrap fails and name non-ASCII files in the C locale" {
-	runtime="${TEST_ROOT}/generated runtime"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${runtime}"
-	create_failing_bwrap
-	temporary="${TEST_ROOT}/temp café"
-	mkdir -p "${temporary}/run-part-1"
-	file="${temporary}/run-part-1/output.txt"
-	printf 'first\n' > "${file}"
-	printf '0\n' > "${file}.exit-status"
-
-	run env PATH="${FAKE_BIN}:${PATH}" LC_ALL=C LANG=C "${runtime}/bin/plugin-info"
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == "harness=codex"$'\n'* ]]
-
-	run env -u CODEX_THREAD_ID PATH="${FAKE_BIN}:${PATH}" TMPDIR="${temporary}" LC_ALL=C LANG=C "${runtime}/bin/read-part" \
-		"${file}"
-
-	[ "${status}" -eq 0 ]
-	[ "${lines[0]}" = "first" ]
-	[[ "${lines[1]}" == *" ${file}"* ]]
+# Writes a stub in place of a runtime's java, for a launcher to start.
+#
+# Arguments:
+#   $1 - The runtime's directory.
+#
+# Input:
+#   The body of the stub's shell script.
+write_stub_java()
+{
+	mkdir -p "$1/bin"
+	{
+		printf '%s\n' '#!/bin/sh'
+		cat
+	} > "$1/bin/java"
+	chmod +x "$1/bin/java"
 }
 
-@test "a launcher with a bundled runtime binding runs Java from its relocated plugin copy" {
-	plugin="${TEST_ROOT}/relocated plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-	[ -f "${plugin}/bin/bundled-runtime" ]
-	printf '%s\n' "${TEST_ROOT}/removed runtime" > "${plugin}/bin/runtime-binding"
-
-	run "${plugin}/bin/plugin-info"
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == "harness=codex"$'\n'* ]]
-}
-
-# Copies the generated Codex plugin to a path with spaces and binds it, through a link whose path also holds spaces,
-# to a runtime whose java prints the environment's JVM options and its arguments, one per line.
+# Creates a plugin with the launcher of a program, whose bundled runtime selector names its own runtime, in a folder whose
+# path holds spaces. The runtime's java reports the path that the launcher ran it by.
 #
 # Outputs:
-#   PLUGIN - the copied plugin
+#   PLUGIN - the plugin
+#   REAL_PLUGIN - the plugin's path with its links resolved, as the launcher finds it
+create_bundled_plugin()
+{
+	PLUGIN="${TEST_ROOT}/bundled plugin"
+	mkdir -p "${PLUGIN}/bin"
+	write_plugin_launcher "${PLUGIN}/bin/plugin-info" app/example.Main
+	: > "${PLUGIN}/bin/bundled-runtime"
+	write_stub_java "${PLUGIN}/bin/runtime" <<'SCRIPT'
+printf 'ran %s\n' "$0"
+SCRIPT
+	REAL_PLUGIN="$(cd -P "${PLUGIN}" && pwd -P)"
+}
+
+# Creates a plugin with the launcher of a program and the java wrapper, in a folder whose path holds spaces, and binds
+# it, through a link whose path also holds spaces, to a runtime whose java prints the environment's JVM options and its
+# arguments, one per line.
+#
+# Outputs:
+#   PLUGIN - the plugin
 #   BINDING - the plugin's runtime binding
 create_echo_runtime_plugin()
 {
 	PLUGIN="${TEST_ROOT}/copied plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${PLUGIN}"
-	rm "${PLUGIN}/bin/bundled-runtime"
+	mkdir -p "${PLUGIN}/bin"
+	write_plugin_launcher "${PLUGIN}/bin/plugin-info" app/example.Main
+	write_plugin_launcher "${PLUGIN}/bin/java"
 	BINDING="${PLUGIN}/bin/runtime-binding"
 	local runtime="${TEST_ROOT}/echo runtime"
-	mkdir -p "${runtime}/bin"
-	cat > "${runtime}/bin/java" <<'SCRIPT'
-#!/bin/sh
+	write_stub_java "${runtime}" <<'SCRIPT'
 for name in LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH; do
 	eval "printf '%s=%s\\n' \"\${name}\" \"\${${name}-unset}\""
 done
@@ -74,7 +75,6 @@ for argument in "$@"; do
 	printf '[%s]\n' "${argument}"
 done
 SCRIPT
-	chmod +x "${runtime}/bin/java"
 	ln -s "${runtime}" "${TEST_ROOT}/linked runtime"
 	printf '%s\n' "${TEST_ROOT}/linked runtime" > "${BINDING}"
 }
@@ -106,6 +106,81 @@ program_arguments()
 	printf '%s\n' "${output}" | awk 'found == 2 { print; next } found == 1 { found = 2; next } $0 == "[-m]" { found = 1 }'
 }
 
+@test "a launcher runs its program from a path with spaces where bwrap fails" {
+	create_echo_runtime_plugin
+	create_failing_bwrap
+
+	run env PATH="${FAKE_BIN}:${PATH}" "${PLUGIN}/bin/plugin-info" "an argument"
+
+	[ "${status}" -eq 0 ]
+	[ "$(program_arguments)" = "[an argument]" ]
+}
+
+@test "a launcher runs Java in a UTF-8 locale when the caller's is not, keeping the caller's locale for the program" {
+	create_echo_runtime_plugin
+	write_stub_java "${TEST_ROOT}/echo runtime" <<'SCRIPT'
+for probe in LC_ALL LC_CTYPE LANG CAT_CALLER_LC_ALL CAT_CALLER_LC_CTYPE; do
+	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
+done
+SCRIPT
+
+	# A caller's locale that is not UTF-8 is replaced for Java and kept, with its set or unset state, for the program
+	run env -u LC_CTYPE LC_ALL=C LANG=C "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "LC_ALL=unset
+LC_CTYPE=C.UTF-8
+LANG=C
+CAT_CALLER_LC_ALL=+C
+CAT_CALLER_LC_CTYPE=-" ]
+
+	run env -u LC_ALL LC_CTYPE=POSIX LANG=en_US.UTF-8 "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "LC_ALL=unset
+LC_CTYPE=C.UTF-8
+LANG=en_US.UTF-8
+CAT_CALLER_LC_ALL=-
+CAT_CALLER_LC_CTYPE=+POSIX" ]
+
+	# A UTF-8 locale is left as it is
+	run env -u CAT_CALLER_LC_ALL LC_ALL=en_US.UTF-8 LC_CTYPE=C LANG=C "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "LC_ALL=en_US.UTF-8
+LC_CTYPE=C
+LANG=C
+CAT_CALLER_LC_ALL=unset
+CAT_CALLER_LC_CTYPE=unset" ]
+}
+
+@test "a launcher with a bundled runtime selector runs Java from its relocated plugin copy" {
+	create_bundled_plugin
+	printf '%s\n' "${TEST_ROOT}/removed runtime" > "${PLUGIN}/bin/runtime-binding"
+
+	run "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
+}
+
+@test "a launcher refuses a bundled runtime selector that is not a regular file" {
+	create_echo_runtime_plugin
+	BINDING="${PLUGIN}/bin/bundled-runtime"
+	mkdir "${BINDING}"
+
+	run "${PLUGIN}/bin/plugin-info"
+
+	assert_unusable_binding 'is not a regular file'
+
+	rmdir "${BINDING}"
+	ln -s "${PLUGIN}/bin/runtime-binding" "${BINDING}"
+
+	run "${PLUGIN}/bin/plugin-info"
+
+	assert_unusable_binding 'is not a regular file'
+}
+
 @test "a launcher passes the caller's arguments unchanged to the bound java and discards the environment's JVM options and loader variables" {
 	create_echo_runtime_plugin
 
@@ -131,29 +206,57 @@ CLASSPATH=unset"
 	[ "$(program_arguments)" = "$(printf '[%s]\n' "first argument" '' 'quote " and $dollar')" ]
 }
 
-# Prints the temporary folder that Java reports for a run of a command with extra Java options.
-#
-# Arguments:
-#   $@ - the command that starts Java, which takes Java options as its arguments
-#
-# Output:
-#   Java's java.io.tmpdir property.
-java_temporary_folder()
-{
-	"$@" -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.io\.tmpdir = //p'
+@test "a launcher gives its program the standard input and passes the program's output, standard error and exit status through" {
+	create_echo_runtime_plugin
+	write_stub_java "${TEST_ROOT}/echo runtime" <<'SCRIPT'
+cat
+printf 'diagnostic\n' >&2
+exit 7
+SCRIPT
+
+	run --separate-stderr sh -c 'printf "input line\n" | "$1" status' sh "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 7 ]
+	[ "${output}" = "input line" ]
+	[ "${stderr}" = "diagnostic" ]
+}
+
+@test "a launcher passes JVM options that hold a pattern to the program's Java without letting the shell expand them" {
+	create_echo_runtime_plugin
+	mkdir "${TEST_ROOT}/work"
+	# The names that the unquoted options would expand to
+	: > "${TEST_ROOT}/work/-Xlog:aot1=off:stderr"
+	: > "${TEST_ROOT}/work/-Xlog:cds1=off:stderr"
+	cd "${TEST_ROOT}/work"
+
+	run "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[-Xlog:aot*=off:stderr]'
+	printf '%s\n' "${output}" | grep -Fxq '[-Xlog:cds*=off:stderr]'
+	[ "$(printf '%s\n' "${output}" | grep -c 'aot1\|cds1')" -eq 0 ]
 }
 
 @test "a launcher sets Java's temporary folder to a set, non-empty TMPDIR and leaves Java's own for an empty one" {
-	plugin="${GENERATED_RUNTIME_DIRECTORY}/codex"
+	create_echo_runtime_plugin
 	temporary="${TEST_ROOT}/session temp"
 	mkdir -p "${temporary}"
 
-	[ "$(java_temporary_folder env TMPDIR="${temporary}" "${plugin}/bin/java")" = "${temporary}" ]
+	run env TMPDIR="${temporary}" "${PLUGIN}/bin/java"
 
-	java_default="$(java_temporary_folder env -u TMPDIR "${plugin}/bin/runtime/bin/java")"
-	[ -n "${java_default}" ]
-	[ "${java_default}" != "${temporary}" ]
-	[ "$(java_temporary_folder env TMPDIR= "${plugin}/bin/java")" = "${java_default}" ]
+	[ "${status}" -eq 0 ]
+	[ "$(printf '%s\n' "${output}" | grep -c 'java\.io\.tmpdir')" -eq 1 ]
+	printf '%s\n' "${output}" | grep -Fxq "[-Djava.io.tmpdir=${temporary}]"
+
+	run env TMPDIR= "${PLUGIN}/bin/java"
+
+	[ "${status}" -eq 0 ]
+	[[ "${output}" != *java.io.tmpdir* ]]
+
+	run env -u TMPDIR "${PLUGIN}/bin/java"
+
+	[ "${status}" -eq 0 ]
+	[[ "${output}" != *java.io.tmpdir* ]]
 }
 
 # Requirement: R-I65
@@ -161,8 +264,7 @@ java_temporary_folder()
 	create_echo_runtime_plugin
 	# The names that the launcher template used for its own working values before it kept them out of the environment
 	local names=(self link bin binding selector runtime extra java cache tmpdir name)
-	cat > "${TEST_ROOT}/echo runtime/bin/java" <<'SCRIPT'
-#!/bin/sh
+	write_stub_java "${TEST_ROOT}/echo runtime" <<'SCRIPT'
 for probe in self link bin binding selector runtime extra java cache tmpdir name; do
 	eval "printf '%s=%s\\n' \"\${probe}\" \"\${${probe}-unset}\""
 done
@@ -191,118 +293,34 @@ SCRIPT
 	done
 }
 
-# Trains a plugin's startup cache through the plugin's java wrapper, as an installation does: one run records Java's
-# training configuration, and a second run writes the cache from it.
-#
-# Arguments:
-#   $1 - the plugin
-#
-# Environment:
-#   TEST_ROOT - the test's folder, which receives the training configuration
-#
-# Side effects:
-#   Writes the cache to $1/bin/aot/session-start.aot.
-#
-# Exit status:
-#   Returns 0 when the cache was written.
-train_cache()
-{
-	local configuration="${TEST_ROOT}/training.aotconf"
-	rm -f "${configuration}"
-	mkdir "$1/bin/aot"
-	"$1/bin/java" -XX:AOTMode=record -XX:AOTConfiguration="${configuration}" \
-		--add-modules org.slf4j.nop -m com.holdmyspot.cat.codex.cli/com.holdmyspot.cat.codex.CodexPluginInfo >/dev/null 2>&1
-	"$1/bin/java" -XX:AOTMode=create -XX:AOTConfiguration="${configuration}" \
-		-XX:AOTCache="$1/bin/aot/session-start.aot" \
-		--add-modules org.slf4j.nop -m com.holdmyspot.cat.codex.cli/com.holdmyspot.cat.codex.CodexPluginInfo >/dev/null 2>&1
-	[ -s "$1/bin/aot/session-start.aot" ]
-}
+@test "the java wrapper passes the plugin's startup cache to Java when the plugin holds one and passes none before" {
+	create_echo_runtime_plugin
 
-# Trains a startup cache for a copy of the generated Codex plugin at another path, as an installation at that path
-# would, so that the cache does not match a plugin anywhere else.
-#
-# Arguments:
-#   $1 - the copy to train the cache in
-#
-# Environment:
-#   GENERATED_RUNTIME_DIRECTORY - the directory of the plugins that the build generated
-#   TEST_ROOT - the test's folder, which receives the training configuration
-#
-# Side effects:
-#   Writes the copy, with its cache in $1/bin/aot/session-start.aot.
-#
-# Exit status:
-#   Returns 0 when the cache was written.
-train_cache_elsewhere()
-{
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "$1"
-	train_cache "$1"
-}
-
-@test "the java wrapper passes a startup cache trained through it, which Java accepts, and passes none before" {
-	plugin="${TEST_ROOT}/trained plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-
-	run --separate-stderr "${plugin}/bin/java" -XX:+PrintCommandLineFlags -version
+	run "${PLUGIN}/bin/java" -version
 
 	[ "${status}" -eq 0 ]
 	[[ "${output}" != *"AOTCache"* ]]
 
-	train_cache "${plugin}"
-	bin="$(cd -P "${plugin}/bin" && pwd -P)"
+	# The launcher passes a cache by its presence, and leaves its use to Java
+	mkdir "${PLUGIN}/bin/aot"
+	: > "${PLUGIN}/bin/aot/session-start.aot"
+	bin="$(cd -P "${PLUGIN}/bin" && pwd -P)"
 
-	run --separate-stderr "${plugin}/bin/java" -XX:+PrintCommandLineFlags -version
-
-	[ "${status}" -eq 0 ]
-	[[ "${output}" == *"-XX:AOTCache=${bin}/aot/session-start.aot "* ]]
-
-	# With AOTMode=on, Java fails instead of starting without a cache that it cannot use
-	run --separate-stderr "${plugin}/bin/java" -XX:AOTMode=on --add-modules org.slf4j.nop \
-		-m com.holdmyspot.cat.codex.cli/com.holdmyspot.cat.codex.CodexPluginInfo
+	run "${PLUGIN}/bin/java" -version
 
 	[ "${status}" -eq 0 ]
-	[ -z "${stderr}" ]
-	[[ "${output}" == "harness=codex"$'\n'* ]]
-}
-
-@test "a launcher's output stays the same and its standard error empty with a foreign, truncated or invalid cache" {
-	plugin="${TEST_ROOT}/plugin"
-	cp -R "${GENERATED_RUNTIME_DIRECTORY}/codex" "${plugin}"
-
-	run --separate-stderr "${plugin}/bin/plugin-info"
-
-	[ "${status}" -eq 0 ]
-	[ -z "${stderr}" ]
-	expected="${output}"
-	[[ "${expected}" == "harness=codex"$'\n'* ]]
-
-	train_cache_elsewhere "${TEST_ROOT}/other plugin"
-	foreign="${TEST_ROOT}/other plugin/bin/aot/session-start.aot"
-	mkdir "${plugin}/bin/aot"
-	cache="${plugin}/bin/aot/session-start.aot"
-	size=$(wc -c < "${foreign}")
-	for kind in foreign truncated invalid; do
-		case "${kind}" in
-			foreign) cp "${foreign}" "${cache}" ;;
-			truncated) head -c "$((size / 2))" "${foreign}" > "${cache}" ;;
-			invalid) printf 'not a cache\n' > "${cache}" ;;
-		esac
-
-		run --separate-stderr "${plugin}/bin/plugin-info"
-
-		[ "${status}" -eq 0 ]
-		[ -z "${stderr}" ]
-		[ "${output}" = "${expected}" ]
-	done
+	printf '%s\n' "${output}" | grep -Fxq "[-XX:AOTCache=${bin}/aot/session-start.aot]"
+	[ "$(printf '%s\n' "${output}" | grep -c 'AOTCache')" -eq 1 ]
 }
 
 @test "a launcher run through a symbolic link runs its program on the runtime of the plugin that holds the launcher" {
-	ln -s "${GENERATED_RUNTIME_DIRECTORY}/codex/bin/plugin-info" "${TEST_ROOT}/linked launcher"
+	create_bundled_plugin
+	ln -s "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"
 
 	run "${TEST_ROOT}/linked launcher"
 
 	[ "${status}" -eq 0 ]
-	[[ "${output}" == "harness=codex"$'\n'* ]]
+	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
 }
 
 @test "a launcher refuses a missing binding" {

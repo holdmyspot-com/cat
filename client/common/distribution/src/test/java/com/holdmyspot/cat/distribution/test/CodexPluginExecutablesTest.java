@@ -27,9 +27,9 @@ import org.testng.annotations.Test;
 
 /**
  * Tests that the Codex plugin installs its scripts and hook launcher as executables, and that the Codex plugin launches
- * {@code run-part} and {@code read-part}. {@code jlink-launchers.bats} tests the launcher template against the built
- * Codex plugin, and {@code codex-plugin-launchers.bats} tests the {@code run-part} and {@code read-part} launchers in
- * the plugin's {@code bin} folder.
+ * {@code run-part} and {@code read-part}. {@code jlink-launchers.bats} tests the launcher template against a stub in
+ * place of Java, and {@code codex-plugin-launchers.bats} tests the plugin's {@code rg} override of the {@code run-part}
+ * output.
  */
 public final class CodexPluginExecutablesTest
 {

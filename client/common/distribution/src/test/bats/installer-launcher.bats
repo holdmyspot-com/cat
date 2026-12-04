@@ -1,33 +1,25 @@
 #!/usr/bin/env bats
-# Tests the installer launcher that the build writes into each plugin's bin folder: its start of the plugin's own runtime,
-# also through a symbolic link, with the caller's arguments, its removal of environment-supplied JVM options, the
-# temporary folder that it gives Java, the caller's environment, PATH and working directory that the installer
-# receives, its report of a missing runtime, and its exit-status and output pass-through.
+# Tests the installer launcher that the build writes into each plugin's bin folder, generated from its template, with a
+# stub in place of the plugin's Java runtime: its start of the plugin's own runtime, also through a symbolic link, with
+# the caller's arguments, its removal of environment-supplied JVM options, the temporary folder that it gives Java, the
+# caller's environment, PATH and working directory that the installer receives, its report of a missing runtime, and
+# its exit-status and output pass-through.
 
 bats_require_minimum_version 1.5.0
 
-# Creates a test-owned directory beneath the build output for a plugin.
-# Side effects: Creates TEST_ROOT, which teardown removes, and its home directory.
+load launcher-helpers
+
+# Creates a test-owned directory for a plugin.
+# Side effects: Creates TEST_ROOT, which Bats removes with the test's temporary folder, and its home directory.
 setup()
 {
-	mkdir -p "${BATS_TEST_DIRNAME}/../../../target"
-	TEST_ROOT="$(mktemp -d "${BATS_TEST_DIRNAME}/../../../target/installer-launcher.XXXXXX")"
-	TEST_ROOT="$(cd -P "${TEST_ROOT}" && pwd -P)"
+	TEST_ROOT="$(cd -P "${BATS_TEST_TMPDIR}" && pwd -P)/root"
 	export HOME="${TEST_ROOT}/home"
 	mkdir -p "${HOME}"
 }
 
-# Removes only the directory created for this test, including after failed setup or assertions.
-teardown()
-{
-	if [ -n "${TEST_ROOT:-}" ]; then
-		chmod -R u+rwx -- "${TEST_ROOT}" 2>/dev/null || true
-		rm -rf -- "${TEST_ROOT}"
-	fi
-}
-
-# Copies the installer launcher of the Claude plugin that the build generated into a plugin directory whose path holds
-# spaces, beside a fake Java runtime in its bin/runtime folder.
+# Writes the installer launcher that the build generates into a plugin directory whose path holds spaces, beside a fake
+# Java runtime in its bin/runtime folder.
 # Arguments: the body of the fake java script.
 # Outputs:
 #   PLUGIN - the plugin directory, holding bin/installer and bin/runtime/bin/java
@@ -35,7 +27,7 @@ create_plugin_installer()
 {
 	PLUGIN="${TEST_ROOT}/plugin with spaces"
 	mkdir -p "${PLUGIN}/bin/runtime/bin" "${PLUGIN}/bin/runtime/modules"
-	cp "${BATS_TEST_DIRNAME}/../../../target/runtime/claude/bin/installer" "${PLUGIN}/bin/installer"
+	write_installer_launcher "${PLUGIN}/bin/installer"
 	printf '%s\n' '#!/bin/sh' "$1" > "${PLUGIN}/bin/runtime/bin/java"
 	chmod +x "${PLUGIN}/bin/runtime/bin/java"
 }
