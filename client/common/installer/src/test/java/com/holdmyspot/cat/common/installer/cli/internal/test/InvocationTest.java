@@ -1667,8 +1667,10 @@ public final class InvocationTest
 			JsonNode result = run.result();
 			requireThat(result.path("consistent").booleanValue(), "consistent").isFalse();
 			String launcher = ConsentCommand.launcher(installation.image, Platform.LINUX_X64);
+			// The installer runs as on Linux on every host, so a Windows path is in quotes, as a POSIX shell requires
+			String keptHome = ShellQuoting.posix(recorded.toString());
 			requireThat(result.path("warnings").get(0).stringValue(), "warning").
-				contains("HOME=" + recorded + " " + launcher + " install --harness harness-a").
+				contains("HOME=" + keptHome + " " + launcher + " install --harness harness-a").
 				contains(launcher + " --switch-environment install --harness harness-a");
 		}
 	}
@@ -1699,7 +1701,9 @@ public final class InvocationTest
 			recordEnvironment(installation, Map.of("HOME", recorded));
 			String tag = "v1.2";
 			String url = policy.releaseBaseUrl().toString().replaceAll("/$", "") + "/" + tag + "/harness-a-installer.sh";
-			String options = "--home " + installation.home + " ";
+			// The installer runs as on Linux on every host, so a Windows path is in quotes, as a POSIX shell requires
+			String keptHome = ShellQuoting.posix(recorded.toString());
+			String options = "--home " + ConsentCommand.quote(installation.home.toString(), Platform.LINUX_X64) + " ";
 			String twoStep = "The installer of the downloaded release is not installed yet, so to make the current " +
 				"environment the only one that uses this harness home, first run that command, which installs it, and " +
 				"then run the downloaded release's installer with --switch-environment: `";
@@ -1708,8 +1712,8 @@ public final class InvocationTest
 			String message = refusedArchive(installation, archive);
 			requireThat(message, "withoutInstaller").
 				contains("run the entry command that installs the release from it, with the recorded values " +
-					"assigned: `curl -fsSL " + url + " | HOME=" + recorded + " HARNESS_A_HOME=" + installation.home +
-					" sh`").
+					"assigned: `curl -fsSL " + url + " | HOME=" + keptHome + " HARNESS_A_HOME=" +
+					ShellQuoting.posix(installation.home.toString()) + " sh`").
 				contains(twoStep).
 				contains(ConsentCommand.launcher(owner, Platform.LINUX_X64) + " " + options +
 					"--switch-environment install --harness harness-a " + tag + "`");
@@ -1717,7 +1721,7 @@ public final class InvocationTest
 			// An installer of another version is installed
 			Files.writeString(installed, "installed launcher");
 			message = refusedArchive(installation, archive);
-			String keep = "HOME=" + recorded + " " + ConsentCommand.launcher(installation.image, Platform.LINUX_X64) +
+			String keep = "HOME=" + keptHome + " " + ConsentCommand.launcher(installation.image, Platform.LINUX_X64) +
 				" " + options + "install --harness harness-a " + tag;
 			requireThat(message, "withInstaller").contains("`" + keep + "`").doesNotContain("curl").
 				contains(twoStep).
@@ -1731,7 +1735,7 @@ public final class InvocationTest
 			message = refusedArchive(installation, archive);
 			String launcher = ConsentCommand.launcher(owner, Platform.LINUX_X64);
 			requireThat(message, "withOwnInstaller").
-				contains("`HOME=" + recorded + " " + launcher + " " + options + "install --harness harness-a " + tag +
+				contains("`HOME=" + keptHome + " " + launcher + " " + options + "install --harness harness-a " + tag +
 					"`").
 				contains("`" + launcher + " " + options + "--switch-environment install --harness harness-a " + tag +
 					"`").

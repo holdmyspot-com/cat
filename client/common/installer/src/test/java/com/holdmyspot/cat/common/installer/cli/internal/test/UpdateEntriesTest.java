@@ -474,12 +474,21 @@ public final class UpdateEntriesTest
 			requireThat(result.path("result").stringValue(), "result").withContext(update.output, "output").
 				isEqualTo("refused");
 			String message = result.path("message").stringValue();
-			String current = fixture.environment.get("HOME");
+			Platform platform = Platform.current();
+			String variable = platform.homeVariable();
+			String current = fixture.environment.get(variable);
 			String install = "install --harness harness-a " + PluginRelease.TAG;
-			String launcher = ConsentCommand.launcher(fixture.versionFolder(OLDER), Platform.current());
-			requireThat(message, "message").contains("The user's home folder (HOME): recorded " + recorded +
-				", current " + current + ".").
-				contains("`HOME=" + recorded + " " + launcher + " " + install + "`").
+			String launcher = ConsentCommand.launcher(fixture.versionFolder(OLDER), platform);
+			// The user's home folder is HOME outside Windows, where a command assigns it in front of the launcher, and
+			// USERPROFILE on Windows, where PowerShell assigns it in a statement of its own
+			String assignment;
+			if (platform.isWindows())
+				assignment = "$env:" + variable + " = '" + recorded + "'; ";
+			else
+				assignment = variable + "=" + recorded + " ";
+			requireThat(message, "message").contains("The user's home folder (" + variable + "): recorded " +
+				recorded + ", current " + current + ".").
+				contains("`" + assignment + launcher + " " + install + "`").
 				contains("`" + launcher + " --switch-environment " + install + "`");
 			requireThat(fixture.started, "started").isEmpty();
 			requireThat(fixture.contents(), "contents").isEqualTo(before);

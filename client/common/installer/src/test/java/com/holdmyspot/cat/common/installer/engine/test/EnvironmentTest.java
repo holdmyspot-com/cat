@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.installer.engine.test;
 import static com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures.testDirectory;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
@@ -150,6 +151,10 @@ public final class EnvironmentTest
 			requireThat(fixture.integration.calls(), "calls").isEqualTo(calls);
 			String recordedUser = fixture.root.resolve("user").toString();
 			String recordedOther = fixture.root.resolve("other-home").toString();
+			// The fixture's engine writes POSIX commands on every host, and a POSIX shell takes a Windows path only in
+			// quotes, because the path holds a backslash and a colon
+			String keepUser = ShellQuoting.posix(recordedUser);
+			String keepOther = ShellQuoting.posix(recordedOther);
 			String expected = "This harness home is installed for a different environment than the one that runs " +
 				"this command. The user's home folder (HOME): recorded " + recordedUser + ", current " +
 				fixture.root.resolve(userHome) + ". The harness-b home folder (HARNESS_B_HOME): recorded " +
@@ -157,7 +162,7 @@ public final class EnvironmentTest
 				"environment would replace the entries that sessions started with the recorded values need, so " +
 				"those sessions would lose the protection of their startup files and of the other harness's CAT " +
 				"folders. To keep the recorded environment, run the same command from it, with the recorded " +
-				"values in front of the launcher: `HOME=" + recordedUser + " HARNESS_B_HOME=" + recordedOther +
+				"values in front of the launcher: `HOME=" + keepUser + " HARNESS_B_HOME=" + keepOther +
 				" launcher install --harness harness-a`. To make the current environment the only one that uses " +
 				"this harness home, run the same command with --switch-environment: `launcher " +
 				"--switch-environment install --harness harness-a`.";
@@ -214,7 +219,10 @@ public final class EnvironmentTest
 			UpdateResult result = fixture.install("v1.0");
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").isEqualTo(Result.REFUSED);
-			requireThat(result.message(), "message").contains("`HOME='" + fixture.root + "/a user'\"'\"'s home' ");
+			// The folder's name is "a user's home", which the POSIX command writes as 'a user'"'"'s home'. The folders
+			// below the test directory are separated by the host's separator, whichever it is.
+			requireThat(result.message(), "message").
+				contains("`HOME='" + fixture.root.resolve("a user") + "'\"'\"'s home' ");
 		}
 	}
 
