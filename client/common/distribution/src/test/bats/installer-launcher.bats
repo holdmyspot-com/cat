@@ -85,11 +85,13 @@ printf "[%s]\n" "$@"'
 	run env TMPDIR= "${PLUGIN}/bin/installer" status
 
 	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[-m]'
 	[[ "${output}" != *java.io.tmpdir* ]]
 
 	run env -u TMPDIR "${PLUGIN}/bin/installer" status
 
 	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[-m]'
 	[[ "${output}" != *java.io.tmpdir* ]]
 }
 

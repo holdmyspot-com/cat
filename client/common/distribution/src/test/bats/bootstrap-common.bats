@@ -91,6 +91,9 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	run single_command claude
 
 	[ "${status}" -ne 0 ]
+	# The script reached the plugin download and curl reported the missing asset
+	grep -Fxq "${RELEASE_DOWNLOAD_URL}/$(plugin_name claude).tar.gz" "${URL_LOG}"
+	[[ "${output}" == *"curl: (22) The requested URL returned error: 404"* ]]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
@@ -206,6 +209,7 @@ v2.0" ''; do
 		sh -c "${render}")
 
 	notes="${notes_directory}/release-notes.md"
+	[ -s "${notes}" ]
 	! grep -F '${' "${notes}" || false
 	grep -F "0123abcd" "${notes}"
 	grep -Fxq "curl -fsSL $(entry_url claude) | sh" "${notes}"

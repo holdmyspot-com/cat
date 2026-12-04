@@ -8,7 +8,8 @@
 load bootstrap-helpers
 
 # Creates a fake rg after the plugin's rg on PATH. It records its arguments in the command log, prints FAKE_RG_LINES
-# lines, and exits with FAKE_RG_STATUS.
+# lines, and exits with FAKE_RG_STATUS. Like rg, which exits with 2 when a searched path cannot be read, it then also
+# writes a line about the unreadable path to standard error.
 #
 # Environment:
 #   FAKE_BIN - the folder that receives the fake rg
@@ -20,6 +21,9 @@ printf 'rg %s\n' "$*" >> "${COMMAND_LOG}"
 for ((line = 1; line <= ${FAKE_RG_LINES:-0}; ++line)); do
 	printf 'match %d\n' "${line}"
 done
+if [ "${FAKE_RG_STATUS:-0}" -eq 2 ]; then
+	echo 'rg: unreadable: No such file or directory (os error 2)' >&2
+fi
 exit "${FAKE_RG_STATUS:-0}"
 SCRIPT
 	chmod +x "${FAKE_BIN}/rg"
@@ -71,7 +75,9 @@ run_part()
 	run_part 'rg -n needle src unreadable'
 
 	[ "${status}" -eq 2 ]
-	[ "${printed}" = $'match 1\nmatch 2\nmatch 3' ]
+	[ "$(grep -c '^match [123]$' "${saved}")" -eq 3 ]
+	grep -Fxq 'rg: unreadable: No such file or directory (os error 2)' "${saved}"
+	[ "$(wc -l < "${saved}")" -eq 4 ]
 }
 
 @test "rg in a run-part command prints none of its output and fails when the output passes 250 lines" {

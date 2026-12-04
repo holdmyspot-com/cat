@@ -105,6 +105,8 @@ run_installer()
 
 	[ "${status}" -ne 0 ]
 	[ "$(grep -c 'Using Ubuntu mirror' <<<"${stderr}")" -eq 1 ]
+	# The installer ran apt-get, so that the absence of an install is not an absent log
+	[ -s "${APT_LOG}" ]
 	run ! grep -q 'apt-get install' "${APT_LOG}"
 }
 

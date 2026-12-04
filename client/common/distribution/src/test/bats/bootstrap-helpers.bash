@@ -276,7 +276,10 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\n' "${url}" >> "${URL_LOG}"
 source="${FAKE_RELEASE_DIRECTORY}/${url##*/}"
-[ -f "${source}" ] || exit 22
+if [ ! -f "${source}" ]; then
+	echo 'curl: (22) The requested URL returned error: 404' >&2
+	exit 22
+fi
 if [ -n "${output}" ]; then
 	cp "${source}" "${output}"
 else

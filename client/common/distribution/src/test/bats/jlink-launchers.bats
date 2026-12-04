@@ -240,11 +240,13 @@ SCRIPT
 	run env TMPDIR= "${PLUGIN}/bin/java"
 
 	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[--module-path]'
 	[[ "${output}" != *java.io.tmpdir* ]]
 
 	run env -u TMPDIR "${PLUGIN}/bin/java"
 
 	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[--module-path]'
 	[[ "${output}" != *java.io.tmpdir* ]]
 }
 
@@ -288,6 +290,7 @@ SCRIPT
 	run "${PLUGIN}/bin/java" -version
 
 	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -Fxq '[-version]'
 	[[ "${output}" != *"AOTCache"* ]]
 
 	# The launcher passes a cache by its presence, and leaves its use to Java

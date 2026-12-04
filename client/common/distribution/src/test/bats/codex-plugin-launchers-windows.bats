@@ -158,6 +158,7 @@ create_bundled_plugin()
 		< /dev/null
 
 	[ "${status}" -eq 0 ]
+	grep -Fx -- '[--version]' "${bin}/java-invocation.txt"
 	[ -z "$(grep 'AOTCache' "${bin}/java-invocation.txt")" ]
 
 	# The launcher passes a cache by its presence, and leaves its use to Java
