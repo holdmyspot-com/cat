@@ -5,10 +5,29 @@
 
 # The folder of the launcher templates
 LAUNCHER_TEMPLATES="${BATS_TEST_DIRNAME}/../../main/resources/com/holdmyspot/cat/distribution/bundle"
-# The options of every plugin launcher's JVM, as the build writes them
-LAUNCHER_VM_OPTIONS='-Xlog:all=off:stdout -Xlog:all=warning:stderr "-Xlog:aot*=off:stderr" "-Xlog:cds*=off:stderr"'
-LAUNCHER_VM_OPTIONS+=' -XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8'
-LAUNCHER_VM_OPTIONS+=' -Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli'
+# The file that holds the values that the launcher templates share, which the build reads too
+LAUNCHER_VALUES="${LAUNCHER_TEMPLATES}/launcher-values.txt"
+
+# Writes a value that the launcher templates share.
+#
+# Arguments:
+#   $1 - The value's name, as it appears in the file of shared values.
+#
+# Output:
+#   Writes the value.
+#
+# Exit status:
+#   Returns 1, naming the value, when the file gives it no value.
+launcher_value()
+{
+	local value
+	value="$(sed -n "s/^$1=//p" "${LAUNCHER_VALUES}")"
+	if [ -z "${value}" ]; then
+		printf 'The file of shared launcher values has no value named %s\n' "$1" >&2
+		return 1
+	fi
+	printf '%s' "${value}"
+}
 
 # Writes a launcher template with each of its tokens replaced by its value.
 #
@@ -20,12 +39,13 @@ LAUNCHER_VM_OPTIONS+=' -Djdk.http.auth.tunneling.disabledSchemes= --enable-nativ
 #   Writes the filled-in template.
 #
 # Exit status:
-#   Returns 1, naming the token, when a token of the template is left without a value.
+#   Returns 1 when the template cannot be read, and 1, naming the token, when a token of the template is left
+#   without a value.
 fill_launcher_template()
 {
 	local text assignment
 	# The marker keeps the substitution that reads the text from removing its last line ending
-	text="$(cat -- "${LAUNCHER_TEMPLATES}/$1"; printf x)"
+	text="$(cat -- "${LAUNCHER_TEMPLATES}/$1" && printf x)" || return 1
 	text="${text%x}"
 	shift
 	for assignment in "$@"; do
@@ -49,17 +69,28 @@ fill_launcher_template()
 #
 # Side effects:
 #   Writes the executable launcher.
+#
+# Exit status:
+#   Returns 1 when the template has a token without a value, and writes no launcher.
 write_plugin_launcher()
 {
-	local program="${2:-}" arguments=""
+	local program="${2:-}" arguments="" vm_options status cache modules selector tmpdir text
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
 	else
 		program="java with the plugin's modules"
 	fi
-	fill_launcher_template launcher.sh.template "PROGRAM=${program}" JAVA=java STATUS=3 "VM_OPTIONS=${LAUNCHER_VM_OPTIONS}" \
-		"ARGUMENTS=${arguments}" CACHE=aot/session-start.aot MODULES=runtime/modules \
-		"TMPDIR=$(cat -- "${LAUNCHER_TEMPLATES}/launcher-tmpdir.sh.fragment")" SELECTOR=bundled-runtime > "$1"
+	vm_options="$(launcher_value VM_OPTIONS)" || return 1
+	status="$(launcher_value STATUS)" || return 1
+	cache="$(launcher_value CACHE)" || return 1
+	modules="$(launcher_value MODULES)" || return 1
+	selector="$(launcher_value SELECTOR)" || return 1
+	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/launcher-tmpdir.sh.fragment")"
+	# The marker keeps the substitution from removing the launcher's last line ending
+	text="$(fill_launcher_template launcher.sh.template "PROGRAM=${program}" JAVA=java "STATUS=${status}" \
+		"VM_OPTIONS=${vm_options}" "ARGUMENTS=${arguments}" "CACHE=${cache}" "MODULES=${modules}" "TMPDIR=${tmpdir}" \
+		"SELECTOR=${selector}" && printf x)" || return 1
+	printf '%s' "${text%x}" > "$1"
 	chmod +x "$1"
 }
 
@@ -73,17 +104,27 @@ write_plugin_launcher()
 #
 # Side effects:
 #   Writes the launcher.
+#
+# Exit status:
+#   Returns 1 when the template has a token without a value, and writes no launcher.
 write_batch_launcher()
 {
-	local program="${2:-}" arguments=""
+	local program="${2:-}" arguments="" vm_options status cache modules selector text
 	if [ -n "${program}" ]; then
 		arguments="--add-modules org.slf4j.nop -m ${program} "
 	else
 		program="java with the plugin's modules"
 	fi
-	fill_launcher_template launcher.cmd.template "PROGRAM=${program}" "VM_OPTIONS=${LAUNCHER_VM_OPTIONS}" \
-		"ARGUMENTS=${arguments}" STATUS=3 CACHE='aot\session-start.aot' MODULES='runtime\modules' \
-		SELECTOR=bundled-runtime | awk '{ printf "%s\r\n", $0 }' > "$1"
+	vm_options="$(launcher_value VM_OPTIONS)" || return 1
+	status="$(launcher_value STATUS)" || return 1
+	cache="$(launcher_value CACHE)" || return 1
+	modules="$(launcher_value MODULES)" || return 1
+	selector="$(launcher_value SELECTOR)" || return 1
+	text="$(fill_launcher_template launcher.cmd.template "PROGRAM=${program}" "VM_OPTIONS=${vm_options}" \
+		"ARGUMENTS=${arguments}" "STATUS=${status}" "CACHE=${cache//\//\\}" "MODULES=${modules//\//\\}" \
+		"SELECTOR=${selector}" && printf x)" || return 1
+	text="${text%x}"
+	printf '%s' "${text//$'\n'/$'\r\n'}" > "$1"
 }
 
 # Writes the POSIX launcher of a plugin's installer that the build writes for a plugin on Linux or macOS.
@@ -93,10 +134,18 @@ write_batch_launcher()
 #
 # Side effects:
 #   Writes the executable launcher.
+#
+# Exit status:
+#   Returns 1 when the template has a token without a value, and writes no launcher.
 write_installer_launcher()
 {
-	fill_launcher_template installer.sh.template RUNTIME=runtime MODULES=runtime/modules \
-		"TMPDIR=$(cat -- "${LAUNCHER_TEMPLATES}/installer-tmpdir.sh.fragment")" > "$1"
+	local runtime modules tmpdir text
+	runtime="$(launcher_value RUNTIME)" || return 1
+	modules="$(launcher_value MODULES)" || return 1
+	tmpdir="$(cat -- "${LAUNCHER_TEMPLATES}/installer-tmpdir.sh.fragment")"
+	text="$(fill_launcher_template installer.sh.template "RUNTIME=${runtime}" "MODULES=${modules}" \
+		"TMPDIR=${tmpdir}" && printf x)" || return 1
+	printf '%s' "${text%x}" > "$1"
 	chmod +x "$1"
 }
 
@@ -107,7 +156,15 @@ write_installer_launcher()
 #
 # Side effects:
 #   Writes the launcher.
+#
+# Exit status:
+#   Returns 1 when the template has a token without a value, and writes no launcher.
 write_powershell_installer_launcher()
 {
-	fill_launcher_template installer.ps1.template RUNTIME=runtime 'MODULES=runtime\modules' > "$1"
+	local runtime modules text
+	runtime="$(launcher_value RUNTIME)" || return 1
+	modules="$(launcher_value MODULES)" || return 1
+	text="$(fill_launcher_template installer.ps1.template "RUNTIME=${runtime}" "MODULES=${modules//\//\\}" &&
+		printf x)" || return 1
+	printf '%s' "${text%x}" > "$1"
 }

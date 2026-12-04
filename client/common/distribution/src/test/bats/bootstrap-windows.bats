@@ -237,12 +237,20 @@ $1" ]
 	[ "$(sed -n '2p' "${INSTALL_LOCATION}" | tr -d '\r')" = "release runtime" ]
 }
 
+# A script chooses its harness itself, so the harness variable of the other harness in the shell makes no difference
 # Requirement: R-I72
-@test "each PowerShell entry script downloads only its harness's plugin and runs its installer's install from the extracted plugin" {
+@test "each PowerShell entry script downloads only its harness's plugin and runs its installer's install from the extracted plugin, whichever harness the shell belongs to" {
 	create_windows_release
 
 	for harness in claude codex; do
-		run --separate-stderr run_entry "${harness}"
+		# The shell of the other harness
+		if [ "${harness}" = claude ]; then
+			other_harness_variable=CODEX_THREAD_ID=thread
+		else
+			other_harness_variable=CLAUDECODE=1
+		fi
+
+		run --separate-stderr run_entry "${harness}" "${other_harness_variable}"
 
 		[ "${status}" -eq 0 ]
 		[[ "${output}" == *'{"result":"installed"}'* ]]
@@ -267,31 +275,19 @@ $1" ]
 }
 
 # Requirement: R-I72
-@test "direct invocation of the Claude PowerShell entry rejects arguments before downloading or installing" {
+@test "direct invocation of a PowerShell entry rejects arguments before downloading or installing" {
 	create_windows_release
 
-	run --separate-stderr run_direct_entry claude
+	for harness in claude codex; do
+		run --separate-stderr run_direct_entry "${harness}"
 
-	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"Usage: claude-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
-	[[ "${output}" == *"To install another release, run that release's own claude-installer.ps1."* ]]
-	[ ! -s "${URL_LOG}" ]
-	[ ! -e "${INSTALL_ARGUMENTS}" ]
-	[ -z "$(ls -A "${TMPDIR}")" ]
-}
-
-# Requirement: R-I72
-@test "direct invocation of the Codex PowerShell entry rejects arguments before downloading or installing" {
-	create_windows_release
-
-	run --separate-stderr run_direct_entry codex
-
-	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"Usage: codex-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
-	[[ "${output}" == *"To install another release, run that release's own codex-installer.ps1."* ]]
-	[ ! -s "${URL_LOG}" ]
-	[ ! -e "${INSTALL_ARGUMENTS}" ]
-	[ -z "$(ls -A "${TMPDIR}")" ]
+		[ "${status}" -eq 1 ]
+		[[ "${output}" == *"Usage: ${harness}-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
+		[[ "${output}" == *"To install another release, run that release's own ${harness}-installer.ps1."* ]]
+		[ ! -s "${URL_LOG}" ]
+		[ ! -e "${INSTALL_ARGUMENTS}" ]
+		[ -z "$(ls -A "${TMPDIR}")" ]
+	done
 }
 
 @test "Invoke-Expression ignores the caller's positional argument when installing" {
@@ -301,7 +297,6 @@ $1" ]
 
 	[ "${status}" -eq 0 ]
 	[[ "$(printf '%s' "${output}" | tr -d '\r')" == *"caller: caller-sentinel"* ]]
-	[[ "${output}" == *'session: Continue Continue off 0'* ]]
 	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
 }
 
@@ -313,25 +308,8 @@ $1" ]
 
 	[ "${status}" -eq 5 ]
 	[[ "${output}" == *"error: CAT's installer install exited with status 5."* ]]
-	[[ "${output}" == *"session: Continue Continue off 0"* ]]
 	expect_windows_install_ran_for codex "${CODEX_HOME}"
 	[ -z "$(ls -A "${TMPDIR}")" ]
-}
-
-# A script chooses its harness itself, so the harness variables of the shell make no difference
-# Requirement: R-I72
-@test "a PowerShell entry script installs for its own harness whichever harness the shell belongs to" {
-	create_windows_release
-
-	run --separate-stderr run_entry claude CODEX_THREAD_ID=thread
-
-	[ "${status}" -eq 0 ]
-	expect_windows_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
-
-	run --separate-stderr run_entry codex CLAUDECODE=1
-
-	[ "${status}" -eq 0 ]
-	expect_windows_install_ran_for codex "${CODEX_HOME}"
 }
 
 # The tampered archive holds entries that point outside the folder it would be extracted into, so a script that

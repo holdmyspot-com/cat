@@ -2,8 +2,7 @@
 
 # Tests the template that every generated plugin launcher shares, with launchers generated from it and a stub in place of
 # the Java runtime that they start: a launcher runs its program from a plugin path that contains spaces or through a
-# symbolic link, without Bubblewrap even where it cannot create a namespace, and runs Java in a UTF-8 locale when the
-# caller's is not. A launcher uses bundled Java or a legacy runtime binding. It passes the caller's arguments, standard
+# symbolic link, and runs Java in a UTF-8 locale when the caller's is not. A launcher uses bundled Java or a legacy runtime binding. It passes the caller's arguments, standard
 # input and environment to the program unchanged, apart from the JVM options and loader variables that it discards, and
 # passes the program's output and exit status through. It sets Java's temporary folder to a set, non-empty TMPDIR, and
 # refuses an unusable binding with one line naming it and exit status 3. A launcher passes Java the plugin's startup
@@ -104,16 +103,6 @@ assert_unusable_binding()
 program_arguments()
 {
 	printf '%s\n' "${output}" | awk 'found == 2 { print; next } found == 1 { found = 2; next } $0 == "[-m]" { found = 1 }'
-}
-
-@test "a launcher runs its program from a path with spaces where bwrap fails" {
-	create_echo_runtime_plugin
-	create_failing_bwrap
-
-	run env PATH="${FAKE_BIN}:${PATH}" "${PLUGIN}/bin/plugin-info" "an argument"
-
-	[ "${status}" -eq 0 ]
-	[ "$(program_arguments)" = "[an argument]" ]
 }
 
 @test "a launcher runs Java in a UTF-8 locale when the caller's is not, keeping the caller's locale for the program" {

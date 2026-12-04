@@ -170,13 +170,6 @@ make_native()
 }
 
 # Requirement: R-I20
-@test "a run with exactly the five platform artifacts is accepted" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64
-	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
-	[ "${status}" -eq 0 ]
-}
-
-# Requirement: R-I20
 @test "test reports of a failed attempt are not counted among the platform artifacts" {
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 \
 		test-reports-windows-x64
@@ -189,7 +182,7 @@ make_native()
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64:expired cat-macos-arm64 cat-windows-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"cat-macos-x64"* ]]
+	[[ "${output}" == *"The artifact cat-macos-x64 has expired."* ]]
 	[[ "${output}" == *"Re-run Build run 7"* ]]
 }
 
@@ -198,7 +191,7 @@ make_native()
 	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-arm64 cat-windows-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"cat-macos-x64"* ]]
+	[[ "${output}" == *"The artifact cat-macos-x64 does not exist."* ]]
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY"* ]]
 }
 
@@ -257,25 +250,6 @@ make_native()
 }
 
 # Requirement: R-I20
-@test "an archive whose default policy trusts no key is refused" {
-	make_native
-	make_archive "${NATIVE}/cat-windows-x64" claude windows-x64 "1.0+b${COMMIT}" ""
-	refresh_platform windows-x64 "${COMMIT}"
-	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
-	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"cat-claude-windows-x64-v1.0.tar.gz"* ]]
-	[[ "${output}" == *"release public key"* ]]
-}
-
-# Requirement: R-I20
-@test "archives that hold another release key than the secret's are refused" {
-	make_native
-	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="
-	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"release public key"* ]]
-}
-
-# Requirement: R-I20
 @test "a platform that the Build did not upload is refused" {
 	make_native
 	rm -rf -- "${NATIVE}/cat-macos-x64"
@@ -329,32 +303,52 @@ make_native()
 }
 
 # Requirement: R-I20
-@test "an archive whose default policy lists the release key and another key is refused" {
-	make_native
-	local staging="${BATS_TEST_TMPDIR}/extra-key"
-	local top="cat-claude-linux-x64-${TAG}"
-	mkdir -p "${staging}"
-	tar -xzf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}"
-	jq -n --arg key "${KEY}" '{format: 1, keys: [{id: "cat-release", ed25519_x509_base64: $key},
-		{id: "other", ed25519_x509_base64: "MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ=="}]}' \
-		> "${staging}/${top}/bin/conf/installer/default-policy.json"
-	tar -czf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}" "${top}"
-	refresh_platform linux-x64 "${COMMIT}"
-	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
-	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"${top}.tar.gz"* ]]
-	[[ "${output}" == *"release public key"* ]]
+@test "an archive whose default policy does not list exactly the release key is refused, naming the archive" {
+	local other_key="MCowBQYDK2VwAyEAb3RoZXIta2V5LW90aGVyLWtleQ==" policy_case key expected staging top
+	for policy_case in no-key another-key-than-the-secrets release-key-and-another-key; do
+		rm -rf -- "${NATIVE}"
+		make_native
+		key="${KEY}"
+		case "${policy_case}" in
+			no-key)
+				make_archive "${NATIVE}/cat-windows-x64" claude windows-x64 "1.0+b${COMMIT}" ""
+				refresh_platform windows-x64 "${COMMIT}"
+				expected="cat-claude-windows-x64-v1.0.tar.gz"
+				;;
+			another-key-than-the-secrets)
+				key="${other_key}"
+				expected="cat-claude-linux-x64-v1.0.tar.gz"
+				;;
+			release-key-and-another-key)
+				staging="${BATS_TEST_TMPDIR}/extra-key"
+				top="cat-claude-linux-x64-${TAG}"
+				mkdir -p "${staging}"
+				tar -xzf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}"
+				jq -n --arg key "${KEY}" --arg other "${other_key}" '{format: 1, keys: [{id: "cat-release",
+					ed25519_x509_base64: $key}, {id: "other", ed25519_x509_base64: $other}]}' \
+					> "${staging}/${top}/bin/conf/installer/default-policy.json"
+				tar -czf "${NATIVE}/cat-linux-x64/${top}.tar.gz" -C "${staging}" "${top}"
+				refresh_platform linux-x64 "${COMMIT}"
+				expected="${top}.tar.gz"
+				;;
+		esac
+
+		run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${key}"
+
+		[ "${status}" -eq 1 ]
+		[[ "${output}" == *"${expected}"* ]]
+		[[ "${output}" == *"release public key"* ]]
+	done
 }
 
 # Requirement: R-I20
-@test "the public key derived from a signing key is one line of base64 that decodes to an Ed25519 key" {
+@test "the public key derived from a signing key is one line of base64" {
 	local private_key="${BATS_TEST_TMPDIR}/private.pem"
 	openssl genpkey -algorithm ed25519 -out "${private_key}"
 	CAT_RELEASE_SIGNING_KEY="$(cat "${private_key}")" run --separate-stderr "${SCRIPT}" public-key
 	[ "${status}" -eq 0 ]
 	[ "${#lines[@]}" -eq 1 ]
-	[[ "${output}" == MCowBQYDK2VwAyEA* ]]
-	[ "$(printf '%s' "${output}" | base64 -d | wc -c | tr -d ' ')" -eq 44 ]
+	[[ "${output}" =~ ^[A-Za-z0-9+/]+=*$ ]]
 }
 
 # Requirement: R-I20

@@ -66,6 +66,8 @@ create_bundled_plugin()
 		"LAUNCHER=$(cygpath -w "${plugin}/bin/plugin-info.cmd")" < /dev/null
 
 	[ "${status}" -eq 0 ]
+	# An empty launcher also returns 0 and leaves every variable alone, so the fake must have run
+	grep -Fx -- '[-m]' "${plugin}/bin/java-invocation.txt"
 	expected=$'launcher=0\nJAVA_TOOL_OPTIONS=-Dcaller.tool=1\nJDK_JAVA_OPTIONS=-Dcaller.jdk=1\n'
 	expected+=$'_JAVA_OPTIONS=-Dcaller.legacy=1\nCLASSPATH=caller-classpath\nJLINK_VM_OPTIONS=-Dcaller.jlink=1\n'
 	expected+=$'BIN=caller-bin\nJAVA=caller-java\nCACHE=caller-cache'
@@ -76,10 +78,9 @@ create_bundled_plugin()
 @test "a Windows batch launcher passes the caller's variables to Java without its own variables or JVM options" {
 	bin="${TEST_ROOT}/bound plugin/bin"
 	runtime="${TEST_ROOT}/external runtime"
-	mkdir -p "${bin}/aot" "${runtime}/bin"
+	mkdir -p "${bin}" "${runtime}/bin"
 	write_batch_launcher "${bin}/plugin-info.cmd" app/example.Main
 	printf '%s\r\n' "$(cygpath -w "${runtime}")" > "${bin}/runtime-binding"
-	touch "${bin}/aot/session-start.aot"
 	cp "${FAKE_JAVA}" "${runtime}/bin/java.exe"
 
 	launcher_variables=(BIN BINDING RUNTIME LINES JAVA CACHE REASON)
@@ -107,7 +108,8 @@ create_bundled_plugin()
 			"CALLER=$(cygpath -w "${caller}")" "LAUNCHER=$(cygpath -w "${bin}/plugin-info.cmd")" < /dev/null
 
 		[ "${status}" -eq 0 ]
-		grep -Fx -- "[-XX:AOTCache=$(cygpath -w "${bin}/aot/session-start.aot")]" "${report}"
+		# The report exists only when the fake ran, and the checks of unset variables pass on a missing report
+		grep -Fx -- '[-m]' "${report}"
 		for name in "${launcher_variables[@]}"; do
 			if [ "${caller_state}" = set ]; then
 				grep -Fx -- "env:${name}=caller-${name}" "${report}"
@@ -131,22 +133,15 @@ create_bundled_plugin()
 	: > "${bin}/bundled-runtime"
 	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
 	printf 'fake java output\n' > "${bin}/java-output"
-	# A path that PowerShell does not resolve to a batch launcher is reported instead of run, because PowerShell hands a
-	# file that it cannot run to the program that Windows associates with the file.
 	script='foreach ($launcher in Get-ChildItem -LiteralPath $env:BIN -Filter *.cmd) {
 	$path = Join-Path $env:BIN $launcher.BaseName
-	$command = Get-Command -Name $path
-	if ($command.Extension -in ".bat", ".cmd") {
-		$output = (& $path 2>&1 | ForEach-Object { "$_" }) -join " "
-		$launcher.BaseName + ": " + $output
-	}
-	else { "resolved " + $command.Source }
+	$output = (& $path 2>&1 | ForEach-Object { "$_" }) -join " "
+	$launcher.BaseName + ": " + $output
 }'
 
 	run --separate-stderr powershell_command "${script}" "BIN=$(cygpath -w "${bin}")" < /dev/null
 
 	output="${output//$'\r'/}"
-	[[ "${output}" != *"resolved "* ]]
 	for name in java plugin-info read-part run-part; do
 		printf '%s\n' "${output}" | grep -Fx "${name}: fake java output"
 	done

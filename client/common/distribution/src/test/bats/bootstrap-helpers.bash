@@ -48,6 +48,45 @@ install_plugin_hooks()
 	chmod +x "$2/hooks/"*.sh
 }
 
+# Writes the events of a plugin's hooks manifest, one per line, in the order that the manifest lists them.
+#
+# Arguments:
+#   $1 - The manifest, a hooks.json file that the build packages as the repository writes it: indented with tabs, with
+#     the name of each event on a line of its own, followed by [.
+#
+# Output:
+#   Writes the events.
+manifest_events()
+{
+	tr -d '\r' < "$1" | sed -n 's/^[[:space:]]*"\([A-Z][A-Za-z]*\)": \[$/\1/p'
+}
+
+# Writes the commands of one field of an event's hooks in a plugin's hooks manifest, one per line, in the order that the
+# manifest lists them, with the JSON escapes of a quote and of a backslash undone. No other escape is decoded, because
+# no command of the manifest has one.
+#
+# Arguments:
+#   $1 - The manifest, as manifest_events takes it.
+#   $2 - The event, such as SessionStart.
+#   $3 - The field that holds the command, command or commandWindows.
+#
+# Output:
+#   Writes the commands.
+manifest_commands()
+{
+	tr -d '\r' < "$1" | awk -v event="$2" -v field="$3" '
+		$0 ~ "^[ \t]*\"[A-Z][A-Za-z]*\": \\[$" { inside = ($0 ~ "^[ \t]*\"" event "\": \\[$") }
+		inside {
+			prefix = "\"" field "\": \""
+			start = index($0, prefix)
+			if (start > 0) {
+				value = substr($0, start + length(prefix))
+				sub(/",?$/, "", value)
+				print value
+			}
+		}' | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+}
+
 # Writes the address of a harness's POSIX entry script in the release under test, which the fake curl serves from
 # FAKE_RELEASE_DIRECTORY.
 #
@@ -97,17 +136,6 @@ case "\$1" in
 esac
 SCRIPT
 	chmod +x "${FAKE_BIN}/uname"
-}
-
-# Creates a bubblewrap replacement that fails as bubblewrap does inside a sandbox that cannot create another namespace.
-create_failing_bwrap()
-{
-	cat > "${FAKE_BIN}/bwrap" <<'SCRIPT'
-#!/usr/bin/env sh
-printf '%s\n' 'bwrap: No permissions to create new namespace' >&2
-exit 1
-SCRIPT
-	chmod +x "${FAKE_BIN}/bwrap"
 }
 
 # Writes the CAT platform identifier of the current operating system and architecture.

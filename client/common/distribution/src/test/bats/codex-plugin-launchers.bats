@@ -52,15 +52,26 @@ run_part()
 	printed="$(cat "${saved}")"
 }
 
-@test "rg in a run-part command shortens long lines and keeps rg's exit status" {
-	export FAKE_RG_LINES=3 FAKE_RG_STATUS=1
+@test "rg in a run-part command shortens long lines" {
+	export FAKE_RG_LINES=3 FAKE_RG_STATUS=0
 	create_fake_rg
 
 	run_part 'rg -n needle src'
 
-	[ "${status}" -eq 1 ]
+	[ "${status}" -eq 0 ]
 	[ "${printed}" = $'match 1\nmatch 2\nmatch 3' ]
 	[ "$(cat "${COMMAND_LOG}")" = "rg --max-columns=500 --max-columns-preview -n needle src" ]
+}
+
+# ripgrep exits with 2, after printing the matches that it found, when a file among the searched paths cannot be read
+@test "rg in a run-part command keeps rg's nonzero exit status and the output that rg printed" {
+	export FAKE_RG_LINES=3 FAKE_RG_STATUS=2
+	create_fake_rg
+
+	run_part 'rg -n needle src unreadable'
+
+	[ "${status}" -eq 2 ]
+	[ "${printed}" = $'match 1\nmatch 2\nmatch 3' ]
 }
 
 @test "rg in a run-part command prints none of its output and fails when the output passes 250 lines" {

@@ -3,9 +3,9 @@
 # Tests how the release's entry script codex-installer.sh runs the installer's install for Codex, from installing for
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
 # Codex, and the PowerShell command that it prints for that, that each command of the plugin's hooks manifest starts its
-# hook, that the PostToolUse command passes on only the events of run-part and read-part, and that each POSIX hook
-# launcher gives its program the caller's environment and passes its exit status through. A stub stands in for each
-# program that a hook launcher starts, whose own behavior is tested in Java.
+# hook, that the PostToolUse command passes on only the events of run-part and read-part, and that the Codex plugin's
+# own POSIX hook launcher gives its program the caller's environment and passes its exit status through. A stub stands
+# in for each program that a hook launcher starts, whose own behavior is tested in Java.
 
 bats_require_minimum_version 1.5.0
 
@@ -156,10 +156,7 @@ codex_manifest_command()
 			;;
 	esac
 	local command
-	# jq reads the manifest from its standard input: Git Bash converts a path argument of a Windows program such as jq
-	# to the path's Windows form, but not a path that holds a quote, which the program then cannot open
-	command=$(jq -r --arg event "$2" --argjson index "$3" --arg field "${field}" \
-		'[.hooks[$event][].hooks[]][$index][$field]' < "$1/hooks/hooks.json" | tr -d '\r')
+	command=$(manifest_commands "$1/hooks/hooks.json" "$2" "${field}" | sed -n "$(($3 + 1))p")
 	# shellcheck disable=SC2016 # The placeholder that Codex replaces, not an expansion
 	local placeholder='${PLUGIN_ROOT}'
 	command="${command//"${placeholder}"/"${root}"}"
@@ -196,7 +193,7 @@ replace_codex_program()
 	plugin="${TEST_ROOT}/cat plugin's \$HOME hooks"
 	install_plugin_hooks codex "${plugin}"
 	commands=0
-	for event in $(jq -r '.hooks | keys_unsorted[]' < "${plugin}/hooks/hooks.json" | tr -d '\r'); do
+	for event in $(manifest_events "${plugin}/hooks/hooks.json"); do
 		case "${event}" in
 			SessionStart) program="session-start" ;;
 			SubagentStart) program="subagent-start" ;;
@@ -208,8 +205,7 @@ replace_codex_program()
 				;;
 		esac
 		replace_codex_program "${plugin}" "${program}" "started ${program}"
-		hooks=$(jq --arg event "${event}" '[.hooks[$event][].hooks[]] | length' < "${plugin}/hooks/hooks.json" |
-			tr -d '\r')
+		hooks=$(manifest_commands "${plugin}/hooks/hooks.json" "${event}" command | wc -l)
 		for ((index = 0; index < hooks; ++index)); do
 			run --separate-stderr codex_manifest_command "${plugin}" "${event}" "${index}" "${PART_EVENT}"
 
@@ -247,55 +243,52 @@ replace_codex_program()
 }
 
 # The caller's variables include the names that the launchers once used for their own working values, and a
-# variable that the caller has not set must not reach the program either
+# variable that the caller has not set must not reach the program either. session-start.sh and subagent-start.sh are
+# the hook launchers that every plugin shares, which the Claude tests run, so only the Codex plugin's own launcher is
+# run here.
 # Requirement: R-I65
-@test "each Codex POSIX hook launcher gives its program the caller's environment unchanged" {
+@test "the Codex POSIX post-tool-use hook launcher gives its program the caller's environment unchanged" {
 	case "$(current_platform)" in
 		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
 	esac
 	plugin="${TEST_ROOT}/cat plugin hooks"
 	install_plugin_hooks codex "${plugin}"
 	local names=(plugin_dir event)
-	local program caller_state arguments expected variable
-	for program in session-start subagent-start post-tool-use; do
-		# The program reads its event and writes the environment that it received
-		printf '#!/bin/sh\ncat > /dev/null\nexec env\n' > "${plugin}/bin/${program}"
-		chmod +x "${plugin}/bin/${program}"
-		for caller_state in set empty unset; do
-			arguments=()
-			for variable in "${names[@]}"; do
-				case "${caller_state}" in
-					set) arguments+=("${variable}=the caller's ${variable}") ;;
-					empty) arguments+=("${variable}=") ;;
-					unset) arguments+=(-u "${variable}") ;;
-				esac
-			done
-			# The environment that the program receives when the caller starts it without the launcher
-			expected=$(env "${arguments[@]}" "${plugin}/bin/${program}" <<<"${PART_EVENT}" | comparable_environment)
-
-			# The PostToolUse launcher passes only an event that names run-part or read-part to its program
-			run env "${arguments[@]}" "${plugin}/hooks/${program}.sh" <<<"${PART_EVENT}"
-
-			[ "${status}" -eq 0 ]
-			[ "$(printf '%s\n' "${output}" | comparable_environment)" = "${expected}" ]
+	local caller_state arguments expected variable
+	# The program reads its event and writes the environment that it received
+	printf '#!/bin/sh\ncat > /dev/null\nexec env\n' > "${plugin}/bin/post-tool-use"
+	chmod +x "${plugin}/bin/post-tool-use"
+	for caller_state in set empty unset; do
+		arguments=()
+		for variable in "${names[@]}"; do
+			case "${caller_state}" in
+				set) arguments+=("${variable}=the caller's ${variable}") ;;
+				empty) arguments+=("${variable}=") ;;
+				unset) arguments+=(-u "${variable}") ;;
+			esac
 		done
+		# The environment that the program receives when the caller starts it without the launcher
+		expected=$(env "${arguments[@]}" "${plugin}/bin/post-tool-use" <<<"${PART_EVENT}" | comparable_environment)
+
+		# The launcher passes only an event that names run-part or read-part to its program
+		run env "${arguments[@]}" "${plugin}/hooks/post-tool-use.sh" <<<"${PART_EVENT}"
+
+		[ "${status}" -eq 0 ]
+		[ "$(printf '%s\n' "${output}" | comparable_environment)" = "${expected}" ]
 	done
 }
 
-@test "each Codex POSIX hook launcher passes its program's exit status through" {
+@test "the Codex POSIX post-tool-use hook launcher passes its program's exit status through" {
 	case "$(current_platform)" in
 		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
 	esac
 	plugin="${TEST_ROOT}/cat plugin hooks"
 	install_plugin_hooks codex "${plugin}"
-	local program
-	for program in session-start subagent-start post-tool-use; do
-		# The program reads its event and fails
-		printf '#!/bin/sh\ncat > /dev/null\nexit 7\n' > "${plugin}/bin/${program}"
-		chmod +x "${plugin}/bin/${program}"
+	# The program reads its event and fails
+	printf '#!/bin/sh\ncat > /dev/null\nexit 7\n' > "${plugin}/bin/post-tool-use"
+	chmod +x "${plugin}/bin/post-tool-use"
 
-		run "${plugin}/hooks/${program}.sh" <<<"${PART_EVENT}"
+	run "${plugin}/hooks/post-tool-use.sh" <<<"${PART_EVENT}"
 
-		[ "${status}" -eq 7 ]
-	done
+	[ "${status}" -eq 7 ]
 }
