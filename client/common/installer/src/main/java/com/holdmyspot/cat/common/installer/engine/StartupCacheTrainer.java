@@ -37,13 +37,14 @@ import tools.jackson.databind.JsonNode;
  * it was placed: one launch of its session-start program through the plugin's {@code bin/java} wrapper, which
  * passes the same Java options and module path as the plugin's launchers, records what the program loads, and a
  * second launch writes the cache from that record. Java also accepts a cache only for the runtime image that trained
- * it, and the wrapper runs the runtime that the directory's runtime binding names, so the caller binds the directory to
- * the runtime that is to run it before training. The program runs against a scratch home, temporary folder and project
- * that are removed afterwards, with an environment that holds nothing of the caller's except its program search path,
-	 * and its output is discarded. A plugin directory that cannot be trained keeps no cache and no partial file, and its
-	 * launchers start without one. Ordinary training misses do not fail the operation; an invalid training description
-	 * or a cache or scratch folder that cannot be removed is reported. A process with administrative rights trains
-	 * nothing, so that the plugin's program never runs with those rights.
+ * it, and the wrapper runs the plugin's own {@code bin/runtime}, which is the runtime that is to run the plugin. Only
+ * the wrapper of an older release reads a runtime binding, which the installer writes for it to name that same
+ * folder. The program runs against a scratch home, temporary folder and project that are removed afterwards, with an
+ * environment that holds nothing of the caller's except its program search path, and its output is discarded. A plugin
+ * directory that cannot be trained keeps no cache and no partial file, and its launchers start without one. Ordinary
+ * training misses do not fail the operation; an invalid training description or a cache or scratch folder that cannot
+ * be removed is reported. A process with administrative rights trains nothing, so that the plugin's program never runs
+ * with those rights.
  */
 public final class StartupCacheTrainer
 {

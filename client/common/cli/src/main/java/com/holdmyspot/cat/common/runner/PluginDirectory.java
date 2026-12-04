@@ -16,7 +16,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * <p>
  * Everything that a plugin runs lives in its {@link #BIN bin} folder: its launchers, its {@link #RUNTIME Java runtime}
  * with its application modules, its installer and the files that describe them. A plugin's launchers run its
- * application modules from {@link #MODULES}, on the Java runtime that the plugin's runtime binding names, so the plugin
+ * application modules from {@link #MODULES}, on the Java runtime in its own {@link #RUNTIME} folder, so the plugin
  * directory is found from where a class was loaded rather than from the Java runtime.
  */
 public final class PluginDirectory

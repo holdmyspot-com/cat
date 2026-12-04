@@ -53,8 +53,9 @@ public final class LocalMarketplaceTest
 	}
 
 	/**
-	 * Verifies that the isolated copy of a plugin that a trial installs keeps the plugin's runtime binding, so the
-	 * copy's launchers run the same Java runtime as the plugin's.
+	 * Verifies that the isolated copy of a plugin that a trial installs keeps the plugin's runtime binding, which only
+	 * the launchers of an earlier release read. The launchers of a current plugin, and its {@code bin/java} wrapper, run
+	 * the plugin's own {@code bin/runtime}.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */

@@ -81,8 +81,10 @@ behavior, such as its arguments, output and exit status, with Java tests that ca
 ## Launchers That Agents Run
 
 A plugin's `bin/` folder holds the launchers that agents run, such as `plugin-info`, `get-history` and `run-part`,
-beside the `runtime` folder, and every launcher runs the Java in `bin/runtime` of the plugin that holds it, whatever
-the path of the plugin or the way the launcher is reached, and reads no runtime binding. Do not put a symbolic link or
+beside the `runtime` folder, and no launcher reads a runtime binding. The POSIX launcher runs the Java in `bin/runtime`
+of the plugin that holds it, however the launcher is reached, including through a symbolic link. A batch launcher runs
+the Java in the `bin\runtime` that lies beside the path it was run by, because `%~dp0` does not resolve symbolic links.
+Do not put a symbolic link or
 a forwarding script in `bin/` instead of a launcher: Codex drops symbolic links when it installs a plugin, and a
 forwarding script adds a second launcher to keep in step. A batch launcher takes the extension `.cmd`, the name under
 which this project's Windows rules tell agents to run it.

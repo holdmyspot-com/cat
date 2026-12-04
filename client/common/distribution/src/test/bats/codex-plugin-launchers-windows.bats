@@ -81,7 +81,7 @@ create_bundled_plugin()
 	write_batch_launcher "${bin}/plugin-info.cmd" app/example.Main
 	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
 
-	launcher_variables=(BIN BINDING RUNTIME LINES JAVA CACHE REASON)
+	launcher_variables=(BIN RUNTIME JAVA CACHE)
 	jvm_options=(JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS)
 	for caller_state in set unset; do
 		caller="${TEST_ROOT}/${caller_state}-caller.cmd"
@@ -119,6 +119,22 @@ create_bundled_plugin()
 			[ -z "$(grep "^env:${name}=" "${report}")" ]
 		done
 	done
+}
+
+# Requirement: R-I110
+@test "a Windows launcher whose plugin runtime has no java.exe prints one line naming the runtime and exits with status 3" {
+	bin="${TEST_ROOT}/broken plugin/bin"
+	mkdir -p "${bin}/runtime/bin"
+	write_batch_launcher "${bin}/plugin-info.cmd" app/example.Main
+
+	run --separate-stderr powershell_command '& $env:LAUNCHER; exit $LASTEXITCODE' \
+		"LAUNCHER=$(cygpath -w "${bin}/plugin-info.cmd")" < /dev/null
+
+	[ "${status}" -eq 3 ]
+	[ -z "${output}" ]
+	[ "${#stderr_lines[@]}" -eq 1 ]
+	expected="CAT cannot start: the Java runtime $(cygpath -w "${bin}/runtime") has no bin\\java.exe; run the CAT entry command again to repair the installation."
+	[ "${stderr//$'\r'/}" = "${expected}" ]
 }
 
 @test "PowerShell runs each launcher of a Windows plugin by its path without an extension" {
