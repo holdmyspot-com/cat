@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +37,7 @@ import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Starts Claude Code sessions in a harness home of the caller's choice through {@link ClaudeRunner#start}, with a
@@ -180,21 +182,28 @@ public final class ClaudeHarnessHomeLaunchTest
 	@Test
 	public void resumeRefusesMissingHome() throws IOException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-claude-resume-home-")).toRealPath();
 			Path project = Files.createDirectories(root.resolve("project"));
 			Path gone = root.resolve("gone-home");
 			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
 			Path recorded = Files.createDirectories(root.resolve("results/claude").resolve(slot));
-			Files.writeString(recorded.resolve("launch.json"), """
-				{"schema_version": 1, "arguments": ["--project", "%s", "--harness-home", "%s"]}
-				""".formatted(project, gone));
-			Path bound = Files.writeString(root.resolve("bound.json"), """
-				{"format_version": 2, "sandboxed": false, "write_roots": ["%s"], "write_denials": [],
-				 "read_denials": [], "read_reallowances": [], "hosts": [], "allow_local_binding": false,
-				 "sandbox_selection": {}}
-				""".formatted(root));
+			JsonMapper json = scope.json();
+			Files.writeString(recorded.resolve("launch.json"), json.writeValueAsString(Map.of("schema_version", 1,
+				"arguments", List.of("--project", project.toString(), "--harness-home", gone.toString()))));
+			Map<String, Object> boundPolicy = new LinkedHashMap<>();
+			boundPolicy.put("format_version", 2);
+			boundPolicy.put("sandboxed", false);
+			boundPolicy.put("write_roots", List.of(root.toString()));
+			boundPolicy.put("write_denials", List.of());
+			boundPolicy.put("read_denials", List.of());
+			boundPolicy.put("read_reallowances", List.of());
+			boundPolicy.put("hosts", List.of());
+			boundPolicy.put("allow_local_binding", false);
+			boundPolicy.put("sandbox_selection", Map.of());
+			Path bound = Files.writeString(root.resolve("bound.json"), json.writeValueAsString(boundPolicy));
 			StringWriter errors = new StringWriter();
 			PrintWriter writer = new PrintWriter(errors, true);
 
