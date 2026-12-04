@@ -81,6 +81,28 @@ A variable that your terminal already exports applies to the command. On Windows
 home from your user profile folder, so `USERPROFILE` moves `.cat\locks` but not the harness home; set `CLAUDE_CONFIG_DIR`
 or `CODEX_HOME` for that.
 
+### One environment per harness home
+
+A harness home is installed for one environment at a time: your home folder (`HOME`, or the user profile on Windows)
+and the other harness's home (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`, otherwise the default folder under your home folder).
+The entries that protect your shell startup files and the other harness's CAT folders name those folders, so an install
+from a terminal whose values differ from the sessions that already use the harness home would replace the entries that
+those sessions need. The installer therefore records both values when it installs, updates or repairs, and a later run
+whose values differ changes nothing and says `refused`. Its message names each recorded and current value and gives two
+complete commands:
+
+- To keep the recorded environment, run the same command from it, with the recorded values assigned in front of the
+	launcher (`HOME=/home/u CODEX_HOME=/home/u/.codex ...` on Linux and macOS, `$env:HOME = '...'; ...` statements in
+	PowerShell on Windows).
+- To make the current environment the only one that uses this harness home, run the same command with
+	`--switch-environment` before `install`. The install then replaces the entries, records the current environment and
+	warns that sessions started with the earlier values are no longer protected.
+
+Your agent reports both commands and runs the second only when you ask it to. `status` reports a differing environment
+as inconsistent, with the same message. An installation that an earlier release made records no environment, so the
+first run adopts the current one without a refusal. The entry command takes no argument, so from a terminal the second
+command is the one that your installed version's installer prints.
+
 ## 2. Answer the Codex prompts (Codex only)
 
 **Permission profile.** CAT's runners need Codex's sandbox to let commands write `~/.cat/locks`. What happens depends

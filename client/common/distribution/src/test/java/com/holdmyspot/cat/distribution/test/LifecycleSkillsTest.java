@@ -294,6 +294,34 @@ public final class LifecycleSkillsTest
 	}
 
 	/**
+	 * Verifies that the {@code update} skill reports a refusal that names a different environment with both fixes that
+	 * the message gives, runs neither of them on its own, and runs the fix that adds {@code --switch-environment} only
+	 * when the user asks for it, without naming that command in a form that the permission entries would match.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void updateSkillReportsDifferentEnvironment() throws IOException
+	{
+		// Requirement: R-I106
+		String body = skillBody("update").replaceAll("\\s+", " ");
+
+		requireThat(body, "updateBody").
+			contains("`refused` with a recorded and a current home folder in its `message`").
+			contains("another environment than the one that installed this harness home ran the command, and it " +
+				"changed nothing").
+			contains("Report the `message` with both commands that it gives, character for character").
+			contains("Run neither command yourself unless the user asks to make this environment the one that uses " +
+				"the harness home").
+			contains("run the command that holds `--switch-environment`, character for character, with `--json` " +
+				"added at its end").
+			contains("The harness asks the user to approve it").
+			doesNotContain("`<launcher> --switch-environment");
+		requireThat(skillCommands("update", "<launcher>", "claude").stream().
+			anyMatch(command -> command.contains("--switch-environment")), "namesSwitchCommand").isFalse();
+	}
+
+	/**
 	 * Returns the installer commands that a skill names, as the platform that runs the test spells them.
 	 *
 	 * @param skill           the skill's name

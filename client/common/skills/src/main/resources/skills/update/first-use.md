@@ -18,6 +18,8 @@
 - Tell the user what the installer did using only what it reported: which release is active or replaced, when it takes
 	effect, and what the user must do next.
 - Preserve the installer's returned latest-update invocation so the harness can apply its installer-specific permission.
+- Leave the choice of which environment a harness home serves to the user: report both fixes that the installer gives
+	and run the one that replaces the recorded environment only when the user asks.
 
 ## Guidance
 
@@ -111,6 +113,16 @@
 		before it runs, because it gives the user's permission; in Codex, ask to run it outside the sandbox. When they
 		answer no, or decline the harness's approval, do not run it again, and tell them what the message says does not
 		work without the change.
+	- `refused` with a recorded and a current home folder in its `message`: another environment than the one that
+		installed this harness home ran the command, and it changed nothing. Report the `message` with both commands that it
+		gives, character for character, each in its own code block: the command that keeps the recorded environment, which
+		the user runs from that environment, and the command that holds `--switch-environment`, which makes the current
+		environment the only one that uses this harness home. Run neither command yourself unless the user asks to make
+		this environment the one that uses the harness home. When they ask, run the command that holds
+		`--switch-environment`, character for character, with `--json` added at its end. The harness asks the user to
+		approve it before it runs, because it changes which sessions the harness home protects. When they do not ask,
+		say that sessions started with the recorded values keep their protection only while the recorded environment
+		installs.
 	- `refused`: CAT's release policy or its data structures rejected the operation, and the active installation is
 		unchanged. Report its `message`, and do not try to install the release in any other way. When the message tells
 		the user to run the entry command again, give the user that command as step 2 describes. When the message says

@@ -153,6 +153,20 @@ approve.
 An install refuses, before changing anything, a harness configuration that it cannot change safely, such as a malformed
 `settings.json` or a symbolic link in its place.
 
+An install also refuses, before changing anything, to run from a different environment than the one that the harness
+home was installed for. The entries that deny your shell startup files to sandboxed commands and that name the other
+harness's CAT folders depend on your home folder and on the other harness's home. Two environments that select the same
+harness home, such as a terminal and a session with different `HOME` values, would otherwise replace each other's
+entries, and the sessions of the one that did not install last would lose the denial of their own startup files, which
+keeps their commands from running code outside the sandbox through the request server's exception. Install, update and
+repair therefore record your home folder and the other harness's home in `<data>/state/environments/<h>.json`, beside
+the permission record. A later run with other values returns `refused`, names each recorded and current value, and
+gives two commands: the same command with the recorded values in front of the launcher, and the same command with
+`--switch-environment`, the only way to replace the recorded environment. That option gives your permission, so it
+goes before the word `install`, like `--home` and `--create-profile`, and the harness asks you to approve a command that
+carries it. The agent runs it only when you ask. The switch adds a warning that sessions started with the earlier values
+are no longer protected. `status` reports a differing environment as inconsistent, and uninstall deletes the record.
+
 ### Entries each harness gets
 
 Before publishing or activating a version, install prepares permissions for its installer while retaining the selected
@@ -313,7 +327,8 @@ harness home. The capacity-lock folder is always `~/.cat/locks`, with `HOME` (`U
 an absolute path. No variable changes where the script downloads from.
 
 The data directory holds `policy.json`; `state/` (the installer's lock, `<h>/update.log`, the record of the active and
-replaced versions, the record of the permission entries it added, and `uninstall.json`, the progress of an uninstall);
+replaced versions, the record of the permission entries it added, the record of the environment that the harness home
+is installed for, and `uninstall.json`, the progress of an uninstall);
 `releases/` (the signed manifest, its signature and the plugin archive of the active release and of the release it
 replaced, which a later install reuses without downloading when they verify); and `migration-version`. An install never
 deletes the data directory. It stays after an uninstall unless you ask to delete it.
@@ -332,8 +347,8 @@ Windows, install and uninstall start Windows PowerShell, which waits for the ins
 folder, retrying for up to 60 seconds.
 
 An uninstall removes, in four steps that it records in `state/uninstall.json`: the permission entries that the install
-added for this harness (in Codex also the profile selection, the profile and the hook hashes that CAT wrote in `config.toml`); the
-plugin's registration in the harness; the plugin files, with all version folders and every copy of the plugin that
+added for this harness (in Codex also the profile selection, the profile and the hook hashes that CAT wrote in
+`config.toml`) and the record of the environment; the plugin's registration in the harness; the plugin files, with all version folders and every copy of the plugin that
 the harness keeps (in Codex `plugins/cache/cat`), and the Codex custom agents that CAT owns, recorded in its ownership
 manifest and still unchanged; and, in Claude Code, your CAT credential file `~/.cat/claude/.credentials.json`, with
 `~/.cat/claude` when that leaves it empty, whether or not you delete the plugin data, because the long-lived token in it
