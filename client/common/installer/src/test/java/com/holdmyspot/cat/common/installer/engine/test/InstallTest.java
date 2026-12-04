@@ -126,7 +126,7 @@ public final class InstallTest
 				{
 					questions.add(question);
 					return false;
-				}));
+				}, EngineFixture.environment(fixture.root), false));
 
 			requireThat(result.result(), "result").isEqualTo(Result.REFUSED);
 			requireThat(result.message(), "message").isEqualTo("May CAT change the shared setting?");
@@ -162,7 +162,7 @@ public final class InstallTest
 				{
 					questions.add(question);
 					return false;
-				}));
+				}, EngineFixture.environment(fixture.root), false));
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UPDATED);
@@ -198,7 +198,8 @@ public final class InstallTest
 
 			UpdateResult result = fixture.engine().install("v1.1", new InstallRequest(fixture.integration.session(),
 				fixture.root.resolve("download/plugin"), List.of(), fixture.root.resolve("user/.cat/locks"),
-				fixture.root.resolve("user/.cat/sessions"), List.of(), _ -> true));
+				fixture.root.resolve("user/.cat/sessions"), List.of(), _ -> true,
+				EngineFixture.environment(fixture.root), false));
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UPDATED);
@@ -235,7 +236,8 @@ public final class InstallTest
 
 			UpdateResult result = fixture.engine().install("v1.1", new InstallRequest(fixture.integration.session(),
 				fixture.root.resolve("download/plugin"), List.of(), fixture.root.resolve("user/.cat/locks"),
-				fixture.root.resolve("user/.cat/sessions"), startupFiles, _ -> true));
+				fixture.root.resolve("user/.cat/sessions"), startupFiles, _ -> true,
+				EngineFixture.environment(fixture.root), false));
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.UPDATED);
@@ -280,7 +282,8 @@ public final class InstallTest
 
 			UpdateResult result = engine.install("v1.1", new InstallRequest(integration.session(),
 				root.resolve("download/plugin"), List.of(), root.resolve("user/.cat/locks"),
-				root.resolve("user/.cat/sessions"), List.of(), _ -> false));
+				root.resolve("user/.cat/sessions"), List.of(), _ -> false,
+				EngineFixture.environment(root), false));
 
 			requireThat(result.result(), "result").withContext(result.message(), "message").
 				isEqualTo(Result.INSTALLED);

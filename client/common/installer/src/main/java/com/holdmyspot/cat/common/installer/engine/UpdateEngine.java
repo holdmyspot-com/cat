@@ -299,6 +299,7 @@ public final class UpdateEngine
 	 * and the shell startup files.
 	 *
 	 * @param integration  inspects actual permission configuration for this harness
+	 * @param environment  the environment that runs the status, which the harness home must be installed for
 	 * @param others       the CAT installations of the other harnesses
 	 * @param catLocks     the directory of the capacity locks
 	 * @param startupFiles the shell startup files that the harness's sessions may not change
@@ -306,13 +307,14 @@ public final class UpdateEngine
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if provider state is unreadable
 	 */
-	public UpdateResult status(HarnessIntegration integration, List<HarnessInstallation> others, Path catLocks,
-		List<Path> startupFiles) throws IOException
+	public UpdateResult status(HarnessIntegration integration, InstallEnvironment environment,
+		List<HarnessInstallation> others, Path catLocks, List<Path> startupFiles) throws IOException
 	{
+		requireThat(environment, "environment").isNotNull();
 		requireThat(others, "others").isNotNull();
 		requireThat(catLocks, "catLocks").isNotNull();
 		requireThat(startupFiles, "startupFiles").isNotNull();
-		return status(integration, Optional.of(new HeldEntries(others, catLocks, startupFiles)));
+		return status(integration, Optional.of(new HeldEntries(environment, others, catLocks, startupFiles)));
 	}
 
 	/**
@@ -371,7 +373,13 @@ public final class UpdateEngine
 			}
 		}
 		List<String> warnings = List.of();
-		if (!consistent)
+		Optional<String> environment = differentEnvironment(held);
+		if (environment.isPresent())
+		{
+			consistent = false;
+			warnings = List.of(environment.get());
+		}
+		else if (!consistent)
 		{
 			warnings = List.of("CAT's installation is incomplete or its permissions do not match the selected " +
 				"version; run install to repair it, then restart the harness to load changed permissions.");
@@ -381,14 +389,34 @@ public final class UpdateEngine
 	}
 
 	/**
+	 * Returns the message that tells the user that the harness home is installed for another environment than the one
+	 * that runs the status.
+	 *
+	 * @param held the entries that the configuration must hold, with the environment that runs the status; empty when
+	 *             the caller does not know the environment
+	 * @return the message, or empty when the environments agree or the harness home records none
+	 * @throws IOException if the record cannot be read
+	 */
+	private Optional<String> differentEnvironment(Optional<HeldEntries> held) throws IOException
+	{
+		if (held.isEmpty())
+			return Optional.empty();
+		InstallEnvironment current = held.get().environment();
+		return EnvironmentRecord.read(state.environment()).filter(recorded -> !recorded.equals(current.folders())).
+			map(recorded -> current.mismatch(recorded, windows));
+	}
+
+	/**
 	 * The entries that a harness's configuration must hold besides the installer's, which name the user's home folder
 	 * or the other harnesses' installations.
 	 *
+	 * @param environment  the environment that the harness home must be installed for
 	 * @param others       the CAT installations of the other harnesses
 	 * @param catLocks     the directory of the capacity locks
 	 * @param startupFiles the shell startup files that the harness's sessions may not change
 	 */
-	private record HeldEntries(List<HarnessInstallation> others, Path catLocks, List<Path> startupFiles)
+	private record HeldEntries(InstallEnvironment environment, List<HarnessInstallation> others, Path catLocks,
+		List<Path> startupFiles)
 	{
 	}
 
@@ -475,6 +503,9 @@ public final class UpdateEngine
 		Optional<Restoration> restoration) throws IOException, TrustException
 	{
 		Active active = active(home);
+		Optional<UpdateResult> differentEnvironment = refuseEnvironment(request, active);
+		if (differentEnvironment.isPresent())
+			return differentEnvironment.get();
 		return switch (select(requestedTag, request, home, active))
 		{
 			case Decided decided -> decided.outcome();
@@ -524,6 +555,9 @@ public final class UpdateEngine
 		throws IOException, TrustException
 	{
 		Active active = active(home);
+		Optional<UpdateResult> differentEnvironment = refuseEnvironment(request, active);
+		if (differentEnvironment.isPresent())
+			return new Preparation.Completed(log(differentEnvironment.get()));
 		Selection selection = select(requestedTag, request, home, active);
 		if (selection instanceof Decided decided)
 			return new Preparation.Completed(log(decided.outcome()));
@@ -692,6 +726,9 @@ public final class UpdateEngine
 	private UpdateResult installTree(Path tree, InstallRequest request, Path home) throws IOException, TrustException
 	{
 		Active active = active(home);
+		Optional<UpdateResult> differentEnvironment = refuseEnvironment(request, active);
+		if (differentEnvironment.isPresent())
+			return differentEnvironment.get();
 		Path versionFile = tree.resolve(PluginDirectory.VERSION);
 		StateFiles.requireNoLinks(versionFile);
 		PluginVersion plugin = PluginVersion.parse(Files.readString(versionFile, StandardCharsets.UTF_8).strip());
@@ -708,6 +745,58 @@ public final class UpdateEngine
 			}
 			return deliver(tree, plugin, request, home, active, Optional.empty());
 		});
+	}
+
+	/**
+	 * Refuses an install from another environment than the one that the harness home is installed for, unless the
+	 * user asked to switch the environment or the harness home records none. The refusal precedes every change.
+	 *
+	 * @param request the install, which names the environment that runs it
+	 * @param active  the harness's CAT version
+	 * @return the refusal, or empty when the install may go on
+	 * @throws IOException if the record cannot be read
+	 */
+	private Optional<UpdateResult> refuseEnvironment(InstallRequest request, Active active) throws IOException
+	{
+		Optional<Map<String, Path>> recorded = EnvironmentRecord.read(state.environment());
+		if (recorded.isEmpty() || request.switchEnvironment() ||
+			recorded.get().equals(request.environment().folders()))
+		{
+			return Optional.empty();
+		}
+		return Optional.of(result(Result.REFUSED, active.version(), null,
+			request.environment().mismatch(recorded.get(), windows), List.of(state.environment())));
+	}
+
+	/**
+	 * Records the environment that the install used, which the harness home is installed for from now on.
+	 *
+	 * @param request the install, which names the environment that runs it
+	 * @return the environment that the install replaced, or empty when the harness home recorded none or the same
+	 * @throws IOException if the record cannot be read or written
+	 */
+	private Optional<Map<String, Path>> recordEnvironment(InstallRequest request) throws IOException
+	{
+		Map<String, Path> folders = request.environment().folders();
+		Optional<Map<String, Path>> recorded = EnvironmentRecord.read(state.environment());
+		EnvironmentRecord.write(state.environment(), folders);
+		return recorded.filter(earlier -> !earlier.equals(folders));
+	}
+
+	/**
+	 * Adds the warning that an install replaced another environment's entries.
+	 *
+	 * @param request  the install, which names the environment that runs it
+	 * @param outcome  the outcome of the install
+	 * @param replaced the environment that the install replaced, if any
+	 * @return the outcome, with the warning when the install replaced an environment
+	 */
+	private UpdateResult warnOfSwitch(InstallRequest request, UpdateResult outcome,
+		Optional<Map<String, Path>> replaced)
+	{
+		if (replaced.isEmpty())
+			return outcome;
+		return outcome.withWarning(request.environment().switched(replaced.get()));
 	}
 
 	/**
@@ -802,6 +891,7 @@ public final class UpdateEngine
 		}
 		FolderRetention retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
 			active.plugin(), request.image());
+		Optional<Map<String, Path>> replaced = recordEnvironment(request);
 		UpdateResult outcome;
 		// An entry that the configuration lacked changes what the harness's next session allows, so the user must hear
 		// about the repair and restart the harness
@@ -812,8 +902,8 @@ public final class UpdateEngine
 		}
 		else
 			outcome = result(Result.UP_TO_DATE, active.version(), null, "CAT is up to date.", List.of());
-		return withStartupCache(retention.addedTo(entries.addedTo(outcome)), startupCache).
-			withExitDeletions(retention.exitDeletions());
+		return warnOfSwitch(request, withStartupCache(retention.addedTo(entries.addedTo(outcome)), startupCache).
+			withExitDeletions(retention.exitDeletions()), replaced);
 	}
 
 	/**
@@ -955,10 +1045,12 @@ public final class UpdateEngine
 			return rolledBack(snapshot.get(), e, registering, plugin, active, home, session);
 		}
 		FolderRetention retention;
+		Optional<Map<String, Path>> replaced;
 		try
 		{
 			retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
 				active.plugin(), request.image());
+			replaced = recordEnvironment(request);
 		}
 		catch (IOException | RuntimeException e)
 		{
@@ -975,11 +1067,13 @@ public final class UpdateEngine
 		}
 		if (active.version() == null)
 		{
-			return withStartupCache(retention.addedTo(entries.addedTo(result(Result.INSTALLED, plugin.toString(), null,
-				"CAT was installed.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
+			return warnOfSwitch(request, withStartupCache(retention.addedTo(entries.addedTo(result(Result.INSTALLED,
+				plugin.toString(), null, "CAT was installed.", List.of()))), startupCache).
+				withExitDeletions(retention.exitDeletions()), replaced);
 		}
-		return withStartupCache(retention.addedTo(entries.addedTo(result(Result.UPDATED, plugin.toString(),
-			active.version(), "CAT was updated.", List.of()))), startupCache).withExitDeletions(retention.exitDeletions());
+		return warnOfSwitch(request, withStartupCache(retention.addedTo(entries.addedTo(result(Result.UPDATED,
+			plugin.toString(), active.version(), "CAT was updated.", List.of()))), startupCache).
+			withExitDeletions(retention.exitDeletions()), replaced);
 	}
 
 	/**

@@ -22,6 +22,7 @@ import com.holdmyspot.cat.common.installer.engine.FolderRetention;
 import com.holdmyspot.cat.common.installer.engine.HttpsReleaseSource;
 import com.holdmyspot.cat.common.installer.engine.HarnessSession;
 import com.holdmyspot.cat.common.installer.engine.InstallCompletion;
+import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
 import com.holdmyspot.cat.common.installer.engine.InstallerCopy;
 import com.holdmyspot.cat.common.installer.engine.UninstallResult;
@@ -459,8 +460,10 @@ public final class Invocation
 					status = engine.status(integration);
 				else
 				{
-					status = engine.status(integration, otherInstallations(own), CapacityLocks.root(userHome),
-						ShellStartupFiles.in(userHome));
+					status = engine.status(integration, installEnvironment(own,
+						ConsentCommand.launcher(locations.image(), platform) + " install --harness " + own,
+						ConsentCommand.launcher(locations.image(), platform) + " --switch-environment install --harness " +
+							own), otherInstallations(own), CapacityLocks.root(userHome), ShellStartupFiles.in(userHome));
 				}
 				ObjectNode object = encode(status);
 				if (status.result() == Result.STATUS && status.version().isPresent())
@@ -754,7 +757,9 @@ public final class Invocation
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
 				platform.id(), clock, waiting, elevation);
 			UserConsent consent = new UserConsent(arguments.createProfile());
-			Preparation preparation = engine.prepare(arguments.tag(), request(managed, locations.image(), consent));
+			Preparation preparation = engine.prepare(arguments.tag(), request(managed, locations.image(), consent,
+				installEnvironment(own, ConsentCommand.rerun(locations.image(), platform, arguments, false),
+					ConsentCommand.rerun(locations.image(), platform, arguments, true)), arguments.switchEnvironment()));
 			if (preparation instanceof Preparation.HandOff handOff)
 				return handOff(handOff, program, arguments, managed, locations);
 			result = ((Preparation.Completed) preparation).result();
@@ -798,6 +803,8 @@ public final class Invocation
 		line.addAll(List.of("--home", managed.home().toString()));
 		if (arguments.createProfile())
 			line.add("--create-profile");
+		if (arguments.switchEnvironment())
+			line.add("--switch-environment");
 		line.addAll(List.of("install", "--harness", arguments.harness()));
 		handOff.copy().tag().ifPresent(line::add);
 		// Set by the copy's run or its failure to start, and kept when the copy cannot be deleted
@@ -1180,7 +1187,9 @@ public final class Invocation
 							activation, platform.id(), clock, waiting, elevation);
 						UserConsent consent = new UserConsent(arguments.createProfile());
 						Optional<Path> startedFrom = startedFrom();
-						InstallRequest request = request(managed, startedFrom.orElse(image), consent);
+						InstallRequest request = request(managed, startedFrom.orElse(image), consent,
+							archiveEnvironment(arguments, startedFrom, integration.get(), real, active.get()),
+							arguments.switchEnvironment());
 						UpdateResult result;
 						Optional<UpdateEngine.Restorable> install = Optional.empty();
 						if (arguments.tag() == null)
@@ -1199,7 +1208,7 @@ public final class Invocation
 							Arguments repeated = new Arguments(arguments.operation(), harness,
 								Objects.requireNonNullElse(arguments.tag(), ReleaseVersion.parse(ownVersion().release()).
 									tag()), arguments.home(), arguments.deleteData(), arguments.createProfile(),
-								arguments.json(), arguments.verbose());
+								arguments.switchEnvironment(), arguments.json(), arguments.verbose());
 							return print(result, withheld(result, consent, repeated, startedFrom.get()), arguments,
 								null);
 						}
@@ -1509,13 +1518,96 @@ public final class Invocation
 	 * @param managed the checked installation
 	 * @param plugin  the plugin folder that the running installer runs from
 	 * @param consent decides whether the user allows a change that needs their permission
+	 * @param installEnvironment the environment that runs the install
+	 * @param switchEnvironment true if the user asks to install the harness home for that environment
 	 * @return the request
 	 */
-	private InstallRequest request(Managed managed, Path plugin, Consent consent)
+	private InstallRequest request(Managed managed, Path plugin, Consent consent,
+		InstallEnvironment installEnvironment, boolean switchEnvironment)
 	{
 		List<HarnessInstallation> others = otherInstallations(managed.activation().harness());
 		return new InstallRequest(managed.session(), plugin, others, CapacityLocks.root(userHome),
-			PluginInstall.formerLauncherState(userHome), ShellStartupFiles.in(userHome), consent);
+			PluginInstall.formerLauncherState(userHome), ShellStartupFiles.in(userHome), consent, installEnvironment,
+			switchEnvironment);
+	}
+
+	/**
+	 * Returns the environment that runs an install: the user's home folder and each other harness's home, which the
+	 * entries that the install maintains in the harness's configuration name.
+	 *
+	 * @param harness       the harness whose home the install changes
+	 * @param rerun         the command that runs the same install again, without the environment
+	 * @param switchRerun   the command that runs the same install again and installs the harness home for this
+	 *                      environment
+	 * @return the environment
+	 */
+	private InstallEnvironment installEnvironment(String harness, String rerun, String switchRerun)
+	{
+		List<InstallEnvironment.Home> homes = new ArrayList<>();
+		homes.add(new InstallEnvironment.Home(platform.homeVariable(), "The user's home folder",
+			userHome.toAbsolutePath().normalize()));
+		for (HarnessIntegration other : integrations)
+		{
+			if (other.harness().equals(harness))
+				continue;
+			homes.add(new InstallEnvironment.Home(other.homeVariable(), "The " + other.harness() + " home folder",
+				other.installation(environment, userHome).home().toAbsolutePath().normalize()));
+		}
+		return new InstallEnvironment(homes, rerun, switchRerun);
+	}
+
+	/**
+	 * Returns the entry script that installs a harness's plugin, without the variables that the entry command sets.
+	 *
+	 * @param harness the harness
+	 * @return the script's name
+	 */
+	private String entryScript(String harness)
+	{
+		if (platform.isWindows())
+			return harness + "-installer.ps1";
+		return harness + "-installer.sh";
+	}
+
+	/**
+	 * Returns the environment of an install that runs from an extracted plugin archive. The archive's installer runs
+	 * from a copy that an installer of a version folder started, or from the archive that the entry command
+	 * downloaded. The entry command takes no argument, so the fix that installs the harness home for the current
+	 * environment runs the installer of the installed version, which names this archive's release.
+	 *
+	 * @param arguments   the validated install operation
+	 * @param startedFrom the version folder of the installer that started this installer, if any
+	 * @param integration the harness's integration
+	 * @param home        the harness home
+	 * @param active      the harness's CAT version
+	 * @return the environment
+	 * @throws IOException    if the archive's version cannot be read
+	 * @throws TrustException if the archive's release is malformed
+	 */
+	private InstallEnvironment archiveEnvironment(Arguments arguments, Optional<Path> startedFrom,
+		HarnessIntegration integration, Path home, String active) throws IOException, TrustException
+	{
+		String harness = arguments.harness();
+		if (startedFrom.isPresent())
+		{
+			return installEnvironment(harness, ConsentCommand.rerun(startedFrom.get(), platform, arguments, false),
+				ConsentCommand.rerun(startedFrom.get(), platform, arguments, true));
+		}
+		String entry = entryScript(harness);
+		Arguments tagged = new Arguments(arguments.operation(), harness,
+			ReleaseVersion.parse(ownVersion().release()).tag(), arguments.home(), arguments.deleteData(),
+			arguments.createProfile(), false, arguments.json(), arguments.verbose());
+		String switchRerun = entry;
+		try
+		{
+			Path folder = integration.installation(home).versionFolder(PluginVersion.parse(active));
+			switchRerun = ConsentCommand.rerun(folder, platform, tagged, true);
+		}
+		catch (IllegalArgumentException _)
+		{
+			// A version without a build has no folder to run, and no recorded environment to switch from
+		}
+		return installEnvironment(harness, entry, switchRerun);
 	}
 
 	/**
@@ -1563,7 +1655,7 @@ public final class Invocation
 			outcome = new Install(plugin, platform, replacer, cliFactory, elevation,
 				new ProcessMigrationRunner(), entryCommand, waiting).
 				install(harness, arguments.home(), environment, userHome, workingDirectory, activation, integration, others,
-					consent);
+					consent, installEnvironment(harness, entryScript(harness), entryScript(harness)));
 		}
 		catch (TrustException e)
 		{

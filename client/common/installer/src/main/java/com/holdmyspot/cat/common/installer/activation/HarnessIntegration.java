@@ -57,6 +57,15 @@ public interface HarnessIntegration
 	HarnessInstallation installation(Map<String, String> environment, Path userHome);
 
 	/**
+	 * Returns the environment variable with which a user moves the harness's home away from its default folder in the
+	 * user's home. A command that runs the installer from another environment names the harness's home in this
+	 * variable.
+	 *
+	 * @return the variable's name
+	 */
+	String homeVariable();
+
+	/**
 	 * Returns the folder into which the installer writes a plugin version before {@link #register} asks the harness to
 	 * install it: a folder of the harness's marketplace, which is the version folder itself when the harness runs the
 	 * plugin from its marketplace.

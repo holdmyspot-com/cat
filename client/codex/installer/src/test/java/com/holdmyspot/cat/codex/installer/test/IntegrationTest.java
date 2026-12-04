@@ -1927,6 +1927,16 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * The variable that moves the Codex home is the one that Codex reads.
+	 */
+	@Test
+	public void namesCodexHomeVariable()
+	{
+		// Requirement: R-I106
+		requireThat(provider().homeVariable(), "homeVariable").isEqualTo("CODEX_HOME");
+	}
+
+	/**
 	 * Finds the Codex integration through the same registration that the installer consumes.
 	 *
 	 * @return the Codex integration

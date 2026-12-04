@@ -178,6 +178,12 @@ public final class CodexIntegration implements HarnessIntegration
 	}
 
 	@Override
+	public String homeVariable()
+	{
+		return "CODEX_HOME";
+	}
+
+	@Override
 	public HarnessInstallation installation(Map<String, String> environment, Path userHome)
 	{
 		return CodexInstallation.fromEnvironment(environment, userHome);

@@ -596,6 +596,17 @@ public final class RecordingIntegration implements HarnessIntegration
 		return "Product " + harness;
 	}
 
+	/**
+	 * Returns the variable that names the harness home, such as {@code HARNESS_A_HOME}.
+	 *
+	 * @return the variable's name
+	 */
+	@Override
+	public String homeVariable()
+	{
+		return harness.toUpperCase(Locale.ROOT).replace('-', '_') + "_HOME";
+	}
+
 	@Override
 	public HarnessInstallation installation(Path home)
 	{
@@ -666,16 +677,6 @@ public final class RecordingIntegration implements HarnessIntegration
 	public Map<String, String> programEnvironment(Path home, Map<String, String> environment)
 	{
 		return Map.of(homeVariable(), home.toString());
-	}
-
-	/**
-	 * Returns the variable that names the harness home, such as {@code HARNESS_A_HOME}.
-	 *
-	 * @return the variable's name
-	 */
-	private String homeVariable()
-	{
-		return harness.toUpperCase(Locale.ROOT).replace('-', '_') + "_HOME";
 	}
 
 	/**

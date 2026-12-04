@@ -74,6 +74,17 @@ public record InstallerState(Path directory)
 	}
 
 	/**
+	 * Returns the file that records the environment that the harness home is installed for, beside the file that
+	 * records the permission entries that depend on it.
+	 *
+	 * @return the file, beside the harness's state directory
+	 */
+	public Path environment()
+	{
+		return directory.resolveSibling("environments").resolve(directory.getFileName() + ".json");
+	}
+
+	/**
 	 * Returns the record of prepared permission additions, created before preparation and removed only after final
 	 * permission installation and retirement succeed. Its presence alone means completion is unverified; its entries
 	 * preserve install notices across interrupted attempts.

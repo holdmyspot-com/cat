@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
  * installer launcher of the version folder, with {@code --create-profile} before the operation, and with
  * {@code --json} last when the install asked for it, so that a program that parses the install's result parses the
  * command's. The command does not start like the install that the harness's permission entries allow without asking,
- * so the harness asks the user before it runs.
+ * so the harness asks the user before it runs. It also writes the commands that an install from another environment
+ * than the recorded one names as its fixes.
  */
 public final class ConsentCommand
 {
@@ -49,11 +50,45 @@ public final class ConsentCommand
 		command.add(launcher(plugin, platform));
 		if (arguments.home() != null)
 			command.add("--home").add(quote(arguments.home().toString(), platform));
-		command.add("--create-profile").add("install").add("--harness").add(arguments.harness());
+		command.add("--create-profile");
+		if (arguments.switchEnvironment())
+			command.add("--switch-environment");
+		command.add("install").add("--harness").add(arguments.harness());
 		if (arguments.tag() != null)
 			command.add(arguments.tag());
 		if (arguments.json())
 			command.add("--json");
+		return command.toString();
+	}
+
+	/**
+	 * Returns the command that runs the same install again, for a message to a person: the options that the install
+	 * was given, and {@code --switch-environment} when asked, before the operation, and no {@code --json}.
+	 *
+	 * @param plugin            the version folder whose installer launcher runs the command
+	 * @param platform          the running platform, whose shell the command is written for
+	 * @param arguments         the validated install operation that is run again
+	 * @param switchEnvironment true if the command makes the environment that runs it the one that the harness home
+	 *                          is installed for
+	 * @return the command line, in the form of {@link #of(Path, Platform, Arguments)}
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static String rerun(Path plugin, Platform platform, Arguments arguments, boolean switchEnvironment)
+	{
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		requireThat(arguments, "arguments").isNotNull();
+		StringJoiner command = new StringJoiner(" ");
+		command.add(launcher(plugin, platform));
+		if (arguments.home() != null)
+			command.add("--home").add(quote(arguments.home().toString(), platform));
+		if (arguments.createProfile())
+			command.add("--create-profile");
+		if (switchEnvironment)
+			command.add("--switch-environment");
+		command.add("install").add("--harness").add(arguments.harness());
+		if (arguments.tag() != null)
+			command.add(arguments.tag());
 		return command.toString();
 	}
 

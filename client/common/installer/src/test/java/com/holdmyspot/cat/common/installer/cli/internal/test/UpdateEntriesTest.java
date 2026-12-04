@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.installer.cli.internal.ConsentCommand;
 import com.holdmyspot.cat.common.installer.cli.internal.InstallerProcess;
 import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
+import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
@@ -415,6 +416,102 @@ public final class UpdateEntriesTest
 				startsWith(ConsentCommand.launcher(fixture.versionFolder(OLDER), Platform.current()) + " ").
 				endsWith("--create-profile install --harness harness-a " + PluginRelease.TAG + " --json");
 			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+		}
+	}
+
+	/**
+	 * An update that asks to install the harness home for the current environment passes that request to the copy of
+	 * the incoming version's installer, which writes the entries.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void updateHandsSwitchEnvironmentToCopy() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-switch-")), OLDER);
+			fixture.recordEnvironment(fixture.root.resolve("other-user"));
+
+			Run update = fixture.update(List.of("--switch-environment", "install", "--harness", "harness-a",
+				PluginRelease.TAG));
+
+			requireThat(fixture.started, "started").size().isEqualTo(1);
+			Started copy = fixture.started.getFirst();
+			requireThat(copy.arguments(), "arguments").isEqualTo(List.of("--json", "--home", fixture.home.toString(),
+				"--switch-environment", "install", "--harness", "harness-a"));
+			requireThat(copy.run().result().path("result").stringValue(), "result").
+				withContext(copy.run().output(), "copyOutput").withContext(update.diagnostics, "diagnostics").
+				isEqualTo("updated");
+			requireThat(fixture.recordedEnvironment(), "recorded").isEqualTo(fixture.environment.get("HOME"));
+		}
+	}
+
+	/**
+	 * An update from an environment other than the recorded one changes nothing and starts no installer. The result
+	 * names the recorded and the current home folder and two commands that fix it, which run the installer of the
+	 * version folder that the harness uses.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void updateFromOtherEnvironmentIsRefused() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-other-environment-")), OLDER);
+			Path recorded = fixture.root.resolve("other-user");
+			fixture.recordEnvironment(recorded);
+			Map<String, String> before = fixture.contents();
+
+			Run update = fixture.update(UPDATE);
+
+			JsonNode result = update.result();
+			requireThat(result.path("result").stringValue(), "result").withContext(update.output, "output").
+				isEqualTo("refused");
+			String message = result.path("message").stringValue();
+			String current = fixture.environment.get("HOME");
+			String install = "install --harness harness-a " + PluginRelease.TAG;
+			String launcher = ConsentCommand.launcher(fixture.versionFolder(OLDER), Platform.current());
+			requireThat(message, "message").contains("The user's home folder (HOME): recorded " + recorded +
+				", current " + current + ".").
+				contains("`HOME=" + recorded + " " + launcher + " " + install + "`").
+				contains("`" + launcher + " --switch-environment " + install + "`");
+			requireThat(fixture.started, "started").isEmpty();
+			requireThat(fixture.contents(), "contents").isEqualTo(before);
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+		}
+	}
+
+	/**
+	 * An install that is withheld until the user consents repeats with the request to install the harness home for the
+	 * current environment.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void withheldChangeKeepsSwitchEnvironment() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-copy-withheld-switch-")), OLDER);
+			fixture.installed.asking(QUESTION, Map.of("config#profile", List.of("cat")), "CAT added a profile.");
+			fixture.installedAnswer = null;
+
+			fixture.update(List.of("--switch-environment", "install", "--harness", "harness-a"));
+
+			Run copy = fixture.started.getFirst().run();
+			requireThat(copy.result().path("result").stringValue(), "result").withContext(copy.output(), "output").
+				isEqualTo("refused");
+			requireThat(copy.result().path("consent_command").stringValue(), "consentCommand").
+				endsWith("--create-profile --switch-environment install --harness harness-a " + PluginRelease.TAG +
+					" --json");
 		}
 	}
 
@@ -921,6 +1018,30 @@ public final class UpdateEntriesTest
 				Map.of("harness-a", home), Map.of("harness-a", command)).write(policyFile, replacer());
 			Path published = PluginArchive.create(root.resolve("published"), List.of(releaseKey));
 			this.source = new PluginRelease(published, "harness-a", key, RELEASE_BASE_URL);
+		}
+
+		/**
+		 * Records that an earlier install ran with a user home folder.
+		 *
+		 * @param userHome the recorded home folder
+		 * @throws IOException if the record cannot be written
+		 */
+		private void recordEnvironment(Path userHome) throws IOException
+		{
+			EnvironmentRecord.write(home.resolve("plugins/data/cat-cat/state/environments/harness-a.json"),
+				Map.of(Platform.current().homeVariable(), userHome));
+		}
+
+		/**
+		 * Returns the user home folder that the installer recorded.
+		 *
+		 * @return the folder
+		 * @throws IOException if the record cannot be read
+		 */
+		private String recordedEnvironment() throws IOException
+		{
+			return EnvironmentRecord.read(home.resolve("plugins/data/cat-cat/state/environments/harness-a.json")).
+				orElseThrow().get(Platform.current().homeVariable()).toString();
 		}
 
 		/**

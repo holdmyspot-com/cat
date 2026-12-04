@@ -118,6 +118,24 @@ public final class HarnessIntegrationContract
 	}
 
 	/**
+	 * Verifies that the variable that the integration names as moving the harness's home does move it: an
+	 * environment that sets the variable to a folder selects that folder, so that a command that assigns the
+	 * variable runs the installer for that home.
+	 *
+	 * @param home     an empty absolute directory
+	 * @param userHome another empty absolute directory
+	 */
+	public void selectsHomeFromVariable(Path home, Path userHome)
+	{
+		// Requirement: R-I106
+		HarnessIntegration integration = subject.integration();
+
+		Map<String, String> environment = Map.of(integration.homeVariable(), home.toString());
+
+		requireThat(integration.installation(environment, userHome).home(), "home").isEqualTo(home);
+	}
+
+	/**
 	 * Verifies that the program environment that install records for a home selects that home.
 	 *
 	 * @param home     an empty absolute directory

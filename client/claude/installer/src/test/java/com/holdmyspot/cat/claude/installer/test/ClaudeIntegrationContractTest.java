@@ -146,6 +146,22 @@ public final class ClaudeIntegrationContractTest
 	}
 
 	/**
+	 * Verifies that the variable that the integration names as moving the harness's home moves it.
+	 *
+	 * @throws IOException if a home cannot be created
+	 */
+	@Test
+	public void selectsHomeFromVariable() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CONTRACT.selectsHomeFromVariable(
+				cleanup.add(Files.createTempDirectory("cat-integration-")),
+				cleanup.add(Files.createTempDirectory("cat-integration-")));
+		}
+	}
+
+	/**
 	 * Verifies that the program environment recorded for a home selects that home.
 	 *
 	 * @throws IOException if a home cannot be created, written or read

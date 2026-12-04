@@ -5,6 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.installer.cli.internal.Arguments;
 import com.holdmyspot.cat.common.installer.cli.internal.Arguments.Operation;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -149,6 +151,101 @@ public final class ArgumentsTest
 		requireThat(swapped.createProfile(), "swapped").isTrue();
 		requireThat(swapped.home(), "swappedHome").isEqualTo(home);
 		requireThat(without.createProfile(), "without").isFalse();
+	}
+
+	/**
+	 * Install accepts the user's request to install the harness home for the current environment before the
+	 * operation, in any order with the other options; without it, install has no such request.
+	 */
+	@Test
+	public void parsesSwitchEnvironment()
+	{
+		// Requirement: R-I106
+		Path home = Path.of(System.getProperty("cat.installer.test.directory")).resolve("harness-home");
+		Set<String> harnesses = Set.of("harness-a");
+		Arguments bare = Arguments.parse(new String[]{"--switch-environment", "install", "--harness", "harness-a"},
+			harnesses);
+		Arguments full = Arguments.parse(new String[]{"--home", home.toString(), "--switch-environment",
+			"--create-profile", "--json", "install", "--harness", "harness-a", "v1.2"}, harnesses);
+		Arguments without = Arguments.parse(new String[]{"--create-profile", "install", "--harness", "harness-a"},
+			harnesses);
+		requireThat(bare.switchEnvironment(), "bare").isTrue();
+		requireThat(bare.operation(), "bareOperation").isEqualTo(Operation.INSTALL);
+		requireThat(full.switchEnvironment(), "full").isTrue();
+		requireThat(full.home(), "fullHome").isEqualTo(home);
+		requireThat(full.createProfile(), "fullCreateProfile").isTrue();
+		requireThat(full.json(), "fullJson").isTrue();
+		requireThat(full.tag(), "fullTag").isEqualTo("v1.2");
+		requireThat(without.switchEnvironment(), "without").isFalse();
+	}
+
+	/**
+	 * Only install takes the request to switch the environment, and only once.
+	 */
+	@Test
+	public void refusesMisplacedSwitchEnvironment()
+	{
+		// Requirement: R-I106
+		Set<String> harnesses = Set.of("harness-a");
+		List<String[]> refused = List.of(
+			new String[]{"--switch-environment", "status"},
+			new String[]{"--switch-environment", "status", "--harness", "harness-a"},
+			new String[]{"--switch-environment", "uninstall", "--harness", "harness-a"},
+			new String[]{"--switch-environment", "--switch-environment", "install", "--harness", "harness-a"});
+		for (String[] args : refused)
+		{
+			try
+			{
+				Arguments.parse(args, harnesses);
+			}
+			catch (IllegalArgumentException e)
+			{
+				requireThat(e.getMessage(), "message").withContext(Arrays.toString(args), "args").startsWith("Usage: ");
+				continue;
+			}
+			throw new AssertionError("Accepted " + Arrays.toString(args));
+		}
+	}
+
+	/**
+	 * An install that gives the request to switch the environment after the operation is refused with the command that
+	 * gives it before the operation, so that the harness asks the user before it runs.
+	 */
+	@Test
+	public void lateSwitchEnvironmentRefusalNamesCommand()
+	{
+		// Requirement: R-I106
+		try
+		{
+			Arguments.parse(new String[]{"install", "--harness", "harness-a", "--switch-environment"},
+				Set.of("harness-a"));
+		}
+		catch (IllegalArgumentException e)
+		{
+			requireThat(e.getMessage(), "message").isEqualTo("Usage: give --switch-environment before the " +
+				"operation: installer --switch-environment install --harness harness-a");
+			return;
+		}
+		throw new AssertionError("A late option was accepted");
+	}
+
+	/**
+	 * The usage diagnostic names the option that switches the environment.
+	 */
+	@Test
+	public void usageNamesSwitchEnvironment()
+	{
+		// Requirement: R-I106
+		try
+		{
+			Arguments.parse(new String[]{"rollback"}, Set.of("harness-a"));
+		}
+		catch (IllegalArgumentException e)
+		{
+			requireThat(e.getMessage(), "message").contains("[--switch-environment]");
+			return;
+		}
+		throw new AssertionError("An unknown operation was accepted");
 	}
 
 	/**

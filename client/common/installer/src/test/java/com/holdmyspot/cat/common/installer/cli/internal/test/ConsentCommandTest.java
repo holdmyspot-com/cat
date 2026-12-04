@@ -80,6 +80,61 @@ public final class ConsentCommandTest
 	}
 
 	/**
+	 * The command that allows a change keeps the request to switch the environment, which the install that asked
+	 * for the change was given, before the operation, and the installer accepts the command.
+	 */
+	@Test
+	public void keepsSwitchEnvironment()
+	{
+		// Requirement: R-I106
+		Path plugin = Path.of(System.getProperty("cat.installer.test.directory")).toAbsolutePath().
+			resolve("plugin");
+		Set<String> harnesses = Set.of("harness-a");
+		Arguments asked = Arguments.parse(new String[]{"--switch-environment", "install", "--harness", "harness-a"},
+			harnesses);
+
+		String command = ConsentCommand.of(plugin, Platform.LINUX_X64, asked);
+
+		String launcher = posixWord(plugin.resolve("bin/installer").toString());
+		requireThat(command, "command").
+			isEqualTo(launcher + " --create-profile --switch-environment install --harness harness-a");
+		Arguments allowed = Arguments.parse(command.substring(launcher.length() + 1).split(" "), harnesses);
+		requireThat(allowed.switchEnvironment(), "switchEnvironment").isTrue();
+		requireThat(allowed.createProfile(), "createProfile").isTrue();
+	}
+
+	/**
+	 * The commands that fix a refusal for another environment run the same install, with the options that it was given
+	 * before the operation, and the second adds the request to switch the environment. Neither asks for the JSON
+	 * result, which is for a program and not for the person that runs the command.
+	 */
+	@Test
+	public void rerunsInstallWithoutAndWithSwitch()
+	{
+		// Requirement: R-I106
+		Path root = Path.of(System.getProperty("cat.installer.test.directory")).toAbsolutePath();
+		Path plugin = root.resolve("plugin");
+		Path home = root.resolve("harness-home");
+		Set<String> harnesses = Set.of("harness-a");
+		Arguments asked = Arguments.parse(new String[]{"--home", home.toString(), "--create-profile", "install",
+			"--harness", "harness-a", "v1.2", "--json"}, harnesses);
+
+		String same = ConsentCommand.rerun(plugin, Platform.LINUX_X64, asked, false);
+		String switched = ConsentCommand.rerun(plugin, Platform.LINUX_X64, asked, true);
+
+		String launcher = posixWord(plugin.resolve("bin/installer").toString());
+		String homeWord = posixWord(home.toString());
+		requireThat(same, "same").isEqualTo(launcher + " --home " + homeWord +
+			" --create-profile install --harness harness-a v1.2");
+		requireThat(switched, "switched").isEqualTo(launcher + " --home " + homeWord +
+			" --create-profile --switch-environment install --harness harness-a v1.2");
+		requireThat(ConsentCommand.rerun(plugin, Platform.WINDOWS_X64, asked, true), "windows").
+			startsWith("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" +
+				plugin.resolve("bin/installer.ps1") + "\" --home \"" + home + "\" --create-profile " +
+				"--switch-environment install ");
+	}
+
+	/**
 	 * An install that asked for {@code --json} gets a command that asks for it as its last argument, so that a program
 	 * that parses the install's result parses the command's, and the command still does not start like the install
 	 * that permission entries allow without asking. An install that did not ask gets a command that does not.

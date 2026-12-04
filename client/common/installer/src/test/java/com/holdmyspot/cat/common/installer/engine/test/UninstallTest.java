@@ -57,6 +57,7 @@ public final class UninstallTest
 	@Test
 	public void keepsDataByDefault() throws IOException, TrustException
 	{
+		// Requirement: R-I106
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(testDirectory("uninstall-")));
@@ -77,6 +78,8 @@ public final class UninstallTest
 			requireThat(fixture.data.resolve("releases/1.1/kept"), "releases").isRegularFile();
 			requireThat(Files.exists(fixture.data.resolve("state/permissions/harness-a.json"), NOFOLLOW_LINKS),
 				"permissionRecord").isFalse();
+			requireThat(Files.exists(fixture.data.resolve("state/environments/harness-a.json"), NOFOLLOW_LINKS),
+				"environmentRecord").isFalse();
 		}
 	}
 
@@ -461,7 +464,8 @@ public final class UninstallTest
 			RecordingIntegration integration = new RecordingIntegration().
 				maintain(Map.of("settings.json", List.of("entry"))).fail("unregister");
 			InstallRequest request = new InstallRequest(integration.session(), root.resolve("download/plugin"),
-				List.of(), root.resolve("user/.cat/locks"), root.resolve("user/.cat/sessions"), List.of(), _ -> false);
+				List.of(), root.resolve("user/.cat/locks"), root.resolve("user/.cat/sessions"), List.of(), _ -> false,
+				EngineFixture.environment(root), false);
 			requireThat(engine.install("v1.1", request).result(), "installed").
 				isEqualTo(Result.INSTALLED);
 			Uninstaller uninstaller = new Uninstaller(data, trust, new RegisteredProvider(), integration.session(),
@@ -598,6 +602,9 @@ public final class UninstallTest
 			Files.createDirectories(data.resolve("state/permissions"));
 			Files.writeString(data.resolve("state/permissions/harness-a.json"),
 				"{\"settings.json\": [\"entry\"]}\n");
+			Files.createDirectories(data.resolve("state/environments"));
+			Files.writeString(data.resolve("state/environments/harness-a.json"),
+				"{\"HOME\": \"" + root.resolve("user") + "\"}\n");
 			this.user = Files.createDirectories(root.resolve("user"));
 			Files.createDirectories(user.resolve(".cat/bundles"));
 			Files.writeString(user.resolve(".cat/bundles/bundle"), "bundle");

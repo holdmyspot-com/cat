@@ -174,6 +174,12 @@ public final class Integration implements HarnessIntegration
 	}
 
 	@Override
+	public String homeVariable()
+	{
+		return "CLAUDE_CONFIG_DIR";
+	}
+
+	@Override
 	public HarnessInstallation installation(Path home)
 	{
 		return new ClaudeInstallation(home);

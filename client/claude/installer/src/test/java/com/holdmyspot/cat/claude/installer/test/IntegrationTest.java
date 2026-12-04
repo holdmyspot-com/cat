@@ -108,6 +108,16 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * The variable that moves the Claude Code home is the one that Claude Code reads.
+	 */
+	@Test
+	public void namesClaudeHomeVariable()
+	{
+		// Requirement: R-I106
+		requireThat(new Integration(Platform.LINUX_X64).homeVariable(), "homeVariable").isEqualTo("CLAUDE_CONFIG_DIR");
+	}
+
+	/**
 	 * Setup finds Claude Code's {@code claude} program.
 	 */
 	@Test

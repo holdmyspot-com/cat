@@ -17,6 +17,9 @@ import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.cli.internal.Install;
+import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
+import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
+import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingMigrations;
@@ -38,6 +41,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
@@ -95,6 +99,29 @@ public final class InstallCommandTest
 			// The archive's release registers no migration, so no migration has shaped the new data
 			requireThat(Files.exists(fixture.provider.migrationVersionFile(fixture.home), NOFOLLOW_LINKS),
 				"dataVersion").isFalse();
+		}
+	}
+
+	/**
+	 * A first install records the environment that it used beside the permission record: the user's home folder and
+	 * the harness home that it was given.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void recordsEnvironment() throws IOException, TrustException
+	{
+		// Requirement: R-I106
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-environment-")));
+
+			fixture.install();
+
+			Path data = fixture.home.resolve("plugins/data/cat-cat");
+			requireThat(EnvironmentRecord.read(InstallerState.of(data, "harness-a").environment()), "recorded").
+				isEqualTo(Optional.of(Map.of("HOME", fixture.user)));
 		}
 	}
 
@@ -1210,7 +1237,9 @@ public final class InstallCommandTest
 				{
 				});
 			return install.install("harness-a", requestedHome, environment, user, workingDirectory, provider,
-				integration, others, _ -> false);
+				integration, others, _ -> false, new InstallEnvironment(
+					List.of(new InstallEnvironment.Home("HOME", "The user's home folder", user)), "installer",
+					"installer --switch-environment"));
 		}
 	}
 

@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
+import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
 import com.holdmyspot.cat.common.installer.engine.Preparation;
 import com.holdmyspot.cat.common.installer.engine.ReleaseSource;
@@ -131,6 +132,24 @@ final class EngineFixture
 	}
 
 	/**
+	 * Installs a signed release from an environment that the test names, with an installer that runs from outside the
+	 * harness home.
+	 *
+	 * @param tag               the release tag, or null for the latest release
+	 * @param environment       the environment that runs the installer
+	 * @param switchEnvironment true if the user asks to install the harness home for {@code environment}
+	 * @return the outcome
+	 * @throws IOException    if the download's plugin folder cannot be created
+	 * @throws TrustException if the test policy is invalid
+	 */
+	UpdateResult install(String tag, InstallEnvironment environment, boolean switchEnvironment)
+		throws IOException, TrustException
+	{
+		return engine().install(tag, request(Files.createDirectories(root.resolve("download/plugin")), environment,
+			switchEnvironment));
+	}
+
+	/**
 	 * Prepares an install by an installer that runs from a plugin folder, which hands an update to a copy of the
 	 * newer installer.
 	 *
@@ -175,8 +194,63 @@ final class EngineFixture
 	 */
 	InstallRequest request(Path image, List<HarnessInstallation> others, List<Path> startupFiles)
 	{
+		return request(image, others, startupFiles, environment(root), false);
+	}
+
+	/**
+	 * Returns the request of an installer that runs from a plugin folder, in an environment that the test names.
+	 *
+	 * @param image             the plugin folder
+	 * @param environment       the environment that runs the installer
+	 * @param switchEnvironment true if the user asks to install the harness home for {@code environment}
+	 * @return the request
+	 */
+	InstallRequest request(Path image, InstallEnvironment environment, boolean switchEnvironment)
+	{
+		return request(image, List.of(), List.of(), environment, switchEnvironment);
+	}
+
+	/**
+	 * Returns the request of an installer that runs from a plugin folder.
+	 *
+	 * @param image             the plugin folder
+	 * @param others            the CAT installations of the other harnesses
+	 * @param startupFiles      the shell startup files that the harness's sessions may not change
+	 * @param environment       the environment that runs the installer
+	 * @param switchEnvironment true if the user asks to install the harness home for {@code environment}
+	 * @return the request
+	 */
+	InstallRequest request(Path image, List<HarnessInstallation> others, List<Path> startupFiles,
+		InstallEnvironment environment, boolean switchEnvironment)
+	{
 		return new InstallRequest(integration.session(), image, others, root.resolve("user/.cat/locks"),
-			root.resolve("user/.cat/sessions"), startupFiles, _ -> false);
+			root.resolve("user/.cat/sessions"), startupFiles, _ -> false, environment, switchEnvironment);
+	}
+
+	/**
+	 * Returns the environment of a user whose home folder is {@code user} and whose other harness keeps its home in
+	 * {@code other-home}, both below a test directory.
+	 *
+	 * @param root the test directory
+	 * @return the environment, whose launcher commands start with {@code launcher}
+	 */
+	static InstallEnvironment environment(Path root)
+	{
+		return environment(root.resolve("user"), root.resolve("other-home"));
+	}
+
+	/**
+	 * Returns the environment of a user.
+	 *
+	 * @param userHome  the user's home folder
+	 * @param otherHome the other harness's home
+	 * @return the environment, whose launcher commands start with {@code launcher}
+	 */
+	static InstallEnvironment environment(Path userHome, Path otherHome)
+	{
+		return new InstallEnvironment(List.of(new InstallEnvironment.Home("HOME", "The user's home folder", userHome),
+			new InstallEnvironment.Home("HARNESS_B_HOME", "The harness-b home folder", otherHome)),
+			"launcher install --harness harness-a", "launcher --switch-environment install --harness harness-a");
 	}
 
 	/**
@@ -202,7 +276,23 @@ final class EngineFixture
 	 */
 	UpdateResult status(List<HarnessInstallation> others, List<Path> startupFiles) throws IOException, TrustException
 	{
-		return engine().status(integration, others, root.resolve("user/.cat/locks"), startupFiles);
+		return status(environment(root), others, startupFiles);
+	}
+
+	/**
+	 * Reports the harness's status for a user whose environment the test names.
+	 *
+	 * @param environment  the environment that runs the status
+	 * @param others       the CAT installations of the other harnesses
+	 * @param startupFiles the shell startup files that the harness's sessions may not change
+	 * @return the status
+	 * @throws IOException    if provider state is unreadable
+	 * @throws TrustException if the test policy is invalid
+	 */
+	UpdateResult status(InstallEnvironment environment, List<HarnessInstallation> others, List<Path> startupFiles)
+		throws IOException, TrustException
+	{
+		return engine().status(integration, environment, others, root.resolve("user/.cat/locks"), startupFiles);
 	}
 
 	/**
@@ -261,7 +351,38 @@ final class EngineFixture
 	private UpdateEngine engine(ReleaseSource source, Clock clock, Waiting waiting, Duration lockWait,
 		BooleanSupplier elevation) throws TrustException
 	{
-		return new UpdateEngine(data(), catalog.policy(home, MINIMUM), source, provider, "linux-x64", clock, waiting,
+		return engine("linux-x64", source, clock, waiting, lockWait, elevation);
+	}
+
+	/**
+	 * Returns the engine of the harness for the platform that Windows runs on.
+	 *
+	 * @return the engine
+	 * @throws TrustException if the test policy is invalid
+	 */
+	UpdateEngine windowsEngine() throws TrustException
+	{
+		return engine("windows-x64", catalog.source(), Clock.systemUTC(), interval -> () ->
+		{
+		}, Duration.ZERO, () -> false);
+	}
+
+	/**
+	 * Returns an engine of the harness over its catalog for a platform.
+	 *
+	 * @param platform  the release platform identifier
+	 * @param source    the releases
+	 * @param clock     the clock of the lock wait
+	 * @param waiting   the pause between lock attempts
+	 * @param lockWait  how long to wait for the harness lock
+	 * @param elevation the check of administrative rights for startup cache training
+	 * @return the engine
+	 * @throws TrustException if the test policy is invalid
+	 */
+	private UpdateEngine engine(String platform, ReleaseSource source, Clock clock, Waiting waiting, Duration lockWait,
+		BooleanSupplier elevation) throws TrustException
+	{
+		return new UpdateEngine(data(), catalog.policy(home, MINIMUM), source, provider, platform, clock, waiting,
 			lockWait, elevation, migrations);
 	}
 
@@ -301,6 +422,16 @@ final class EngineFixture
 	Path permissionRecord()
 	{
 		return data().resolve("state/permissions/harness-a.json");
+	}
+
+	/**
+	 * Returns the record of the environment that the harness home is installed for.
+	 *
+	 * @return the record
+	 */
+	Path environmentRecord()
+	{
+		return data().resolve("state/environments/harness-a.json");
 	}
 
 	/**

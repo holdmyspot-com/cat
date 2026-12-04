@@ -373,6 +373,7 @@ public final class Uninstaller
 					retained.addAll(integration.describeRetained(home, recorded));
 				}
 				Files.deleteIfExists(state.permissions());
+				Files.deleteIfExists(state.environment());
 				Files.deleteIfExists(state.pendingPermissions());
 				Files.deleteIfExists(state.pendingTraining());
 				InstallerCopies.sweep(state, waiting);

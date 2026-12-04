@@ -16,6 +16,8 @@ import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.PluginActivation;
 import com.holdmyspot.cat.common.installer.engine.Consent;
 import com.holdmyspot.cat.common.installer.engine.DataMigration;
+import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
+import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.MigrationRunner;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
@@ -127,6 +129,7 @@ public final class Install
 	 * @param others      the integrations of the other harnesses, whose CAT installations the harness's sandbox may
 	 *                    reach
 	 * @param consent     decides whether the user allows a change that needs their permission
+	 * @param installEnvironment the environment that runs the install, which the harness home is then installed for
 	 * @return the outcome
 	 * @throws NullPointerException if any argument other than {@code home} is null
 	 * @throws TrustException       if a check refuses install, including when the policy records a harness program
@@ -140,7 +143,8 @@ public final class Install
 	 */
 	public Outcome install(String harness, Path home, Map<String, String> environment, Path userHome,
 		Path workingDirectory, PluginActivation activation, HarnessIntegration integration,
-		List<HarnessIntegration> others, Consent consent) throws TrustException, IOException
+		List<HarnessIntegration> others, Consent consent, InstallEnvironment installEnvironment)
+		throws TrustException, IOException
 	{
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(environment, "environment").isNotNull();
@@ -149,6 +153,7 @@ public final class Install
 		requireThat(integration.harness(), "integration.harness()").isEqualTo(harness, "harness");
 		requireThat(others, "others").isNotNull();
 		requireThat(consent, "consent").isNotNull();
+		requireThat(installEnvironment, "installEnvironment").isNotNull();
 		if (home == null)
 			home = integration.installation(environment, userHome).home();
 		if (!home.isAbsolute() || !Files.isDirectory(home))
@@ -228,6 +233,8 @@ public final class Install
 		InstalledEntries entries = steps.installEntries(command.environment(), home, installer, installation,
 			otherInstallations, catLocks,
 			PluginInstall.formerLauncherState(userHome), ShellStartupFiles.in(userHome), consented);
+		EnvironmentRecord.write(InstallerState.of(installation.dataDirectory(), harness).environment(),
+			installEnvironment.folders());
 		if (replaced)
 		{
 			entries = entries.withWarning(HarnessProgram.replacementNotice(recorded, command, policyFile, integration,

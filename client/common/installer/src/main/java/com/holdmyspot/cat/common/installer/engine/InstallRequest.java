@@ -20,9 +20,13 @@ import java.util.List;
  *                            install deletes
  * @param startupFiles        the shell startup files that the harness's sessions may not change
  * @param consent             decides whether the user allows a change that needs their permission
+ * @param environment         the environment that runs the installer, which the harness home is installed for
+ * @param switchEnvironment   true if the user asks to install the harness home for {@code environment} although it is
+ *                            installed for another environment
  */
 public record InstallRequest(HarnessSession session, Path image, List<HarnessInstallation> others, Path catLocks,
-	Path formerLauncherState, List<Path> startupFiles, Consent consent)
+	Path formerLauncherState, List<Path> startupFiles, Consent consent, InstallEnvironment environment,
+	boolean switchEnvironment)
 {
 	/**
 	 * Creates the request.
@@ -35,7 +39,10 @@ public record InstallRequest(HarnessSession session, Path image, List<HarnessIns
 	 *                            install deletes
 	 * @param startupFiles        the shell startup files that the harness's sessions may not change
 	 * @param consent             decides whether the user allows a change that needs their permission
-	 * @throws NullPointerException if any of the arguments are null
+	 * @param environment         the environment that runs the installer, which the harness home is installed for
+	 * @param switchEnvironment   true if the user asks to install the harness home for {@code environment} although it
+	 *                            is installed for another environment
+	 * @throws NullPointerException if any of the arguments other than {@code switchEnvironment} are null
 	 */
 	public InstallRequest
 	{
@@ -46,5 +53,6 @@ public record InstallRequest(HarnessSession session, Path image, List<HarnessIns
 		requireThat(formerLauncherState, "formerLauncherState").isNotNull();
 		startupFiles = List.copyOf(startupFiles);
 		requireThat(consent, "consent").isNotNull();
+		requireThat(environment, "environment").isNotNull();
 	}
 }
