@@ -164,9 +164,10 @@ public final class CodexRunnerCli
 				System.exit(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			}
 			String[] needsArgs = args;
+			String[] needsOptions = Arrays.copyOfRange(needsArgs, 3, needsArgs.length);
 			int status = HarnessRunnerOptions.reportingFailures(() -> reportChildNeeds(environment,
-				Path.of(needsArgs[2]), AuthenticationOptions.parseAlone(Arrays.copyOfRange(needsArgs, 3,
-					needsArgs.length)), errors()), errors());
+				Path.of(needsArgs[2]), AuthenticationOptions.parseAlone(HarnessRunnerOptions.withoutHarnessHome(
+					needsOptions)), errors(), HarnessRunnerOptions.harnessHomeOption(needsOptions)), errors());
 			if (status != 0)
 				System.exit(status);
 			return;
@@ -260,6 +261,27 @@ public final class CodexRunnerCli
 	public static int reportChildNeeds(Map<String, String> environment, Path file,
 		AuthenticationOptions authentication, PrintWriter errors) throws IOException
 	{
+		return reportChildNeeds(environment, file, authentication, errors, null);
+	}
+
+	/**
+	 * Writes what a Codex child session needs to a file, as the overload without {@code harnessHome} does, for a child
+	 * that runs in a harness home of the caller's choice when {@code harnessHome} is not null. Such a child takes its
+	 * login from the folder, so the launch's source home is not read.
+	 *
+	 * @param environment    the caller's environment
+	 * @param file           the file to write
+	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param errors         receives the reason, as one line, when the needs cannot be determined
+	 * @param harnessHome    the child's harness home, or {@code null}
+	 * @return {@code 0} if the needs were written, or {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if they
+	 *   cannot be determined, in which case no file is written
+	 * @throws NullPointerException if any of the arguments other than {@code harnessHome} are null
+	 * @throws IOException          if the file cannot be written
+	 */
+	public static int reportChildNeeds(Map<String, String> environment, Path file,
+		AuthenticationOptions authentication, PrintWriter errors, Path harnessHome) throws IOException
+	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(file, "file").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
@@ -267,8 +289,12 @@ public final class CodexRunnerCli
 		ChildNeedsReport needs;
 		try
 		{
-			needs = CodexRunner.childNeeds(environment, CodexAuthentication.read(authentication, environment,
-				Platform.current()));
+			CodexAuthentication childAuthentication;
+			if (harnessHome != null)
+				childAuthentication = CodexAuthentication.ofHarnessHome(harnessHome);
+			else
+				childAuthentication = CodexAuthentication.read(authentication, environment, Platform.current());
+			needs = CodexRunner.childNeeds(environment, childAuthentication);
 		}
 		catch (IOException e)
 		{
@@ -588,11 +614,42 @@ public final class CodexRunnerCli
 		{
 			// The source home decides before anything else, so that a refused launch reads no nested session
 			AuthenticationOptions authenticationOptions = AuthenticationOptions.parse(args);
-			CodexAuthentication authentication = CodexAuthentication.read(authenticationOptions, environment,
-				Platform.current());
 			// A runner that continues a nested session's harness session takes the options that the nested session's start
 			// fixed
-			args = NestedSessionLaunch.resumedArguments(scope.json(), HARNESS_ID, args);
+			// A harness home holds its own login, so a launch that names one, or that continues a session that has one,
+			// does not need the source home's. A refusal of the source home therefore waits for the nested session's
+			// record, and is the launch's refusal if the record names no harness home.
+			CodexAuthentication authentication = null;
+			SessionRefusedException sourceRefusal = null;
+			if (HarnessRunnerOptions.harnessHomeOption(args) == null)
+			{
+				try
+				{
+					authentication = CodexAuthentication.read(authenticationOptions, environment, Platform.current());
+				}
+				catch (SessionRefusedException e)
+				{
+					sourceRefusal = e;
+				}
+			}
+			String[] resumedArguments;
+			try
+			{
+				resumedArguments = NestedSessionLaunch.resumedArguments(scope.json(), HARNESS_ID, args);
+			}
+			catch (IOException | RuntimeException e)
+			{
+				if (sourceRefusal == null)
+					throw e;
+				sourceRefusal.addSuppressed(e);
+				throw sourceRefusal;
+			}
+			Path harnessHome = HarnessRunnerOptions.harnessHomeOption(resumedArguments);
+			if (harnessHome != null)
+				authentication = CodexAuthentication.ofHarnessHome(harnessHome);
+			else if (sourceRefusal != null)
+				throw sourceRefusal;
+			args = resumedArguments;
 			String agentName = agentName(args);
 			int toolOutputTokenLimit = toolOutputTokenLimit(args);
 			HarnessRunnerOptions options = authentication.withDeniedReads(options(args,
@@ -634,7 +691,7 @@ public final class CodexRunnerCli
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
 							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,
-							options.readOnlyLinks()),
+							options.readOnlyLinks(), options.harnessHome()),
 							manager, options, scope.json(), replacer, input, output, (harness, arguments, directory) ->
 							requestedRunner(scope, options.artifact(), harness, environment).start(PolicyBoundFile.
 								boundArguments(scope.json(), arguments, directory, policy.get()), directory,

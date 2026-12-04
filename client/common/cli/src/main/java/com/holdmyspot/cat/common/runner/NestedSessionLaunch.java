@@ -41,7 +41,8 @@ public final class NestedSessionLaunch
 	 */
 	public static final Set<String> FIXED_VALUE_OPTIONS = Set.of("--project", "--plugin", "--workspace",
 		"--read-only-evidence", "--deny-read", "--instruction-files", "--session-role", "--tool-output-token-limit",
-		"--agent", TrialPluginInput.ID_OPTION, RunnerArguments.RESULT_PROJECT_LINKS_OPTION);
+		"--agent", TrialPluginInput.ID_OPTION, RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
+		RunnerArguments.HARNESS_HOME_OPTION);
 	/**
 	 * The options that the nested session's start fixed and that take no value.
 	 */

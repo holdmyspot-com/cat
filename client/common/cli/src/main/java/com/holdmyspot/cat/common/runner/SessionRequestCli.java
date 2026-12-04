@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -437,6 +438,22 @@ public final class SessionRequestCli
 				}
 				case "--project" -> request.put("project", Path.of(value).toAbsolutePath().toString());
 				case "--harness", "--model", "--effort" -> request.put(option.substring(2), value);
+				case RunnerArguments.HARNESS_HOME_OPTION ->
+				{
+					// Inside a nested session, the nested session's runner, which runs with the user's permissions, would
+					// otherwise start a session in a folder that the session chose
+					if (limits.equals(RequestLimits.IN_NESTED_SESSION))
+					{
+						throw new InvalidArgumentsException("Inside a nested session, the parent runner chooses the " +
+							"harness home of the sessions it starts. Run the request again without " + option + ".");
+					}
+					if (!Path.of(value).isAbsolute())
+					{
+						throw new InvalidArgumentsException(option + " must name an absolute folder, but it names " + value +
+							". Name the harness home by its absolute path.");
+					}
+					request.put(RequestArchive.HARNESS_HOME, value);
+				}
 				case AuthenticationOptions.HOME_OPTION, AuthenticationOptions.LOGIN_CLASS_OPTION ->
 				{
 					// Inside a nested session, the nested session's runner, which runs with the user's permissions, would

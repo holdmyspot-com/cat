@@ -52,6 +52,11 @@ public final class RunnerArguments
 	 */
 	public static final String READ_ONLY_LINKS_OPTION = "--read-only-links";
 	/**
+	 * The launch option that names an existing folder, by its absolute path, which the session uses as its harness home
+	 * in place of the isolated home's harness folder. The runner writes nothing into the folder and never removes it.
+	 */
+	public static final String HARNESS_HOME_OPTION = "--harness-home";
+	/**
 	 * The launch option that selects one project directory whose link declarations are returned as result data.
 	 */
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";

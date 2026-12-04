@@ -224,13 +224,67 @@ public final class CodexRunner
 	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
 	 * @throws IOException             if validation, copying, or process startup fails
 	 */
-	@SuppressWarnings("PMD.CloseResource")
 	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
 		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
 		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
 		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
 		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
 		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks) throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort,
+			installCat, agent, readOnlyEvidence, deniedReads, toolOutputTokenLimit, sessionTranscripts, sessionRequests,
+			bound, policyListener, extraPermissions, resumedSession, login, readOnlyLinks, null);
+	}
+
+	/**
+	 * Starts a session as the overload without {@code harnessHome} does, in a harness home of the caller's choice when
+	 * {@code harnessHome} is not null. The session's Codex then uses that folder as its Codex home, so that it
+	 * reads the folder's login, configuration, rules, hooks and plugins as the user's own Codex does. The runner writes
+	 * nothing into the folder and removes, moves or empties nothing in it: it keeps its own files, including the files
+	 * that it writes for the login that it opens, in the nested session's own {@code .codex} folder, and gives the
+	 * session's Codex the settings that it would write into a configuration through {@code -c} options on the
+	 * app-server's command line. The session's commands keep the nested session's home as their home folder.
+	 * <p>
+	 * The runner cannot install CAT, trial plugins or an agent into a folder that it does not write, and cannot give
+	 * the read part the tool output limit that only the folder's configuration holds, so it refuses those with a
+	 * harness home.
+	 *
+	 * @param artifact the complete Codex artifact that the session installs as CAT
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins
+	 * @param manager the nested-session manager
+	 * @param executable the Codex executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param installCat whether CAT is installed
+	 * @param agent the optional CAT agent selected for the session
+	 * @param readOnlyEvidence the completed evidence that the session may read but not change
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param toolOutputTokenLimit the session's tool output token limit
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox
+	 * @param policyListener receives the session's sandbox policy before its Codex process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Codex needs
+	 * @param resumedSession the thread that the runner continues, or {@code null} to start a new one
+	 * @param login the opened login that the session takes from its launch's source home
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @param harnessHome the absolute folder that is the session's Codex home, or {@code null} for the nested session's
+	 *   own
+	 * @return the live owned Codex run session
+	 * @throws SessionRefusedException as the overload without {@code harnessHome} does, or if a harness home comes with
+	 *   a setting that the runner can pass only through a file in the folder
+	 * @throws IOException             if validation, copying, or process startup fails
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
+		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
+		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
+		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks, Path harnessHome) throws IOException
 	{
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -248,6 +302,7 @@ public final class CodexRunner
 		requireThat(login, "login").isNotNull();
 		if (agent != null && !installCat)
 			throw new IOException("A direct CAT agent requires --install-cat");
+		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent, toolOutputTokenLimit);
 		artifact = HarnessArtifact.validate(artifact, Path.of(".codex-plugin/plugin.json"));
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
@@ -257,7 +312,12 @@ public final class CodexRunner
 			nestedSession = manager.create(HARNESS_ID);
 		NestedSessionLock lock = null;
 		Path isolatedHome = nestedSession.directory().resolve("home");
+		// The runner's own files stay in this folder, which the session's Codex uses as its home unless a harness home
+		// replaces it. Everything below that writes, replaces or removes a file in a Codex folder takes this one
 		Path codexFolder = isolatedHome.resolve(CodexAuthentication.FOLDER);
+		Path codexHome = codexFolder;
+		if (harnessHome != null)
+			codexHome = harnessHome;
 		AbstractHarnessRunnerScope scope = new MainHarnessRunnerScope(environment, waiting);
 		ExecutableFiles executables = scope.executableFiles();
 		try
@@ -273,9 +333,10 @@ public final class CodexRunner
 					nestedSession.directory(), environment, executables);
 			}
 			// A nested session that an earlier runner started keeps its Codex files directly in its home
-			if (resumes)
+			if (resumes && harnessHome == null)
 				moveEarlierLayout(isolatedHome);
 			Files.createDirectories(codexFolder);
+			// A harness home holds the user's own Codex files, which the app-server reads from there
 			Path temporaryDirectory = Files.createDirectories(isolatedHome.resolve("tmp"));
 			Path hostHome = CodexInstallation.resolveHome(environment);
 			// Written before the sandbox is computed, which denies the session's commands only the files that exist.
@@ -294,7 +355,7 @@ public final class CodexRunner
 			CodexParentMultiAgentState parentState = CodexParentMultiAgentState.read(scope.json(), hostHome,
 				environment.get(THREAD_ID));
 			// The session's commands may reach only the host that its own Codex sends model requests to
-			String modelHost = login.modelHost();
+			Set<String> modelHosts = login.modelHosts();
 			// The session writes each file or directory that its project's links lead to outside it, as its caller may,
 			// and only reads the others, which are all of them when the launch asks for it
 			List<Path> linkTargets = NestedSessionManager.outsideLinkTargets(nestedSession.directory().resolve("project"));
@@ -312,7 +373,7 @@ public final class CodexRunner
 			ExtraPermissions sessionPermissions = new ExtraPermissions(sessionWrites, extraPermissions.hosts());
 			ChildPolicy policy = sessionPolicy(bound.asParentPolicy(),
 				new ChildNeeds(nestedSession.directory().toAbsolutePath(), caches.directories(), List.of(),
-					Set.of(modelHost)).with(sessionPermissions), requestAccess, codexFolder).
+					modelHosts).with(sessionPermissions), requestAccess, codexFolder).
 				denyingWrites(readOnlyTargets);
 			// The session gets its parent's type of sandbox
 			if (bound.sandboxed())
@@ -328,7 +389,8 @@ public final class CodexRunner
 				denials = CodexSessionSandbox.readDenials(Platform.current(), policy.sandboxSelection(), system);
 			if (denials == ReadDenials.NONE)
 				policy = policy.withoutReadDenials();
-			boolean pluginsInstalled = installCat || !trialPlugins.isEmpty();
+			// A harness home holds the plugins and hooks that the user installed, and the session uses them
+			boolean pluginsInstalled = installCat || !trialPlugins.isEmpty() || harnessHome != null;
 			// A Codex that npm installed starts as its native program, also inside the bubblewrap around the app-server,
 			// whose command names the program itself
 			HarnessExecutable codex = HarnessExecutable.find(executable, Platform.current(), environment);
@@ -337,16 +399,22 @@ public final class CodexRunner
 			Path worktree = nestedSession.directory().resolve("project");
 			FileReplacer replacer = FileReplacer.retrying(waiting);
 			// An interrupted resume must leave the installed plugin and trust records available for another attempt.
-			Path stagedConfiguration = Files.createTempFile(codexFolder, ".config-", ".toml");
+			Path stagedConfiguration;
+			if (harnessHome == null)
+				stagedConfiguration = Files.createTempFile(codexFolder, ".config-", ".toml");
+			else
+				stagedConfiguration = Files.createTempFile(temporaryDirectory, ".config-", ".toml");
 			SessionSandbox sandbox;
+			List<String> overrides = List.of();
 			try
 			{
 				Path retainedConfiguration = null;
-				if (resumes)
+				if (resumes && harnessHome == null)
 					retainedConfiguration = isolatedConfiguration;
 				CodexConnectionConfiguration.copy(configuration(hostHome), stagedConfiguration, isolatedHome,
 					login.settings(codexFolder), worktree, caches, temporaryDirectory, toolOutputTokenLimit,
-					requestAccess, Platform.current(), parentState, policy, sessionPermissions, retainedConfiguration);
+					requestAccess, Platform.current(), parentState, policy, sessionPermissions, retainedConfiguration,
+					harnessHome);
 				if (policy.sandboxed())
 				{
 					CodexConnectionConfiguration.requireNarrowingLayers(system, policy);
@@ -354,7 +422,7 @@ public final class CodexRunner
 						CodexSessionSandbox.requireSelectedImplementation(stagedConfiguration, system);
 					policyListener.accept(policy);
 					sandbox = sessionSandbox(stagedConfiguration, manager, nestedSession, readOnlyEvidence, deniedReads,
-						Platform.current(), environment, requestAccess, appServer, policy, denials);
+						Platform.current(), environment, requestAccess, appServer, policy, denials, harnessHome);
 				}
 				else
 				{
@@ -362,24 +430,35 @@ public final class CodexRunner
 					policyListener.accept(policy);
 					sandbox = new SessionSandbox(CodexAppServerProtocol.FULL_ACCESS, appServer);
 				}
-				replacer.replace(stagedConfiguration, isolatedConfiguration);
+				// A harness home keeps no configuration of the runner's: its settings go on the command line
+				if (harnessHome == null)
+					replacer.replace(stagedConfiguration, isolatedConfiguration);
+				else
+				{
+					overrides = CodexConfigurationOverrides.of(stagedConfiguration);
+					sandbox = new SessionSandbox(sandbox.profile(), withOverrides(sandbox.command(), appServer, overrides));
+				}
 			}
 			finally
 			{
 				Files.deleteIfExists(stagedConfiguration);
 			}
 			Map<String, String> isolatedEnvironment = processEnvironment(environment, caches, isolatedHome,
-				nestedSession.directory(), temporaryDirectory, Platform.current(), login);
+				nestedSession.directory(), temporaryDirectory, Platform.current(), login, codexHome);
 			codex.applyTo(isolatedEnvironment);
 			if (policy.sandboxed())
 			{
-				requireNetworkProxy(arguments -> commandOutput(program, arguments, worktree, isolatedEnvironment,
-					executables, manager, nestedSession), featureFlags(pluginsInstalled), policy.hosts());
+				List<String> settings = overrides;
+				requireNetworkProxy(arguments -> commandOutput(program, withLeading(settings, arguments), worktree,
+					isolatedEnvironment, executables, manager, nestedSession), featureFlags(pluginsInstalled),
+					policy.hosts());
 			}
 			// A resumed nested session keeps the plugins that its start installed in its home
 			Path hookBindings = nestedSession.directory().resolve(CodexPluginHooks.BINDINGS_FILE);
 			Map<String, String> boundHooks;
-			if (resumes)
+			if (harnessHome != null)
+				boundHooks = Map.of();
+			else if (resumes)
 			{
 				boundHooks = CodexPluginHooks.resumeBindings(scope.json(), hookBindings,
 					CodexConnectionConfiguration.configuredHookApprovals(isolatedConfiguration), installCat);
@@ -408,7 +487,7 @@ public final class CodexRunner
 			lock = manager.acquireLock(nestedSession);
 			HarnessSessionTranscripts transcripts = null;
 			if (sessionTranscripts)
-				transcripts = CodexProcess.rollouts(codexFolder, nestedSession.sessionTranscripts());
+				transcripts = CodexProcess.rollouts(codexHome, nestedSession.sessionTranscripts());
 			manager.markHarnessStarting(nestedSession);
 			ProcessOwnership child = new ProcessOwnership();
 			CodexProcess process = null;
@@ -477,6 +556,92 @@ public final class CodexRunner
 				manager.fail(nestedSession, e.getMessage());
 			throw e;
 		}
+	}
+
+	/**
+	 * Refuses a launch that names a harness home together with something that the runner can give the session's Codex
+	 * only through a file in the folder, which the runner never writes: CAT, trial plugins or an agent, all of which the
+	 * runner installs into the session's Codex home, and a tool output limit, which CAT's read part reads from the
+	 * Codex home's {@code config.toml} to size the parts that it prints.
+	 *
+	 * @param harnessHome          the harness home, or {@code null} for none
+	 * @param installCat           whether the launch installs CAT
+	 * @param trialPlugins         the launch's trial plugins
+	 * @param agent                the launch's agent, or {@code null}
+	 * @param toolOutputTokenLimit the launch's tool output token limit, or {@code 0} for none
+	 * @throws NullPointerException    if {@code trialPlugins} is null
+	 * @throws SessionRefusedException if the launch names a harness home and one of the others, in which case the
+	 *                                 message names it
+	 */
+	public static void requireHarnessHomeCompatible(Path harnessHome, boolean installCat,
+		List<TrialPluginInput> trialPlugins, CodexAgentDefinition agent, int toolOutputTokenLimit)
+		throws SessionRefusedException
+	{
+		requireThat(trialPlugins, "trialPlugins").isNotNull();
+		if (harnessHome == null)
+			return;
+		String refused = null;
+		if (installCat)
+			refused = "--install-cat";
+		else if (!trialPlugins.isEmpty())
+			refused = "--plugin";
+		else if (agent != null)
+			refused = "--agent";
+		if (refused != null)
+		{
+			throw new SessionRefusedException("CAT does not start the session: " + refused + " installs files into the " +
+				"session's Codex home, and CAT writes nothing into the harness home " + harnessHome + ". Install what " +
+				"the session needs into that folder yourself and drop " + refused + ".");
+		}
+		if (toolOutputTokenLimit > 0)
+		{
+			throw new SessionRefusedException("CAT does not start the session: tool_output_token_limit reaches CAT's " +
+				"read-part command only through config.toml in the session's Codex home, and CAT writes nothing into " +
+				"the harness home " + harnessHome + ". Set tool_output_token_limit in that folder's config.toml " +
+				"yourself and drop --tool-output-token-limit.");
+		}
+	}
+
+	/**
+	 * Gives the app-server of a session in a harness home its settings: the {@code -c} options follow the program, so
+	 * that Codex reads them as options of the program, ahead of its subcommand.
+	 *
+	 * @param command   the session's app-server command, which may run under a sandbox that ends with
+	 *                  {@code appServer}
+	 * @param appServer the app-server command that {@code command} ends with
+	 * @param overrides the options to give
+	 * @return the command with the options after the program
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if {@code command} does not end with {@code appServer}
+	 */
+	public static List<String> withOverrides(List<String> command, List<String> appServer, List<String> overrides)
+		throws IOException
+	{
+		requireThat(command, "command").isNotNull();
+		requireThat(appServer, "appServer").isNotEmpty();
+		requireThat(overrides, "overrides").isNotNull();
+		int start = command.size() - appServer.size();
+		if (start < 0 || !command.subList(start, command.size()).equals(appServer))
+			throw new IOException("The session's sandbox does not run the app-server command as it is: " + command);
+		List<String> result = new ArrayList<>(command.subList(0, start));
+		result.add(appServer.getFirst());
+		result.addAll(overrides);
+		result.addAll(appServer.subList(1, appServer.size()));
+		return List.copyOf(result);
+	}
+
+	/**
+	 * Puts options before a Codex command's own.
+	 *
+	 * @param leading   the options
+	 * @param arguments the command's arguments
+	 * @return the options followed by the arguments
+	 */
+	private static List<String> withLeading(List<String> leading, List<String> arguments)
+	{
+		List<String> result = new ArrayList<>(leading);
+		result.addAll(arguments);
+		return result;
 	}
 
 	/**
@@ -660,6 +825,32 @@ public final class CodexRunner
 		HarnessDependencyCaches caches, Path sessionHome, Path sessionFolder, Path temporaryDirectory,
 		Platform platform, CodexSessionLogin login)
 	{
+		requireThat(sessionHome, "sessionHome").isNotNull();
+		return processEnvironment(environment, caches, sessionHome, sessionFolder, temporaryDirectory, platform, login,
+			sessionHome.resolve(CodexAuthentication.FOLDER));
+	}
+
+	/**
+	 * Returns the environment of a session's app-server as the overload without {@code codexHome} does, with
+	 * {@code codexHome} as the Codex home, which is a harness home of the caller's choice for a session that runs in one.
+	 *
+	 * @param environment        the caller's environment
+	 * @param caches             the shared dependency caches
+	 * @param sessionHome        the nested session's home
+	 * @param sessionFolder      the nested session's directory
+	 * @param temporaryDirectory the nested session's temporary directory
+	 * @param platform           the platform that the app-server runs on
+	 * @param login              the opened login that the session takes from its source home
+	 * @param codexHome          the folder that {@code CODEX_HOME} names
+	 * @return the environment, which the caller may change
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code sessionFolder} is relative
+	 */
+	public static Map<String, String> processEnvironment(Map<String, String> environment,
+		HarnessDependencyCaches caches, Path sessionHome, Path sessionFolder, Path temporaryDirectory,
+		Platform platform, CodexSessionLogin login, Path codexHome)
+	{
+		requireThat(codexHome, "codexHome").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(caches, "caches").isNotNull();
 		requireThat(sessionHome, "sessionHome").isNotNull();
@@ -670,7 +861,7 @@ public final class CodexRunner
 		// Each nested session gets an isolated HOME, but packages belong in the parent's explicitly writable shared caches
 		// so independent trials do not redownload the same immutable registry artifacts.
 		isolatedEnvironment.putAll(caches.environment());
-		isolatedEnvironment.put(CODEX_HOME, sessionHome.resolve(CodexAuthentication.FOLDER).toString());
+		isolatedEnvironment.put(CODEX_HOME, codexHome.toString());
 		isolatedEnvironment.putAll(login.environment());
 		HarnessEnvironment.preventGitDiscoveryAbove(isolatedEnvironment, sessionFolder);
 		// The session's commands send their sessions to this nested session's runner
@@ -941,7 +1132,8 @@ public final class CodexRunner
 			}
 			catch (IOException | RuntimeException e)
 			{
-				deleteLoginCopy(codexFolder, e);
+				if (!login.isHarnessHome())
+					deleteLoginCopy(codexFolder, e);
 				try
 				{
 					login.close();
@@ -955,7 +1147,9 @@ public final class CodexRunner
 			IOException failure = null;
 			try
 			{
-				CodexAuthentication.removeKeyFile(codexFolder);
+				// A harness home holds no key file of the runner's, and the runner removes nothing from it
+				if (!login.isHarnessHome())
+					CodexAuthentication.removeKeyFile(codexFolder);
 			}
 			catch (IOException e)
 			{
@@ -1152,6 +1346,36 @@ public final class CodexRunner
 		Map<String, String> environment, SessionRequestAccess requestAccess, List<String> appServer,
 		ChildPolicy policy, ReadDenials denials) throws IOException
 	{
+		return sessionSandbox(configuration, manager, nestedSession, readOnlyEvidence, deniedReads, platform,
+			environment, requestAccess, appServer, policy, denials, null);
+	}
+
+	/**
+	 * Prepares an app-server command and its thread profile together, as the overload without {@code harnessHome}
+	 * does, for a session whose Codex home is a harness home of the caller's choice when {@code harnessHome} is not
+	 * null. The method changes only {@code configuration} and the nested session's own folders.
+	 *
+	 * @param configuration    the configuration that contains the runner profile, which is no file of the harness home
+	 * @param manager          the nested-session manager
+	 * @param nestedSession    the session's nested session
+	 * @param readOnlyEvidence the caller's permitted read-only evidence
+	 * @param deniedReads      the paths that the caller denies the session reading
+	 * @param platform         the session's platform
+	 * @param environment      the caller's environment
+	 * @param requestAccess    the session's request access, or {@code null} if it may request none
+	 * @param appServer        the command that starts the app-server
+	 * @param policy           the policy used to generate the runner profile, or {@code null} to use that profile as
+	 *                         written
+	 * @param denials          how Codex denies reads in the session
+	 * @param harnessHome      the session's Codex home when it is a harness home, or {@code null}
+	 * @return the sandbox command and its matching thread profile
+	 * @throws IOException if the sandbox cannot be prepared
+	 */
+	public static SessionSandbox sessionSandbox(Path configuration, NestedSessionManager manager,
+		NestedSession nestedSession, List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform,
+		Map<String, String> environment, SessionRequestAccess requestAccess, List<String> appServer,
+		ChildPolicy policy, ReadDenials denials, Path harnessHome) throws IOException
+	{
 		requireThat(appServer, "appServer").isNotEmpty();
 		requireThat(deniedReads, "deniedReads").isNotNull();
 		List<Path> callerDenials = deniedReads;
@@ -1167,7 +1391,7 @@ public final class CodexRunner
 		if (denials != ReadDenials.NONE)
 		{
 			denied = sessionDeniedReads(manager, nestedSession, reached, deniedReads, platform, environment,
-				requestAccess, denials);
+				requestAccess, denials, harnessHome);
 		}
 		Optional<Path> bubblewrap = bubblewrap(environment);
 		if (bubblewrap.isEmpty())
@@ -1427,6 +1651,36 @@ public final class CodexRunner
 		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
 		SessionRequestAccess requestAccess, ReadDenials denials) throws IOException
 	{
+		return sessionDeniedReads(manager, nestedSession, readOnlyEvidence, deniedReads, platform, environment,
+			requestAccess, denials, null);
+	}
+
+	/**
+	 * Returns the files and directories that a session of a nested session must not read, as the overload without
+	 * {@code harnessHome} does, for a session whose Codex home is a harness home of the caller's choice when
+	 * {@code harnessHome} is not null. The method creates nothing in that folder: it denies the folder's session logs
+	 * only if they exist, and denies each of the folder's files that holds a login or configuration that exists,
+	 * the {@code config.toml} too, which holds the user's own settings and so is no file that CAT wrote for the session
+	 * to read.
+	 *
+	 * @param manager          the nested-session manager
+	 * @param nestedSession    the session's nested session
+	 * @param readOnlyEvidence the completed evidence directories and files that the session reads
+	 * @param deniedReads      the files and directories that the caller denies the session reading
+	 * @param platform         the platform that the session runs on
+	 * @param environment      the caller's environment, which names the user's home and harness directories
+	 * @param requestAccess    the session's access to requested sessions, or {@code null} if it may request none
+	 * @param denials          how Codex denies reads in the session, which is not {@link ReadDenials#NONE}
+	 * @param harnessHome      the session's Codex home when it is a harness home, or {@code null}
+	 * @return the paths to deny, each once
+	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} and {@code harnessHome} are
+	 *                              null
+	 * @throws IOException          if a denied directory cannot be listed or the session log directory cannot be created
+	 */
+	public static List<Path> sessionDeniedReads(NestedSessionManager manager, NestedSession nestedSession,
+		List<Path> readOnlyEvidence, List<Path> deniedReads, Platform platform, Map<String, String> environment,
+		SessionRequestAccess requestAccess, ReadDenials denials, Path harnessHome) throws IOException
+	{
 		requireThat(denials, "denials").isNotNull();
 		requireThat(manager, "manager").isNotNull();
 		requireThat(nestedSession, "nestedSession").isNotNull();
@@ -1472,8 +1726,13 @@ public final class CodexRunner
 		// A session that may request sessions runs the prompt optimizer's commands, whose run command reads the session's
 		// rollout here to learn that the user interrupted the session's turn
 		Path codexFolder = home.resolve(CodexAuthentication.FOLDER);
-		Path sessionLogs = Files.createDirectories(codexFolder.resolve("sessions"));
-		if (requestAccess == null || !requestAccess.allowsRequests())
+		if (harnessHome != null)
+			codexFolder = harnessHome;
+		Path sessionLogs = codexFolder.resolve("sessions");
+		// The runner creates nothing in a harness home, so its logs are denied only once Codex has made them
+		if (harnessHome == null)
+			Files.createDirectories(sessionLogs);
+		if ((requestAccess == null || !requestAccess.allowsRequests()) && Files.exists(sessionLogs))
 			result.add(sessionLogs);
 		// The Codex process reads the logins and configuration itself; the sandbox confines only the commands that the
 		// session runs
@@ -1485,6 +1744,8 @@ public final class CodexRunner
 		// the session's Codex folder stays denied: a Codex process that a command starts, such as a prompt optimizer's
 		// session, starts through CAT's runner, which takes the credential from the source home itself
 		Set<Path> readable = Set.of(configuration(codexFolder));
+		if (harnessHome != null)
+			readable = Set.of();
 		for (Path file : harnessFiles)
 		{
 			if (readable.contains(file))
@@ -1494,7 +1755,7 @@ public final class CodexRunner
 		}
 		// The session's own Codex process runs the token command that prints its key file; its commands may not read it
 		Path keyFile = CodexAuthentication.keyFile(codexFolder);
-		if (Files.exists(keyFile, NOFOLLOW_LINKS))
+		if (harnessHome == null && Files.exists(keyFile, NOFOLLOW_LINKS))
 			result.add(keyFile);
 		// The token command reaches the request server's login service through its socket; the session's commands may
 		// not, so that only the token command presents the session's credential

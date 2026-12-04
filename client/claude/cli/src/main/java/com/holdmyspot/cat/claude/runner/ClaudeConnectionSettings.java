@@ -648,6 +648,66 @@ public final class ClaudeConnectionSettings
 		List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks)
 		throws IOException
 	{
+		return writeIsolatedSettings(scope, source, destination, claudeTemporaryDirectory, claudeHome, dependencyCaches,
+			isolationRoot, deniedReads, readOnlyEvidence, instructionFilesMode, requestAccess, project, sessionFolder, bound,
+			extraPermissions, modelHost, promptCacheTtl, sandboxed, tools, authentication, readOnlyLinks, false);
+	}
+
+	/**
+	 * Writes settings for an isolated Claude instance, as the overload without {@code inHarnessHome} does, and for an
+	 * instance whose Claude Code runs in a harness home that the caller chose, the file that Claude Code takes through
+	 * {@code --settings} instead of from its configuration directory.
+	 * <p>
+	 * With {@code inHarnessHome}, {@code destination} is the file that holds only the settings that the runner adds. The
+	 * sandbox denies the instance's commands writing that file, which stands in for the plugins folder that an isolated
+	 * home would hold, because the runner installs no plugin and creates nothing beside the file.
+	 *
+	 * @param scope                    services shared for the runner process lifetime
+	 * @param source                   the Claude settings file that the instance's permission restrictions and
+	 *                                 instruction files choice are read from
+	 * @param destination              the settings file to write
+	 * @param claudeTemporaryDirectory the CAT-owned directory for Claude temporary files
+	 * @param claudeHome               the CAT-owned home directory for the isolated Claude process
+	 * @param dependencyCaches         the parent's shared dependency caches that the isolated instance may write
+	 * @param isolationRoot            the directory above which the isolated instance loads no instruction file
+	 * @param deniedReads              the existing files and directories that the isolated instance must not read
+	 * @param readOnlyEvidence         the completed evidence directories and files that the isolated instance reads
+	 * @param instructionFilesMode     the choice of which instruction files load, or an empty string to keep the
+	 *                                 parent's choice
+	 * @param requestAccess            the session's access to requested sessions, or {@code null} if it may request
+	 *                                 none
+	 * @param project                  the instance's project, or {@code null} if the instance has none
+	 * @param sessionFolder            the instance's session folder, which {@code bound} always lets it write
+	 * @param bound                    the policy that bounds the instance's, or {@code null} if nothing bounds it
+	 * @param extraPermissions         the writes and hosts that the instance's commands need beyond what Claude Code
+	 *                                 needs
+	 * @param modelHost                the host of the instance's model provider
+	 * @param promptCacheTtl           the lifetime of the instance's prompt cache, or an empty string to keep Claude
+	 *                                 Code's default
+	 * @param sandboxed                {@code true} if Claude Code confines the instance's commands in a sandbox
+	 * @param tools                    the only tools that the instance's model is offered, or none if it is offered
+	 *                                 every tool
+	 * @param authentication           the source home's authentication, or {@code null} for an instance that takes its
+	 *                                 login from its own configuration directory
+	 * @param readOnlyLinks            {@code true} to make every target of the project's links outside it read-only
+	 * @param inHarnessHome            {@code true} if {@code destination} is passed to Claude Code through
+	 *                                 {@code --settings} and lies outside its configuration directory
+	 * @return the instance's sandbox policy
+	 * @throws NullPointerException     if {@code readOnlyEvidence}, {@code instructionFilesMode},
+	 *                                  {@code sessionFolder}, {@code extraPermissions}, {@code modelHost},
+	 *                                  {@code promptCacheTtl} or {@code tools} are null
+	 * @throws IllegalArgumentException if {@code modelHost} is blank
+	 * @throws SessionRefusedException  as the overload without {@code inHarnessHome} does
+	 * @throws IOException              if settings I/O fails
+	 */
+	public static ChildPolicy writeIsolatedSettings(HarnessRunnerScope scope, Path source, Path destination,
+		Path claudeTemporaryDirectory, Path claudeHome, List<Path> dependencyCaches, Path isolationRoot,
+		List<Path> deniedReads, List<Path> readOnlyEvidence, String instructionFilesMode,
+		SessionRequestAccess requestAccess, Path project, Path sessionFolder, ChildPolicy bound,
+		ExtraPermissions extraPermissions, String modelHost, String promptCacheTtl, boolean sandboxed,
+		List<String> tools, ClaudeAuthentication authentication, boolean readOnlyLinks, boolean inHarnessHome)
+		throws IOException
+	{
 		requireThat(readOnlyEvidence, "readOnlyEvidence").isNotNull();
 		requireThat(promptCacheTtl, "promptCacheTtl").isNotNull();
 		requireThat(instructionFilesMode, "instructionFilesMode").isNotNull();
@@ -697,8 +757,13 @@ public final class ClaudeConnectionSettings
 			// configuration directory: Claude Code keeps the directory read-only to them, and the settings and the
 			// reported policy say so too. The folder exists before the sandbox is applied, because a denied path that
 			// is missing is not one that the sandbox can protect.
-			Path plugins = Files.createDirectories(destination.getParent().resolve("plugins"));
-			policy = policy.denyingWrites(List.of(plugins));
+			if (inHarnessHome)
+				policy = policy.denyingWrites(List.of(destination.toAbsolutePath().normalize()));
+			else
+			{
+				Path plugins = Files.createDirectories(destination.getParent().resolve("plugins"));
+				policy = policy.denyingWrites(List.of(plugins));
+			}
 		}
 
 		JsonMapper mapper = scope.json();

@@ -71,7 +71,7 @@ public final class SessionRequestForwarder
 	private static final Map<String, String> PARENT_OPTIONS = Map.of("--session-requests", "session_requests",
 		"--request-depth", "request_depth", "--max-concurrency", "max_concurrency", "--capacity-wait", "capacity_wait",
 		"--agent", "agent", AuthenticationOptions.HOME_OPTION, "home", AuthenticationOptions.LOGIN_CLASS_OPTION,
-		"gateway_login_class");
+		"gateway_login_class", RunnerArguments.HARNESS_HOME_OPTION, RequestArchive.HARNESS_HOME);
 
 	/**
 	 * The runner that serves a launch's request.
@@ -597,6 +597,15 @@ public final class SessionRequestForwarder
 					case "--agent" -> request.put(field, args[index]);
 					case AuthenticationOptions.HOME_OPTION ->
 						request.put(field, AuthenticationOptions.parseHome(args[index]).toString());
+					case RunnerArguments.HARNESS_HOME_OPTION ->
+					{
+						if (!Path.of(args[index]).isAbsolute())
+						{
+							throw new InvalidArgumentsException(option + " must name an absolute folder, but it names " +
+								args[index] + ". Name the harness home by its absolute path.");
+						}
+						request.put(field, args[index]);
+					}
 					case AuthenticationOptions.LOGIN_CLASS_OPTION -> request.put(field,
 						AuthenticationOptions.classValue(AuthenticationOptions.parseLoginClass(args[index])));
 					default -> request.put(field, count(option, args[index]));

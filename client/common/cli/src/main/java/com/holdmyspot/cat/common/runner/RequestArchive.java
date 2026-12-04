@@ -119,6 +119,11 @@ public final class RequestArchive
 	 * The manifest field that states that a prompt optimizer requests the session.
 	 */
 	static final String OPTIMIZER_SESSION = "optimizer_session";
+	/**
+	 * The manifest field that names the harness home that the requested session uses, which the nested session fixes at
+	 * its start.
+	 */
+	static final String HARNESS_HOME = "harness_home";
 	private static final Set<String> LAUNCH_FIELDS = Set.of("format_version", "harness", "project", "prompts",
 		"plugins", "model", "effort", "session_transcripts", "install_cat", EXTRA_PERMISSIONS,
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "instruction_files",
@@ -130,7 +135,7 @@ public final class RequestArchive
 	 */
 	private static final Set<String> FIXED_FIELDS = Set.of("project", "plugins", "install_cat", "workspace",
 		"read_only_evidence", "deny_read", "instruction_files", "session_role", "tool_output_token_limit", "agent",
-		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD);
+		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME);
 	/**
 	 * The manifest field that names the source home whose harness folders hold the requested session's credential.
 	 */
@@ -144,7 +149,7 @@ public final class RequestArchive
 	 * nested session's runner chooses them for the sessions that it starts.
 	 */
 	private static final Set<String> SERVED_FIELDS = Set.of("agent", "session_requests", "request_depth",
-		"capacity_wait", "max_concurrency", HOME, LOGIN_CLASS);
+		"capacity_wait", "max_concurrency", HOME, LOGIN_CLASS, HARNESS_HOME);
 	private static final Set<PosixFilePermission> FILE_MODE = PosixFilePermissions.fromString("rw-r--r--");
 	private static final Set<PosixFilePermission> PROGRAM_MODE = PosixFilePermissions.fromString("rwxr-xr-x");
 	/**
@@ -1194,13 +1199,16 @@ public final class RequestArchive
 		AuthenticationOptions authentication = new AuthenticationOptions(
 			optionalText(value, HOME).map(AuthenticationOptions::parseHome),
 			optionalText(value, LOGIN_CLASS).map(AuthenticationOptions::parseLoginClass), false);
+		Optional<Path> harnessHome = optionalText(value, HARNESS_HOME).map(Path::of);
+		if (harnessHome.isPresent() && !harnessHome.get().isAbsolute())
+			throw new IOException(HARNESS_HOME + " must name an absolute folder: " + harnessHome.get());
 		return new LaunchRequest(harness, project, plugins, prompts, model, effort, flag(value, "session_transcripts"),
 			flag(value, "install_cat"), extraPermissions(value), streamed, conversation, workspace, evidence,
 			absolutePaths(value, "deny_read"), optionalText(value, "instruction_files"), optionalText(value, "session_role"),
 			toolOutputTokenLimit, turnCopy, agent,
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
-			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION));
+			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome);
 	}
 
 	/**
@@ -1548,6 +1556,8 @@ public final class RequestArchive
 	 *                           runner's own home folder
 	 * @param optimizerSession   indicates whether a prompt optimizer requests the session, which requires the
 	 *                           requester to have a sandbox
+	 * @param harnessHome        the absolute harness home that the session uses as its configuration folder, or empty
+	 *                           for an isolated one; only a request to a session's request server names one
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1557,7 +1567,7 @@ public final class RequestArchive
 		int requestDepth,
 		Optional<Integer> capacityWait, Optional<Integer> maximumConcurrency, boolean heldOut, Optional<String> resume,
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
-		AuthenticationOptions authentication, boolean optimizerSession)
+		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome)
 	{
 	}
 

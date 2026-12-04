@@ -6,11 +6,14 @@ import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
+import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -69,6 +72,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   and of the class of login that a gateway bills
  * @param readOnlyLinks indicates whether the session may read and never write the file or directory that each link of
  *   the project leads to outside the project. Without it, a link's target gets the access that the caller has.
+ * @param harnessHome the existing folder that the session uses as its harness home in place of the isolated home's
+ *   harness folder, or {@code null} for a session that uses the isolated home's. The runner writes nothing into it and
+ *   never removes it.
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -76,7 +82,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Duration capacityWait, int requestDepth, Path input, Path conversation, Path policyBound,
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
-	AuthenticationOptions authentication, boolean readOnlyLinks)
+	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -105,7 +111,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		ExtraPermissions.OPTION, Conversation.OPTION, "--turn-copy", TrialPluginInput.ID_OPTION,
 		RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
 		RunnerArguments.SLOT_ID_OPTION, RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
-		RunnerArguments.INHERITED_DENY_READ_OPTION);
+		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.HARNESS_HOME_OPTION);
 	/**
 	 * The name that a candidate CAT's manifest gives it.
 	 */
@@ -123,7 +129,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy,
 			continueAfterFailedTurn, slotId, resumeSlot, TrialPluginInput.unbound(plugins), null,
-			AuthenticationOptions.DEFAULT, false);
+			AuthenticationOptions.DEFAULT, false, null);
 	}
 
 	/**
@@ -329,6 +335,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				}
 				options.resumeSlot = value;
 			}
+			else if (option.equals(RunnerArguments.HARNESS_HOME_OPTION))
+				options.harnessHome = Path.of(value);
 			else if (option.equals(RunnerArguments.STARTUP_PERMIT_OPTION))
 			{
 				if (!SlotStartup.isGeneration(value))
@@ -362,13 +370,72 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireProfile(harness, model, effort);
 		AuthenticationOptions authentication = AuthenticationOptions.parse(args);
 		Path resultsFolder = temporaryRoot.resultsFolder(explicitResultsFolder);
+		if (options.harnessHome != null)
+			requireHarnessHome(options.harnessHome, resultsFolder, options.installCat, options.plugins, authentication);
 		return new HarnessRunnerOptions(options.artifact, project, resultsFolder, model, effort, options.output,
 			options.receipt, options.sessionTranscripts, options.installCat, options.maximumConcurrency,
 			options.deniedReads, options.readOnlyEvidence, options.workspace, options.sessionRequests,
 			options.capacityWait, options.requestDepth, options.input, options.conversation, options.policyBound,
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
-			options.resultProjectLinks, authentication, options.readOnlyLinks);
+			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome);
+	}
+
+	/**
+	 * Requires that a launch's harness home is an existing folder that the runner can leave alone, and that the launch
+	 * asks for nothing that would write into it or replace its login.
+	 *
+	 * @param harnessHome    the folder that follows {@value RunnerArguments#HARNESS_HOME_OPTION}
+	 * @param resultsFolder  the launch's results folder
+	 * @param installCat     whether the launch installs CAT
+	 * @param plugins        the launch's trial plugins
+	 * @param authentication the launch's choice of the source home and gateway login class
+	 * @throws InvalidArgumentsException if {@code harnessHome} is relative, does not exist, is not a folder, lies inside
+	 *                                   the results folder or holds it, or the launch also installs plugins or chooses a
+	 *                                   source home or login class
+	 */
+	private static void requireHarnessHome(Path harnessHome, Path resultsFolder, boolean installCat,
+		List<TrialPluginInput> plugins, AuthenticationOptions authentication)
+	{
+		String option = RunnerArguments.HARNESS_HOME_OPTION;
+		if (!harnessHome.isAbsolute())
+			throw new InvalidArgumentsException(option + " must be an absolute path: " + harnessHome);
+		if (!Files.isDirectory(harnessHome))
+			throw new InvalidArgumentsException(option + " must name an existing folder: " + harnessHome);
+		if (installCat)
+		{
+			throw new InvalidArgumentsException(option + " cannot be used with --install-cat, which installs CAT into the " +
+				"session's harness home, and the runner writes nothing into " + harnessHome);
+		}
+		if (!plugins.isEmpty())
+		{
+			throw new InvalidArgumentsException(option + " cannot be used with --plugin, which installs a plugin into the " +
+				"session's harness home, and the runner writes nothing into " + harnessHome);
+		}
+		if (authentication.home().isPresent())
+		{
+			throw new InvalidArgumentsException(option + " cannot be used with " + AuthenticationOptions.HOME_OPTION +
+				": the session runs on the login of " + harnessHome);
+		}
+		if (authentication.gatewayLoginClass().isPresent())
+		{
+			throw new InvalidArgumentsException(option + " cannot be used with " +
+				AuthenticationOptions.LOGIN_CLASS_OPTION + ": the session runs on the login of " + harnessHome);
+		}
+		try
+		{
+			Path home = RealPaths.resolve(harnessHome.toAbsolutePath().normalize());
+			Path results = RealPaths.resolve(resultsFolder.toAbsolutePath().normalize());
+			if (home.startsWith(results) || results.startsWith(home))
+			{
+				throw new InvalidArgumentsException(option + " must lie outside the results folder and not hold it, because " +
+					"the runner removes the content of the results folder: " + harnessHome + " and " + resultsFolder);
+			}
+		}
+		catch (IOException e)
+		{
+			throw new InvalidArgumentsException(option + " " + harnessHome + " cannot be resolved: " + e.getMessage());
+		}
 	}
 
 	/**
@@ -713,6 +780,65 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	}
 
 	/**
+	 * Returns the harness home that a launch names, before the launch's other options are parsed, so that a launcher
+	 * can choose its authentication from it.
+	 *
+	 * @param args the launch's options
+	 * @return the path after {@value RunnerArguments#HARNESS_HOME_OPTION}, or {@code null} if the launch names none
+	 * @throws NullPointerException     if {@code args} is null
+	 * @throws InvalidArgumentsException if the path is not absolute or is not a path
+	 */
+	public static Path harnessHomeOption(String[] args)
+	{
+		requireThat(args, "args").isNotNull();
+		for (int index = 0; index + 1 < args.length; ++index)
+		{
+			if (args[index].equals(RunnerArguments.HARNESS_HOME_OPTION))
+			{
+				Path home;
+				try
+				{
+					home = Path.of(args[index + 1]);
+				}
+				catch (InvalidPathException _)
+				{
+					throw new InvalidArgumentsException(RunnerArguments.HARNESS_HOME_OPTION + " is not a path: " +
+						args[index + 1]);
+				}
+				if (!home.isAbsolute())
+				{
+					throw new InvalidArgumentsException(RunnerArguments.HARNESS_HOME_OPTION +
+						" must be an absolute path: " + home);
+				}
+				return home;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Returns a launch's options without {@value RunnerArguments#HARNESS_HOME_OPTION} and its value, for a command that
+	 * reads the options that it knows and refuses the rest.
+	 *
+	 * @param args the launch's options
+	 * @return the options in order, without the harness home option
+	 * @throws NullPointerException if {@code args} is null
+	 */
+	public static String[] withoutHarnessHome(String[] args)
+	{
+		requireThat(args, "args").isNotNull();
+		List<String> kept = new ArrayList<>(args.length);
+		for (int index = 0; index < args.length; ++index)
+		{
+			if (args[index].equals(RunnerArguments.HARNESS_HOME_OPTION) && index + 1 < args.length)
+				++index;
+			else
+				kept.add(args[index]);
+		}
+		return kept.toArray(String[]::new);
+	}
+
+	/**
 	 * Returns a launch's options with the model and effort that its CAT agent definition names.
 	 *
 	 * @param args   the launch's options, without {@code --agent}, {@code --model} and {@code --effort}
@@ -782,8 +908,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"[--session-transcripts] [--install-cat] [--read-only-links] [--held-out] [--max-concurrency <1..16>] " +
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
-			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--home <dir>] " +
-			"[--gateway-login-class <subscription|api_key>]";
+			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
+			"[--home <dir>] [--gateway-login-class <subscription|api_key>]";
 	}
 
 	/**
@@ -823,6 +949,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
 	 * @param authentication the launch's choice of the source home and of the gateway login class
 	 * @param readOnlyLinks whether every link of the project that leads outside it is read-only for the session
+	 * @param harnessHome the existing folder that the session uses as its harness home, or {@code null}
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId} and
@@ -857,6 +984,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		}
 		readOnlyEvidence = List.copyOf(readOnlyEvidence);
 		pluginInputs = List.copyOf(pluginInputs);
+		if (harnessHome != null && !harnessHome.isAbsolute())
+			throw new IllegalArgumentException("harnessHome must be absolute: " + harnessHome);
 		requireThat(authentication, "authentication").isNotNull();
 		requireThat(sessionRequests, "sessionRequests").isNotNegative();
 		if (capacityWait != null)
@@ -893,7 +1022,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
-			authentication, readOnlyLinks);
+			authentication, readOnlyLinks, harnessHome);
 	}
 
 	/**
@@ -1005,6 +1134,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private boolean sessionTranscripts;
 		private boolean installCat;
 		private boolean readOnlyLinks;
+		private Path harnessHome;
 		private final List<Path> deniedReads = new ArrayList<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;

@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -48,6 +49,7 @@ public final class CodexSessionLogin implements AutoCloseable
 	private final String credential;
 	private final long commandTimeout;
 	private final String modelHost;
+	private final Set<String> modelHosts;
 	private final HostLogin loginClass;
 	private final AuthenticationEvidence evidence;
 	private final AtomicBoolean closed = new AtomicBoolean();
@@ -62,13 +64,14 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param socket         the login service's socket, or {@code null} for a key
 	 * @param credential     the session's credential for the login service, or {@code null} for a key
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
-	 * @param modelHost      the host of the session's model requests
+	 * @param modelHosts     the hosts of the session's model requests, which are not empty
 	 * @param loginClass     the class of the session's login
 	 * @param evidence       the record of the session's authentication
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexSessionLogin(String providerId, ObjectNode provider, String webSearch, String key, Path socket,
-		String credential, long commandTimeout, String modelHost, HostLogin loginClass, AuthenticationEvidence evidence)
+		String credential, long commandTimeout, Set<String> modelHosts, HostLogin loginClass,
+		AuthenticationEvidence evidence)
 	{
 		this.providerId = providerId;
 		this.provider = provider;
@@ -77,7 +80,8 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.socket = socket;
 		this.credential = credential;
 		this.commandTimeout = commandTimeout;
-		this.modelHost = modelHost;
+		this.modelHosts = Set.copyOf(modelHosts);
+		this.modelHost = this.modelHosts.stream().sorted().findFirst().orElseThrow();
 		this.loginClass = loginClass;
 		this.evidence = evidence;
 	}
@@ -98,7 +102,7 @@ public final class CodexSessionLogin implements AutoCloseable
 		String modelHost, HostLogin loginClass, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, key, null, null, TOKEN_COMMAND_TIMEOUT_MS,
-			modelHost, loginClass, evidence);
+			Set.of(modelHost), loginClass, evidence);
 	}
 
 	/**
@@ -120,7 +124,33 @@ public final class CodexSessionLogin implements AutoCloseable
 		String credential, long commandTimeout, String modelHost, HostLogin loginClass, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, null, socket, credential, commandTimeout,
-			modelHost, loginClass, evidence);
+			Set.of(modelHost), loginClass, evidence);
+	}
+
+	/**
+	 * Returns the login of a session that runs in a harness home of the caller's choice. The folder holds the login, and
+	 * the session's Codex reads it as the user's own Codex does, so the session's settings name no provider, token
+	 * command or credential store, and the runner writes no key file.
+	 *
+	 * @param modelHosts the hosts that the folder's configuration lets the session's Codex send model requests to,
+	 *                   which are not empty
+	 * @param evidence   the record of the session's authentication
+	 * @return the login
+	 */
+	static CodexSessionLogin ofHarnessHome(Set<String> modelHosts, AuthenticationEvidence evidence)
+	{
+		return new CodexSessionLogin(null, null, null, null, null, null, TOKEN_COMMAND_TIMEOUT_MS, modelHosts,
+			evidence.loginClass(), evidence);
+	}
+
+	/**
+	 * Indicates whether the login is the one that a harness home of the caller's choice holds.
+	 *
+	 * @return {@code true} for a harness home
+	 */
+	public boolean isHarnessHome()
+	{
+		return providerId == null;
 	}
 
 	/**
@@ -142,6 +172,17 @@ public final class CodexSessionLogin implements AutoCloseable
 	public String modelHost()
 	{
 		return modelHost;
+	}
+
+	/**
+	 * Returns the hosts that the session's commands may reach for the session's model requests: the one host of
+	 * {@link #modelHost()}, or every host that a harness home's configuration may send them to.
+	 *
+	 * @return the hosts, in lower case
+	 */
+	public Set<String> modelHosts()
+	{
+		return modelHosts;
 	}
 
 	/**
@@ -179,6 +220,8 @@ public final class CodexSessionLogin implements AutoCloseable
 	public String settings(Path codexFolder)
 	{
 		requireThat(codexFolder, "codexFolder").isNotNull();
+		if (isHarnessHome())
+			return "";
 		TomlMapper mapper = TomlMapper.builder().build();
 		ObjectNode session = mapper.createObjectNode();
 		session.put("model_provider", providerId);
@@ -218,6 +261,8 @@ public final class CodexSessionLogin implements AutoCloseable
 	 */
 	public void writeKeyFile(Path codexFolder) throws IOException
 	{
+		if (isHarnessHome())
+			return;
 		Path file = CodexAuthentication.keyFile(codexFolder);
 		CodexAuthentication.removeKeyFile(codexFolder);
 		byte[] bytes;
@@ -253,7 +298,9 @@ public final class CodexSessionLogin implements AutoCloseable
 	public String toString()
 	{
 		String route;
-		if (key != null)
+		if (isHarnessHome())
+			route = "harness home";
+		else if (key != null)
 			route = "key";
 		else
 			route = "service at " + socket;

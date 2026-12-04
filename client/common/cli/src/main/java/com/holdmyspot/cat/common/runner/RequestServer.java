@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.runner.RequestArchive.LaunchRequest;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ChildNeedsSource;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
+import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.launcher.ProcessTable;
 import com.holdmyspot.cat.common.runner.launcher.RunnerChildNeeds;
@@ -344,20 +345,25 @@ public final class RequestServer
 	 *
 	 * @param starter        starts the runner of the new session's harness
 	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param harnessHome    the launch's harness home, which holds its own login and so replaces the source home, or
+	 *                       empty
 	 * @param cleanup        receives the folder that the runner reports into
 	 * @return the needs
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	private static ChildNeedsSource runnerNeeds(RequestedRunner.Start starter, AuthenticationOptions authentication,
-		TemporaryDirectories cleanup)
+		Optional<Path> harnessHome, TemporaryDirectories cleanup)
 	{
 		requireThat(starter, "starter").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
+		requireThat(harnessHome, "harnessHome").isNotNull();
 		requireThat(cleanup, "cleanup").isNotNull();
 		RunnerChildNeeds runner = new RunnerChildNeeds((_, arguments, directory) ->
 		{
 			List<String> withAuthentication = new ArrayList<>(arguments);
 			withAuthentication.addAll(authentication.arguments());
+			harnessHome.ifPresent(home -> withAuthentication.addAll(List.of(RunnerArguments.HARNESS_HOME_OPTION,
+				home.toString())));
 			return starter.run(withAuthentication, directory);
 		});
 		return (harness, sessionFolder, deniedReads, bound) ->
@@ -1169,6 +1175,14 @@ public final class RequestServer
 				if (refusal.isPresent())
 					throw new SessionRefusedException(refusal.get());
 			}
+			// Before anything is prepared, so that a refused request changes nothing
+			if (request.harnessHome().isPresent())
+			{
+				Optional<String> refusal = HarnessHomeAccess.refusal(request.harnessHome().get(),
+					bound.parentPolicy(askingThread));
+				if (refusal.isPresent())
+					throw new SessionRefusedException(refusal.get());
+			}
 			RequestedRunner.Selection selected = runners.select(request.harness());
 			List<String> options = new ArrayList<>();
 			request.capacityWait().ifPresent(seconds ->
@@ -1181,7 +1195,8 @@ public final class RequestServer
 				options.addAll(List.of("--request-depth", String.valueOf(request.requestDepth())));
 			options.addAll(request.authentication().arguments());
 			ChildPolicy child = bound.bound(request.harness(), resultsFolder, request.deniedReads(),
-				request.extraPermissions(), askingThread, runnerNeeds(selected.start(), request.authentication(), cleanup),
+				request.extraPermissions(), askingThread,
+				runnerNeeds(selected.start(), request.authentication(), request.harnessHome(), cleanup),
 				policies ->
 				{
 					if (!ownerHarness.equals(request.harness()))

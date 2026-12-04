@@ -132,6 +132,10 @@ public final class CodexAuthentication
 	 */
 	private static final String DEFAULT_WEB_SEARCH = "cached";
 	/**
+	 * The part of the evidence of a harness home's authentication, the login that the folder holds.
+	 */
+	private static final String HARNESS_HOME_PART = "harness-home";
+	/**
 	 * The keyring item's part of the evidence.
 	 */
 	private static final String KEYRING_PART = "keyring:" + CodexKeyring.SERVICE;
@@ -169,6 +173,18 @@ public final class CodexAuthentication
 		public String toString()
 		{
 			return "Served{plan=" + plan.getClass().getSimpleName() + "}";
+		}
+	}
+
+	/**
+	 * The login that a harness home of the caller's choice holds, which the session's Codex reads itself.
+	 */
+	private record HarnessHome() implements Route
+	{
+		@Override
+		public String toString()
+		{
+			return "HarnessHome";
 		}
 	}
 
@@ -353,6 +369,53 @@ public final class CodexAuthentication
 			openaiBaseUrl, values.path("forced_login_method").asString(""), declared, route,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(state.secretFiles),
 			List.copyOf(sourceFiles), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
+	}
+
+	/**
+	 * Returns the authentication of a session that runs in a harness home of the caller's choice. The session's Codex
+	 * takes its login from that folder, as the user's own Codex does, so the runner reads no login, copies none and
+	 * writes no key file; the evidence states a login class of {@link HostLogin#UNKNOWN}. The folder's
+	 * {@code config.toml} decides the hosts that the session's commands may reach for the session's model requests.
+	 *
+	 * @param harnessHome the absolute folder that the session uses as its Codex home
+	 * @return the authentication
+	 * @throws NullPointerException    if {@code harnessHome} is null
+	 * @throws SessionRefusedException if the folder's configuration cannot be parsed or names a provider without a table
+	 * @throws IOException             if the folder's configuration cannot be read
+	 */
+	public static CodexAuthentication ofHarnessHome(Path harnessHome) throws IOException
+	{
+		requireThat(harnessHome, "harnessHome").isNotNull();
+		SourceHome source = new SourceHome(harnessHome, true);
+		Path configuration = harnessHome.resolve(CONFIGURATION);
+		JsonNode values = readConfiguration(configuration);
+		String providerId = values.path("model_provider").asString(DEFAULT_PROVIDER);
+		JsonNode table = values.path("model_providers").path(providerId);
+		ObjectNode provider = null;
+		if (!providerId.equals(DEFAULT_PROVIDER))
+		{
+			if (!table.isObject())
+			{
+				throw new SessionRefusedException("CAT does not start the session: " + configuration + " sets " +
+					"model_provider to a provider without a [model_providers." + providerId + "] table, so CAT cannot " +
+					"tell where the session's requests go. Add the provider's table.");
+			}
+			provider = (ObjectNode) table;
+		}
+		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
+		return new CodexAuthentication(source, harnessHome, configuration, providerId, provider, false, openaiBaseUrl,
+			"", Optional.empty(), new HarnessHome(), List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
+			values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
+	}
+
+	/**
+	 * Indicates whether this is the authentication of a harness home of the caller's choice.
+	 *
+	 * @return {@code true} for a harness home
+	 */
+	public boolean isHarnessHome()
+	{
+		return route instanceof HarnessHome;
 	}
 
 	/**
@@ -834,7 +897,7 @@ public final class CodexAuthentication
 		Set<String> hosts = new LinkedHashSet<>();
 		boolean signIn = route instanceof Served(CodexLoginPlan.Stored stored) &&
 			stored.store() == CodexLoginPlan.Store.FILE;
-		boolean unknown = route instanceof Served(CodexLoginPlan.Stored stored) &&
+		boolean unknown = route instanceof HarnessHome || route instanceof Served(CodexLoginPlan.Stored stored) &&
 			stored.store() != CodexLoginPlan.Store.FILE;
 		if (!signIn)
 			hosts.add(keyHost());
@@ -931,7 +994,9 @@ public final class CodexAuthentication
 	public AuthenticationEvidence evidence()
 	{
 		HostLogin loginClass;
-		if (route instanceof Key)
+		if (route instanceof HarnessHome)
+			loginClass = HostLogin.UNKNOWN;
+		else if (route instanceof Key)
 			loginClass = keyClass();
 		else if (provider != null && provider.path("base_url").isString())
 			loginClass = declared.orElseThrow();
@@ -988,6 +1053,7 @@ public final class CodexAuthentication
 					Optional.empty()), webSearch, key.key(), modelHost(false), keyClass(), evidence());
 			}
 			case Served served -> openServed(served.plan(), environment, sessionProvider);
+			case HarnessHome _ -> CodexSessionLogin.ofHarnessHome(modelHosts(), evidence());
 		};
 	}
 

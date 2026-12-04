@@ -650,6 +650,45 @@ public final class CodexConnectionConfiguration
 		SessionRequestAccess requestAccess, Platform platform, CodexParentMultiAgentState parentState,
 		ChildPolicy policy, ExtraPermissions extraPermissions, Path retainedConfiguration) throws IOException
 	{
+		copy(source, destination, sessionHome, connectionSettings, project, caches, temporaryDirectory,
+			toolOutputTokenLimit, requestAccess, platform, parentState, policy, extraPermissions, retainedConfiguration,
+			null);
+	}
+
+	/**
+	 * Writes a session's configuration as the overload without {@code harnessHome} does, for a session whose Codex home
+	 * is a harness home of the caller's choice when {@code harnessHome} is not null. Codex reads that folder's own
+	 * configuration itself, so the method copies nothing from {@code source}; the commands' {@code CODEX_HOME} names
+	 * the folder; and the method creates, writes and makes read-only nothing in it. The destination is no file of the
+	 * folder: the caller turns it into the session's command-line settings.
+	 *
+	 * @param source                the host's configuration, which a harness home's session does not copy from
+	 * @param destination           the file to write
+	 * @param sessionHome           the session's home, which its commands receive as their home folder
+	 * @param connectionSettings    the TOML of the login's settings, as dotted keys of the configuration's root, or an
+	 *                              empty string
+	 * @param project               the session's project
+	 * @param caches                the verified writable dependency caches
+	 * @param temporaryDirectory    the session's temporary directory
+	 * @param toolOutputTokenLimit  the maximum tokens of each tool output, or {@code 0} for Codex's default
+	 * @param requestAccess         the session's request access, or {@code null} if it may request no sessions
+	 * @param platform              the platform that the session runs on
+	 * @param parentState           the parent thread's recorded multi-agent settings
+	 * @param policy                the current sandbox policy
+	 * @param extraPermissions      the writes and hosts the launch asks for beyond what Codex needs
+	 * @param retainedConfiguration the session's previous configuration on resume, or {@code null}
+	 * @param harnessHome           the harness home, or {@code null} for the session's own Codex folder, which is the
+	 *                              parent of {@code destination}
+	 * @throws NullPointerException if any of the arguments other than {@code requestAccess},
+	 *                              {@code retainedConfiguration} and {@code harnessHome} are null
+	 * @throws IOException          if a configuration cannot be read, parsed or written
+	 */
+	public static void copy(Path source, Path destination, Path sessionHome, String connectionSettings, Path project,
+		HarnessDependencyCaches caches, Path temporaryDirectory, int toolOutputTokenLimit,
+		SessionRequestAccess requestAccess, Platform platform, CodexParentMultiAgentState parentState,
+		ChildPolicy policy, ExtraPermissions extraPermissions, Path retainedConfiguration, Path harnessHome)
+		throws IOException
+	{
 		requireThat(source, "source").isNotNull();
 		requireThat(destination, "destination").isNotNull();
 		requireThat(sessionHome, "sessionHome").isNotNull();
@@ -677,7 +716,7 @@ public final class CodexConnectionConfiguration
 		if (toolOutputTokenLimit > 0)
 			copied.append("tool_output_token_limit = ").append(toolOutputTokenLimit).append(System.lineSeparator());
 		JsonNode parentConfiguration = null;
-		if (Files.isRegularFile(source))
+		if (harnessHome == null && Files.isRegularFile(source))
 		{
 			String configuration = BoundedInput.readUtf8(source, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
 			parentConfiguration = parse(source, configuration, "connection settings");
@@ -742,6 +781,8 @@ public final class CodexConnectionConfiguration
 			append("exclude = ").append(credentials).append(System.lineSeparator()).
 			append(System.lineSeparator()).append("[shell_environment_policy.set]").append(System.lineSeparator());
 		Path codexFolder = destination.toAbsolutePath().getParent();
+		if (harnessHome != null)
+			codexFolder = harnessHome;
 		Map<String, String> commandEnvironment = new TreeMap<>(caches.environment());
 		commandEnvironment.putAll(SessionCommandLimits.homeEnvironment(sessionHome, platform));
 		// A Codex that a command starts, such as a prompt optimizer's session, finds the session's own Codex folder
@@ -781,7 +822,7 @@ public final class CodexConnectionConfiguration
 		if (policy.sandboxed())
 		{
 			appendRunnerProfile(copied, sessionHome, codexFolder, writable, temporaryDirectory, project, platform,
-				policy);
+				policy, harnessHome == null);
 		}
 		Files.createDirectories(destination.getParent());
 		Files.writeString(destination, copied.toString());
@@ -933,12 +974,15 @@ public final class CodexConnectionConfiguration
 	 * @param project            the copied project that the isolated session runs in
 	 * @param platform           the platform that the session runs on
 	 * @param policy             the session's policy
+	 * @param ownsCodexFolder    {@code true} if the Codex folder is the session's own, in which the runner creates and
+	 *                           protects the files that Codex trusts; {@code false} for a harness home, in which it
+	 *                           creates nothing
 	 * @throws SessionRefusedException if the session must bind local addresses on macOS
 	 * @throws IOException             if the real path of a policy denial cannot be read
 	 */
 	private static void appendRunnerProfile(StringBuilder configuration, Path isolatedHome, Path codexFolder,
-		List<Path> writable, Path temporaryDirectory, Path project, Platform platform, ChildPolicy policy)
-		throws IOException
+		List<Path> writable, Path temporaryDirectory, Path project, Platform platform, ChildPolicy policy,
+		boolean ownsCodexFolder) throws IOException
 	{
 		assert configuration != null;
 		assert isolatedHome != null;
@@ -955,7 +999,9 @@ public final class CodexConnectionConfiguration
 		filesystem.put(TEMPORARY_DIRECTORY, "write");
 		for (Path directory : writable)
 			filesystem.put(toml(directory), "write");
-		addIsolatedHomeProtections(filesystem, codexFolder);
+		// A harness home is no folder that the runner may create files in, and the session may not write it anyway
+		if (ownsCodexFolder)
+			addIsolatedHomeProtections(filesystem, codexFolder);
 		addProjectGitPermissions(filesystem, project, platform);
 		for (Path denial : policy.writeDenials())
 		{

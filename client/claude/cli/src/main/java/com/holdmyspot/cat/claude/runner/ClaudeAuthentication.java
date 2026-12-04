@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.SecretFile;
+import com.holdmyspot.cat.common.runner.SessionCommandLimits;
 import com.holdmyspot.cat.common.runner.SourceHome;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
@@ -117,6 +118,10 @@ public final class ClaudeAuthentication
 	 * The name of the key file in a session's Claude folder.
 	 */
 	private static final String KEY_FILE = "cat-api-key";
+	/**
+	 * The name that the record of a harness home's authentication gives its one part, the login that the folder holds.
+	 */
+	private static final String HARNESS_HOME_PART = "harness-home";
 	/**
 	 * The size of the largest settings file that is read.
 	 */
@@ -306,6 +311,42 @@ public final class ClaudeAuthentication
 		HostLogin loginClass = loginClass(selected, fileClass, baseUrl, declared.orElse(null));
 		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, selectedLifetime,
 			loginClass, modelHost, secretFiles, List.copyOf(sourceFiles), List.copyOf(deniedFiles));
+	}
+
+	/**
+	 * Returns the authentication of a session that runs in a harness home of the caller's choice. The session's Claude
+	 * Code takes its login from that folder, as the user's own Claude Code does, so the runner copies, writes and passes
+	 * no credential: the authentication holds no token and no helper, and states a login class of
+	 * {@link HostLogin#UNKNOWN}, because the runner does not read the folder's login. The folder's own settings
+	 * decide the model host, as its {@code env.ANTHROPIC_BASE_URL} does for the user's Claude Code.
+	 * <p>
+	 * The folder's login and settings files that exist are denied to the session's commands and file tools, as the
+	 * user's own are, because the files that hold a login are not theirs to read.
+	 *
+	 * @param json         reads the folder's settings file
+	 * @param harnessHome  the absolute folder that the session uses as its Claude configuration directory
+	 * @param platform     the platform that the session runs on
+	 * @return the authentication
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if the folder's settings file cannot be parsed or its base URL names no host
+	 * @throws IOException             if the folder's settings file cannot be read
+	 */
+	public static ClaudeAuthentication ofHarnessHome(JsonMapper json, Path harnessHome, Platform platform)
+		throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(harnessHome, "harnessHome").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		Path settings = harnessHome.resolve(SETTINGS);
+		String baseUrl = text(readSettings(json, settings).path("env").path(BASE_URL));
+		List<Path> denied = new ArrayList<>();
+		for (Path file : SessionCommandLimits.harnessFiles(Map.of(FOLDER_VARIABLE, harnessHome.toString()), platform))
+		{
+			if (Files.exists(file, NOFOLLOW_LINKS))
+				denied.add(file);
+		}
+		return new ClaudeAuthentication(new SourceHome(harnessHome, true), settings, baseUrl, HARNESS_HOME_PART, null,
+			null, null, HostLogin.UNKNOWN, modelHost(settings, baseUrl), List.of(), List.of(), List.copyOf(denied));
 	}
 
 	/**
@@ -521,6 +562,17 @@ public final class ClaudeAuthentication
 	}
 
 	/**
+	 * Indicates whether this is the authentication of a harness home of the caller's choice, which holds the login
+	 * itself. Such an authentication adds nothing to the session's settings and writes no key file.
+	 *
+	 * @return {@code true} for a harness home
+	 */
+	public boolean isHarnessHome()
+	{
+		return selected.equals(HARNESS_HOME_PART);
+	}
+
+	/**
 	 * Returns the source files that hold a secret, which the session's commands and file tools, and those of every
 	 * session that it requests, must not read.
 	 *
@@ -557,6 +609,8 @@ public final class ClaudeAuthentication
 	{
 		requireThat(sessionSettings, "sessionSettings").isNotNull();
 		requireThat(claudeFolder, "claudeFolder").isNotNull();
+		if (isHarnessHome())
+			return;
 		if (token != null)
 		{
 			sessionSettings.put(HELPER, "cat " + shellQuoted(keyFile(claudeFolder).toAbsolutePath().toString()));
@@ -613,6 +667,8 @@ public final class ClaudeAuthentication
 	 */
 	public void writeKeyFile(Path claudeFolder) throws IOException
 	{
+		if (isHarnessHome())
+			return;
 		Path file = keyFile(claudeFolder);
 		Files.deleteIfExists(file);
 		if (token == null)

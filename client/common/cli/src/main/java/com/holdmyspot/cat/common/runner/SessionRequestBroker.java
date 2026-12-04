@@ -1441,6 +1441,8 @@ public final class SessionRequestBroker implements Closeable
 		for (TrialPluginInput plugin : request.plugins())
 			plugin.appendArguments(arguments);
 		request.agent().ifPresent(agent -> arguments.addAll(List.of("--agent", agent)));
+		request.harnessHome().ifPresent(home -> arguments.addAll(List.of(RunnerArguments.HARNESS_HOME_OPTION,
+			home.toString())));
 		if (!request.model().isEmpty())
 			arguments.addAll(List.of("--model", request.model()));
 		if (!request.effort().isEmpty())

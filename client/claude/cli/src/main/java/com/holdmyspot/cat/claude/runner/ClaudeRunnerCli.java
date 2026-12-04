@@ -141,9 +141,11 @@ public final class ClaudeRunnerCli
 			String[] needsArgs = args;
 			try (HarnessRunnerScope scope = new MainHarnessRunnerScope(environment, Pause::sleeping))
 			{
+				String[] needsOptions = Arrays.copyOfRange(needsArgs, 2, needsArgs.length);
 				status = HarnessRunnerOptions.reportingFailures(() -> reportChildNeeds(scope, environment,
-					Path.of(needsArgs[1]), AuthenticationOptions.parseAlone(Arrays.copyOfRange(needsArgs, 2, needsArgs.length)),
-					PluginDirectory.of(ClaudeRunnerCli.class), errors()), errors());
+					Path.of(needsArgs[1]), AuthenticationOptions.parseAlone(HarnessRunnerOptions.withoutHarnessHome(
+						needsOptions)), PluginDirectory.of(ClaudeRunnerCli.class), errors(),
+					HarnessRunnerOptions.harnessHomeOption(needsOptions)), errors());
 			}
 			if (status != 0)
 				System.exit(status);
@@ -174,6 +176,29 @@ public final class ClaudeRunnerCli
 	public static int reportChildNeeds(HarnessRunnerScope scope, Map<String, String> environment, Path file,
 		AuthenticationOptions authentication, Path plugin, PrintWriter errors) throws IOException
 	{
+		return reportChildNeeds(scope, environment, file, authentication, plugin, errors, null);
+	}
+
+	/**
+	 * Writes what a Claude child session needs to a file, as the overload without {@code harnessHome} does, for a child
+	 * that runs in a harness home of the caller's choice when {@code harnessHome} is not null. Such a child takes its
+	 * login from the folder, so the launch's source home is not read.
+	 *
+	 * @param scope          the process scope
+	 * @param environment    the caller's environment
+	 * @param file           the file to write
+	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param plugin         the folder of the Claude Code plugin that holds the runner
+	 * @param errors         receives the reason, as one line, when the needs cannot be determined
+	 * @param harnessHome    the child's harness home, or {@code null}
+	 * @return {@code 0} if the needs were written, or {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if they
+	 *   cannot be determined, in which case no file is written
+	 * @throws NullPointerException if any of the arguments other than {@code harnessHome} are null
+	 * @throws IOException          if the file cannot be written
+	 */
+	public static int reportChildNeeds(HarnessRunnerScope scope, Map<String, String> environment, Path file,
+		AuthenticationOptions authentication, Path plugin, PrintWriter errors, Path harnessHome) throws IOException
+	{
 		requireThat(plugin, "plugin").isNotNull();
 		requireThat(scope, "scope").isNotNull();
 		requireThat(environment, "environment").isNotNull();
@@ -183,8 +208,15 @@ public final class ClaudeRunnerCli
 		ChildNeedsReport needs;
 		try
 		{
-			needs = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(scope.json(), authentication,
-				environment, Platform.current(), plugin));
+			ClaudeAuthentication childAuthentication;
+			if (harnessHome != null)
+				childAuthentication = ClaudeAuthentication.ofHarnessHome(scope.json(), harnessHome, Platform.current());
+			else
+			{
+				childAuthentication = ClaudeAuthentication.read(scope.json(), authentication, environment,
+					Platform.current(), plugin);
+			}
+			needs = ClaudeRunner.childNeeds(scope, environment, childAuthentication);
 		}
 		catch (IOException e)
 		{
@@ -448,11 +480,43 @@ public final class ClaudeRunnerCli
 				throw new InvalidArgumentsException("Missing --artifact");
 			plugin = plugin.toAbsolutePath();
 			AuthenticationOptions authenticationOptions = AuthenticationOptions.parse(args);
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(scope.json(), authenticationOptions,
-				environment, Platform.current(), plugin);
 			// A runner that continues a nested session's harness session takes the options that the nested session's start
 			// fixed from the nested session
-			args = NestedSessionLaunch.resumedArguments(scope.json(), HARNESS_ID, args);
+			// A harness home holds its own login, so a launch that names one, or that continues a session that has one,
+			// does not need the source home's. A refusal of the source home therefore waits for the nested session's
+			// record, and is the launch's refusal if the record names no harness home.
+			ClaudeAuthentication authentication = null;
+			SessionRefusedException sourceRefusal = null;
+			if (HarnessRunnerOptions.harnessHomeOption(args) == null)
+			{
+				try
+				{
+					authentication = ClaudeAuthentication.read(scope.json(), authenticationOptions, environment,
+						Platform.current(), plugin);
+				}
+				catch (SessionRefusedException e)
+				{
+					sourceRefusal = e;
+				}
+			}
+			String[] resumedArguments;
+			try
+			{
+				resumedArguments = NestedSessionLaunch.resumedArguments(scope.json(), HARNESS_ID, args);
+			}
+			catch (IOException | RuntimeException e)
+			{
+				if (sourceRefusal == null)
+					throw e;
+				sourceRefusal.addSuppressed(e);
+				throw sourceRefusal;
+			}
+			Path harnessHome = HarnessRunnerOptions.harnessHomeOption(resumedArguments);
+			if (harnessHome != null)
+				authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), harnessHome, Platform.current());
+			else if (sourceRefusal != null)
+				throw sourceRefusal;
+			args = resumedArguments;
 			HarnessRunnerOptions options = authentication.withDeniedReads(options(args, HarnessTemporaryRoot.from(scope)));
 			ClaudeAgentDefinition agent = loadAgent(options.catArtifact(ClaudeRunner.MANIFEST), agentName(args));
 			List<Path> readOnlyEvidence = readOnlyEvidence(args);
@@ -549,7 +613,7 @@ public final class ClaudeRunnerCli
 				agent, options.installCat(), readOnlyEvidence, options.deniedReads(), instructionFilesMode,
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,
 				extraPermissions, role.orElse(null), options.resumeSlot(), authentication,
-				options.readOnlyLinks());
+				options.readOnlyLinks(), options.harnessHome());
 			HarnessRunnerBridge.serve(starter, manager, options, scope.json(), replacer, input, output,
 				(harness, arguments, directory) -> requestedRunner(scope, options.artifact(), harness, environment).
 					start(PolicyBoundFile.boundArguments(scope.json(), arguments, directory, policy.get()), directory,
