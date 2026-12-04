@@ -87,10 +87,10 @@ public final class CodexRunPart
 			}
 
 			@Override
-			public int printSaved(Path saved, int status, int lineLimit, CommandShell shell, Path readPart,
+			public int printSaved(Path saved, int status, CommandShell shell, Path readPart,
 				Map<String, String> environment, OutputStream output, PrintStream error) throws IOException
 			{
-				return CodexRunPart.printSaved(saved, status, lineLimit, shell, readPart, environment, output, error);
+				return CodexRunPart.printSaved(saved, status, shell, readPart, environment, output, error);
 			}
 
 			@Override
@@ -179,14 +179,13 @@ public final class CodexRunPart
 	 *   {@link #fallbackFolder(Map)} returns for this environment; the command
 	 *   runs in this environment with the caller's locale restored, the overrides folder first on a set {@code PATH}
 	 *   when {@code shell} is {@code bash}, and {@code CAT_RUN_PART_OUTPUT} naming the saved output, which is unset
-	 *   when the output cannot be saved; in PowerShell, {@code CAT_RG_LINE_LIMIT} sets the line limit of a saved
-	 *   command that is one {@code rg} search (see {@link RipgrepOutputLimit})
+	 *   when the output cannot be saved
 	 * @param output receives the part, or the command's standard output when its output cannot be saved
 	 * @param error receives diagnostics
 	 * @param commandError where the command's standard error goes when its output cannot be saved
 	 * @param waiting how the command waits between the attempts of a retried operation
 	 * @return the exit status of {@code read-part}; the command's exit status if its output cannot be saved; 1 if the
-	 *   command cannot be run; or 2 for a usage error or a {@code CAT_RG_LINE_LIMIT} that is not a whole number
+	 *   command cannot be run; or 2 for a usage error
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static int run(String[] args, InputStream input, boolean terminal, Path workingDirectory, CommandShell shell,
@@ -218,19 +217,6 @@ public final class CodexRunPart
 				error.println(shell.runPartUsage());
 				return 2;
 			}
-			int lineLimit = 0;
-			if (shell == CommandShell.POWERSHELL && RipgrepOutputLimit.limitedCommand(command).isPresent())
-			{
-				try
-				{
-					lineLimit = RipgrepOutputLimit.lineLimit(environment);
-				}
-				catch (IllegalArgumentException e)
-				{
-					error.println("run-part: " + e.getMessage());
-					return 2;
-				}
-			}
 			Optional<Path> saved = createSavedOutput(environment, error, waiting, SessionIgnore.GIT_PROCESS);
 			if (saved.isEmpty())
 			{
@@ -246,17 +232,13 @@ public final class CodexRunPart
 			builder.environment().put("CAT_RUN_PART_OUTPUT", saved.get().toString());
 			ByteArrayOutputStream streamed = new ByteArrayOutputStream();
 			long pageLimit = CodexReadPart.limit(environment);
-			long prefixLimit = 0;
-			if (lineLimit == 0)
-			{
-				long boundedLimit = pageLimit;
-				if (pageLimit == Long.MAX_VALUE)
-					boundedLimit = 8192;
-				String continuation = shell.command(readPart.toString(), saved.get().toString());
-				prefixLimit = CodexReadPart.streamingPrefixLimit(saved.get().toString(), continuation, boundedLimit);
-			}
+			long boundedLimit = pageLimit;
+			if (pageLimit == Long.MAX_VALUE)
+				boundedLimit = 8192;
+			String continuation = shell.command(readPart.toString(), saved.get().toString());
+			long prefixLimit = CodexReadPart.streamingPrefixLimit(saved.get().toString(), continuation, boundedLimit);
 			int status = runSavedCommand(builder, saved.get(), prefixLimit, output, streamed);
-			return printSaved(saved.get(), status, lineLimit, shell, readPart, environment, output, error, streamed,
+			return printSaved(saved.get(), status, shell, readPart, environment, output, error, streamed,
 				pageLimit);
 		}
 		catch (IOException | InvalidPathException e)
@@ -323,26 +305,22 @@ public final class CodexRunPart
 	}
 
 	/**
-	 * Saves the exit status of a command whose output was saved, then prints the output's first part. When
-	 * {@code lineLimit} is not 0, the output of a search with more lines than the limit is first replaced by a request
-	 * to narrow the search, and the status saved is then 2.
+	 * Saves the exit status of a command whose output was saved, then prints the output's first part.
 	 *
 	 * @param saved       the file that saves the command's output
 	 * @param status      the command's exit status
-	 * @param lineLimit   the most lines that the agent receives from a PowerShell {@code rg} search, or 0 for a
-	 *                    command whose output is not limited
 	 * @param shell       the shell that runs the commands that this program prints
 	 * @param readPart    the {@code read-part} launcher that the line that ends a part names
 	 * @param environment the environment of the JVM
 	 * @param output      receives the part
 	 * @param error       receives diagnostics
 	 * @return the exit status of {@code read-part}
-	 * @throws IOException if the output cannot be read or replaced, or the status cannot be saved
+	 * @throws IOException if the output cannot be read, or the status cannot be saved
 	 */
-	private static int printSaved(Path saved, int status, int lineLimit, CommandShell shell, Path readPart,
+	private static int printSaved(Path saved, int status, CommandShell shell, Path readPart,
 		Map<String, String> environment, OutputStream output, PrintStream error) throws IOException
 	{
-		return printSaved(saved, status, lineLimit, shell, readPart, environment, output, error,
+		return printSaved(saved, status, shell, readPart, environment, output, error,
 			new ByteArrayOutputStream(), 0);
 	}
 
@@ -351,7 +329,6 @@ public final class CodexRunPart
 	 *
 	 * @param saved the command's output
 	 * @param status the command's exit status
-	 * @param lineLimit the search line limit, or 0
 	 * @param shell the command shell
 	 * @param readPart the read-part launcher
 	 * @param environment the process environment
@@ -362,12 +339,11 @@ public final class CodexRunPart
 	 * @return the read-part status
 	 * @throws IOException if the output cannot be read or written
 	 */
-	private static int printSaved(Path saved, int status, int lineLimit, CommandShell shell, Path readPart,
+	private static int printSaved(Path saved, int status, CommandShell shell, Path readPart,
 		Map<String, String> environment, OutputStream output, PrintStream error, ByteArrayOutputStream streamed,
 		long pageLimit) throws IOException
 	{
-		int savedStatus = RipgrepOutputLimit.limitOutput(saved, status, lineLimit);
-		Files.writeString(Path.of(saved + EXIT_STATUS_SUFFIX), savedStatus + "\n");
+		Files.writeString(Path.of(saved + EXIT_STATUS_SUFFIX), status + "\n");
 		if (streamed.size() == 0)
 			return CodexReadPart.run(new String[]{saved.toString()}, shell, readPart, environment, output, error);
 		PrefixOutputStream remaining = new PrefixOutputStream(streamed.toByteArray(), output);

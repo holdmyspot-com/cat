@@ -48,17 +48,15 @@ public interface CodexRunPartAccess
 	 *
 	 * @param saved       the file that saves the command's output
 	 * @param status      the command's exit status
-	 * @param lineLimit   the most lines that the agent receives from a PowerShell {@code rg} search, or 0 for a
-	 *                    command whose output is not limited
 	 * @param shell       the shell that runs the commands that {@code run-part} prints
 	 * @param readPart    the {@code read-part} launcher that the line that ends a part names
 	 * @param environment the environment of the JVM
 	 * @param output      receives the part
 	 * @param error       receives diagnostics
 	 * @return the exit status of {@code read-part}
-	 * @throws IOException if the output cannot be read or replaced, or the status cannot be saved
+	 * @throws IOException if the output cannot be read, or the status cannot be saved
 	 */
-	int printSaved(Path saved, int status, int lineLimit, CommandShell shell, Path readPart,
+	int printSaved(Path saved, int status, CommandShell shell, Path readPart,
 		Map<String, String> environment, OutputStream output, PrintStream error) throws IOException;
 
 	/**

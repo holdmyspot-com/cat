@@ -56,7 +56,7 @@ run_part()
 	printed="$(cat "${saved}")"
 }
 
-@test "rg in a run-part command shortens long lines" {
+@test "rg in a run-part command asks rg to cut lines longer than 500 bytes" {
 	export FAKE_RG_LINES=3 FAKE_RG_STATUS=0
 	create_fake_rg
 
@@ -80,25 +80,15 @@ run_part()
 	[ "$(wc -l < "${saved}")" -eq 4 ]
 }
 
-@test "rg in a run-part command prints none of its output and fails when the output passes 250 lines" {
-	export FAKE_RG_LINES=251
+@test "rg in a run-part command prints every line that rg finds" {
+	export FAKE_RG_LINES=300
 	create_fake_rg
 
 	run_part 'rg needle'
 
-	[ "${status}" -eq 2 ]
-	[[ "${printed}" != *"match 1"* ]]
-	[[ "${printed}" == "rg: "*"more than 250 lines"* ]]
-}
-
-@test "rg in a run-part command prints every line when CAT_RG_LINE_LIMIT is 0" {
-	export FAKE_RG_LINES=251
-	create_fake_rg
-
-	run_part 'CAT_RG_LINE_LIMIT=0 rg needle'
-
 	[ "${status}" -eq 0 ]
-	[ "$(sed -n '251p' "${saved}")" = "match 251" ]
+	[ "$(wc -l < "${saved}")" -eq 300 ]
+	[ "$(sed -n '300p' "${saved}")" = "match 300" ]
 }
 
 @test "rg in a run-part command that writes into a pipe runs unchanged" {
@@ -127,9 +117,8 @@ run_part()
 PROBED_VARIABLES=(overrides ripgrep folders folder argument limit statuses LINE_WIDTH DEFAULT_LINE_LIMIT HOLD_LINES)
 
 # Runs rg through run_part in each way that the rg override handles separately: into a pipe, into the output that
-# run-part saves with the default line limit and with none, and for help. The fake rg prints the value of each probed
-# variable, and the test fails unless every run of rg receives the probed variables as the caller's environment had
-# them.
+# run-part saves, and for help. The fake rg prints the value of each probed variable, and the test fails unless every
+# run of rg receives the probed variables as the caller's environment had them.
 #
 # Arguments:
 #   $1 - how the caller's environment has each probed variable: set, empty or unset
@@ -162,23 +151,16 @@ SCRIPT
 		esac
 	done
 
-	run_part $'rg needle | cat\nrg needle\nCAT_RG_LINE_LIMIT=0 rg needle\nrg --help' "${assignments[@]}"
+	run_part $'rg needle | cat\nrg needle\nrg --help' "${assignments[@]}"
 
 	[ "${status}" -eq 0 ]
-	[ "${printed}" = "${expected}${expected}${expected}${expected%$'\n'}" ]
+	[ "${printed}" = "${expected}${expected}${expected%$'\n'}" ]
 }
 
 # Requirement: R-I65
-@test "rg in a run-part command receives the variables that the caller set as the caller had them" {
-	expect_rg_receives_caller_variables set
-}
-
-# Requirement: R-I65
-@test "rg in a run-part command receives the variables that the caller set empty as empty" {
-	expect_rg_receives_caller_variables empty
-}
-
-# Requirement: R-I65
-@test "rg in a run-part command receives no value for a variable that the caller did not set" {
-	expect_rg_receives_caller_variables unset
+@test "rg in a run-part command receives the variables that the caller set, set empty or did not set as the caller had them" {
+	local caller_state
+	for caller_state in set empty unset; do
+		expect_rg_receives_caller_variables "${caller_state}"
+	done
 }

@@ -280,7 +280,7 @@ public final class CodexRunPartTest
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
-			int status = ACCESS.printSaved(saved, 3, 0, SHELL, READ_PART, environment, output,
+			int status = ACCESS.printSaved(saved, 3, SHELL, READ_PART, environment, output,
 				new PrintStream(error, true, UTF_8));
 
 			requireThat(output.toString(UTF_8), "output").isEqualTo("out\nerr\n[End of " + saved +
@@ -445,7 +445,7 @@ public final class CodexRunPartTest
 			Path saved = savedOutput(environment, lines.toString());
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 
-			int status = ACCESS.printSaved(saved, 4, 0, SHELL, READ_PART, environment, output,
+			int status = ACCESS.printSaved(saved, 4, SHELL, READ_PART, environment, output,
 				new PrintStream(new ByteArrayOutputStream(), true, UTF_8));
 
 			requireThat(output.toString(UTF_8), "output").startsWith("1\n2\n3\n").
@@ -454,37 +454,6 @@ public final class CodexRunPartTest
 					Pattern.quote(SHELL.command(READ_PART.toString())) + " .+[/\\\\]output\\.txt[\"']* [1-9][0-9]*]\n");
 			requireThat(status, "status").isEqualTo(0);
 			requireThat(Files.readString(Path.of(saved + ".exit-status")), "exitStatus").isEqualTo("4\n");
-		}
-	}
-
-	/**
-	 * Verifies that the saved output of a PowerShell {@code rg} search with more lines than the line limit is replaced
-	 * by a request to narrow the search, with exit status 2, and that output within the limit keeps its lines and the
-	 * search's exit status.
-	 *
-	 * @throws IOException if the temporary folder cannot be created or read
-	 */
-	@Test
-	public void searchAboveLineLimitIsReplaced() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
-			Map<String, String> environment = Map.of("TMPDIR", temporary.toString());
-			PrintStream error = new PrintStream(new ByteArrayOutputStream(), true, UTF_8);
-
-			Path within = savedOutput(environment, "a\nb\nc\n");
-			ByteArrayOutputStream withinOutput = new ByteArrayOutputStream();
-			int withinStatus = ACCESS.printSaved(within, 1, 3, SHELL, READ_PART, environment, withinOutput, error);
-			requireThat(withinOutput.toString(UTF_8), "within").startsWith("a\nb\nc\n[End of ");
-			requireThat(withinStatus, "withinStatus").isEqualTo(1);
-
-			Path above = savedOutput(environment, "a\nb\nc\n");
-			ByteArrayOutputStream aboveOutput = new ByteArrayOutputStream();
-			int aboveStatus = ACCESS.printSaved(above, 1, 2, SHELL, READ_PART, environment, aboveOutput, error);
-			requireThat(aboveOutput.toString(UTF_8), "above").startsWith("rg: the search produced more than 2 lines");
-			requireThat(aboveStatus, "aboveStatus").isEqualTo(2);
-			requireThat(Files.readString(Path.of(above + ".exit-status")), "aboveExitStatus").isEqualTo("2\n");
 		}
 	}
 
@@ -585,12 +554,12 @@ public final class CodexRunPartTest
 
 	/**
 	 * Verifies that PowerShell runs a command that is one {@code rg} search with the arguments that cut each line to its
-	 * first 500 bytes, and that the search's output and exit status reach the caller.
+	 * first 500 bytes, and that all 300 lines that the search prints and its exit status reach the caller.
 	 *
 	 * @throws IOException if the temporary files cannot be written
 	 */
 	@Test
-	public void powerShellSearchOutputIsLimited() throws IOException
+	public void powerShellSearchPrintsEveryLine() throws IOException
 	{
 		if (SHELL != CommandShell.POWERSHELL)
 			throw new SkipException("A POSIX shell runs the plugin's rg override, which Bats tests");
@@ -598,7 +567,8 @@ public final class CodexRunPartTest
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-")).toAbsolutePath();
 			Path caller = Files.createDirectories(temporary.resolve("caller"));
-			Files.writeString(caller.resolve("rg.cmd"), "@echo %*\r\n@echo b\r\n@echo c\r\n@exit /b 1\r\n");
+			Files.writeString(caller.resolve("rg.cmd"),
+				"@echo %*\r\n@for /l %%i in (1,1,300) do @echo match %%i\r\n@exit /b 1\r\n");
 			// The caller's rg.cmd runs in cmd.exe, which Windows finds through the system folders
 			Map<String, String> environment = new HashMap<>();
 			for (String name : List.of("SystemRoot", "ComSpec"))
@@ -611,11 +581,10 @@ public final class CodexRunPartTest
 			environment.put("PATHEXT", ".COM;.EXE;.BAT;.CMD");
 			environment.put("TMPDIR", temporary.toString());
 
-			environment.put("CAT_RG_LINE_LIMIT", "3");
-			Call within = runPart("rg -n needle", false, OUTSIDE_PROJECT, environment);
-			requireThat(within.output(), "within").startsWith("--max-columns=500 --max-columns-preview -n needle" +
-				EOL + "b" + EOL + "c" + EOL);
-			requireThat(within.status(), "withinStatus").withContext(within.output(), "output").isEqualTo(1);
+			Call call = runPart("rg -n needle", false, OUTSIDE_PROJECT, environment);
+			requireThat(call.output(), "output").startsWith("--max-columns=500 --max-columns-preview -n needle" +
+				EOL + "match 1" + EOL + "match 2" + EOL).contains("match 300" + EOL);
+			requireThat(call.status(), "status").withContext(call.output(), "output").isEqualTo(1);
 		}
 	}
 
