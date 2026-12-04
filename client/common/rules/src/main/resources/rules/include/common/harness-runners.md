@@ -112,7 +112,8 @@ refuses every further request that does not resume a session: do not make one, a
 request no further session.
 
 The parent runner chooses the results folder, the artifact, the limits and the credential that each session uses, so
-pass a runner launcher only these options, which do not include `--agent`, `--home` or `--gateway-login-class`:
+pass a runner launcher only these options, which do not include `--agent`, `--home`, `--gateway-login-class` or
+`--harness-home`:
 
 ```text
 --project <project> --input <records> --model <model> --effort <effort> [--plugin <plugin>]...
@@ -211,6 +212,32 @@ provider or `openai_base_url` sends the session's requests to a gateway. Report 
 the user, such as one that holds no Codex login, a keyring login that the top-level session cannot reach, or a provider
 whose `env_key` names a variable that is not set, with the fix that the refusal names, and do not read, copy or change
 the source home's files yourself.
+
+Pass `--harness-home <dir>` only when your task or the user names a folder for the session to use as its harness home,
+such as the user's own Codex folder, which a session started from Claude Code can then update through its own request
+server. The session's `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is then that folder, in place of the isolated home's `.claude`
+or `.codex` folder, and the session runs on the folder's own configuration, login, plugins and permission rules.
+Everything else stays isolated: the project copy, the results folder and the home folder of its commands. The runner
+writes nothing into the folder and never deletes, moves or empties it, whether the session ends, fails or is
+interrupted, so only what the harness itself writes there, such as its session history, changes. Name the folder by an
+absolute path: it must exist, lie outside the results folder and not hold it. The launcher refuses with status `2` the
+options that install files into the folder or choose another login for the session, `--install-cat`, `--plugin` and
+`--agent`, and also `--home` and `--gateway-login-class`, because the session uses the folder's login; install what the
+session needs into the folder yourself and drop the option. It also refuses, with status `2`, a folder whose
+configuration would widen the session past its policy, and names the setting: for Codex, entries in the `cat-runner`
+permissions profile of the folder's `config.toml`, or in another of the profiles that the runner passes; for Claude
+Code, a `sandbox` or `permissions` setting in the folder's `settings.json` that widens the session, as the project's
+settings would. Remove the setting from the folder and launch again.
+The `request-session` launcher takes `--harness-home` the same way outside a nested session; inside one it refuses it,
+because the parent runner chooses the harness home of the sessions it starts.
+
+When this session's sandbox lets its commands write the folder, a folder that contains it, or anything in it that the
+harness reads, which is its configuration (`config.toml`, `settings.json`, `hooks.json`), `rules`, `plugins`, `agents`,
+`skills` and `hooks`, including the target of a symbolic link there, the request server refuses the launch with status
+`2` and starts nothing, because the session could change what the new session runs outside its sandbox. Its reason names
+the first such path. Deny this session's commands writes to that path, as the reason says, in this session's sandbox
+settings, then start a new session and launch again; do not copy the folder to avoid the check or start the session any
+other way.
 
 Pass `--session-transcripts` only when your task needs the session's own transcript. The runner then
 copies every transcript of the session, subagents' included, into `artifacts/session-transcripts` in its session
@@ -311,7 +338,9 @@ runner launcher of its harness and a new conversation folder:
 
 The session keeps its project, plugins, and completed turns in the same session folder. Do not pass `--project`,
 `--plugin`, `--install-cat`, `--workspace`, `--read-only-evidence`, `--deny-read`, `--instruction-files`,
-`--session-role`, `--tool-output-token-limit` or `--agent`; the launcher refuses them. Other options apply to the
+`--session-role`, `--tool-output-token-limit`, `--agent` or `--harness-home`; the launcher refuses them. The
+session keeps the harness home that it started with, and a resume refuses with status `2` when that folder no longer
+exists. Other options apply to the
 resumed launch. If the resumed session needs to launch child sessions, pass `--session-requests` again with the
 intended total allowance. Pass `--request-depth` again if those children need to launch sessions of their own. The
 previously used request count still applies. The turn that was in progress when the session stopped has no reply, so
