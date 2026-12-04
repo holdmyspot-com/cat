@@ -75,6 +75,9 @@ The user authorizes cancelling any GitHub Actions run or job of this project's r
 example a queued Build run for a commit that a newer push replaced (ruling of 2026-12-03). Say in your next reply which
 runs you cancelled and why.
 
+When writing or changing how a CLI program, script, launcher or tool that this project ships parses its arguments or
+reports a usage error, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/cli-arguments.md`.
+
 When writing code, a command, a hook, or a skill or rule instruction that passes an argument to this project's launcher,
 lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-arguments.md`.
 
