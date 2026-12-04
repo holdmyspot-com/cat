@@ -2898,6 +2898,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I103 | The skill that reviews and reduces a plan with the user is `question-plan` (`/cat:question-plan` in Claude Code, the same skill name in Codex): each harness's `SKILL.md` starts with `name: question-plan`, over one shared body in the common skill layer titled "# Question Plan", and no skill layer holds `review-plan` or `plan-review`. An update leaves no former agent or skill in the plugin that the harness runs: Claude Code runs the new version folder and the marketplace folder is replaced as a whole, and Codex's companion install deletes the `cat-plan-builder-*`, `cat-plan-executor-*` and `cat-plan-review-*` files that CAT owns, installs the new ones, and refuses a new name whose existing file CAT does not own. | §8, D228 | WI-233 | U: `QuestionPlanSkillTest`, `UpdateTest`, `ActivationTest` |
 | R-I104 | In the rules, skills and agent bodies that CAT ships, "executor" names only CAT's implementer agents, written as `executor-<tier>`, `executor-*`, the file names `executor.md` and `executor-agents.md`, "executor agent(s)" or the titles "# Executor" and "# Delegation: Executor Agents". Every other concept is named by what it is: a Java executor by its type in code style (`Executor`, `ScheduledExecutorService`), the agent that pursues a goal as the current agent, a delegated agent as a delegate, a runner's nested session as a nested session, the recipient of a planned assignment as its assignee, and a background mechanism as the process or service that remains active. The prompt tests call the agent under test the trial agent, and Javadoc and comments call the run that a validator checks the validated run and the optimizer's delivery a delivery. Java identifiers, a quoted message of another program and records keep their text. | §8, D228 | WI-233 | U: `ExecutorTermTest` |
 | R-I105 | `requirements-low`, `requirements-medium` and `requirements-high` check a plan or a change against the request and the design, plan or work item that the launch names, as D234 states; their shared body `stakeholder-requirements.md` holds the plan-only checks. Neither harness ships a `feasibility-*` agent or `feasibility.md`, and an update leaves none in the plugin that the harness runs. The delegation rule lists `requirements-*` on its own line: "checks a plan or a change against the request, design or plan that it implements." | §8, D234 | WI-236 | U: `AgentDescriptionsTest`, `BundledRuleAudienceTest` |
+| R-I106 | `install`, an update and a repair record the user's home folder and the other harness's home that they used. A later one whose values differ changes nothing and returns `refused`, with a message that names each recorded and current value, says that sessions started with the recorded values would lose the protection of their startup files and the other harness's CAT folders, and gives two complete fix commands: the same command with the recorded values assigned in front of the launcher in the platform's shell syntax, and the same command with `--switch-environment`, which replaces the recorded environment's entries, records the current one and warns that sessions started with the earlier values are no longer protected. A record without an environment adopts the current one. `status` reports a differing environment as inconsistent with the same message and fixes. The update skill passes `--switch-environment` only when the user asks. | §8 "One environment per harness home", D235 | WI-240 | U: installer engine and integration tests named in WI-240 |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -10255,6 +10256,44 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `optimize-medium`. Nothing.
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
+
+### WI-240 — A harness home is installed for one environment at a time (installer fix, 2026-12-03)
+
+- **Problem:** on 2026-12-03 the user updated Codex from a terminal with `HOME=/home/gili`, `CLAUDE_CONFIG_DIR` naming
+	another Claude home and `CODEX_HOME=/home/gili/cat/home/.codex`. The install replaced the lock-folder and
+	other-harness entries that sessions with `HOME=/home/gili/cat/home` need in the same `config.toml`, with no warning;
+	only `status` from the other environment reported the installation as inconsistent. Under "last run wins", the
+	sessions of the environment that did not install last lose the denial of their startup files, which keeps their
+	commands from running code outside the sandbox through the request server's exception. User ruling, 2026-12-03:
+	"Apply the suggested fix. But the failure message should also explain how to fix the situation."
+- **Scope:** the common installer engine (`UpdateEngine`, `InstallerState`, the permission record or a file beside
+	it), both harness integrations and the installer CLI's argument parsing and help, the `update` skill's
+	`first-use.md`, `docs/installation.md` and `docs/security-model.md` where they describe install's entries. Closes
+	R-I106.
+- **Change:** as `design.md` §8 "One environment per harness home" and D235 state:
+	1. `install`, update and repair record, beside the permission record, the user's home folder and the other
+		harness's home that they used, and record them again after each successful run.
+	2. Before changing anything, a run whose values differ from a recorded environment returns `refused`. Its message
+		names each recorded and current value and says what sessions of the recorded environment would lose. It gives
+		both fixes as complete commands: the same command with the recorded values assigned in front of the launcher
+		(POSIX shell syntax on Linux and macOS, PowerShell `$env:` statements on Windows), and the same command with
+		`--switch-environment`. The JSON result carries the message; its `paths` names the recorded state file.
+	3. `--switch-environment` is accepted by `install` only. It removes the recorded environment's entries, adds the
+		current one's, records the current environment, and adds the warning that sessions started with the earlier
+		values are no longer protected.
+	4. A record without an environment adopts the current one without a refusal.
+	5. `status` reports a differing environment as inconsistent, with the same message and fixes in place of the advice
+		to run `install`.
+	6. The `update` skill's `refused` step reports both fixes and passes `--switch-environment` only when the user asks.
+- **Verification:** failing-first engine tests for each case: same environment (no refusal), different home folder,
+	different other-harness home, the refusal leaving every file unchanged, the message naming both values and both
+	commands with the right shell syntax per platform, `--switch-environment` replacing the entries and recording the
+	new environment with its warning, a record without an environment adopting the current one, and `status` reporting
+	the mismatch. Both harness integrations covered. A bundled-skill test for the update skill's new text. Uncached
+	clean verify and the gate-1 Bats files.
+- **Tier and dependencies:** `executor-high`, in its own clone from the commit that adds this item.
+- **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
+	Gate 4 then reruns E7, E1 to E6 and E8 on the release that carries this item.
 
 ### WI-239 — A word with two externally defined meanings in one project is qualified at every use (rule fix, 2026-12-03)
 
