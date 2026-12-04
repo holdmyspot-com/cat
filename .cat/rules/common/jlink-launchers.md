@@ -4,6 +4,8 @@ paths:
   - "client/common/distribution/src/main/java/**/DistributionMain.java"
   - "client/common/distribution/src/main/java/**/PluginArtifactBuilder.java"
   - "client/common/distribution/src/main/java/**/InstallerLaunchers.java"
+  - "client/common/distribution/src/main/java/**/LauncherTemplates.java"
+  - "client/common/distribution/src/main/resources/com/holdmyspot/cat/distribution/bundle/*"
   - "client/**/src/main/resources/hooks/*.sh"
   - "client/**/src/main/resources/hooks/*.cmd"
   - "client/codex/plugin/src/main/resources/bin/run-part-overrides/*"
@@ -18,16 +20,24 @@ paths:
 	caller's behalf are where the caller expects them.
 - Give every program the environment, working directory, arguments, standard streams and exit status that its caller
 	gave the launcher, so a script runs the program as it would run the command itself.
-- Test the launcher template that all jlink launchers share once, rather than once for each program or harness.
+- Test the launcher template that all jlink launchers share once, rather than once for each program or harness, against
+	a stub in place of Java, so that no test needs a build or a Java runtime.
 - Start every program on Windows with the same JVM options and the same arguments as on Linux and macOS.
 
 ## Guidance
 
 Every jlink launcher runs Java in a UTF-8 `LC_CTYPE`, because Java names files and decodes its arguments in the
 character set of `LC_CTYPE`, and the C locale cannot name a file whose name is not ASCII. Generate this in the template
-that `PluginLaunchers` writes for every launcher, not in one launcher or program. When the caller's `LC_CTYPE` is
+that `PluginLaunchers` fills in for every launcher, not in one launcher or program. When the caller's `LC_CTYPE` is
 already UTF-8, the launcher keeps the caller's locale. Otherwise it saves the caller's `LC_ALL` and `LC_CTYPE` in
 `CAT_CALLER_LC_ALL` and `CAT_CALLER_LC_CTYPE`, unsets `LC_ALL` and sets `LC_CTYPE=C.UTF-8`.
+
+The launcher templates are text files in
+`client/common/distribution/src/main/resources/com/holdmyspot/cat/distribution/bundle/`: `launcher.sh.template` and
+`launcher.cmd.template` for a plugin's programs, and `installer.sh.template` and `installer.ps1.template` for its
+installer. `PluginLaunchers` and `InstallerLaunchers` fill in their `@NAME@` tokens, and the Bats helpers in
+`launcher-helpers.bash` fill in the same files, so change a launcher in its template and do not copy its text into a
+test.
 
 When changing how the launcher template saves or sets the caller's locale, or how a program receives its arguments on
 Windows, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/programs.md`.
@@ -35,14 +45,14 @@ Windows, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/progr
 A launcher keeps its own working values out of the program's environment and out of its caller's. For the general
 guidance, lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/launcher-environment.md`. This project's launchers name
 their internal variables `cat_launcher_*` and never export them; the prefix is reserved for the launcher, and the POSIX
-hook scripts and the Codex `run-part-overrides/rg` shim follow it; the batch hook launchers keep their variables
-in a `setlocal` scope instead. The POSIX launchers discard `JAVA_TOOL_OPTIONS`,
-`JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`, `CLASSPATH` and `JLINK_VM_OPTIONS`, so the program does not receive them. The batch
-launcher ends its first `setlocal` scope on the line that starts Java and clears those variables in a second scope for
-the program alone, so a batch caller keeps its variables. `jlink-launchers.bats` and `installer-launcher.bats` run the
-launchers with the names that the templates used before the prefix, such as `bin` and `java`, exported, and check that
-the program receives the caller's values; `codex-plugin-launchers-windows.bats` checks that a batch caller keeps its
-own values after the launcher returns.
+hook scripts and the Codex `run-part-overrides/rg` shim follow it; the batch hook launchers keep their variables in a
+`setlocal` scope instead. The POSIX launchers discard `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`,
+`CLASSPATH` and `JLINK_VM_OPTIONS`, so the program does not receive them. The batch launcher ends its first `setlocal`
+scope on the line that starts Java and clears those variables in a second scope for the program alone, so a batch caller
+keeps its variables. `jlink-launchers.bats` and `installer-launcher.bats` run launchers generated from the templates,
+with the names that the templates used before the prefix, such as `bin` and `java`, exported, and check that the stub in
+place of Java receives the caller's values; `codex-plugin-launchers-windows.bats` checks the same of a batch launcher,
+and that a batch caller keeps its own values after the launcher returns.
 
 Every jlink launcher runs Java directly, sharing the caller's file system, including `/tmp`. Do not start Java through
 Bubblewrap or another sandbox: inside a sandboxed agent session, such as Claude Code's, Bubblewrap cannot create another
@@ -58,11 +68,13 @@ proxy answers 407, so the launchers' JVM options include `-Djdk.http.auth.tunnel
 property. Do not remove it from the options or add `Basic` back to it. The download sends the login only to the proxy
 whose URL holds it.
 
-One Bats test, `jlink-launchers.bats`, verifies the POSIX launcher template for all launchers against a built image,
-and `codex-plugin-launchers-windows.bats` verifies the batch template on Windows. Do not add a Bats test for a launcher
-or a harness merely to show that its launcher starts its program, runs from a path with spaces, or works in another
-locale; extend those tests instead when a template changes. Test a program's own behavior, such as its arguments,
-output and exit status, with Java tests that call it directly.
+One Bats file, `jlink-launchers.bats`, verifies the POSIX launcher template for all launchers, and
+`codex-plugin-launchers-windows.bats` verifies the batch template on Windows. Both generate the launcher from its
+template and run it against a stub in place of Java that records its arguments, environment and standard input and gives
+the exit status and output that a test sets. Java's own behavior, such as how it uses the startup cache, is not tested
+there. Do not add a Bats test for a launcher or a harness merely to show that its launcher starts its program, runs from
+a path with spaces, or works in another locale; extend those tests instead when a template changes. Test a program's own
+behavior, such as its arguments, output and exit status, with Java tests that call it directly.
 
 ## Launchers That Agents Run
 
@@ -85,9 +97,9 @@ user's name, ends the command there. Keep both launchers' JVM options in one con
 On Windows, the Codex plugin holds only the batch launchers. Codex runs commands in PowerShell, and this project's
 skills name a launcher by its absolute path without an extension; PowerShell resolves that path to the POSIX launcher
 whenever it exists, cannot run it, and hands it to the program that Windows associates with the file.
-`DistributionMain.writeCodexLaunchers` therefore writes no POSIX launchers there, and
-`codex-plugin-launchers-windows.bats` runs each launcher of the generated Windows plugin by that path from PowerShell.
-The Claude plugin keeps both launchers.
+`DistributionMain.writeCodexLaunchers` therefore writes no POSIX launchers there, and `CodexImageLaunchersTest` checks
+which launchers the generated Windows plugin holds, and `codex-plugin-launchers-windows.bats` runs batch launchers
+generated from the template by that path from PowerShell. The Claude plugin keeps both launchers.
 
 The JVM options include `-Dstdout.encoding=UTF-8` and `-Dstderr.encoding=UTF-8`, so a program writes UTF-8 whatever
 the console's code page, and `--enable-native-access` for the module that holds `CommandLineArguments`.
