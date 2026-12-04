@@ -1016,20 +1016,22 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
-	 * Supplies the options that choose a session's credential, which the parent runner chooses inside a nested session.
+	 * Supplies the options that choose a session's credential or harness home, which the parent runner chooses inside a
+	 * nested session.
 	 *
 	 * @return each option with its argument
 	 */
 	@DataProvider
 	public Object[][] sourceHomeOptions()
 	{
-		return new Object[][]{{List.of("--home", "/home/alice")}, {List.of("--gateway-login-class", "api_key")}};
+		return new Object[][]{{List.of("--home", "/home/alice")}, {List.of("--gateway-login-class", "api_key")},
+			{List.of("--harness-home", "/home/alice/.claude")}};
 	}
 
 	/**
-	 * Verifies that a launch inside a nested session that names the source home or the gateway login class is refused
-	 * with the refusal status before it packs a request: the nested session's runner, which runs with the user's
-	 * permissions, would otherwise read files that the session chose.
+	 * Verifies that a launch inside a nested session that names the source home, the gateway login class or the
+	 * harness home is refused with the refusal status before it packs a request: the nested session's runner, which
+	 * runs with the user's permissions, would otherwise read files that the session chose.
 	 *
 	 * @param option the option and its argument
 	 * @throws IOException if fixture I/O fails
@@ -1087,6 +1089,33 @@ public final class SessionRequestForwarderTest
 			requireThat(request.path("home").asString(""), "home").isEqualTo(home.toString());
 			requireThat(request.path("gateway_login_class").asString(""), "gatewayLoginClass").
 				isEqualTo("subscription");
+		}
+	}
+
+	/**
+	 * Verifies that a launch outside a nested session sends its harness home to the session's request server inside its
+	 * request, and that a relative harness home is refused before any request is written.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	// Requirement: R-I108
+	@Test
+	public void sendsHarnessHomeToRequestServer() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+
+			int status = fixture.forwardServed("harness-a", new String[]{"--project", fixture.project.toString(),
+				"--model", "model-a", "--effort", "effort-a", "--harness-home", home.toString()},
+				new StringReader(RECORDS), new ByteArrayOutputStream(), "completed");
+
+			requireThat(status, "status").isEqualTo(0);
+			JsonNode request = JsonMapper.builder().build().readTree(fixture.entries.get("request.json"));
+			requireThat(request.path("harness_home").asString(""), "harnessHome").isEqualTo(home.toString());
 		}
 	}
 

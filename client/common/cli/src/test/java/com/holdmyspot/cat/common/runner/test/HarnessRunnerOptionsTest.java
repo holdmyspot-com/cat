@@ -267,6 +267,145 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies that {@code --harness-home} names the folder that the session uses as its harness home, that a launch
+	 * without it names none, and that the choice survives denying more reads.
+	 *
+	 * @throws IOException if the test folder cannot be created
+	 */
+	// Requirement: R-I108
+	@Test
+	public void parsesHarnessHome() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("harness-home-"));
+			HarnessRunnerOptions custom = HarnessRunnerOptions.parse(launch("--harness-home", home.toString()),
+				"harness", SESSION);
+			HarnessRunnerOptions plain = HarnessRunnerOptions.parse(launch(), "harness", SESSION);
+
+			requireThat(custom.harnessHome(), "harnessHome").isEqualTo(home);
+			requireThat(plain.harnessHome(), "plain").isNull();
+			requireThat(custom.withDeniedReads(List.of(path("denied"))).harnessHome(), "afterDenial").isEqualTo(home);
+			requireThat(HarnessRunnerOptions.usage("harness-runner"), "usage").contains("--harness-home <dir>");
+		}
+	}
+
+	/**
+	 * Verifies that a runner command that reads only the options that it knows finds the harness home among a launch's
+	 * options, takes it out with its value, and refuses a relative path.
+	 *
+	 * @throws IOException if the test folder cannot be created
+	 */
+	// Requirement: R-I108
+	@Test
+	public void separatesHarnessHomeFromLaunch() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("harness-home-"));
+			String[] arguments = {"--model", "m", "--harness-home", home.toString(), "--effort", "e"};
+
+			requireThat(HarnessRunnerOptions.harnessHomeOption(arguments), "home").isEqualTo(home);
+			requireThat(HarnessRunnerOptions.harnessHomeOption(new String[]{"--model", "m"}), "none").isNull();
+			requireThat(HarnessRunnerOptions.withoutHarnessHome(arguments), "without").
+				isEqualTo(new String[]{"--model", "m", "--effort", "e"});
+			expectThrows(InvalidArgumentsException.class,
+				() -> HarnessRunnerOptions.harnessHomeOption(new String[]{"--harness-home", "relative"}));
+		}
+	}
+
+	/**
+	 * Verifies that a launch is refused as a usage error when its harness home is a relative path, does not exist or is
+	 * not a folder, so that the runner never creates the folder.
+	 *
+	 * @throws IOException if the test folder cannot be created
+	 */
+	// Requirement: R-I108
+	@Test
+	public void refusesMissingHarnessHome() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("harness-home-"));
+			Path file = Files.writeString(root.resolve("file"), "x");
+			Path missing = root.resolve("missing");
+
+			InvalidArgumentsException relative = expectThrows(InvalidArgumentsException.class, () ->
+				HarnessRunnerOptions.parse(launch("--harness-home", "relative/home"), "harness", SESSION));
+			InvalidArgumentsException absent = expectThrows(InvalidArgumentsException.class, () ->
+				HarnessRunnerOptions.parse(launch("--harness-home", missing.toString()), "harness", SESSION));
+			InvalidArgumentsException regular = expectThrows(InvalidArgumentsException.class, () ->
+				HarnessRunnerOptions.parse(launch("--harness-home", file.toString()), "harness", SESSION));
+
+			requireThat(relative.getMessage(), "relative").contains("--harness-home").contains("absolute");
+			requireThat(absent.getMessage(), "absent").contains("--harness-home").contains(missing.toString());
+			requireThat(regular.getMessage(), "regular").contains("--harness-home").contains(file.toString());
+			requireThat(Files.exists(missing), "created").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a launch is refused when its harness home lies inside the results folder or holds it, because the
+	 * runner deletes slot content below the results folder.
+	 *
+	 * @throws IOException if the test folder cannot be created
+	 */
+	// Requirement: R-I108
+	@Test
+	public void refusesHomeOverlappingResults() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("harness-home-"));
+			Path results = Files.createDirectory(root.resolve("results"));
+			Path inside = Files.createDirectory(results.resolve("home"));
+
+			InvalidArgumentsException below = expectThrows(InvalidArgumentsException.class, () ->
+				HarnessRunnerOptions.parse(launch("--results", results.toString(), "--harness-home", inside.toString()),
+					"harness", SESSION));
+			InvalidArgumentsException same = expectThrows(InvalidArgumentsException.class, () ->
+				HarnessRunnerOptions.parse(launch("--results", results.toString(), "--harness-home", results.toString()),
+					"harness", SESSION));
+			InvalidArgumentsException above = expectThrows(InvalidArgumentsException.class, () ->
+				HarnessRunnerOptions.parse(launch("--results", results.toString(), "--harness-home", root.toString()),
+					"harness", SESSION));
+			HarnessRunnerOptions beside = HarnessRunnerOptions.parse(launch("--results", results.toString(),
+				"--harness-home", Files.createDirectory(root.resolve("beside")).toString()), "harness", SESSION);
+
+			requireThat(below.getMessage(), "below").contains("--harness-home").contains("results folder");
+			requireThat(same.getMessage(), "same").contains("--harness-home").contains("results folder");
+			requireThat(above.getMessage(), "above").contains("--harness-home").contains("results folder");
+			requireThat(beside.harnessHome(), "beside").isNotNull();
+		}
+	}
+
+	/**
+	 * Verifies that a launch is refused when it names a harness home together with an option that makes the runner write
+	 * into the session's harness home or choose its login: the folder's own plugins and login stand in their place.
+	 *
+	 * @throws IOException if the test folder cannot be created
+	 */
+	// Requirement: R-I108
+	@Test
+	public void refusesHomeWithConflictingOptions() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("harness-home-"));
+			for (List<String> other : List.of(List.of("--install-cat"), List.of("--plugin", absolute("plugin")),
+				List.of("--home", absolute("source")), List.of("--gateway-login-class", "api_key")))
+			{
+				List<String> options = new ArrayList<>(List.of("--harness-home", home.toString()));
+				options.addAll(other);
+				InvalidArgumentsException refused = expectThrows(InvalidArgumentsException.class, () ->
+					HarnessRunnerOptions.parse(launch(options.toArray(String[]::new)), "harness", SESSION));
+
+				requireThat(refused.getMessage(), other.getFirst()).contains("--harness-home").contains(other.getFirst());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a launch may name the identifier of the nested session, which a slot gives so that the nested session
 	 * keeps its paths.
 	 */

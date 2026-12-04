@@ -1439,6 +1439,102 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server passes the harness home of a launch's request to the runner that it asks for the child's
+	 * needs and to the runner that starts the session, as the launch's own choice, when the requesting session's
+	 * sandbox cannot write the folder, and that the folder is as it was afterwards.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void passesHarnessHomeToRunner() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path harnessHome = Files.createDirectories(fixture.root.resolve("harness-home"));
+			Path settings = Files.writeString(harnessHome.resolve("settings.json"), "{}");
+			AtomicReference<List<String>> started = new AtomicReference<>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				started.set(arguments);
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest().put("harness_home", harnessHome.toString()));
+
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(option(started.get(), "--harness-home"), "harnessHome").isEqualTo(harnessHome.toString());
+				requireThat(option(fixture.needsArguments.getLast(), "--harness-home"), "needsHarnessHome").
+					isEqualTo(harnessHome.toString());
+				requireThat(Files.readString(settings), "settings").isEqualTo("{}");
+				try (Stream<Path> entries = Files.list(harnessHome))
+				{
+					requireThat(entries.toList(), "entries").isEqualTo(List.of(settings));
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server refuses a request for a session in a harness home when the requesting session's sandbox
+	 * lets its commands write the folder, a folder that holds it, or a file or folder inside it, naming the first such
+	 * path and saying to deny the session writes there, without starting a session or changing the folder.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void refusesWritableHarnessHome() throws IOException, InterruptedException
+	{
+		// The folder itself, a folder that holds it and a folder inside it
+		for (String writable : List.of("folder", "holder", "inside"))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+				Path settings = Files.writeString(home.resolve("settings.json"), "{}");
+				Path plugins = Files.createDirectories(home.resolve("plugins"));
+				if (writable.equals("holder"))
+					home = Files.createDirectories(fixture.project.resolve("custom-home"));
+				Path named = switch (writable)
+				{
+					case "folder" -> home;
+					case "holder" -> fixture.project;
+					default -> plugins;
+				};
+				List<Path> writeRoots = new ArrayList<>(List.of(fixture.project));
+				if (!named.equals(fixture.project))
+					writeRoots.add(named);
+				fixture.policy = new FakeParentPolicySource("Claude Code", fixture.policy(writeRoots));
+				fixture.child = _ ->
+				{
+					throw new AssertionError("The server started a session for a refused request");
+				};
+				try (Fixture.Running server = fixture.start())
+				{
+					JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+					requireThat(response.path("status").asString(), "status").withContext(writable, "writable").
+						isEqualTo("refused");
+					requireThat(response.path("reason").asString(), "reason").withContext(writable, "writable").
+						contains(named.toString()).contains("Deny the session's commands writes to");
+				}
+				requireThat(Files.readString(settings), "settings").isEqualTo("{}");
+				requireThat(Files.isDirectory(plugins), "plugins").isTrue();
+				requireThat(fixture.needsArguments, "needsArguments").isEmpty();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server refuses a request that carries a bound or another option that only CAT's own starters
 	 * pass, without starting a session.
 	 *

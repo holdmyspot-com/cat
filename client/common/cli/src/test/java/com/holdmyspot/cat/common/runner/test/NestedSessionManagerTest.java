@@ -2373,6 +2373,47 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that the harness home that a nested session's start named is one of the options that the start fixed, so
+	 * that a runner that resumes the session uses the same folder, and that a resume which names another folder is
+	 * refused.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	// Requirement: R-I108
+	@Test
+	public void resumeKeepsHarnessHome() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			List<String> fixed = List.of("--project", "/source", RunnerArguments.HARNESS_HOME_OPTION, "/home-folder");
+			List<String> start = new ArrayList<>(fixed);
+			start.addAll(List.of("--model", "model-a"));
+			String harness = "codex";
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("s-1").
+				withLaunchArguments(NestedSessionLaunch.fixedArguments(start.toArray(String[]::new)));
+			NestedSession nestedSession = manager.create(harness);
+			requireThat(manager.launchArguments(nestedSession), "recordedArguments").isEqualTo(fixed);
+			JsonMapper json = JsonMapper.builder().build();
+			List<String> own = List.of("--results", root.toString(), "--slot-id", "s-1", "--resume-slot",
+				"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", "--model", "model-a", "--effort", "high");
+
+			String[] resumed = NestedSessionLaunch.resumedArguments(json, harness, own.toArray(String[]::new));
+
+			List<String> expected = new ArrayList<>(fixed);
+			expected.addAll(own);
+			requireThat(List.of(resumed), "resumed").isEqualTo(expected);
+
+			List<String> another = new ArrayList<>(own);
+			another.addAll(List.of(RunnerArguments.HARNESS_HOME_OPTION, "/another-folder"));
+			InvalidArgumentsException refused = expectThrows(InvalidArgumentsException.class,
+				() -> NestedSessionLaunch.resumedArguments(json, harness, another.toArray(String[]::new)));
+			requireThat(refused.getMessage(), "refused").contains(RunnerArguments.HARNESS_HOME_OPTION);
+		}
+	}
+
+	/**
 	 * Verifies that a nested session in a slot records, at its creation, the launch options that its start fixed, so that
 	 * a later runner can continue its session as it started, and that a nested session that names none records none.
 	 *
