@@ -506,7 +506,7 @@ public final class CodexRunPartTest
 	 * can tell whether it writes straight into that file. The overrides are POSIX scripts without an extension, so a
 	 * command that runs in PowerShell finds the caller's {@code rg} instead: PowerShell resolves a command to a file
 	 * without an extension that comes first on the {@code PATH}, and hands a file that it cannot run to the program
-	 * that Windows associates with the file. {@code run-part} limits a PowerShell search itself.
+	 * that Windows associates with the file. {@code run-part} cuts the lines of a PowerShell search itself.
 	 *
 	 * @throws IOException if the temporary files cannot be written
 	 */

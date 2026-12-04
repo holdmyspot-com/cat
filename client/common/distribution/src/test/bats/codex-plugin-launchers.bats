@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
 # Tests the Codex plugin's rg override, which run-part puts first on the PATH of the command that it runs: rg in a
-# command that run-part runs keeps the output that run-part saves short while receiving the caller's variables as the
-# caller had them. A stub stands in for ripgrep, and the tests run the override in the environment that run-part gives a
+# command that run-part runs cuts each line that it writes into the output that run-part saves to its first 500 bytes
+# while receiving the caller's variables as the caller had them. A stub stands in for ripgrep, and the tests run the override in the environment that run-part gives a
 # command, which run-part's own tests in Java check.
 
 load bootstrap-helpers

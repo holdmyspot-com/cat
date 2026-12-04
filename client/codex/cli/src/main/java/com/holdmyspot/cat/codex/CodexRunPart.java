@@ -62,10 +62,11 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * The command receives the saved output's path in {@code CAT_RUN_PART_OUTPUT} and, in {@code bash}, finds the
  * plugin's {@code bin/run-part-overrides} folder first on its {@code PATH}. A program in that folder, such as
- * {@code rg}, keeps output that it writes straight into that file small enough for the agent that reads it, and leaves
- * other output unchanged. The programs there are POSIX scripts without an extension, so a PowerShell command does not
- * find the folder: PowerShell resolves a command to such a file when it comes first on the {@code PATH}, and hands a
- * file that it cannot run to the program that Windows associates with the file.
+ * {@code rg}, cuts each line that it writes straight into that file to its first 500 bytes, and leaves other output
+ * unchanged; the paging of long output is what keeps it readable. The programs there are POSIX scripts without an
+ * extension, so a PowerShell command does not find the folder: PowerShell resolves a command to such a file when it
+ * comes first on the {@code PATH}, and hands a file that it cannot run to the program that Windows associates with the
+ * file.
  */
 public final class CodexRunPart
 {
