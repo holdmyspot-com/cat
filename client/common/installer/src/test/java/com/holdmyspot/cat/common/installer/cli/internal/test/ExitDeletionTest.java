@@ -24,7 +24,11 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.testng.SkipException;
@@ -50,8 +54,8 @@ public final class ExitDeletionTest
 	}
 
 	/**
-	 * The commands do not delete the folder while a file of it is open, even after the process that they wait for has
-	 * exited, and delete it once the file is closed.
+	 * The commands delete the folder once the process that they wait for has exited and the file of the folder that
+	 * another process held open has been closed, and report nothing.
 	 *
 	 * @throws IOException          if the fixture cannot be created
 	 * @throws InterruptedException if the thread is interrupted while it waits
@@ -97,8 +101,88 @@ public final class ExitDeletionTest
 				holder.getOutputStream().close();
 
 				requireThat(installer.waitFor(LIMIT.toSeconds(), TimeUnit.SECONDS), "installerExited").isTrue();
-				// The open file keeps the folder: the commands do not delete what a program still has open
-				requireThat(Files.exists(held), "heldExistsAfterExit").isTrue();
+				boolean deleted = awaitDeletion(watcher, folder);
+				requireThat(deleted, "folderDeleted").withContext(stderr.toString(UTF_8), "stderr").isTrue();
+				requireThat(stderr.toString(UTF_8), "stderr").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * The program that deletes the folders holds none of the handles that its starter inherited from the installer's
+	 * caller. A caller reads the installer's output until its pipe ends, and the pipe ends only when every process
+	 * that holds it has exited, so a deleter that held it would keep the caller waiting until the installer's process
+	 * exited, and the installer's process waits for the caller.
+	 *
+	 * @throws IOException          if the fixture cannot be created
+	 * @throws InterruptedException if the thread is interrupted while it waits
+	 * @throws ExecutionException   if the output cannot be read
+	 */
+	@Test
+	public void deleterDoesNotHoldStarterOutput() throws IOException, InterruptedException, ExecutionException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows PowerShell on Windows runs the commands");
+		String systemRoot = System.getenv("SystemRoot");
+		requireThat(systemRoot, "systemRoot").isNotNull();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("exit-deletion-"));
+			Path folder = root.resolve("version folder");
+			Files.createDirectories(folder);
+			Files.writeString(folder.resolve("file"), "content");
+			// Stands in for the installer's process, which the deleter waits for, and exits once its input ends
+			String standingIn = "$null = [Console]::In.ReadToEnd()\n";
+			// Stands in for the installer: it starts the command that ExitDeletion produced as the installer does, with
+			// its own input, output and error redirected, so that the command inherits the handles that the stand-in
+			// itself inherited, among them the pipe through which the test reads its output
+			String starting = "$info = New-Object System.Diagnostics.ProcessStartInfo\n" +
+				"$info.FileName = $env:STARTER_PROGRAM\n" +
+				"$info.Arguments = $env:STARTER_ARGUMENTS\n" +
+				"$info.UseShellExecute = $false\n" +
+				"$info.RedirectStandardInput = $true\n" +
+				"$info.RedirectStandardOutput = $true\n" +
+				"$info.RedirectStandardError = $true\n" +
+				"$process = [System.Diagnostics.Process]::Start($info)\n" +
+				"$process.StandardInput.Close()\n" +
+				"'started'\n";
+			// Closing a process closes its input and waits for it to exit, so a failed assertion leaves none running
+			try (WatchService watcher = root.getFileSystem().newWatchService();
+				Process installer = start(powershell(systemRoot, standingIn), Map.of(), Redirect.DISCARD))
+			{
+				root.register(watcher, ENTRY_DELETE);
+				List<List<String>> started = new ArrayList<>();
+				ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+				ExitDeletion deletion = new ExitDeletion(Platform.WINDOWS_X64, Map.of("SystemRoot", systemRoot),
+					command -> started.add(waitForStandIn(command, installer.pid())), new PrintStream(stderr, true, UTF_8));
+				deletion.delete(List.of(folder));
+				requireThat(started, "started").size().isEqualTo(1);
+				List<String> command = started.getFirst();
+				String arguments = String.join(" ", command.subList(1, command.size()));
+
+				try (Process starter = start(powershell(systemRoot, starting),
+					Map.of("STARTER_PROGRAM", command.getFirst(), "STARTER_ARGUMENTS", arguments), Redirect.PIPE);
+					BufferedReader starterOutput = starter.inputReader(UTF_8))
+				{
+					// The output ends when the stand-in for the installer and the starter have exited, while the deleter
+					// is still waiting for the process of the other stand-in, unless the deleter holds the pipe too
+					CompletableFuture<String> output = CompletableFuture.supplyAsync(() ->
+						starterOutput.lines().collect(Collectors.joining("\n")));
+					String text = null;
+					try
+					{
+						text = output.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
+					}
+					catch (TimeoutException _)
+					{
+						// text stays null, which the assertion below reports
+					}
+					requireThat(text, "outputOfStarter").
+						withContext("the output of the starter's process ends only when the deleter does not hold its pipe",
+							"reason").isEqualTo("started");
+					requireThat(installer.isAlive(), "installerAlive").isTrue();
+				}
+				installer.getOutputStream().close();
 				boolean deleted = awaitDeletion(watcher, folder);
 				requireThat(deleted, "folderDeleted").withContext(stderr.toString(UTF_8), "stderr").isTrue();
 				requireThat(stderr.toString(UTF_8), "stderr").isEmpty();
