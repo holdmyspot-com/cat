@@ -4624,7 +4624,8 @@ server, like the worktree check above, refuses such a request with status `2`, h
 requesting session's sandbox lets its commands write the folder, a folder that contains it, or anything in it that
 the harness reads as configuration, permission rules, hooks, plugins, agents or skills, including the target of a
 symbolic link there; the reason names the first such path and says to deny the session writes to it. A launch from
-a terminal, outside any sandbox, has no such check. The option is fixed for a nested session's life, as `--project` is (D237).
+a terminal, outside any sandbox, has no such check. The option is fixed for a nested session's life, as `--project`
+is (D237).
 
 **No reasoning (user ruling, 2026-10-30):** `--effort none` selects no reasoning, for every model, in both runner
 launchers, and the runner passes it as the harness's explicit setting for it, never leaving the effort unset (D120):
