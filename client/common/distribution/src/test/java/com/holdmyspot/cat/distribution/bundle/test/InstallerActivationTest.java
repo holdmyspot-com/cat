@@ -317,8 +317,10 @@ public final class InstallerActivationTest
 	/**
 	 * Updating from a plugin that holds its agents in a folder named for the harness, as earlier releases did, to one
 	 * that holds them directly in {@code agents} leaves no harness-named folder in the plugin that the harness runs, and
-	 * Codex's agents directory then holds the new version's agents. The harness runs a new version folder at each
-	 * update, so the earlier plugin's agents are not carried into it.
+	 * Codex's agents directory then holds the new version's agents and none that only the earlier version shipped. The
+	 * Claude half rests on each update getting a fresh version folder, so the earlier plugin's agents are not carried
+	 * into it. Codex's agents directory outlives the version folders, so its half installs an earlier release's agent,
+	 * as that release's installer left it, that the new version no longer ships.
 	 *
 	 * @param harness the packaged harness to exercise
 	 * @throws IOException if a fixture file cannot be written or read
@@ -351,6 +353,14 @@ public final class InstallerActivationTest
 			JsonNode installed = fake.run(first, "--home", home.toString(), "install", "--harness", harness);
 			requireThat(installed.path("result").asString(), "installed").withContext(installed, "output").
 				isEqualTo("installed");
+			if (harness.equals("codex"))
+			{
+				// The earlier release's installer copied its agent and recorded it as CAT's
+				Files.writeString(Files.createDirectories(home.resolve("agents")).resolve("cat-oldscout.toml"),
+					"name = \"oldscout\"\n");
+				Files.writeString(provider(PluginActivation.class, harness).dataDirectory(home).
+					resolve("codex-agent-files"), "cat-oldscout.toml\n");
+			}
 			JsonNode updated = fake.run(second, "--home", home.toString(), "install", "--harness", harness);
 			requireThat(updated.path("result").asString(), "updated").withContext(updated, "output").
 				isEqualTo("updated");
@@ -364,6 +374,7 @@ public final class InstallerActivationTest
 			{
 				requireThat(Files.readString(home.resolve("agents/cat-scout.toml")), "installedAgent").
 					isEqualTo("name = \"scout-v2\"\n");
+				requireThat(Files.exists(home.resolve("agents/cat-oldscout.toml")), "retiredAgent").isFalse();
 			}
 		}
 	}

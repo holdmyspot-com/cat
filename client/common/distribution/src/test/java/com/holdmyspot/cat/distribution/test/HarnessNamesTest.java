@@ -18,10 +18,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -38,6 +43,10 @@ public final class HarnessNamesTest
 	 * The names of the harnesses, as the folders and files of a plugin spell them.
 	 */
 	private static final List<String> HARNESS_NAMES = List.of("claude", "codex");
+	/**
+	 * The {@code name} entry of a skill's or Claude Code agent's frontmatter, or a Codex agent's {@code name} field.
+	 */
+	private static final Pattern DECLARED_NAME = Pattern.compile("(?m)^name\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
 
 	/**
 	 * Creates the test.
@@ -77,12 +86,19 @@ public final class HarnessNamesTest
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-harness-names-"));
 			Path jar = layerJar(harness, manifestFolder, temporary.resolve("plugin.jar"));
+			Path commonSkills = temporary.resolve("common-skills.jar");
+			skillJar("common", commonSkills);
+			Path harnessSkills = temporary.resolve(harness + "-skills.jar");
+			Set<String> overrides = skillJar(harness, harnessSkills);
 			Path plugin = new PluginArtifactBuilder(PluginVersion.parse("1.0+b0123456789ab")).build(
-				List.of(new ArtifactLayer(harness + "-plugin", jar)), Files.createDirectories(temporary.resolve("bin")),
+				List.of(new ArtifactLayer("common-skills", commonSkills),
+					new ArtifactLayer(harness + "-skills", harnessSkills, overrides),
+					new ArtifactLayer(harness + "-plugin", jar)), Files.createDirectories(temporary.resolve("bin")),
 				Files.createDirectories(temporary.resolve("legal")), List.of(), temporary.resolve("artifact"));
 
 			Path agents = plugin.resolve("agents");
 			List<String> agentNames = new ArrayList<>();
+			List<String> names = new ArrayList<>();
 			try (Stream<Path> entries = Files.list(agents))
 			{
 				for (Path entry : entries.toList())
@@ -92,11 +108,14 @@ public final class HarnessNamesTest
 					requireThat(fileName, "agentFile").endsWith(extension);
 					requireThat(Files.readString(entry), fileName).doesNotContain("cat:include");
 					agentNames.add(fileName.substring(0, fileName.length() - extension.length()));
+					String declared = declaredName(entry);
+					requireThat(declared, fileName + "Name").isNotEmpty();
+					names.add(declared);
 				}
 			}
 			requireThat(agentNames, "agentNames").contains("executor-high").contains("requirements-medium");
 
-			List<String> names = new ArrayList<>(agentNames);
+			names.addAll(agentNames);
 			JsonNode hooks = scope.json().readTree(Files.readString(plugin.resolve("hooks/hooks.json")));
 			for (JsonNode event : hooks.path("hooks"))
 			{
@@ -110,7 +129,17 @@ public final class HarnessNamesTest
 					}
 				}
 			}
-			names.addAll(skillNames(harness));
+			Path skills = plugin.resolve("skills");
+			try (Stream<Path> entries = Files.list(skills))
+			{
+				for (Path skill : entries.filter(Files::isDirectory).toList())
+				{
+					names.add(skill.getFileName().toString());
+					Path manifest = skill.resolve("SKILL.md");
+					if (Files.isRegularFile(manifest) && !declaredName(manifest).isEmpty())
+						names.add(declaredName(manifest));
+				}
+			}
 			requireThat(names, "names").size().isGreaterThan(agentNames.size());
 			for (String name : names)
 			{
@@ -121,48 +150,42 @@ public final class HarnessNamesTest
 	}
 
 	/**
-	 * Returns the names of the skills that a harness's plugin ships.
+	 * Writes a JAR that holds the skills of one skill module on the class path.
 	 *
-	 * @param harness the harness
-	 * @return the skill folders' names, from the shared skills and the harness's own
-	 * @throws IOException        if the class path cannot be read
+	 * @param module the module's name, {@code common} or a harness
+	 * @param jar    the JAR to write
+	 * @return the artifact-relative path of each file that the JAR holds
+	 * @throws IOException        if a resource cannot be read or the JAR cannot be written
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
-	private static List<String> skillNames(String harness) throws IOException, URISyntaxException
+	private static Set<String> skillJar(String module, Path jar) throws IOException, URISyntaxException
 	{
-		List<String> names = new ArrayList<>();
-		for (URL url : roots("skills", "(common|" + harness + ")[-/]skills"))
+		try (OutputStream output = Files.newOutputStream(jar); JarOutputStream out = new JarOutputStream(output))
 		{
-			URI root = url.toURI();
-			if (!root.getScheme().equals("jar"))
-			{
-				names.addAll(folderNames(Path.of(root)));
-				continue;
-			}
-			String location = root.getSchemeSpecificPart();
-			try (FileSystem contents = FileSystems.newFileSystem(Path.of(new URI(location.substring(0,
-				location.indexOf("!/"))))))
-			{
-				names.addAll(folderNames(contents.getPath("/skills")));
-			}
+			addTree(out, "skills", module + "[-/]skills", "");
 		}
-		requireThat(names, "skillNames").isNotEmpty();
-		return names;
+		Set<String> entries = new HashSet<>();
+		try (JarFile file = new JarFile(jar.toFile()))
+		{
+			file.stream().filter(entry -> !entry.isDirectory()).forEach(entry -> entries.add(entry.getName()));
+		}
+		return entries;
 	}
 
 	/**
-	 * Returns the names of the folders directly below a folder.
+	 * Returns the value of a declared name in an agent definition or a skill manifest: the {@code name:} entry of
+	 * Markdown frontmatter, or the {@code name} field of a TOML file.
 	 *
-	 * @param folder the folder
-	 * @return the names
-	 * @throws IOException if the folder cannot be read
+	 * @param file the file
+	 * @return the name, or an empty string if the file declares none, as a skill may, which then takes its folder's name
+	 * @throws IOException if the file cannot be read
 	 */
-	private static List<String> folderNames(Path folder) throws IOException
+	private static String declaredName(Path file) throws IOException
 	{
-		try (Stream<Path> entries = Files.list(folder))
-		{
-			return entries.filter(Files::isDirectory).map(path -> path.getFileName().toString()).toList();
-		}
+		Matcher matcher = DECLARED_NAME.matcher(Files.readString(file));
+		if (!matcher.find())
+			return "";
+		return matcher.group(1);
 	}
 
 	/**
