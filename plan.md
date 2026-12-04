@@ -86,7 +86,9 @@ background process was left running.
 		rule change), then gates 6 to 8. The shared campaign needs a Codex owner or evaluator, so it is deferred with the
 		Codex runs (D222).
 	- Lint (D225, WI-225 to WI-230) is a product change: all of E1 to E7, then E8, rerun on the one release that carries
-		it (user ruling: gate 4 on one release), and E1 carries the lint checks of WI-15.
+		it, and E1 carries the lint checks of WI-15. After a later product fix, only the scenarios whose code paths the fix
+		touched, plus E1, are rerun on the new release; the other passes stand (user ruling, 2026-12-04, replacing "gate 4 on
+		one release").
 5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
 	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
 
