@@ -49,13 +49,14 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 
 	for harness in claude codex; do
 		for arguments in "v1.0" "v1.0 v1.1" "--version"; do
+			first="${arguments%% *}"
 			: > "${URL_LOG}"
 
 			# shellcheck disable=SC2086
 			run single_command "${harness}" ${arguments}
 
 			[ "${status}" -eq 2 ]
-			[[ "${output}" == *"Usage: ${harness}-installer.sh"* ]]
+			[[ "${output}" == "Unsupported argument: ${first}."$'\n'"Usage: ${harness}-installer.sh"* ]]
 			[[ "${output}" == *"installs only CAT v1.0 and takes no argument, such as a version"* ]]
 			[[ "${output}" == *"another release, run that release's own ${harness}-installer.sh"* ]]
 			[ "$(cat "${URL_LOG}")" = "$(entry_url "${harness}")" ]

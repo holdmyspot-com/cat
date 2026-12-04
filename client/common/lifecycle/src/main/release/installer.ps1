@@ -6,11 +6,12 @@
 # Run the release's script in Windows PowerShell 5.1 or later:
 #   irm https://github.com/holdmyspot-com/cat/releases/download/<tag>/codex-installer.ps1 | iex
 # The script takes no argument and no version: its harness, its release tag and every archive digest are fixed when the
-# release is published. It downloads only its harness's plugin archive, checks its SHA-256 digest before extracting
-# anything, extracts it into a temporary folder, runs the plugin's installer from there and deletes the folder. The
-# installer's output is the script's output, and $LASTEXITCODE holds its exit status; a nonzero status also throws. The
-# installer asks the harness to install the plugin. To uninstall CAT, ask the agent to uninstall it: the agent gives
-# you the installed plugin's installer uninstall command, which you run in a terminal after ending every session of
+# release is published. It refuses an argument by naming it, before it downloads anything. It downloads only its
+# harness's plugin archive, checks its SHA-256 digest before extracting anything, extracts it into a temporary folder,
+# runs the plugin's installer from there and deletes the folder. The installer's output is the script's output, and
+# $LASTEXITCODE holds its exit status; a nonzero status also throws. The installer asks the harness to install the
+# plugin. To uninstall CAT, ask the agent to uninstall it: the agent gives you the installed plugin's installer
+# uninstall command, which you run in a terminal after ending every session of
 # the harness.
 #
 # Everything below runs in a script block of its own, because Invoke-Expression runs the text in the caller's session,
@@ -26,7 +27,8 @@
 	$CatReleaseTag = '@CAT_RELEASE_TAG@'
 	if ($args.Count -gt 0)
 	{
-		throw "Usage: $CatHarness-installer.ps1. This script installs only CAT $CatReleaseTag and takes no argument. " +
+		throw "Unsupported argument: $($args[0]).`n" +
+			"Usage: $CatHarness-installer.ps1. This script installs only CAT $CatReleaseTag and takes no argument. " +
 			"To install another release, run that release's own $CatHarness-installer.ps1."
 	}
 

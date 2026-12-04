@@ -27,15 +27,19 @@ CAT_DOWNLOAD_URL="https://github.com/holdmyspot-com/cat/releases/download/${CAT_
 # The temporary directory that holds the downloaded and extracted plugin, deleted at exit
 CAT_WORK_DIRECTORY=""
 
-# Prints this script's usage and exits with the command-line usage status.
+# Names the argument that this script refuses, prints its usage and exits with the command-line usage status.
+#
+# Arguments:
+#   $1 - The first argument that the caller gave, which the script does not support.
 #
 # Errors:
-#   Writes the usage to standard error.
+#   Writes the line "Unsupported argument: <argument>." and then the usage to standard error.
 #
 # Exit status:
 #   Exits with status 2.
 cat_print_usage()
 {
+	echo "Unsupported argument: $1." >&2
 	echo "Usage: ${CAT_HARNESS}-installer.sh" >&2
 	echo "This script installs only CAT ${CAT_RELEASE_TAG} and takes no argument, such as a version: to install" \
 		"another release, run that release's own ${CAT_HARNESS}-installer.sh." >&2
@@ -241,7 +245,7 @@ cat_run_install()
 	"${cat_launcher}" --home "$(cat_native_path "$1" "$3")" install --harness "$2"
 }
 
-[ "$#" -eq 0 ] || cat_print_usage
+[ "$#" -eq 0 ] || cat_print_usage "$1"
 
 # Each harness moves its home with its own variable
 cat_harness_home "${CAT_HARNESS}"

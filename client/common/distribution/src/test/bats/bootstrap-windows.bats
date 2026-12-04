@@ -282,7 +282,8 @@ $1" ]
 		run --separate-stderr run_direct_entry "${harness}"
 
 		[ "${status}" -eq 1 ]
-		[[ "${output}" == *"Usage: ${harness}-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
+		output="$(printf '%s' "${output}" | tr -d '\r')"
+		[[ "${output}" == "error: Unsupported argument: unexpected."$'\n'"Usage: ${harness}-installer.ps1. This script installs only CAT v1.0 and takes no argument."* ]]
 		[[ "${output}" == *"To install another release, run that release's own ${harness}-installer.ps1."* ]]
 		[ ! -s "${URL_LOG}" ]
 		[ ! -e "${INSTALL_ARGUMENTS}" ]
