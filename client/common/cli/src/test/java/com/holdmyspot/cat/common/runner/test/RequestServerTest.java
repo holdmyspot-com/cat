@@ -1548,9 +1548,10 @@ public final class RequestServerTest
 	public void refusesWritableHarnessHomeEntries() throws IOException, InterruptedException
 	{
 		// The entry that is writable itself, a link to a file of the requester's project, a link below a folder that the
-		// harness reads, a link to a folder, and a link to a folder that holds a writable root
+		// harness reads, a link to a folder, a link to a folder that holds a writable root, Claude Code's .claude.json
+		// as a link, and a link below a folder that no list of entries names
 		for (String entry : List.of("settings.json", "config.toml", "link-to-file", "nested-link", "link-to-folder",
-			"link-to-holder"))
+			"link-to-holder", ".claude.json", "commands-link"))
 		{
 			try (Fixture fixture = new Fixture())
 			{
@@ -1583,6 +1584,17 @@ public final class RequestServerTest
 					{
 						named = Files.createDirectories(fixture.project.resolve("my-rules"));
 						Files.createSymbolicLink(home.resolve("rules"), named);
+					}
+					case ".claude.json" ->
+					{
+						named = Files.writeString(fixture.project.resolve("servers.json"), "{}");
+						Files.createSymbolicLink(home.resolve(".claude.json"), named);
+					}
+					case "commands-link" ->
+					{
+						named = Files.writeString(fixture.project.resolve("command.md"), "run");
+						Path commands = Files.createDirectories(home.resolve("commands/team"));
+						Files.createSymbolicLink(commands.resolve("command.md"), named);
 					}
 					default ->
 					{
@@ -1628,6 +1640,44 @@ public final class RequestServerTest
 			Path store = Files.createDirectories(fixture.root.resolve("store/plugins"));
 			Files.createSymbolicLink(home.resolve("plugins"), store);
 			Files.writeString(Files.createDirectories(home.resolve("rules")).resolve("a.rules"), "");
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			fixture.child = arguments ->
+			{
+				Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+				FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+				child.set(process);
+				return process;
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				JsonNode response = server.request(fixture.manifest().put("harness_home", home.toString()));
+
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server does not follow the links in the folders where the harness keeps its own history and
+	 * logs, because the harness does not read configuration there.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I108
+	@Test(timeOut = 60_000)
+	public void servesLinksInHistoryFolders() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path home = Files.createDirectories(fixture.root.resolve("harness-home"));
+			Path transcript = Files.writeString(fixture.project.resolve("transcript.jsonl"), "{}");
+			for (String folder : List.of("projects", "sessions"))
+			{
+				Path history = Files.createDirectories(home.resolve(folder).resolve("2026"));
+				Files.createSymbolicLink(history.resolve("transcript.jsonl"), transcript);
+			}
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
 			fixture.child = arguments ->
 			{

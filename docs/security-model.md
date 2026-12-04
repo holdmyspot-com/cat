@@ -571,11 +571,13 @@ The request server treats every request as the session's and checks it before it
 	latest sandbox policy that its rollout records, and is refused until it records one, so start the request server
 	after such a session's first turn.
 - It refuses a launch with `--harness-home` when the session's sandbox lets its commands write the folder, a folder
-	that contains it, or anything in it that the harness reads as configuration, permission rules, hooks, plugins,
-	agents or skills: `config.toml`, `settings.json`, `hooks.json`, `rules`, `plugins`, `agents`, `skills` and `hooks`,
-	and every file and folder below them. It resolves each symbolic link there and checks its target by the same rule, so
-	a link into the session's project is refused too. The folder's configuration decides the new session's sandbox and
-	which commands it runs outside it, so a session that could write it would choose what runs outside its own sandbox.
+	that contains it, or anything in it. The harness reads its configuration, permission rules, hooks, plugins, agents,
+	skills, commands and server settings from files whose names differ by harness and version, so the check does not
+	list them: it resolves every symbolic link anywhere in the folder and checks its target by the same rule, so a link
+	into the session's project is refused too. It skips only the folders where the harness keeps its own history and logs,
+	Claude Code's `projects` and Codex's `sessions`, `archived_sessions` and `log`, which hold no configuration. The
+	folder's configuration decides the new session's sandbox and which commands it runs outside it, so a session that
+	could write it would choose what runs outside its own sandbox.
 	The refusal has status 2, starts nothing and names the first such path; deny the session's commands writes to that
 	path, then start a new session. A launch from a terminal, outside any sandbox, has no such check. A runner that
 	starts such a session refuses a folder whose own configuration widens the session past the runner's policy, and

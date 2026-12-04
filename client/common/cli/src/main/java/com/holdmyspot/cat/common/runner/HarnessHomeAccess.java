@@ -16,19 +16,21 @@ import java.util.stream.Stream;
 
 /**
  * Decides whether a session may have another session run in a harness home. The harness reads its configuration,
- * permission rules, hooks, plugins, agents and skills from the harness home, so a session whose commands can write the
- * folder, a folder that holds it, or any of those files could make the requested session run what the session chose,
- * with the permissions of the user who started the request server.
+ * permission rules, hooks, plugins, agents, skills, commands and server settings from the harness home, so a session
+ * whose commands can write the folder, a folder that holds it, or anything in it, including what a link there leads to,
+ * could make the requested session run what the session chose, with the permissions of the user who started the
+ * request server.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  */
 final class HarnessHomeAccess
 {
 	/**
-	 * The entries of a harness home that a harness reads, for either harness.
+	 * The folders of a harness home where the harness keeps its own history and logs: Claude Code's {@code projects}
+	 * and Codex's {@code sessions}, {@code archived_sessions} and {@code log}. The harness reads no configuration from
+	 * them, and they hold thousands of files, so the check does not look for links in them.
 	 */
-	private static final List<String> ENTRIES = List.of("config.toml", "settings.json", "hooks.json", "rules", "plugins",
-		"agents", "skills", "hooks");
+	private static final Set<String> HISTORY_FOLDERS = Set.of("projects", "sessions", "archived_sessions", "log");
 
 	/**
 	 * Prevents instantiation.
@@ -69,7 +71,8 @@ final class HarnessHomeAccess
 
 	/**
 	 * Returns the first path that the session's commands may write and that is the harness home, a folder that holds
-	 * it, a path inside it, or the resolved target of a symbolic link among the entries that the harness reads.
+	 * it, a path inside it, or the resolved target of a symbolic link anywhere in it other than in a folder of the
+	 * harness's history.
 	 *
 	 * @param folder the resolved harness home
 	 * @param policy the session's policy
@@ -89,16 +92,25 @@ final class HarnessHomeAccess
 		Optional<Path> inside = rootInside(folder, roots, policy, protectedSources);
 		if (inside.isPresent())
 			return inside;
-		// A link in the folder moves what the harness reads to a path that the folder's own check does not cover
+		// A link anywhere in the folder moves what the harness reads to a path that the folder's own check does not
+		// cover. The files that the harness reads vary by harness and version, so every link counts, except those in the
+		// folders where the harness keeps its history
+		if (!Files.isDirectory(folder))
+			return Optional.empty();
 		Set<Path> visited = new HashSet<>();
-		for (String entry : ENTRIES)
+		Optional<Path> writable = Optional.empty();
+		try (Stream<Path> children = Files.list(folder))
 		{
-			Optional<Path> writable = firstWritableTarget(folder.resolve(entry), roots, policy, protectedSources,
-				visited);
-			if (writable.isPresent())
-				return writable;
+			for (Path child : (Iterable<Path>) children::iterator)
+			{
+				if (HISTORY_FOLDERS.contains(child.getFileName().toString()))
+					continue;
+				writable = firstWritableTarget(child, roots, policy, protectedSources, visited);
+				if (writable.isPresent())
+					break;
+			}
 		}
-		return Optional.empty();
+		return writable;
 	}
 
 	/**
@@ -128,10 +140,10 @@ final class HarnessHomeAccess
 
 	/**
 	 * Returns the first path that the session's commands may write and that is, holds or lies inside the resolved
-	 * target of a link that is, or lies below, an entry that the harness reads. The entry itself is covered by the
-	 * folder's check unless it is a link.
+	 * target of a link that is, or lies below, a path. The path itself is covered by the folder's check unless it is a
+	 * link.
 	 *
-	 * @param entry            the entry's path below the resolved harness home
+	 * @param entry            the path below the resolved harness home
 	 * @param roots            the resolved write roots
 	 * @param policy           the session's policy
 	 * @param protectedSources the resolved paths that the session cannot change

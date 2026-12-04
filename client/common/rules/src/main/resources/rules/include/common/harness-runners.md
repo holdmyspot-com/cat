@@ -231,11 +231,11 @@ settings would. Remove the setting from the folder and launch again.
 The `request-session` launcher takes `--harness-home` the same way outside a nested session; inside one it refuses it,
 because the parent runner chooses the harness home of the sessions it starts.
 
-When this session's sandbox lets its commands write the folder, a folder that contains it, or anything in it that the
-harness reads, which is its configuration (`config.toml`, `settings.json`, `hooks.json`), `rules`, `plugins`, `agents`,
-`skills` and `hooks`, including the target of a symbolic link there, the request server refuses the launch with status
-`2` and starts nothing, because the session could change what the new session runs outside its sandbox. Its reason names
-the first such path. Deny this session's commands writes to that path, as the reason says, in this session's sandbox
+When this session's sandbox lets its commands write the folder, a folder that contains it, or anything in it,
+including the target of a symbolic link anywhere in it, the request server refuses the launch with status `2` and
+starts nothing, because the session could change what the new session runs outside its sandbox. Only the folders where
+the harness keeps its history and logs are not searched for links: Claude Code's `projects` and Codex's `sessions`,
+`archived_sessions` and `log`. Its reason names the first such path. Deny this session's commands writes to that path, as the reason says, in this session's sandbox
 settings, then start a new session and launch again; do not copy the folder to avoid the check or start the session any
 other way.
 
