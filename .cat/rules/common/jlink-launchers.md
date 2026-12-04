@@ -35,9 +35,11 @@ already UTF-8, the launcher keeps the caller's locale. Otherwise it saves the ca
 The launcher templates are text files in
 `client/common/distribution/src/main/resources/com/holdmyspot/cat/distribution/bundle/`: `launcher.sh.template` and
 `launcher.cmd.template` for a plugin's programs, and `installer.sh.template` and `installer.ps1.template` for its
-installer. `PluginLaunchers` and `InstallerLaunchers` fill in their `@NAME@` tokens, and the Bats helpers in
-`launcher-helpers.bash` fill in the same files, so change a launcher in its template and do not copy its text into a
-test.
+installer. The values that the templates share, such as the JVM options, the startup cache's path and the exit status of
+an unusable binding, are lines of `launcher-values.txt` in the same folder, which is their only source.
+`PluginLaunchers` and `InstallerLaunchers` fill in the templates' `@NAME@` tokens through `LauncherTemplates`, and the
+Bats helpers in `launcher-helpers.bash` fill in the same files with the same values, so change a launcher in its
+template, a shared value in `launcher-values.txt`, and copy neither into a test.
 
 When changing how the launcher template saves or sets the caller's locale, or how a program receives its arguments on
 Windows, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/programs.md`.
