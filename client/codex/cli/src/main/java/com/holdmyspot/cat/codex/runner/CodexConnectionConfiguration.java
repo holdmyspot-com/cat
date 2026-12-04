@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
@@ -787,6 +788,13 @@ public final class CodexConnectionConfiguration
 		commandEnvironment.putAll(SessionCommandLimits.homeEnvironment(sessionHome, platform));
 		// A Codex that a command starts, such as a prompt optimizer's session, finds the session's own Codex folder
 		commandEnvironment.put("CODEX_HOME", codexFolder.toString());
+		// CAT's read part finds the limit in the session's Codex folder's configuration, which the runner does not write
+		// in a harness home
+		if (harnessHome != null && toolOutputTokenLimit > 0)
+		{
+			commandEnvironment.put(CodexReadPart.TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE,
+				String.valueOf(toolOutputTokenLimit));
+		}
 		List<Path> writable = new ArrayList<>(keptWrites);
 		if (requestAccess != null)
 		{

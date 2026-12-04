@@ -245,9 +245,9 @@ public final class CodexRunner
 	 * session's Codex the settings that it would write into a configuration through {@code -c} options on the
 	 * app-server's command line. The session's commands keep the nested session's home as their home folder.
 	 * <p>
-	 * The runner cannot install CAT, trial plugins or an agent into a folder that it does not write, and cannot give
-	 * the read part the tool output limit that only the folder's configuration holds, so it refuses those with a
-	 * harness home.
+	 * The runner cannot install CAT, trial plugins or an agent into a folder that it does not write, so it refuses those
+	 * with a harness home. The tool output limit reaches the session's Codex as a {@code -c} setting and CAT's read part
+	 * as a variable of the session's commands.
 	 *
 	 * @param artifact the complete Codex artifact that the session installs as CAT
 	 * @param project the project
@@ -302,7 +302,7 @@ public final class CodexRunner
 		requireThat(login, "login").isNotNull();
 		if (agent != null && !installCat)
 			throw new IOException("A direct CAT agent requires --install-cat");
-		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent, toolOutputTokenLimit);
+		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent);
 		artifact = HarnessArtifact.validate(artifact, Path.of(".codex-plugin/plugin.json"));
 		boolean resumes = resumedSession != null;
 		NestedSession nestedSession;
@@ -560,22 +560,18 @@ public final class CodexRunner
 
 	/**
 	 * Refuses a launch that names a harness home together with something that the runner can give the session's Codex
-	 * only through a file in the folder, which the runner never writes: CAT, trial plugins or an agent, all of which the
-	 * runner installs into the session's Codex home, and a tool output limit, which CAT's read part reads from the
-	 * Codex home's {@code config.toml} to size the parts that it prints.
+	 * only by installing files into the folder, which the runner never writes: CAT, trial plugins or an agent.
 	 *
-	 * @param harnessHome          the harness home, or {@code null} for none
-	 * @param installCat           whether the launch installs CAT
-	 * @param trialPlugins         the launch's trial plugins
-	 * @param agent                the launch's agent, or {@code null}
-	 * @param toolOutputTokenLimit the launch's tool output token limit, or {@code 0} for none
+	 * @param harnessHome  the harness home, or {@code null} for none
+	 * @param installCat   whether the launch installs CAT
+	 * @param trialPlugins the launch's trial plugins
+	 * @param agent        the launch's agent, or {@code null}
 	 * @throws NullPointerException    if {@code trialPlugins} is null
 	 * @throws SessionRefusedException if the launch names a harness home and one of the others, in which case the
 	 *                                 message names it
 	 */
 	public static void requireHarnessHomeCompatible(Path harnessHome, boolean installCat,
-		List<TrialPluginInput> trialPlugins, CodexAgentDefinition agent, int toolOutputTokenLimit)
-		throws SessionRefusedException
+		List<TrialPluginInput> trialPlugins, CodexAgentDefinition agent) throws SessionRefusedException
 	{
 		requireThat(trialPlugins, "trialPlugins").isNotNull();
 		if (harnessHome == null)
@@ -592,13 +588,6 @@ public final class CodexRunner
 			throw new SessionRefusedException("CAT does not start the session: " + refused + " installs files into the " +
 				"session's Codex home, and CAT writes nothing into the harness home " + harnessHome + ". Install what " +
 				"the session needs into that folder yourself and drop " + refused + ".");
-		}
-		if (toolOutputTokenLimit > 0)
-		{
-			throw new SessionRefusedException("CAT does not start the session: tool_output_token_limit reaches CAT's " +
-				"read-part command only through config.toml in the session's Codex home, and CAT writes nothing into " +
-				"the harness home " + harnessHome + ". Set tool_output_token_limit in that folder's config.toml " +
-				"yourself and drop --tool-output-token-limit.");
 		}
 	}
 

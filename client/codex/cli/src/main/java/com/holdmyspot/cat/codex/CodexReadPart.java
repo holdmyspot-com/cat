@@ -72,6 +72,12 @@ public final class CodexReadPart
 	 */
 	private static final long NO_LIMIT = Long.MAX_VALUE;
 	/**
+	 * The variable in which the runner gives a session's commands the session's tool output limit, for a session whose
+	 * Codex home is a folder that the runner writes no {@code config.toml} into. It takes the place of the
+	 * {@code config.toml}'s setting when it holds a positive number.
+	 */
+	public static final String TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE = "CAT_TOOL_OUTPUT_TOKEN_LIMIT";
+	/**
 	 * The setting of {@code config.toml} that caps the token budget.
 	 */
 	private static final Pattern TOKEN_LIMIT = Pattern.compile("^[ \\t]*tool_output_token_limit[ \\t]*=[ \\t]*" +
@@ -361,7 +367,8 @@ public final class CodexReadPart
 	 * Codex keeps the output of a command whole when it has at most 4 bytes per token of the call's token budget, and
 	 * otherwise removes bytes from its middle. Outside a Codex thread there is no budget. In a Codex thread, the budget
 	 * of a call that leaves {@code max_output_tokens} unset is 10,000 tokens, capped by the
-	 * {@code tool_output_token_limit} of {@code config.toml}; a call of the exec tool (Code Mode) has 10,000 tokens
+	 * {@code tool_output_token_limit} of {@code config.toml} or, when the environment holds one, the limit in
+	 * {@value #TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE}; a call of the exec tool (Code Mode) has 10,000 tokens
 	 * whatever {@code config.toml} says, and that budget also holds a header of about 50 bytes. A Code Mode script may
 	 * print the call's whole result object as JSON rather than its output field, so a part must also fit after JSON
 	 * escaping, together with the object's other fields, which take about 150 bytes.
@@ -405,14 +412,22 @@ public final class CodexReadPart
 	}
 
 	/**
-	 * Returns the {@code tool_output_token_limit} of Codex's {@code config.toml}.
+	 * Returns the tool output limit that the runner gave the session in {@value #TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE}, or
+	 * else the {@code tool_output_token_limit} of Codex's {@code config.toml}.
 	 *
 	 * @param environment the environment
-	 * @return the limit, or {@link Long#MAX_VALUE} if Codex's home cannot be located, the file cannot be read, or the
-	 *   file does not set a positive one
+	 * @return the limit, or {@link Long#MAX_VALUE} if the environment holds no positive limit and Codex's home cannot
+	 *   be located, the file cannot be read, or the file does not set a positive one
 	 */
 	private static long configuredTokens(Map<String, String> environment)
 	{
+		String given = environment.get(TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE);
+		if (given != null && given.matches("[0-9]{1,18}"))
+		{
+			long tokens = Long.parseLong(given);
+			if (tokens > 0)
+				return tokens;
+		}
 		byte[] bytes;
 		try
 		{

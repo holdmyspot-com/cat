@@ -295,6 +295,41 @@ public final class CodexReadPartTest
 	}
 
 	/**
+	 * Verifies that a limit that the runner passes in the environment takes the place of the {@code config.toml}'s, so
+	 * that a session in a harness home, whose configuration the runner does not write, keeps the limit that its launch
+	 * named, and that a value that is not a positive number leaves the configuration's limit in force.
+	 *
+	 * @throws IOException if the file cannot be written
+	 */
+	// Requirement: R-I108
+	@Test
+	public void runnerLimitReplacesConfiguration() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("read-part-"));
+			Path file = savedOutput(directory, "x".repeat(60_000) + "\n");
+			Path small = Files.createDirectory(directory.resolve("small"));
+			Files.writeString(small.resolve("config.toml"), "tool_output_token_limit = 300\n");
+			Path large = Files.createDirectory(directory.resolve("large"));
+			Files.writeString(large.resolve("config.toml"), "tool_output_token_limit = 8000\n");
+			Map<String, String> fromFile = Map.of("CODEX_THREAD_ID", "thread", "CODEX_HOME", small.toString(),
+				"TMPDIR", directory.toString());
+			Map<String, String> fromRunner = Map.of("CODEX_THREAD_ID", "thread", "CODEX_HOME", large.toString(),
+				"TMPDIR", directory.toString(), CodexReadPart.TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE, "300");
+			Map<String, String> notANumber = Map.of("CODEX_THREAD_ID", "thread", "CODEX_HOME", small.toString(),
+				"TMPDIR", directory.toString(), CodexReadPart.TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE, "many");
+
+			String expected = readPart(fromFile, file.toString()).output();
+
+			requireThat(readPart(fromRunner, file.toString()).output().length(), "fromRunner").
+				isEqualTo(expected.length());
+			requireThat(readPart(notANumber, file.toString()).output().length(), "notANumber").
+				isEqualTo(expected.length());
+		}
+	}
+
+	/**
 	 * Verifies that outside a Codex thread there is no budget, so a long file is printed in one part.
 	 *
 	 * @throws IOException if the file cannot be written

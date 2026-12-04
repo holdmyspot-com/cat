@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.runner.CodexAuthentication;
 import com.holdmyspot.cat.codex.runner.CodexConfigurationOverrides;
 import com.holdmyspot.cat.codex.runner.CodexConnectionConfiguration;
@@ -138,8 +139,8 @@ public final class CodexHarnessHomeTest
 	}
 
 	/**
-	 * Verifies that a harness home is refused with what the runner would have to install into it, and with the tool
-	 * output limit that only the folder's configuration can hold for CAT's read part, naming the option to drop.
+	 * Verifies that a harness home is refused with what the runner would have to install into it, naming the option to
+	 * drop, and that a tool output limit is no reason to refuse it.
 	 */
 	// Requirement: R-I108
 	@Test
@@ -147,21 +148,115 @@ public final class CodexHarnessHomeTest
 	{
 		Path home = Path.of("/harness-home").toAbsolutePath();
 
-		SessionRefusedException limit = expectThrows(SessionRefusedException.class,
-			() -> CodexRunner.requireHarnessHomeCompatible(home, false, List.of(), null, 4000));
 		SessionRefusedException install = expectThrows(SessionRefusedException.class,
-			() -> CodexRunner.requireHarnessHomeCompatible(home, true, List.of(), null, 0));
+			() -> CodexRunner.requireHarnessHomeCompatible(home, true, List.of(), null));
 
-		requireThat(limit.getMessage(), "limit").contains("tool_output_token_limit");
 		requireThat(install.getMessage(), "install").contains("--install-cat");
 		// No harness home, no refusal
 		try
 		{
-			CodexRunner.requireHarnessHomeCompatible(null, true, List.of(), null, 4000);
+			CodexRunner.requireHarnessHomeCompatible(null, true, List.of(), null);
+			CodexRunner.requireHarnessHomeCompatible(home, false, List.of(), null);
 		}
 		catch (SessionRefusedException e)
 		{
-			throw new AssertionError("A session without a harness home is not refused", e);
+			throw new AssertionError("A session that needs nothing installed is not refused", e);
+		}
+	}
+
+	/**
+	 * Verifies that a session in a harness home with a tool output limit passes the limit to the harness as a setting
+	 * and to its commands in the variable that CAT's read part reads, because the runner writes no {@code config.toml}
+	 * there for the read part to find, and that a session with no limit sets neither.
+	 *
+	 * @throws IOException if the fixture or the configuration cannot be written
+	 */
+	// Requirement: R-I108
+	@Test
+	public void toolOutputLimitReachesReadPart() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home-folder"));
+			Path sessionHome = Files.createDirectories(root.resolve("session/home"));
+			Path project = Files.createDirectories(root.resolve("session/project"));
+			Path host = Files.writeString(root.resolve("host.toml"), "model = \"host-model\"\n");
+			ParentPolicy parent = new ParentPolicy(true, List.of(root), List.of(), List.of(), List.of(),
+				HostAccess.listed(Set.of("api.openai.com")), false, List.of());
+			ChildPolicy policy = ChildPolicy.intersect(parent, new ChildNeeds(root.resolve("session"), List.of(),
+				List.of(), Set.of("api.openai.com")));
+			Path limited = sessionHome.resolve("tmp/limited.toml");
+			Path unlimited = sessionHome.resolve("tmp/unlimited.toml");
+
+			for (Path staged : List.of(limited, unlimited))
+			{
+				int limit = 0;
+				if (staged.equals(limited))
+					limit = 4000;
+				CodexConnectionConfiguration.copy(host, staged, sessionHome, "", project, HarnessDependencyCaches.NONE,
+					sessionHome.resolve("tmp"), limit, null, Platform.LINUX_X64, CodexParentMultiAgentState.NONE, policy,
+					ExtraPermissions.NONE, null, home);
+			}
+
+			JsonNode withLimit = TomlMapper.builder().build().readTree(Files.readString(limited));
+			JsonNode without = TomlMapper.builder().build().readTree(Files.readString(unlimited));
+			requireThat(withLimit.path("tool_output_token_limit").asInt(), "setting").isEqualTo(4000);
+			requireThat(withLimit.path("shell_environment_policy").path("set").
+				path(CodexReadPart.TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE).asString(), "variable").isEqualTo("4000");
+			requireThat(without.path("tool_output_token_limit").isMissingNode(), "noSetting").isTrue();
+			requireThat(without.path("shell_environment_policy").path("set").
+				has(CodexReadPart.TOOL_OUTPUT_TOKEN_LIMIT_VARIABLE), "noVariable").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a session's permission profile reaches Codex as the settings that Codex's own {@code -c} options
+	 * take: the profile's name, and every table as one inline table with quoted keys, so that a path that holds dots or
+	 * spaces stays one key where a dotted option name would be split at each dot. Codex merges such a table, key by
+	 * key, into the table of the same name in the folder's configuration, and the session's own entries win.
+	 *
+	 * @throws IOException if the fixture or the configuration cannot be written
+	 */
+	// Requirement: R-I108
+	@Test
+	public void profileTravelsAsInlineTables() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home-folder"));
+			Path sessionHome = Files.createDirectories(root.resolve("session/home"));
+			Path project = Files.createDirectories(root.resolve("session/project"));
+			Path locked = Files.createDirectories(project.resolve("a locked.dir"));
+			Path host = Files.writeString(root.resolve("host.toml"), "model = \"host-model\"\n");
+			ParentPolicy parent = new ParentPolicy(true, List.of(root), List.of(locked), List.of(), List.of(),
+				HostAccess.listed(Set.of("api.openai.com")), false, List.of());
+			ChildPolicy policy = ChildPolicy.intersect(parent, new ChildNeeds(root.resolve("session"), List.of(),
+				List.of(), Set.of("api.openai.com")));
+			Path staged = sessionHome.resolve("tmp/staged.toml");
+			CodexConnectionConfiguration.copy(host, staged, sessionHome, "", project, HarnessDependencyCaches.NONE,
+				sessionHome.resolve("tmp"), 0, null, Platform.LINUX_X64, CodexParentMultiAgentState.NONE, policy,
+				ExtraPermissions.NONE, null, home);
+
+			List<String> options = CodexConfigurationOverrides.of(staged);
+
+			requireThat(options, "options").contains("default_permissions=\"cat-runner\"");
+			List<String> settings = options.stream().filter(option -> !option.equals("-c")).toList();
+			String profile = settings.stream().filter(option -> option.startsWith("permissions=")).findFirst().
+				orElseThrow();
+			JsonNode table = TomlMapper.builder().build().readTree("permissions = " + profile.substring(
+				"permissions=".length())).path("permissions").path("cat-runner");
+			requireThat(table.path("extends").asString(), "extends").isEqualTo(":workspace");
+			requireThat(table.path("filesystem").path(locked.toString()).asString(), "lockedEntry").isEqualTo("read");
+			requireThat(table.path("network").path("domains").path("api.openai.com").asString(), "domain").
+				isEqualTo("allow");
+			// A name that holds a dot would be split by Codex, so no option's name is more than one bare key
+			for (String setting : settings)
+			{
+				requireThat(setting.substring(0, setting.indexOf('=')).matches("[A-Za-z0-9_-]+"), "bareName").
+					isTrue();
+			}
 		}
 	}
 
