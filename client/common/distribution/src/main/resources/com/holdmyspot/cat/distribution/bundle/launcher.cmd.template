@@ -1,0 +1,53 @@
+@echo off
+rem Starts @PROGRAM@ on the plugin's selected Java runtime.
+setlocal DisableDelayedExpansion
+for %%I in ("%~dp0.") do set "BIN=%%~fI"
+set "BINDING=%BIN%\runtime-binding"
+if exist "%BIN%\@SELECTOR@" (
+  set "BINDING=%BIN%\@SELECTOR@"
+  set "REASON=is not a regular file"
+  if exist "%BIN%\@SELECTOR@\" goto fail
+  set "RUNTIME=%BIN%\runtime"
+  goto runtime_resolved
+)
+set "RUNTIME="
+set "LINES=0"
+if not exist "%BINDING%" (
+  set "REASON=is missing"
+  goto fail
+)
+set "REASON=must hold exactly one line, the absolute path of a Java runtime"
+for /f "usebackq delims=" %%L in (`findstr /n "^" "%BINDING%"`) do (
+  set /a LINES+=1
+  if not defined RUNTIME set "RUNTIME=%%L"
+)
+if not "%LINES%"=="1" goto fail
+set "RUNTIME=%RUNTIME:*:=%"
+if not defined RUNTIME goto fail
+set "REASON=names a relative path"
+if not "%RUNTIME:~1,2%"==":\" goto fail
+set "REASON=names a path that is not normalized"
+if not "%RUNTIME:/=%"=="%RUNTIME%" goto fail
+if not "%RUNTIME:\\=%"=="%RUNTIME%" goto fail
+if not "%RUNTIME:\.\=%"=="%RUNTIME%" goto fail
+if not "%RUNTIME:\..\=%"=="%RUNTIME%" goto fail
+if "%RUNTIME:~-1%"=="\" goto fail
+if "%RUNTIME:~-2%"=="\." goto fail
+if "%RUNTIME:~-3%"=="\.." goto fail
+:runtime_resolved
+set "JAVA=%RUNTIME%\bin\java.exe"
+set "REASON=names a runtime without bin\java.exe"
+if not exist "%JAVA%" goto fail
+set "CACHE="
+if exist "%BIN%\@CACHE@" set CACHE="-XX:AOTCache=%BIN%\@CACHE@"
+rem Starting the program inside the first setlocal scope would pass it this launcher's variables, so the line that
+rem starts it first ends that scope, which restores the caller's environment, and then opens a second scope that
+rem drops the JVM options for the program alone. A caller that is a batch file gets its own values back when the
+rem second scope ends with this file. cmd.exe replaces the variables of a line with their values before it runs
+rem any of the line.
+endlocal & setlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & set "CLASSPATH=" & set "JLINK_VM_OPTIONS=" & "%JAVA%" %CACHE% @VM_OPTIONS@ --module-path "%BIN%\@MODULES@" @ARGUMENTS@%*
+exit /b %ERRORLEVEL%
+:fail
+setlocal EnableDelayedExpansion
+>&2 echo(CAT cannot start: !BINDING! !REASON!; run the CAT entry command again to repair the installation.
+exit /b @STATUS@

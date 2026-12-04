@@ -1,0 +1,3 @@
+if [ -n "${TMPDIR:-}" ]; then
+	cat_launcher_tmpdir=-Djava.io.tmpdir=$TMPDIR
+fi

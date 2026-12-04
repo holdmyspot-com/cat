@@ -1,0 +1,85 @@
+# Runs the plugin's installer on Windows on the Java runtime in the plugin's bin\@RUNTIME@ folder, with fixed JVM
+# options; environment-provided JVM options are discarded. The installer receives the caller's PATH and working
+# directory, because it finds the harness program on that PATH.
+# Arguments: the installer operation and its arguments, forwarded to Java without interpretation.
+# Output: a plain-text report of the result for a person, or, when --json is given before the operation or as the
+# last argument, the result as one JSON line.
+# Exit status: the installer operation's status, or 3 when the plugin's runtime has no java.exe.
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+
+# Quotes one argument so that a program built with the Microsoft C runtime, such as java.exe, reads it back
+# unchanged.
+# Arguments: the argument.
+# Output: the quoted argument.
+function ConvertTo-CommandLineArgument([string] $argument)
+{
+	if ($argument.Length -gt 0 -and $argument -notmatch '[\s"]')
+	{
+		return $argument
+	}
+	# Backslashes are plain characters unless they precede a quotation mark, where each one must be doubled.
+	$escaped = [regex]::Replace($argument, '(\\*)"', { param($match) $match.Groups[1].Value * 2 + '\"' })
+	$escaped = [regex]::Replace($escaped, '(\\+)$', { param($match) $match.Groups[1].Value * 2 })
+	return '"' + $escaped + '"'
+}
+
+$runtime = Join-Path $PSScriptRoot '@RUNTIME@'
+$java = Join-Path $runtime 'bin\java.exe'
+if (-not (Test-Path -LiteralPath $java -PathType Leaf))
+{
+	$message = "CAT installer runtime is missing: $java is not a file; reinstall CAT.`n"
+	$bytes = (New-Object Text.UTF8Encoding $false).GetBytes($message)
+	$stream = [Console]::OpenStandardError()
+	$stream.Write($bytes, 0, $bytes.Length)
+	$stream.Flush()
+	exit 3
+}
+
+# -XX:+PerfDisableSharedMem: without it the JVM writes its performance counters to a memory-mapped file named by
+# its process ID in a shared temporary folder, which JVMs of sandboxed sessions with their own PID namespaces
+# can share and overwrite. Only outside tools such as jps and jstat read the file, never another JVM.
+$javaArguments = @('-Xshare:auto', '-Xlog:all=off:stdout', '-Xlog:all=warning:stderr',
+	'-XX:+PerfDisableSharedMem', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8',
+	'-Djdk.http.auth.tunneling.disabledSchemes=', '--enable-native-access=com.holdmyspot.cat.common.cli',
+	"-Djava.util.logging.config.file=$(Join-Path $runtime 'conf\logging.properties')",
+	'--module-path', (Join-Path $PSScriptRoot '@MODULES@'), '--add-modules', 'org.slf4j.nop',
+	'-m', 'com.holdmyspot.cat.common.installer/com.holdmyspot.cat.common.installer.cli.InstallerMain') + $args
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.FileName = $java
+$start.Arguments = ($javaArguments | ForEach-Object { ConvertTo-CommandLineArgument $_ }) -join ' '
+$start.UseShellExecute = $false
+# PowerShell's location can differ from the process's working directory, so the caller's location is passed on.
+$start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+# Java inherits this launcher's standard streams, so its output reaches the caller unchanged.
+foreach ($name in @('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'CLASSPATH', 'JLINK_VM_OPTIONS'))
+{
+	$start.EnvironmentVariables.Remove($name)
+}
+# The report holds symbols, which Java writes as UTF-8 bytes. A console shows them intact only when its output code
+# page is UTF-8, so the console gets it for the run and gets its own code page back afterwards. Redirected output
+# is bytes whatever the code page, and a process without a console has no code page to set.
+$consoleEncoding = $null
+try
+{
+	$consoleEncoding = [Console]::OutputEncoding
+	[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+}
+catch
+{
+	$consoleEncoding = $null
+}
+$process = [Diagnostics.Process]::Start($start)
+$process.WaitForExit()
+if ($null -ne $consoleEncoding)
+{
+	try
+	{
+		[Console]::OutputEncoding = $consoleEncoding
+	}
+	catch
+	{
+		# The console is gone, so its code page needs no restoring
+	}
+}
+exit $process.ExitCode

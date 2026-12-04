@@ -15,6 +15,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -110,144 +111,28 @@ public final class PluginLaunchers
 	 */
 	private static final String MODULES_FROM_BIN = PluginDirectory.BIN.relativize(PluginDirectory.MODULES).toString();
 	/**
-	 * The lines of a POSIX launcher that pass {@code TMPDIR} to Java, in the launchers of a plugin on a platform other
-	 * than Windows.
+	 * The resource that holds the lines of the POSIX launcher that pass {@code TMPDIR} to Java, in the launcher of a
+	 * plugin on a platform other than Windows.
 	 */
-	private static final String PASS_TMPDIR = """
-		if [ -n "${TMPDIR:-}" ]; then
-		  cat_launcher_tmpdir=-Djava.io.tmpdir=$TMPDIR
-		fi""";
+	private static final String PASS_TMPDIR = "launcher-tmpdir.sh.fragment";
 	/**
 	 * The line that stands in the POSIX launcher of a Windows plugin for the lines that pass {@code TMPDIR}.
 	 */
 	private static final String IGNORE_TMPDIR =
 		"# Java on Windows follows TEMP and TMP, and does not read Git Bash's TMPDIR.";
-	private static final String POSIX_TEMPLATE = """
-		#!/bin/sh
-		# Starts %1$s on the plugin's selected Java runtime.
-		unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS
-		unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV
-		for cat_launcher_name in $(env | sed -n 's/=.*//p'); do
-		  case $cat_launcher_name in
-		    DYLD_*[!A-Za-z0-9_]*) ;;
-		    DYLD_*) unset "$cat_launcher_name" ;;
-		  esac
-		done
-		cat_launcher_self=$0
-		while [ -L "$cat_launcher_self" ]; do
-		  cat_launcher_link=$(readlink -- "$cat_launcher_self")
-		  case $cat_launcher_link in
-		    /*) cat_launcher_self=$cat_launcher_link ;;
-		    *) cat_launcher_self=$(dirname -- "$cat_launcher_self")/$cat_launcher_link ;;
-		  esac
-		done
-		cat_launcher_bin=$(CDPATH= cd -P -- "$(dirname -- "$cat_launcher_self")" && pwd -P) || exit %3$d
-		cat_launcher_binding=$cat_launcher_bin/runtime-binding
-		fail()
-		{
-		  printf 'CAT cannot start: %%s %%s; run the CAT entry command again to repair the installation.\\n' \\
-		    "$cat_launcher_binding" "$1" >&2
-		  exit %3$d
-		}
-		cat_launcher_selector=$cat_launcher_bin/%9$s
-		if [ -e "$cat_launcher_selector" ] || [ -L "$cat_launcher_selector" ]; then
-		  cat_launcher_binding=$cat_launcher_selector
-		  [ -f "$cat_launcher_selector" ] && [ ! -L "$cat_launcher_selector" ] || fail 'is not a regular file'
-		  cat_launcher_runtime=$cat_launcher_bin/runtime
-		else
-		  [ -f "$cat_launcher_binding" ] && [ -r "$cat_launcher_binding" ] || fail 'is missing'
-		  cat_launcher_extra=
-		  { IFS= read -r cat_launcher_runtime && ! IFS= read -r cat_launcher_extra && [ -z "$cat_launcher_extra" ]; } \\
-		    < "$cat_launcher_binding" ||
-		    fail 'must hold exactly one line, the absolute path of a Java runtime'
-		  case $cat_launcher_runtime in
-		    /* | [A-Za-z]:[\\\\/]*) ;;
-		    *) fail 'names a relative path' ;;
-		  esac
-		  case $cat_launcher_runtime in
-		    ?*[\\\\/] | *[\\\\/][\\\\/]* | *[\\\\/]. | *[\\\\/].. | *[\\\\/].[\\\\/]* | *[\\\\/]..[\\\\/]*)
-		      fail 'names a path that is not normalized' ;;
-		  esac
-		fi
-		cat_launcher_java=$cat_launcher_runtime/bin/%2$s
-		[ -f "$cat_launcher_java" ] && [ -x "$cat_launcher_java" ] ||
-		  fail 'names a runtime without an executable bin/%2$s'
-		case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
-		  *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
-		  *)
-		    CAT_CALLER_LC_ALL=${LC_ALL+"+$LC_ALL"}
-		    CAT_CALLER_LC_CTYPE=${LC_CTYPE+"+$LC_CTYPE"}
-		    export CAT_CALLER_LC_ALL="${CAT_CALLER_LC_ALL:--}"
-		    export CAT_CALLER_LC_CTYPE="${CAT_CALLER_LC_CTYPE:--}"
-		    unset LC_ALL
-		    export LC_CTYPE=C.UTF-8
-		    ;;
-		esac
-		cat_launcher_cache=
-		if [ -f "$cat_launcher_bin/%6$s" ]; then
-		  cat_launcher_cache=-XX:AOTCache=$cat_launcher_bin/%6$s
-		fi
-		cat_launcher_tmpdir=
-		%8$s
-		exec "$cat_launcher_java" ${cat_launcher_cache:+"$cat_launcher_cache"} \\
-		  ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} %4$s --module-path "$cat_launcher_bin/%7$s" %5$s"$@"
-		""";
-	private static final String BATCH_TEMPLATE = """
-		@echo off
-		rem Starts %1$s on the plugin's selected Java runtime.
-		setlocal DisableDelayedExpansion
-		for %%%%I in ("%%~dp0.") do set "BIN=%%%%~fI"
-		set "BINDING=%%BIN%%\\runtime-binding"
-		if exist "%%BIN%%\\%7$s" (
-		  set "BINDING=%%BIN%%\\%7$s"
-		  set "REASON=is not a regular file"
-		  if exist "%%BIN%%\\%7$s\\" goto fail
-		  set "RUNTIME=%%BIN%%\\runtime"
-		  goto runtime_resolved
-		)
-		set "RUNTIME="
-		set "LINES=0"
-		if not exist "%%BINDING%%" (
-		  set "REASON=is missing"
-		  goto fail
-		)
-		set "REASON=must hold exactly one line, the absolute path of a Java runtime"
-		for /f "usebackq delims=" %%%%L in (`findstr /n "^" "%%BINDING%%"`) do (
-		  set /a LINES+=1
-		  if not defined RUNTIME set "RUNTIME=%%%%L"
-		)
-		if not "%%LINES%%"=="1" goto fail
-		set "RUNTIME=%%RUNTIME:*:=%%"
-		if not defined RUNTIME goto fail
-		set "REASON=names a relative path"
-		if not "%%RUNTIME:~1,2%%"==":\\" goto fail
-		set "REASON=names a path that is not normalized"
-		if not "%%RUNTIME:/=%%"=="%%RUNTIME%%" goto fail
-		if not "%%RUNTIME:\\\\=%%"=="%%RUNTIME%%" goto fail
-		if not "%%RUNTIME:\\.\\=%%"=="%%RUNTIME%%" goto fail
-		if not "%%RUNTIME:\\..\\=%%"=="%%RUNTIME%%" goto fail
-		if "%%RUNTIME:~-1%%"=="\\" goto fail
-		if "%%RUNTIME:~-2%%"=="\\." goto fail
-		if "%%RUNTIME:~-3%%"=="\\.." goto fail
-		:runtime_resolved
-		set "JAVA=%%RUNTIME%%\\bin\\java.exe"
-		set "REASON=names a runtime without bin\\java.exe"
-		if not exist "%%JAVA%%" goto fail
-		set "CACHE="
-		if exist "%%BIN%%\\%5$s" set CACHE="-XX:AOTCache=%%BIN%%\\%5$s"
-		rem Starting the program inside the first setlocal scope would pass it this launcher's variables, so the line that
-		rem starts it first ends that scope, which restores the caller's environment, and then opens a second scope that
-		rem drops the JVM options for the program alone. A caller that is a batch file gets its own values back when the
-		rem second scope ends with this file. cmd.exe replaces the variables of a line with their values before it runs
-		rem any of the line.
-		endlocal & setlocal & set "JAVA_TOOL_OPTIONS=" & set "JDK_JAVA_OPTIONS=" & set "_JAVA_OPTIONS=" & \
-		set "CLASSPATH=" & set "JLINK_VM_OPTIONS=" & "%%JAVA%%" %%CACHE%% %2$s --module-path "%%BIN%%\\%6$s" %3$s%%*
-		exit /b %%ERRORLEVEL%%
-		:fail
-		setlocal EnableDelayedExpansion
-		>&2 echo(CAT cannot start: !BINDING! !REASON!; run the CAT entry command again to repair the installation.
-		exit /b %4$d
-		""";
+	/**
+	 * The resource that holds the POSIX launcher. Its tokens are {@code PROGRAM}, the program that its comment names,
+	 * {@code JAVA}, the name of the runtime's {@code java} program, {@code STATUS}, the exit status of an unusable
+	 * binding, {@code VM_OPTIONS}, {@code ARGUMENTS}, the arguments that precede the caller's, {@code CACHE} and
+	 * {@code MODULES}, the paths from {@code bin/} to the startup cache and to the modules, {@code TMPDIR}, the lines
+	 * that pass {@code TMPDIR} to Java, and {@code SELECTOR}, the name of the file that selects the bundled runtime.
+	 */
+	private static final String POSIX_TEMPLATE = "launcher.sh.template";
+	/**
+	 * The resource that holds the batch launcher, with {@code \n} line endings, and the same tokens as the POSIX
+	 * launcher except {@code JAVA} and {@code TMPDIR}.
+	 */
+	private static final String BATCH_TEMPLATE = "launcher.cmd.template";
 	/**
 	 * Launchers are executable by their owner and by users allowed to read the plugin.
 	 */
@@ -338,15 +223,17 @@ public final class PluginLaunchers
 		throws IOException
 	{
 		String javaName = "java";
-		String tmpdirLines = PASS_TMPDIR;
+		// The fragment is a text file, so it ends with the line ending that its token's line in the template has
+		String tmpdirLines = LauncherTemplates.fill(PASS_TMPDIR, Map.of()).stripTrailing();
 		if (platform.isWindows())
 		{
 			javaName = "java.exe";
 			tmpdirLines = IGNORE_TMPDIR;
 		}
-		Files.writeString(path, POSIX_TEMPLATE.formatted(program, javaName, UNUSABLE_BINDING_STATUS, VM_OPTIONS,
-			arguments, CACHE_FROM_BIN.replace('\\', '/'), MODULES_FROM_BIN.replace('\\', '/'), tmpdirLines,
-			RuntimeBinding.BUNDLED_PATH.getFileName()), UTF_8);
+		Files.writeString(path, LauncherTemplates.fill(POSIX_TEMPLATE, Map.of("PROGRAM", program, "JAVA", javaName,
+			"STATUS", String.valueOf(UNUSABLE_BINDING_STATUS), "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
+			"CACHE", CACHE_FROM_BIN.replace('\\', '/'), "MODULES", MODULES_FROM_BIN.replace('\\', '/'),
+			"TMPDIR", tmpdirLines, "SELECTOR", RuntimeBinding.BUNDLED_PATH.getFileName().toString())), UTF_8);
 		PosixFileAttributeView attributes = Files.getFileAttributeView(path, PosixFileAttributeView.class);
 		if (attributes != null)
 			attributes.setPermissions(LAUNCHER_PERMISSIONS);
@@ -362,9 +249,10 @@ public final class PluginLaunchers
 	 */
 	private static void writeBatch(Path path, String program, String arguments) throws IOException
 	{
-		String content = BATCH_TEMPLATE.formatted(program, VM_OPTIONS, arguments, UNUSABLE_BINDING_STATUS,
-			CACHE_FROM_BIN.replace('/', '\\'), MODULES_FROM_BIN.replace('/', '\\'),
-			RuntimeBinding.BUNDLED_PATH.getFileName());
+		String content = LauncherTemplates.fill(BATCH_TEMPLATE, Map.of("PROGRAM", program, "VM_OPTIONS", VM_OPTIONS,
+			"ARGUMENTS", arguments, "STATUS", String.valueOf(UNUSABLE_BINDING_STATUS),
+			"CACHE", CACHE_FROM_BIN.replace('/', '\\'), "MODULES", MODULES_FROM_BIN.replace('/', '\\'),
+			"SELECTOR", RuntimeBinding.BUNDLED_PATH.getFileName().toString()));
 		Files.writeString(path, content.replace("\n", "\r\n"), UTF_8);
 	}
 }

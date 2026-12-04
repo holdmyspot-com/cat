@@ -1,0 +1,64 @@
+#!/bin/sh
+# Runs the plugin's installer on the Java runtime in the plugin's bin/@RUNTIME@ folder, with fixed JVM options;
+# environment-provided JVM options are discarded.
+# Arguments: the installer operation and its arguments.
+# Output: a plain-text report of the result for a person, or, when --json is given before the operation or as the
+# last argument, the result as one JSON line.
+# Exit status: the installer operation's status, or 3 when the plugin's runtime has no executable java.
+set -eu
+unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS
+# The bin folder is found from this file's real location, so a symbolic link to the launcher elsewhere still runs
+# the runtime and modules that belong to it. The links are read with a fixed search path, so the caller's PATH
+# cannot choose that program; the installer still receives the caller's PATH and working directory, because it
+# finds the harness program on that PATH.
+cat_launcher_caller_path=${PATH+"+$PATH"}
+PATH=/usr/bin:/bin
+cat_launcher_self=$0
+case $cat_launcher_self in
+	*/*) ;;
+	*) cat_launcher_self=./$cat_launcher_self ;;
+esac
+while [ -L "$cat_launcher_self" ]; do
+	cat_launcher_target=$(readlink -- "$cat_launcher_self")
+	case $cat_launcher_target in
+		/*) cat_launcher_self=$cat_launcher_target ;;
+		*) cat_launcher_self=${cat_launcher_self%/*}/$cat_launcher_target ;;
+	esac
+done
+case $cat_launcher_caller_path in
+	+*) PATH=${cat_launcher_caller_path#+} ;;
+	*) unset PATH ;;
+esac
+cat_launcher_bin=$(CDPATH='' cd -P -- "${cat_launcher_self%/*}" && pwd -P)
+cat_launcher_runtime=$cat_launcher_bin/@RUNTIME@
+cat_launcher_java=$cat_launcher_runtime/bin/java
+if [ ! -f "$cat_launcher_java" ] || [ ! -x "$cat_launcher_java" ]; then
+	printf 'CAT installer runtime is missing: %s is not an executable file; reinstall CAT.\n' \
+		"$cat_launcher_java" >&2
+	exit 3
+fi
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+	*[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
+	*)
+		CAT_CALLER_LC_ALL=${LC_ALL+"+$LC_ALL"}
+		CAT_CALLER_LC_CTYPE=${LC_CTYPE+"+$LC_CTYPE"}
+		export CAT_CALLER_LC_ALL="${CAT_CALLER_LC_ALL:--}"
+		export CAT_CALLER_LC_CTYPE="${CAT_CALLER_LC_CTYPE:--}"
+		unset LC_ALL
+		export LC_CTYPE=C.UTF-8
+		;;
+esac
+cat_launcher_tmpdir=
+@TMPDIR@
+# -XX:+PerfDisableSharedMem: without it the JVM writes its performance counters to the memory-mapped file
+# /tmp/hsperfdata_<user>/<pid>. Sandboxed sessions have their own PID namespaces, so JVMs of different sessions
+# can share a PID and overwrite each other's file, and /tmp is read-only in a sandbox; HotSpot always uses /tmp
+# there, not java.io.tmpdir. Only outside tools such as jps and jstat read the file, never another JVM.
+exec "$cat_launcher_java" ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} -Xshare:auto -Xlog:all=off:stdout \
+	-Xlog:all=warning:stderr \
+	-XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+	-Djdk.http.auth.tunneling.disabledSchemes= \
+	--enable-native-access=com.holdmyspot.cat.common.cli \
+	-Djava.util.logging.config.file="$cat_launcher_runtime/conf/logging.properties" \
+	--module-path "$cat_launcher_bin/@MODULES@" --add-modules org.slf4j.nop \
+	-m com.holdmyspot.cat.common.installer/com.holdmyspot.cat.common.installer.cli.InstallerMain "$@"
