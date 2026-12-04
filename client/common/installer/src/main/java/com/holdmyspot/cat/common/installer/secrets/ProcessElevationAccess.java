@@ -17,7 +17,7 @@ public interface ProcessElevationAccess
 	 * @param id        the program, run with the single argument {@code -u}
 	 * @param limit     the longest time that the program may take before it is stopped
 	 * @return {@code true} if the program reports the user ID 0, or cannot be run, fails, does not end in time or prints
-	 *   no user ID
+	 *   no user ID, or the thread is interrupted while it waits; the thread's interrupt status stays set
 	 * @throws NullPointerException if any argument is null
 	 */
 	boolean runsAsRoot(Path id, Duration limit);
@@ -29,7 +29,8 @@ public interface ProcessElevationAccess
 	 * @param whoami    the program, run with the arguments {@code /groups /fo csv /nh}
 	 * @param limit     the longest time that the program may take before it is stopped
 	 * @return {@code true} if the program reports an integrity level of high or above, or cannot be run, fails, does
-	 *   not end in time or reports no integrity level
+	 *   not end in time or reports no integrity level, or the thread is interrupted while it waits; the thread's
+	 *   interrupt status stays set
 	 * @throws NullPointerException if any argument is null
 	 */
 	boolean holdsElevatedToken(Path whoami, Duration limit);

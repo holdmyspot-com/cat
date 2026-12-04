@@ -75,7 +75,7 @@ public final class ProcessElevationTest
 			{"echo 1000", "@echo 1000", ends, false},
 			{"echo 0; exit 1", "@echo 0\r\n@exit /b 1", ends, true},
 			{"echo root", "@echo root", ends, true},
-			{"exec sleep 60", "@ping -n 60 127.0.0.1 >nul", Duration.ofMillis(500), true}
+			{"exec sleep 60", ":wait\r\n@goto wait", Duration.ofMillis(500), true}
 		};
 	}
 
@@ -131,10 +131,10 @@ public final class ProcessElevationTest
 				boolean elevated = ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id, limit);
 
 				requireThat(elevated, "elevated").isTrue();
-				if (Files.exists(programIdFile))
+				if (programIdPublished(programIdFile))
 					break;
 			}
-			requireThat(Files.exists(programIdFile), "programIdPublished").isTrue();
+			requireThat(programIdPublished(programIdFile), "programIdPublished").isTrue();
 			long programId = Long.parseLong(Files.readString(programIdFile).strip());
 			requireThat(ProcessHandle.of(programId).filter(ProcessHandle::isAlive).isPresent(),
 				"programRunsAfterStop").isFalse();
@@ -183,7 +183,7 @@ public final class ProcessElevationTest
 			try
 			{
 				long deadline = System.nanoTime() + Duration.ofMinutes(1).toNanos();
-				while (!Files.exists(programIdFile))
+				while (!programIdPublished(programIdFile))
 				{
 					if (elevated.isDone() || System.nanoTime() - deadline >= 0)
 						throw new TimeoutException("The program did not publish its process ID in " + programIdFile);
@@ -207,19 +207,30 @@ public final class ProcessElevationTest
 
 	/**
 	 * Writes a fake {@code id} program for POSIX systems that publishes its own process ID in a file and then becomes
-	 * a {@code sleep} that outlasts any limit, so that the program starts no other process.
+	 * a {@code sleep} that outlasts any limit. The program uses only shell built-ins before it becomes the
+	 * {@code sleep}, so it starts no other process.
 	 *
 	 * @param directory     the directory that receives the program
-	 * @param programIdFile the file that receives the program's process ID
+	 * @param programIdFile the file that receives the program's process ID as a line
 	 * @return the program
 	 * @throws IOException if the program cannot be written
 	 */
 	private static Path fakeIdThatOutlastsLimit(Path directory, Path programIdFile) throws IOException
 	{
-		Path published = directory.resolve("program-id.tmp");
-		// The ID is moved into place so that the test never reads a partial file
-		return fakeId(directory, "echo $$ > '" + published + "'\nmv '" + published + "' '" + programIdFile +
-			"'\nexec sleep 60", "@exit /b 0");
+		return fakeId(directory, "echo $$ > '" + programIdFile + "'\nexec sleep 60", "@exit /b 0");
+	}
+
+	/**
+	 * Returns whether a program has published its process ID. The program writes the file in place, so the ID counts
+	 * as published only once the file holds a complete line, which ends in a line feed.
+	 *
+	 * @param programIdFile the file that receives the program's process ID
+	 * @return {@code true} if the file holds a complete line
+	 * @throws IOException if the file cannot be read
+	 */
+	private static boolean programIdPublished(Path programIdFile) throws IOException
+	{
+		return Files.exists(programIdFile) && Files.readString(programIdFile).endsWith("\n");
 	}
 
 	/**
