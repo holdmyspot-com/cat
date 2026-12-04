@@ -99,7 +99,7 @@ create_bundled_plugin()
 			done
 			printf '%s\r\n' 'call "%LAUNCHER%"' 'exit /b %ERRORLEVEL%'
 		} > "${caller}"
-		report="${TEST_ROOT}/java-invocation.txt"
+		report="${bin}/java-invocation.txt"
 		rm -f -- "${report}"
 
 		run --separate-stderr powershell_command '& cmd.exe /c $env:CALLER; exit $LASTEXITCODE' \
