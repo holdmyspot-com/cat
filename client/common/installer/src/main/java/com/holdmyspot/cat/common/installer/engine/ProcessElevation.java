@@ -11,14 +11,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,7 +41,7 @@ public final class ProcessElevation
 	 */
 	private static final Duration CHECK_LIMIT = Duration.ofSeconds(10);
 	/**
-	 * The longest time that a check waits for the processes that it stopped to end.
+	 * The longest time that a check waits for the program that it stopped to end.
 	 */
 	private static final Duration STOP_LIMIT = Duration.ofSeconds(10);
 	/**
@@ -111,7 +105,8 @@ public final class ProcessElevation
 	 * @param whoami the program, run with the arguments {@code /groups /fo csv /nh}
 	 * @param limit  the longest time that the program may take before it is stopped
 	 * @return {@code true} if the program reports an integrity level of high or above, or cannot be run, fails, does
-	 *   not end in time or reports no integrity level
+	 *   not end in time or reports no integrity level, or the thread is interrupted while it waits; the thread's
+	 *   interrupt status stays set
 	 */
 	private static boolean holdsElevatedToken(Path whoami, Duration limit)
 	{
@@ -148,7 +143,7 @@ public final class ProcessElevation
 	 * @param id    the program, run with the single argument {@code -u}
 	 * @param limit the longest time that the program may take before it is stopped
 	 * @return {@code true} if the program reports the user ID 0, or cannot be run, fails, does not end in time or
-	 *   prints no user ID
+	 *   prints no user ID, or the thread is interrupted while it waits; the thread's interrupt status stays set
 	 */
 	private static boolean runsAsRoot(Path id, Duration limit)
 	{
@@ -177,8 +172,7 @@ public final class ProcessElevation
 	 * the check past its limit and no thread is left blocked on the pipe.
 	 *
 	 * @param command the program and its arguments
-	 * @param limit   the longest time that the program may take before it is stopped, together with every process
-	 *                that it started
+	 * @param limit   the longest time that the program may take before it is stopped
 	 * @return the program's standard output and error, which programs of a check write in ASCII
 	 * @throws IOException          if the program cannot be run, fails, prints more than {@value #OUTPUT_LIMIT} bytes
 	 *                              or does not end in time
@@ -213,7 +207,7 @@ public final class ProcessElevation
 			finally
 			{
 				if (process.isAlive())
-					stopWithDescendants(process);
+					stop(process);
 			}
 		}
 	}
@@ -243,45 +237,16 @@ public final class ProcessElevation
 	}
 
 	/**
-	 * Stops a process and every process that it started, and waits until all of them have ended or the stop limit
-	 * has passed.
+	 * Stops a process and waits until it has ended or the stop limit has passed. The programs of a check start no
+	 * other process, so only the program itself is stopped.
 	 *
 	 * @param process the process to stop
 	 * @throws InterruptedException if the thread is interrupted while waiting
 	 */
-	private static void stopWithDescendants(Process process) throws InterruptedException
+	private static void stop(Process process) throws InterruptedException
 	{
-		// The descendants must be listed and stopped before their parent ends, because an orphaned process no
-		// longer belongs to its parent's tree. A parent that is still starting a child when the list is taken
-		// (a slow runner can take most of the limit to start one) would leave that child running, so the list is
-		// taken again until a pass finds no process that has not already been stopped.
-		List<CompletableFuture<?>> exits = new ArrayList<>();
-		exits.add(process.onExit());
-		Set<Long> stopped = new HashSet<>();
-		boolean foundNew;
-		do
-		{
-			foundNew = false;
-			for (ProcessHandle descendant : process.descendants().toList())
-			{
-				if (stopped.add(descendant.pid()))
-				{
-					foundNew = true;
-					descendant.destroyForcibly();
-					exits.add(descendant.onExit());
-				}
-			}
-		}
-		while (foundNew);
 		process.destroyForcibly();
-		try
-		{
-			CompletableFuture.allOf(exits.toArray(CompletableFuture<?>[]::new)).
-				get(STOP_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
-		}
-		catch (ExecutionException | TimeoutException _)
-		{
-			// The check reports the program's failure to end either way
-		}
+		// The check reports the program's failure to end either way, so whether it ended in time is not needed
+		process.waitFor(STOP_LIMIT.toNanos(), TimeUnit.NANOSECONDS);
 	}
 }

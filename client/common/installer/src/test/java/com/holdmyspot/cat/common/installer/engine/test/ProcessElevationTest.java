@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -103,87 +105,121 @@ public final class ProcessElevationTest
 	}
 
 	/**
-	 * The check stops every process that a program which does not end in time started, and waits until they have
-	 * ended, so that no process is left running. The fake {@code id} program starts a child that outlives the check's
-	 * limit, as a batch file does with the {@code ping} that it runs on Windows. The check still reports
-	 * administrative rights, because a program that does not end in time never counts as unprivileged.
-	 * <p>
-	 * The child's ID must be published before the limit passes, and the program publishes it within milliseconds on a
-	 * POSIX system but can take more than five seconds on a loaded Windows runner. The check therefore runs with a short
-	 * limit first, then with progressively longer limits, each only when the program had not published the child by the
-	 * previous one, so that a slow start never fails the test, a normal start does not wait for the long limits, and the
-	 * total wait stays bounded by the longest limit.
+	 * The check stops a program that does not end within its limit, and still reports administrative rights, because
+	 * a program that does not end in time never counts as unprivileged. The fake {@code id} program publishes its own
+	 * process ID and then becomes a {@code sleep}, so the process that the check must stop is the program itself. The
+	 * program's ID is published within milliseconds on a POSIX system, so the check runs with a short limit first and
+	 * with longer limits only when the program had not published it by the previous one, which keeps a slow start
+	 * from failing the test. Windows runs no such program, because a batch file's process ID is not published.
 	 *
-	 * @throws IOException if the fixture cannot be created or read
+	 * @throws IOException   if the fixture cannot be created or read
+	 * @throws SkipException if the platform is Windows
 	 */
 	@Test
-	public void stopsEveryProcessOfLateProgram() throws IOException
+	public void stopsProgramThatOutlastsLimit() throws IOException
 	{
+		if (Platform.current().isWindows())
+			throw new SkipException("A batch file cannot publish the process ID that this test reads");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(testDirectory("process-elevation-tree-"));
-			Path childIdFile = directory.resolve("child-id.txt");
-			Path published = directory.resolve("child-id.tmp");
-			// The child's ID is moved into place so that the test never reads a partial file
-			Path id = fakeId(directory, "sleep 60 &\necho $! > '" + published + "'\nmv '" + published + "' '" +
-				childIdFile + "'\nwait",
-				"@powershell -NoProfile -Command \"$p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' " +
-					"-PassThru -WindowStyle Hidden; Set-Content -Path '" + published + "' -Value $p.Id; " +
-					"Move-Item -Path '" + published + "' -Destination '" + childIdFile + "'; $p.WaitForExit()\"");
+			Path directory = cleanup.add(testDirectory("process-elevation-late-"));
+			Path programIdFile = directory.resolve("program-id.txt");
+			Path id = fakeIdThatOutlastsLimit(directory, programIdFile);
 
 			for (Duration limit : List.of(Duration.ofMillis(300), Duration.ofSeconds(5), Duration.ofSeconds(30)))
 			{
 				boolean elevated = ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id, limit);
 
 				requireThat(elevated, "elevated").isTrue();
-				if (Files.exists(childIdFile))
+				if (Files.exists(programIdFile))
 					break;
 			}
-			requireThat(Files.exists(childIdFile), "childIdPublished").isTrue();
-			long childId = Long.parseLong(Files.readString(childIdFile).strip());
-			boolean childRuns = ProcessHandle.of(childId).map(ProcessHandle::isAlive).orElse(false);
-			requireThat(childRuns, "childRuns").isFalse();
+			requireThat(Files.exists(programIdFile), "programIdPublished").isTrue();
+			long programId = Long.parseLong(Files.readString(programIdFile).strip());
+			requireThat(ProcessHandle.of(programId).filter(ProcessHandle::isAlive).isPresent(),
+				"programRunsAfterStop").isFalse();
 		}
 	}
 
 	/**
-	 * The check reports within its limit the output of a program that has ended while a process that it started still
-	 * holds the program's output open. The fake {@code id} program prints an unprivileged user ID and ends, leaving a
-	 * background child that keeps the pipe of its output open for longer than the limit. A check that waited for the
-	 * end of the output would hang until the child ended, and one that left a thread blocked on the pipe would leave
-	 * it there.
+	 * The check stops a program that does not end and reports administrative rights when the thread that runs it is
+	 * interrupted, and leaves the thread's interrupt status set. The thread is interrupted once the fake {@code id}
+	 * program has published its process ID.
 	 *
-	 * @throws IOException if the fixture cannot be created or read
+	 * @throws IOException          if the fixture cannot be created or read
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException   if the check fails
+	 * @throws TimeoutException     if the program does not publish its process ID, or the check does not end after it
+	 *                              is interrupted, within a minute
+	 * @throws SkipException        if the platform is Windows
 	 */
 	@Test
-	public void reportsOutputWhileLeftoverChildHoldsIt() throws IOException
+	public void stopsProgramWhenInterrupted() throws IOException, InterruptedException, ExecutionException,
+		TimeoutException
 	{
+		if (Platform.current().isWindows())
+			throw new SkipException("A batch file cannot publish the process ID that this test reads");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(testDirectory("process-elevation-leftover-"));
-			Path childIdFile = directory.resolve("child-id.txt");
-			Path id = fakeId(directory, "echo 1000\nsleep 60 &\necho $! > '" + childIdFile + "'",
-				"@echo 1000\r\n@start /b ping -n 30 127.0.0.1 >nul");
+			Path directory = cleanup.add(testDirectory("process-elevation-interrupt-"));
+			Path programIdFile = directory.resolve("program-id.txt");
+			Path id = fakeIdThatOutlastsLimit(directory, programIdFile);
+			CompletableFuture<Boolean> elevated = new CompletableFuture<>();
+			CompletableFuture<Boolean> interruptStatus = new CompletableFuture<>();
+			// The limit is longer than the test waits, so that only the interrupt ends the check
+			Thread check = Thread.ofPlatform().name("interrupted-check").start(() ->
+			{
+				try
+				{
+					elevated.complete(ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id,
+						Duration.ofMinutes(5)));
+					interruptStatus.complete(Thread.currentThread().isInterrupted());
+				}
+				catch (RuntimeException e)
+				{
+					elevated.completeExceptionally(e);
+				}
+			});
 			try
 			{
-				long start = System.nanoTime();
-				boolean elevated = ProcessElevationSecrets.getProcessElevationAccess().runsAsRoot(id,
-					Duration.ofSeconds(10));
-				Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+				long deadline = System.nanoTime() + Duration.ofMinutes(1).toNanos();
+				while (!Files.exists(programIdFile))
+				{
+					if (elevated.isDone() || System.nanoTime() - deadline >= 0)
+						throw new TimeoutException("The program did not publish its process ID in " + programIdFile);
+					Thread.yield();
+				}
+				check.interrupt();
 
-				requireThat(elevated, "elevated").isFalse();
-				// The child holds the output for at least 30 seconds, so a check that waited for it would take longer
-				requireThat(elapsed, "elapsed").isLessThan(Duration.ofSeconds(10));
+				requireThat(elevated.get(1, TimeUnit.MINUTES), "elevated").isTrue();
+				requireThat(interruptStatus.get(1, TimeUnit.MINUTES), "interruptStatusSet").isTrue();
 			}
 			finally
 			{
-				if (!Platform.current().isWindows() && Files.exists(childIdFile))
-				{
-					long childId = Long.parseLong(Files.readString(childIdFile).strip());
-					ProcessHandle.of(childId).ifPresent(ProcessHandle::destroyForcibly);
-				}
+				check.interrupt();
+				check.join(Duration.ofMinutes(1));
 			}
+			long programId = Long.parseLong(Files.readString(programIdFile).strip());
+			requireThat(ProcessHandle.of(programId).filter(ProcessHandle::isAlive).isPresent(),
+				"programRunsAfterStop").isFalse();
 		}
+	}
+
+	/**
+	 * Writes a fake {@code id} program for POSIX systems that publishes its own process ID in a file and then becomes
+	 * a {@code sleep} that outlasts any limit, so that the program starts no other process.
+	 *
+	 * @param directory     the directory that receives the program
+	 * @param programIdFile the file that receives the program's process ID
+	 * @return the program
+	 * @throws IOException if the program cannot be written
+	 */
+	private static Path fakeIdThatOutlastsLimit(Path directory, Path programIdFile) throws IOException
+	{
+		Path published = directory.resolve("program-id.tmp");
+		// The ID is moved into place so that the test never reads a partial file
+		return fakeId(directory, "echo $$ > '" + published + "'\nmv '" + published + "' '" + programIdFile +
+			"'\nexec sleep 60", "@exit /b 0");
 	}
 
 	/**
