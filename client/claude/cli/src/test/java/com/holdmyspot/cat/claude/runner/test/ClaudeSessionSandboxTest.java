@@ -404,7 +404,8 @@ public final class ClaudeSessionSandboxTest
 	}
 
 	/**
-	 * Verifies that on native Windows, where Claude Code has no sandbox, a session whose parent has one is refused
+	 * Verifies that on native Windows, where CAT cannot read Claude Code's sandbox, a session whose parent has one is
+	 * refused
 	 * whatever else holds, because a session without one would reach further than its parent, and that the reason
 	 * says so, names the harness that has a sandbox there and does not send the user to WSL2.
 	 *
@@ -420,7 +421,7 @@ public final class ClaudeSessionSandboxTest
 			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.WINDOWS_ARM64))
 			{
 				requireThat(programs.refusal(platform).orElseThrow(), platform.name()).
-					contains("Claude Code has no sandbox on native Windows").contains("parent").contains("Codex").
+					contains("CAT cannot read yet what that sandbox lets commands do").contains("parent").contains("Codex").
 					doesNotContain("WSL");
 			}
 		}
@@ -428,8 +429,8 @@ public final class ClaudeSessionSandboxTest
 
 	/**
 	 * Verifies that the prompt optimizer's check of its trial harness refuses Claude Code trials on native Windows only,
-	 * naming WSL2 and the Codex sandboxes that confine a trial, since a trial must run in a sandbox and Claude Code has
-	 * none there.
+	 * naming WSL2 and the Codex sandboxes that confine a trial, since a trial must run in a sandbox that CAT can read and
+	 * CAT cannot read yet what Claude Code's sandbox lets commands do there.
 	 */
 	@Test
 	public void refusesTrialsOnNativeWindowsOnly()
@@ -441,7 +442,7 @@ public final class ClaudeSessionSandboxTest
 			if (platform.isWindows())
 			{
 				requireThat(refusal.orElseThrow(), "refusal").withContext(platform, "platform").
-					contains("Claude Code has no sandbox on native Windows").contains("WSL2").
+					contains("CAT cannot read yet what that sandbox lets commands do").contains("WSL2").
 					contains("Codex under `mxc` or `elevated`").doesNotContain("whose Windows sandbox confines");
 			}
 			else

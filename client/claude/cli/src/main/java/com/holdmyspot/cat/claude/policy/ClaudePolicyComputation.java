@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.claude.policy;
 
+import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.claude.installer.LinkedWorkTree;
 import com.holdmyspot.cat.claude.policy.ClaudePaths.Syntax;
 import com.holdmyspot.cat.common.Platform;
@@ -12,9 +13,11 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -168,7 +171,7 @@ final class ClaudePolicyComputation
 		// The release ignores some project settings when a more trusted scope forbids unsandboxed commands
 		boolean projectRestricted = managedDomainsOnly ||
 			anyFalse(Set.of(MANAGED, FLAG), "sandbox", "allowUnsandboxedCommands");
-		if (!sandboxEnabled(projectRestricted))
+		if (!sandboxEnabled(projectRestricted) || !platformEnabled())
 			return ParentPolicy.UNSANDBOXED;
 		if (platform.isWindows())
 		{
@@ -263,6 +266,43 @@ final class ClaudePolicyComputation
 			if (layer.scope() == PROJECT && !enabled.get() && projectRestricted && trustedEnable)
 				continue;
 			return enabled.get();
+		}
+		return false;
+	}
+
+	/**
+	 * Indicates whether the managed settings may let the sandbox run on the session's platform. Claude Code reads
+	 * {@code sandbox.enabledPlatforms} only from the managed source that it ranks first: when that source does not set
+	 * it, the sandbox may run on every platform, when it lists no platform, on none, and otherwise only on the
+	 * platforms that it lists. The files of one managed folder are one source.
+	 *
+	 * @return {@code false} if every managed source sets a list that leaves out the session's platform
+	 * @throws PolicyRefusal if a managed source sets the list to a value that is not a list of strings
+	 */
+	private boolean platformEnabled() throws PolicyRefusal
+	{
+		Set<String> names = ClaudeWriteGrants.enabledPlatformNames(platform);
+		// Whether each source lists the platform, or empty if it sets no list
+		Map<Path, Optional<Boolean>> sources = new LinkedHashMap<>();
+		for (SettingsLayer layer : layers)
+		{
+			if (layer.scope() != MANAGED)
+				continue;
+			Optional<Boolean> listed = sources.getOrDefault(layer.root(), Optional.empty());
+			if (!at(layer, "sandbox", "enabledPlatforms").isMissingNode())
+			{
+				boolean lists = strings(layer, "sandbox", "enabledPlatforms").stream().anyMatch(names::contains);
+				listed = Optional.of(listed.orElse(false) || lists);
+			}
+			sources.put(layer.root(), listed);
+		}
+		if (sources.isEmpty())
+			return true;
+		// CAT does not know which source Claude Code ranks first, so each must leave the platform out
+		for (Optional<Boolean> listed : sources.values())
+		{
+			if (listed.orElse(true))
+				return true;
 		}
 		return false;
 	}

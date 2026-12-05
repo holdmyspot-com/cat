@@ -2462,7 +2462,8 @@ public final class ClaudeRunnerTest
 	/**
 	 * Verifies that a launch whose parent has a sandbox is checked for a sandbox that can start, unlike the launch of
 	 * a parent without one, and is refused before it creates a nested session or starts Claude Code where it cannot
-	 * have one: on native Windows, where Claude Code has no sandbox, with the reason that names the parent's sandbox
+	 * have one: on native Windows, where CAT cannot read Claude Code's sandbox, with the reason that names the parent's
+	 * sandbox
 	 * and Codex and does not send the user to WSL2, however its settings are written; elsewhere, for the cause in its
 	 * settings. The launch's platform is the host's, so the Windows reason is checked on a Windows host.
 	 *
@@ -2498,7 +2499,7 @@ public final class ClaudeRunnerTest
 
 			if (Platform.current().isWindows())
 			{
-				requireThat(refusal.getMessage(), "message").contains("Claude Code has no sandbox on native Windows").
+				requireThat(refusal.getMessage(), "message").contains("CAT cannot read yet what that sandbox lets commands do").
 					contains("parent").contains("Codex").doesNotContain("WSL");
 			}
 			else

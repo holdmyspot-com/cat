@@ -96,8 +96,8 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 
 	/**
 	 * Verifies that the reason that a session without a sandbox gives names the setting that turns Claude Code's
-	 * sandbox on and says to start a new session with it, and that on native Windows, where Claude Code has no
-	 * sandbox, it directs the user to WSL2 or Codex instead.
+	 * sandbox on and says to start a new session with it, and that on native Windows, where CAT cannot read yet what
+	 * Claude Code's sandbox lets commands do, it directs the user to WSL2 or Codex instead.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -113,7 +113,7 @@ public final class ClaudeServerPolicyTest extends ParentPolicySourceContract
 				contains("held-out");
 			requireThat(ClaudeRequestServerCli.policySource(fixture.reader(Platform.WINDOWS_X64), fixture::session,
 				transcript, Optional.empty()).sandboxAbsence(), "windows").
-				contains("Claude Code has no sandbox on native Windows").contains("WSL2").contains("Codex");
+				contains("CAT cannot read yet what that sandbox lets commands do").contains("WSL2").contains("Codex");
 		}
 	}
 

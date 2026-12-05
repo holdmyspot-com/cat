@@ -1337,6 +1337,54 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * The managed {@code sandbox.enabledPlatforms} turns Claude Code's sandbox off on a platform that it leaves out:
+	 * an empty list leaves out every platform, a Linux session counts as both {@code linux} and {@code wsl}, a
+	 * managed folder that sets no list may enable every platform, and a value that is not a list cannot be ruled out.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void managedListLeavesOutPlatform() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			Path unlisted = Files.createDirectories(fixture.root.resolve("unlisted"));
+			fixture.write(unlisted.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			Path managedFile = managed.resolve("managed-settings.json");
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabledPlatforms\":[\"linux\",\"macos\"]}}");
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.WINDOWS_X64)),
+				"windowsLeftOut").isFalse();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.MACOS_ARM64)),
+				"macosListed").isTrue();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed, unlisted),
+				Platform.WINDOWS_X64)), "otherFolderSetsNoList").isTrue();
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabledPlatforms\":[\"windows\"]}}");
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.WINDOWS_X64)),
+				"windowsListed").isTrue();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.LINUX_X64)),
+				"linuxLeftOut").isFalse();
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabledPlatforms\":[]}}");
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.WINDOWS_X64)),
+				"emptyList").isFalse();
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabledPlatforms\":[\"wsl\"]}}");
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.LINUX_X64)),
+				"wslListed").isTrue();
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabledPlatforms\":\"linux\"}}");
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed), Platform.WINDOWS_X64)),
+				"notAList").isTrue();
+		}
+	}
+
+	/**
 	 * Test data: a project, a configuration folder and a home folder in one temporary folder.
 	 */
 	private static final class Fixture
@@ -1411,6 +1459,20 @@ public final class ClaudeWriteGrantsTest
 		{
 			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
 				managedDirectories, List.of(), Optional.of(NO_OPTIONS), Platform.current());
+		}
+
+		/**
+		 * Returns a session whose project folder and command line are known, with managed settings folders, and that
+		 * runs on a platform.
+		 *
+		 * @param managedDirectories the folders that may hold managed settings
+		 * @param platform           the platform that Claude Code runs on
+		 * @return the session
+		 */
+		private Session known(List<Path> managedDirectories, Platform platform)
+		{
+			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
+				managedDirectories, List.of(), Optional.of(NO_OPTIONS), platform);
 		}
 
 		/**

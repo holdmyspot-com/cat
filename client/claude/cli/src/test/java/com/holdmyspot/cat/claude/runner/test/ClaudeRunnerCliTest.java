@@ -452,9 +452,9 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
-	 * Verifies that on every platform, including native Windows where Claude Code has no sandbox, the launcher
-	 * refuses no launch for the platform alone, forwarded or not, whatever the session's role: a session takes its
-	 * parent's type of sandbox, which is none for a Claude Code parent on native Windows.
+	 * Verifies that on every platform, including native Windows where CAT cannot read Claude Code's sandbox, the
+	 * launcher refuses no launch for the platform alone, forwarded or not, whatever the session's role: a session takes
+	 * its parent's type of sandbox, which is none for a Claude Code parent on native Windows whose policy CAT reads.
 	 *
 	 * @param platform the platform that the launcher runs on
 	 */
@@ -1608,9 +1608,9 @@ public final class ClaudeRunnerCliTest
 
 	/**
 	 * Requires that a launch passes the checks of its source home and goes on to start its session. On Linux and
-	 * macOS it fails only because the test runs no CAT artifact. On native Windows, where Claude Code has no sandbox,
-	 * the runner refuses the session, after the checks of the source home, because its bound says that its parent has
-	 * one and a session without one would reach further than its parent.
+	 * macOS it fails only because the test runs no CAT artifact. On native Windows, where CAT cannot read Claude Code's
+	 * sandbox, the runner refuses the session, after the checks of the source home, because its bound says that its
+	 * parent has one and a session without one would reach further than its parent.
 	 *
 	 * @param launch the launch
 	 * @param errors what the launch printed
@@ -1621,7 +1621,7 @@ public final class ClaudeRunnerCliTest
 		{
 			int status = assertDoesNotThrow(launch);
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
-			requireThat(errors.toString(), "errors").contains("Claude Code has no sandbox on native Windows");
+			requireThat(errors.toString(), "errors").contains("CAT cannot read yet what that sandbox lets commands do");
 			return;
 		}
 		IOException failure = expectThrows(IOException.class, launch::run);

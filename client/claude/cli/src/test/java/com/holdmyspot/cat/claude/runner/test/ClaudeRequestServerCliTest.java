@@ -62,8 +62,8 @@ public final class ClaudeRequestServerCliTest
 	}
 
 	/**
-	 * Verifies that outside a nested session the server runs on every platform, native Windows included, where a
-	 * Claude Code session has no sandbox and its children get none.
+	 * Verifies that outside a nested session the server runs on every platform, native Windows included, where CAT
+	 * reads only a Claude Code session whose sandbox is off and its children get none.
 	 */
 	@Test
 	public void runsOnEveryPlatform()

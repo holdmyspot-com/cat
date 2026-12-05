@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.util.DefaultIndenter;
@@ -93,6 +94,15 @@ public final class Integration implements HarnessIntegration
 	 * path follows after one more slash.
 	 */
 	private static final String EDIT_DENIAL = "Edit(/";
+	/**
+	 * The prefix of a {@code permissions.deny} entry that refuses Claude Code's file tools a path on Windows, which a
+	 * path that starts with a drive follows.
+	 */
+	private static final String WINDOWS_EDIT_DENIAL = "Edit(";
+	/**
+	 * A path that starts with a drive, which Claude Code on Windows reads as absolute in a permission rule.
+	 */
+	private static final Pattern DRIVE_PATH = Pattern.compile("^[A-Za-z]:[\\\\/]");
 	/**
 	 * The marketplace metadata that a plugin version folder ships, relative to that folder.
 	 */
@@ -341,8 +351,8 @@ public final class Integration implements HarnessIntegration
 	 * overestimating reading of {@link ClaudeWriteGrants}: the user's settings, the managed settings of the machine,
 	 * and the settings of the project that holds {@code workingDirectory}. The project is the folders from the working
 	 * directory up to the nearest folder that holds a {@code .git} entry, and its settings give possible grants,
-	 * because the installer cannot tell that a session's project is that folder. Claude Code has no sandbox on native
-	 * Windows, so there no setting lets a sandboxed command write anything, and the result is empty.
+	 * because the installer cannot tell that a session's project is that folder. On native Windows, Claude Code runs
+	 * its sandbox only when a switch outside its settings is on, so the grants may apply there too.
 	 *
 	 * @param home             the absolute Claude Code configuration directory
 	 * @param userHome         the user's absolute home directory
@@ -355,8 +365,6 @@ public final class Integration implements HarnessIntegration
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(userHome, "userHome").isAbsolute();
-		if (platform.isWindows())
-			return SandboxWrites.NONE;
 		List<Path> projects = new ArrayList<>();
 		if (workingDirectory != null)
 		{
@@ -887,8 +895,9 @@ public final class Integration implements HarnessIntegration
 	 * Every other exclusion stays exact, because no other operation takes a release. No entry names uninstall, which
 	 * the user runs from a terminal outside Claude Code. A program that parses the result gives {@code --json} last,
 	 * so each of them also has its exact command with {@code --json} at the end; the install pattern already matches
-	 * that, as it matches a release. Except on Windows, where Claude Code has no sandbox, the request server beside the
-	 * installer also runs outside the sandbox without a prompt, exactly as its absolute path with no arguments, so that
+	 * that, as it matches a release. Except on Windows, where CAT starts no session inside Claude Code's sandbox because
+	 * it cannot read yet what that sandbox lets commands do, the request server beside the installer also runs outside
+	 * the sandbox without a prompt, exactly as its absolute path with no arguments, so that
 	 * it can start the sessions that the session's sandboxed commands request inside Claude Code's own sandbox, which
 	 * a sandboxed command cannot do. Claude Code matches the path only as spelled, so a command that names the server
 	 * any other way, or puts a variable assignment in front of it, stays sandboxed.
@@ -1120,7 +1129,8 @@ public final class Integration implements HarnessIntegration
 	 * Merges into {@code settings.json} a {@code sandbox.filesystem.denyWrite} entry for each file, which keeps
 	 * sandboxed commands from writing it, and a {@code permissions.deny} entry {@code Edit(//<file>)}, which keeps
 	 * Claude Code's own file tools, which run outside the sandbox, from changing it, creating the file and members
-	 * when absent. Adds nothing on Windows, where Claude Code has no sandbox and no command runs outside one.
+	 * when absent. On Windows, where Claude Code's sandbox may run too, each file tool entry names the file's path as
+	 * it is, which Claude Code reads as absolute only when it starts with a drive.
 	 *
 	 * @param home     the absolute Claude Code configuration directory
 	 * @param files    the absolute files
@@ -1160,8 +1170,7 @@ public final class Integration implements HarnessIntegration
 	 *
 	 * @param home  the absolute Claude Code configuration directory
 	 * @param files the absolute files
-	 * @return the denied paths and the denied file-tool uses, by dotted setting name, in the order of {@code files};
-	 * 	empty on Windows, where Claude Code has no sandbox and no command runs outside one
+	 * @return the denied paths and the denied file-tool uses, by dotted setting name, in the order of {@code files}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code home} or a file is relative
 	 */
@@ -1169,16 +1178,18 @@ public final class Integration implements HarnessIntegration
 	{
 		requireThat(home, "home").isAbsolute();
 		requireThat(files, "files").isNotNull();
-		if (platform.isWindows())
-			return Map.of();
 		List<String> denied = new ArrayList<>();
 		List<String> edits = new ArrayList<>();
 		for (Path file : files)
 		{
 			requireThat(file, "file").isAbsolute();
 			denied.add(file.toString());
-			// Claude Code reads a rule path that starts with two slashes as an absolute path
-			edits.add(EDIT_DENIAL + file + ")");
+			// Claude Code reads a rule path that starts with two slashes as an absolute path, and on Windows one that
+			// starts with a drive
+			if (platform.isWindows())
+				edits.add(WINDOWS_EDIT_DENIAL + file + ")");
+			else
+				edits.add(EDIT_DENIAL + file + ")");
 		}
 		Map<String, List<String>> entries = new LinkedHashMap<>();
 		entries.put(DENY_WRITE, List.copyOf(denied));
@@ -1333,16 +1344,24 @@ public final class Integration implements HarnessIntegration
 	 * Returns the paths that {@code permissions.deny} entries keep Claude Code's file tools from changing.
 	 *
 	 * @param entries the entries
-	 * @return the absolute path of each entry that {@link #readOnly} wrote, the text between {@code Edit(/}
-	 * 	and the closing parenthesis
+	 * @return the absolute path of each entry that {@link #readOnly} wrote: the text between {@code Edit(/} and the
+	 * 	closing parenthesis, or between {@code Edit(} and the closing parenthesis when it starts with a drive
 	 */
 	private static List<String> deniedPaths(List<String> entries)
 	{
 		List<String> paths = new ArrayList<>();
 		for (String entry : entries)
 		{
-			if (entry.startsWith(EDIT_DENIAL) && entry.endsWith(")"))
+			if (!entry.endsWith(")"))
+				continue;
+			if (entry.startsWith(EDIT_DENIAL))
 				paths.add(entry.substring(EDIT_DENIAL.length(), entry.length() - 1));
+			else if (entry.startsWith(WINDOWS_EDIT_DENIAL))
+			{
+				String path = entry.substring(WINDOWS_EDIT_DENIAL.length(), entry.length() - 1);
+				if (DRIVE_PATH.matcher(path).find())
+					paths.add(path);
+			}
 		}
 		return paths;
 	}

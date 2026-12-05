@@ -14,7 +14,6 @@ import com.holdmyspot.cat.common.installer.contract.test.HarnessIntegrationContr
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import org.testng.annotations.Test;
@@ -101,15 +100,12 @@ public final class ClaudeIntegrationContractTest
 			@Override
 			public Map<String, Set<EntryEffect>> effects()
 			{
-				Map<String, Set<EntryEffect>> effects = new HashMap<>(Map.of(
+				return Map.of(
 					"settings.json#permissions.allow", Set.of(EntryEffect.RUNS_WITHOUT_ASKING),
 					"settings.json#sandbox.excludedCommands", Set.of(EntryEffect.RUNS_OUTSIDE_SANDBOX),
 					"settings.json#sandbox.filesystem.allowWrite", Set.of(EntryEffect.SANDBOX_MAY_WRITE),
-					"settings.json#sandbox.filesystem.denyWrite", Set.of(EntryEffect.SANDBOX_MAY_NOT_WRITE)));
-				// Claude Code has no sandbox on Windows, so no command there runs outside one
-				if (!Platform.current().isWindows())
-					effects.put("settings.json#permissions.deny", Set.of(EntryEffect.SANDBOX_MAY_NOT_WRITE));
-				return effects;
+					"settings.json#sandbox.filesystem.denyWrite", Set.of(EntryEffect.SANDBOX_MAY_NOT_WRITE),
+					"settings.json#permissions.deny", Set.of(EntryEffect.SANDBOX_MAY_NOT_WRITE));
 			}
 		});
 

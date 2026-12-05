@@ -142,7 +142,8 @@ public final class ClaudeRequestServerCli
 	{
 		requireThat(platform, "platform").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		// A Claude Code session on native Windows has no sandbox, so its optimizer starts no comparison
+		// CAT cannot read yet what Claude Code's sandbox lets commands do on native Windows, so no optimizer of a Claude
+		// Code session there runs trials or starts a comparison
 		if (platform.isWindows())
 			return Optional.empty();
 		return Optional.of(ClaudeCodexComparison.host(environment, platform));
@@ -204,8 +205,9 @@ public final class ClaudeRequestServerCli
 
 	/**
 	 * Returns why the server must not run in a process: the process belongs to a nested session's harness session, which
-	 * no request server serves. The server runs on every platform; on native Windows, where Claude Code has no
-	 * sandbox, the sessions that it starts get none.
+	 * no request server serves. The server runs on every platform. On native Windows, the sessions that it starts run
+	 * without a sandbox, as their parent does: CAT refuses to read the policy of a parent whose Claude Code sandbox may
+	 * be on there, since it cannot read yet what that sandbox lets commands do.
 	 *
 	 * @param platform    the platform that runs the server
 	 * @param environment the server's environment

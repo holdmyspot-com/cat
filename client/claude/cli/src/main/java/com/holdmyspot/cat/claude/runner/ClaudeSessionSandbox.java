@@ -54,9 +54,11 @@ public final class ClaudeSessionSandbox
 	 */
 	public static final List<String> READ_ONLY_TOOLS = List.of("Read", "Grep", "Glob");
 	/**
-	 * What native Windows lacks for a Claude session that runs inside a sandbox.
+	 * Why CAT runs no Claude session inside a sandbox on native Windows.
 	 */
-	private static final String NO_WINDOWS_SANDBOX = "Claude Code has no sandbox on native Windows";
+	private static final String WINDOWS_SANDBOX_UNREAD = "Claude Code runs its sandbox on native Windows only when " +
+		"its settings turn it on and a switch outside them is on, and CAT cannot read yet what that sandbox lets " +
+		"commands do";
 	/**
 	 * How to get a Claude Code that has a sandbox on a Windows computer.
 	 */
@@ -64,7 +66,7 @@ public final class ClaudeSessionSandbox
 		"administrator; see https://learn.microsoft.com/windows/wsl/install.";
 	/**
 	 * Decides whether Claude Code can run a prompt optimizer's trials, which run in a sandbox: everywhere except on
-	 * native Windows.
+	 * native Windows, where CAT cannot read yet what Claude Code's sandbox lets commands do.
 	 */
 	public static final HarnessSandbox TRIALS = platform ->
 	{
@@ -77,12 +79,12 @@ public final class ClaudeSessionSandbox
 	/**
 	 * Returns why Claude Code cannot run a prompt optimizer, or its trials, on native Windows.
 	 *
-	 * @return the reason, which names what is missing and where to run the prompt optimizer instead
+	 * @return the reason, which names what CAT cannot read and where to run the prompt optimizer instead
 	 */
 	public static String trialRefusal()
 	{
 		return "Prompt optimization runs its trials in a sandbox, so that a trial cannot read the held-out test cases " +
-			"or change files outside its workspace, and " + NO_WINDOWS_SANDBOX + ". Install Claude Code and CAT inside " +
+			"or change files outside its workspace, and " + WINDOWS_SANDBOX_UNREAD + ". Install Claude Code and CAT inside " +
 			"WSL2 and run the prompt optimizer there, or run it from Codex under `mxc` or `elevated`, whose Windows " +
 			"sandboxes confine its trials; Codex's `unelevated` sandbox does not keep a trial from reading the " +
 			"held-out test cases. " +
@@ -141,10 +143,10 @@ public final class ClaudeSessionSandbox
 	/**
 	 * Returns why CAT refuses to start a session whose Claude Code sandbox would not start. A launch is refused, with a
 	 * message that names the check, the value found and the fix, for the first of these causes, in this order. On native
-	 * Windows, which has no sandbox, it is refused, since only a session whose parent has a sandbox runs inside one,
-	 * and a session without one would reach further than its parent. On Linux, WSL2 included, and on macOS: a
-	 * temporary folder, or a {@code TMPDIR} of a settings file, longer than the sandbox's bridge sockets allow. On Linux:
-	 * no executable {@code bwrap}, or a {@code sandbox.bwrapPath} that names no executable file; no executable
+	 * Windows it is refused, since CAT cannot read yet what Claude Code's sandbox lets commands do there, and a session
+	 * that runs without one would reach further than its parent, which has a sandbox. On Linux, WSL2 included, and on
+	 * macOS: a temporary folder, or a {@code TMPDIR} of a settings file, longer than the sandbox's bridge sockets allow.
+	 * On Linux: no executable {@code bwrap}, or a {@code sandbox.bwrapPath} that names no executable file; no executable
 	 * {@code socat} in a directory of the {@code PATH}; a temporary folder in which no file could be created; and a
 	 * {@code bwrap} that cannot start a sandbox. On macOS: a missing {@code sandbox-exec}, and one that cannot apply a
 	 * profile.
@@ -173,8 +175,9 @@ public final class ClaudeSessionSandbox
 		requireThat(sandboxExecutable, "sandboxExecutable").isNotNull();
 		if (platform.isWindows())
 		{
-			return Optional.of(START_PREFIX + "its parent runs in a sandbox, and " + NO_WINDOWS_SANDBOX + ", so the " +
-				"session's commands would reach further than its parent's. Start a Codex session instead.");
+			return Optional.of(START_PREFIX + "its parent runs in a sandbox, and " + WINDOWS_SANDBOX_UNREAD + ", so " +
+				"CAT cannot start the session in a sandbox that keeps its commands within its parent's reach. Start a " +
+				"Codex session instead.");
 		}
 		int limit = MACOS_FOLDER_LIMIT;
 		if (platform.isLinux())

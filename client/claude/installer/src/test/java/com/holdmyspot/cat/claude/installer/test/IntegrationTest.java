@@ -1505,14 +1505,16 @@ public final class IntegrationTest
 	}
 
 	/**
-	 * Claude Code has no sandbox on Windows, so no command runs outside one there and no file needs to be
-	 * read-only.
+	 * Claude Code may run its sandbox on Windows, where the installer's own commands run outside it, so the read-only
+	 * entries deny sandboxed commands writing each file there too, and deny Claude Code's file tools the file by its
+	 * path as it is, which Claude Code reads as absolute when it starts with a drive.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void readOnlyEntriesAbsentOnWindows() throws IOException
+	public void readOnlyEntriesDenyWritingOnWindows() throws IOException
 	{
+		// Requirement: R-I112
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(testDirectory());
@@ -1520,9 +1522,11 @@ public final class IntegrationTest
 			Integration integration = new Integration(Platform.WINDOWS_X64);
 			List<Path> files = List.of(userHome.resolve(".bashrc"));
 
-			requireThat(integration.installReadOnlyEntries(home, files, replacer()), "added").isEmpty();
-			requireThat(integration.readOnlyEntries(home, files), "maintained").isEmpty();
-			requireThat(Files.exists(home.resolve("settings.json")), "settingsCreated").isFalse();
+			Map<String, List<String>> expected = Map.of(
+				SETTINGS_KEY_DENY_WRITE, List.of(files.getFirst().toString()),
+				"settings.json#permissions.deny", List.of("Edit(" + files.getFirst() + ")"));
+			requireThat(integration.installReadOnlyEntries(home, files, replacer()), "added").isEqualTo(expected);
+			requireThat(integration.readOnlyEntries(home, files), "maintained").isEqualTo(expected);
 		}
 	}
 
@@ -2201,16 +2205,17 @@ public final class IntegrationTest
 	}
 
 	/**
-	 * Claude Code has no sandbox on native Windows, so settings that enable its sandbox and grant writes to a folder
-	 * give nothing to warn of there, in the user's settings, the managed settings and the project's settings alike,
-	 * while the same settings give the grants on Linux and macOS.
+	 * Claude Code may run its sandbox on native Windows, so settings that enable its sandbox and grant writes to a
+	 * folder give the grants there, in the user's settings, the managed settings and the project's settings alike, as
+	 * the same settings do on Linux and macOS.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void readsNoWritesOnNativeWindows() throws IOException
+	public void readsWritesOnNativeWindows() throws IOException
 	{
 		// Requirement: R-I26
+		// Requirement: R-I112
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path userHome = cleanup.add(testDirectory()).toRealPath();
@@ -2232,7 +2237,10 @@ public final class IntegrationTest
 				SandboxWrites writes = new Integration(platform, List.of(managed)).
 					sandboxWrites(home, userHome, repository);
 
-				requireThat(writes.grants(), "grants").withContext(platform, "platform").isEmpty();
+				requireThat(writes.grants().stream().map(WriteGrant::path).toList(), "paths").
+					withContext(platform, "platform").
+					contains(userHome.resolve("tools")).contains(userHome.resolve("from-managed")).
+					contains(userHome.resolve("from-project"));
 				requireThat(writes.problems(), "problems").withContext(platform, "platform").isEmpty();
 			}
 			// The Linux and macOS platforms name the managed settings' Unix locations, which are not absolute paths on

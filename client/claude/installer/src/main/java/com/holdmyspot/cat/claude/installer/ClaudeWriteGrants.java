@@ -364,7 +364,8 @@ public final class ClaudeWriteGrants
 
 	/**
 	 * Indicates whether the settings that may apply to a session may turn on Claude Code's sandbox. A settings file
-	 * that CAT cannot read may turn it on.
+	 * that CAT cannot read may turn it on. The sandbox stays off when a setting turns it on but the managed
+	 * {@code sandbox.enabledPlatforms} leaves out the session's platform.
 	 *
 	 * @param session what is known of the session
 	 * @return {@code true} if the sandbox may be on
@@ -374,6 +375,25 @@ public final class ClaudeWriteGrants
 	{
 		requireThat(session, "session").isNotNull();
 		return new Reading(session).mayEnableSandbox();
+	}
+
+	/**
+	 * Returns the names by which the managed {@code sandbox.enabledPlatforms} may list a platform: Claude Code lets its
+	 * sandbox run only on the platforms that the list names, and calls Linux in WSL {@code wsl}, which CAT does not
+	 * tell from other Linux.
+	 *
+	 * @param platform the platform that Claude Code runs on
+	 * @return {@code windows}, {@code macos}, or {@code linux} and {@code wsl}
+	 * @throws NullPointerException if {@code platform} is null
+	 */
+	public static Set<String> enabledPlatformNames(Platform platform)
+	{
+		requireThat(platform, "platform").isNotNull();
+		if (platform.isWindows())
+			return Set.of("windows");
+		if (platform.isMacos())
+			return Set.of("macos");
+		return Set.of("linux", "wsl");
 	}
 
 	/**
@@ -482,6 +502,11 @@ public final class ClaudeWriteGrants
 		 * bind.
 		 */
 		private final List<Layer> ignoredManaged = new ArrayList<>();
+		/**
+		 * The layer of the managed property list when Claude Code takes managed settings from it and ranks it first, or
+		 * {@code null} if it does not.
+		 */
+		private Layer firstManaged;
 		private final List<WriteGrant> grants = new ArrayList<>();
 		private final List<Path> denials = new ArrayList<>();
 		private boolean uncertainEverything;
@@ -534,12 +559,61 @@ public final class ClaudeWriteGrants
 		/**
 		 * Indicates whether the settings may turn on the sandbox.
 		 *
-		 * @return {@code true} if a setting may turn it on or a settings file cannot be read
+		 * @return {@code true} if a setting may turn it on and the managed settings may let it run on the session's
+		 * 	platform, or a settings file cannot be read
 		 */
 		private boolean mayEnableSandbox()
 		{
 			collectLayers();
-			return !problems.isEmpty() || decide(layer -> bool(layer, "sandbox", "enabled")).mayBeTrue();
+			return !problems.isEmpty() ||
+				decide(layer -> bool(layer, "sandbox", "enabled")).mayBeTrue() && platformMayBeEnabled();
+		}
+
+		/**
+		 * Indicates whether the managed settings may let the sandbox run on the session's platform. Claude Code reads
+		 * {@code sandbox.enabledPlatforms} only from the managed source that it ranks first: when that source does not
+		 * set it, the sandbox may run on every platform, when it lists no platform, on none, and otherwise only on the
+		 * platforms that it lists.
+		 *
+		 * @return {@code true} if the sandbox may run on the session's platform
+		 */
+		private boolean platformMayBeEnabled()
+		{
+			Set<String> names = enabledPlatformNames(session.platform());
+			List<Layer> managed = new ArrayList<>();
+			if (firstManaged == null)
+			{
+				for (Layer layer : layers)
+				{
+					if (layer.scope() == Scope.MANAGED)
+						managed.add(layer);
+				}
+			}
+			else
+				managed.add(firstManaged);
+			boolean listed = false;
+			for (Layer layer : managed)
+			{
+				// When CAT does not know which source ranks first, one that sets no list may let every platform
+				if (!layer.certain())
+					return true;
+				JsonNode list = at(layer, "sandbox", "enabledPlatforms");
+				if (list.isMissingNode())
+					continue;
+				if (!list.isArray())
+				{
+					wrongType(layer, new String[]{"sandbox", "enabledPlatforms"}, "a list of strings");
+					return true;
+				}
+				listed = true;
+				// The layers of one source merge into one list
+				for (String name : strings(layer, "sandbox", "enabledPlatforms"))
+				{
+					if (names.contains(name))
+						return true;
+				}
+			}
+			return !listed;
 		}
 
 		/**
@@ -676,11 +750,15 @@ public final class ClaudeWriteGrants
 				addCertainly(all, false);
 			}
 			else if (merge)
+			{
 				addCertainly(all, files.size() <= 1);
+				firstManaged = propertyList;
+			}
 			else
 			{
 				// The list alone supplies the settings, but the restrictions of the other sources still bind
 				layers.add(propertyList);
+				firstManaged = propertyList;
 				for (List<Layer> group : files)
 					ignoredManaged.addAll(group);
 			}

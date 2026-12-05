@@ -169,8 +169,9 @@ public final class ClaudePromptOptimizerTest
 	}
 
 	/**
-	 * Verifies that on native Windows, where Claude Code has no sandbox for the session or its trials, {@code start} is
-	 * refused with the reason, which names what is missing and directs the user to WSL2 or Codex.
+	 * Verifies that on native Windows, where CAT cannot read yet what Claude Code's sandbox lets the session's or its
+	 * trials' commands do, {@code start} is refused with the reason, which names what CAT cannot read and directs the
+	 * user to WSL2 or Codex.
 	 *
 	 * @throws IOException if a file cannot be written
 	 */
@@ -188,8 +189,8 @@ public final class ClaudePromptOptimizerTest
 			requireThat(exit, "exit").isEqualTo(1);
 			JsonNode json = JsonMapper.builder().build().readTree(output.toString());
 			requireThat(json.get("status").asString(), "status").isEqualTo("refused");
-			requireThat(json.get("message").asString(), "message").contains("Claude Code has no sandbox on native Windows").
-				contains("WSL2").contains("Codex");
+			requireThat(json.get("message").asString(), "message").
+				contains("CAT cannot read yet what that sandbox lets commands do").contains("WSL2").contains("Codex");
 		}
 	}
 

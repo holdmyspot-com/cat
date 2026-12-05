@@ -125,6 +125,76 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
+	 * Verifies that the managed {@code sandbox.enabledPlatforms} turns Claude Code's sandbox off on each platform that
+	 * it leaves out, so that a native Windows session whose managed list leaves out Windows is an unsandboxed parent
+	 * rather than refused, while a list that Claude Code may not read, a managed source that may rank first and sets no
+	 * list, or a list outside the managed settings leaves the sandbox on.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void managedPlatformListTurnsSandboxOff() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+			Path managedFile = fixture.managed.resolve("managed-settings.json");
+
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": ["linux", "macos"]}}""");
+			requireThat(fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy(), "windowsLeftOut").
+				isEqualTo(ParentPolicy.UNSANDBOXED);
+			requireThat(fixture.reader(Platform.LINUX_X64).read(fixture.session()).policy().sandboxed(),
+				"linuxListed").isTrue();
+			requireThat(fixture.reader(Platform.MACOS_ARM64).read(fixture.session()).policy().sandboxed(),
+				"macosListed").isTrue();
+
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": ["windows"]}}""");
+			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			requireThat(fixture.reader(Platform.LINUX_X64).read(fixture.session()).policy(), "linuxLeftOut").
+				isEqualTo(ParentPolicy.UNSANDBOXED);
+			requireThat(fixture.reader(Platform.MACOS_ARM64).read(fixture.session()).policy(), "macosLeftOut").
+				isEqualTo(ParentPolicy.UNSANDBOXED);
+
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": []}}""");
+			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.LINUX_X64, Platform.MACOS_ARM64))
+			{
+				requireThat(fixture.reader(platform).read(fixture.session()).policy(), "emptyList").
+					withContext(platform, "platform").isEqualTo(ParentPolicy.UNSANDBOXED);
+			}
+
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": ["wsl"]}}""");
+			requireThat(fixture.reader(Platform.LINUX_X64).read(fixture.session()).policy().sandboxed(),
+				"wslListed").isTrue();
+
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": "linux"}}""");
+			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": ["linux"]}}""");
+			Path dropIn = write(fixture.managed.resolve("managed-settings.d/10-windows.json"), """
+				{"sandbox": {"enabledPlatforms": ["windows"]}}""");
+			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			Files.delete(dropIn);
+
+			Path remote = write(fixture.configuration.resolve("remote-settings.json"), "{}");
+			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			Files.delete(remote);
+			Files.delete(managedFile);
+
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true, "enabledPlatforms": ["linux"]}}""");
+			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+		}
+	}
+
+	/**
 	 * Verifies that a setting that more than one layer gives takes the value of the layer that Claude Code ranks
 	 * highest: managed settings, whose later drop-in files override earlier ones, then {@code --settings}, then
 	 * local, project and user settings.

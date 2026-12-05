@@ -49,8 +49,9 @@ public final class ClaudeInstalledCopiesTest
 	/**
 	 * Verifies that the installed plugin is the marketplace version folder that Claude Code runs, so that a client in
 	 * either copy names the request server that install gives the sandbox exception, which the entry spells as the
-	 * shell of the platform quotes the server's path. On Windows, where Claude Code has no sandbox, install gives the
-	 * request server no exception.
+	 * shell of the platform quotes the server's path. On Windows, where CAT starts no session inside Claude Code's
+	 * sandbox because it cannot read yet what that sandbox lets commands do, install gives the request server no
+	 * exception.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
