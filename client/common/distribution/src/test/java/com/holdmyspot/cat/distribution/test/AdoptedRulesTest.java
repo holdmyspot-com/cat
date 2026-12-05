@@ -403,6 +403,29 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that a boolean or null-sentinel parameter that selects between behaviors is treated as a constrained
+	 * domain choice, with the two exceptions that keep the boolean.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void behaviorSelectorNamesItsBehaviors() throws IOException
+	{
+		String name = "rules/include/class-design.md";
+		requireThat(bundled(name), name).
+			contains("Treat a boolean or null-sentinel parameter that selects between behaviors as such a choice when " +
+				"call sites would show only a bare literal, such as `render(true)` or `find(null)`").
+			contains("split it into two named operations when each behavior is a distinct operation").
+			contains("otherwise accept a constrained type whose values name the behaviors").
+			contains("A bare literal forces readers to open the declaration and lets callers swap adjacent flags " +
+				"without a type error").
+			contains("Keep the boolean when the language requires named arguments at the call site").
+			contains("a genuine true/false domain fact, such as a setter for an enabled state").
+			contains("rather than a behavior selector").
+			contains("so a call site names the behavior it selects");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path

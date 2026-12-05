@@ -18,7 +18,8 @@ depends-on:
 	without exposing operations that callers do not need or unsafe convenience paths, test-only production
 	responsibilities, or trivial indirection such as a pass-through wrapper or a builder that only shortens an argument
 	list.
-- Keep public contracts faithful to their domain constraints so callers cannot supply values the domain excludes.
+- Keep public contracts faithful to their domain constraints so callers cannot supply values the domain excludes, and so
+	a call site names the behavior it selects instead of passing a bare literal.
 
 ## Guidance
 
@@ -83,6 +84,12 @@ value object; do not declare that type and then accept a broad primitive such as
 the constrained type through internal calls. At an untyped ingress such as a request, file, or command-line argument,
 validate the raw value once and convert it to the constrained type before calling the domain API. Do not apply this rule
 to genuinely open-ended text or numeric input. Test one accepted value and one excluded value at the public boundary.
+Treat a boolean or null-sentinel parameter that selects between behaviors as such a choice when call sites would show
+only a bare literal, such as `render(true)` or `find(null)`: split it into two named operations when each behavior is a
+distinct operation, otherwise accept a constrained type whose values name the behaviors. A bare literal forces readers
+to open the declaration and lets callers swap adjacent flags without a type error. Keep the boolean when the language
+requires named arguments at the call site, or when the value is a genuine true/false domain fact, such as a setter for
+an enabled state, rather than a behavior selector.
 
 When designing or changing an externally callable API, derive the caller-visible guarantees first. For each offered
 input, output, option, overload, or operation, check whether it lets callers violate a required guarantee merely by
