@@ -2601,8 +2601,9 @@ Aggregate counts never stand in for the items themselves. The proposal that CAT 
 	checkpoint and the baseline targets, at the proposed `p_min`;
 - every conflict: requirements that no reply can satisfy together, with the source text that shows it, at least two
 	ways to resolve it and the recommended one with its reason;
-- every blocked edit that the contract author finds: a requirement or a conflict that an edit to an external file would
-	meet or resolve, as the blocked-edit warning ([§4.3](#43-candidates-and-editable-files)) names it, with the requirement or conflict,
+- every blocked edit that the contract author finds: a requirement or a conflict that an edit outside the editable
+	files, such as to an external file, would meet or resolve, as the blocked-edit warning
+	([§4.3](#43-candidates-and-editable-files)) names it, with the requirement or conflict,
 	the path, the resolved target and the limit; the contract author names the path, and CAT takes the resolved target and
 	the limit from the inventory, refusing a path that the inventory does not hold or that the campaign can edit;
 - the symbolic-link report ([§4.5](#45-symbolic-link-warning)), the authentication and volume warning
@@ -2617,10 +2618,12 @@ then runs `start` again, or `request-changes` with feedback when an earlier prop
 The user gives feedback, and CAT regenerates and presents the complete proposal again. Only a confirmed proposal governs
 trials, and nothing but lint and the guard pilot run before confirmation. CAT refuses to confirm a proposal that lists a
 conflict (D31). The contract author does not decide which requirement prevails; it offers resolutions, such as exempting
-one requirement from another or dropping one, and recommends one. Where an edit to an external file would resolve a
-conflict, one of its resolutions is that edit, marked as a blocked edit that CAT cannot make: the user makes it outside
-CAT and then asks for a revised proposal through `request-changes`, or chooses another resolution. The proposal's
-blocked edits offer the blocked-edit warning's choices, and none makes an external file editable. The agent asks the
+one requirement from another or dropping one, and recommends one. Where an edit outside the editable files would
+resolve a conflict, one of its resolutions is that edit, marked as a blocked edit that CAT cannot make: the user makes
+it outside CAT and then asks for a revised proposal through `request-changes`, or chooses another resolution. The
+proposal's blocked edits offer the blocked-edit warning's choices: confirm and continue with the editable files, stop
+the campaign, or make the edit and revise the contract through `request-changes`. Confirming does not make the file
+editable, and no choice makes an external file editable. The agent asks the
 user to choose a resolution for each conflict, or to describe another, and passes the answers to `request-changes`.
 
 The default certification scope is the weakest cell for each prompt test in each requested harness.
