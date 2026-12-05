@@ -105,9 +105,10 @@ Code's sandbox, nothing is tested, and the report says only whether the probe of
 [Which sandbox a session gets](#which-sandbox-a-session-gets) describes, found its commands confined). A folder where the file was created is writable, a folder that refused it is not, and a folder that could not be
 tested stays one that may be writable, with the setting and the cause named. CAT applies a denial only when it is certain
 of it. A session or an install that has no sandbox gets no such notice, because a missing sandbox
-already lets commands write anywhere: for Claude Code, the probe of the `sandbox-status` command shows that no
-sandbox confines it, or, where the probe proves nothing, no settings layer enables the sandbox, and for Codex, no
-configuration layer or command-line option names a sandbox mode or a permissions profile and the configuration above the
+already lets commands write anywhere: in either harness, the probe of the `sandbox-status` command shows that no
+sandbox confines it, and the report says so and checks no folder, as the session that the same command asked for would
+run without one; otherwise, for Claude Code where the probe proves nothing, no settings layer enables the sandbox, and
+for Codex, no configuration layer or command-line option names a sandbox mode or a permissions profile and the configuration above the
 projects does not trust the working folder, or the mode is `danger-full-access`. That is CAT's reading: when none names
 a mode and that configuration trusts the folder, CAT counts Codex's default workspace-write mode, which has a sandbox,
 and Codex's page says "The default permissions mode applies sandboxing automatically"
@@ -635,7 +636,11 @@ the settings:
 - Before it sends its request to the request server, each command that asks for a session, a runner launcher, a
 	prompt optimizer command or the `sandbox-status` command, creates a file named by the request, holding a random
 	value that the request also carries, in the session's probe folder: `plugins/data/cat-cat/sandbox-probes/<session>`
-	in Claude Code's configuration folder, or in the Codex home of a Codex session. Claude Code's sandbox denies that
+	in the configuration folder that the session's marker in `.cat/sessions/<session>` records, Claude Code's
+	configuration folder or the Codex home of a Codex session. The marker lies in the project, which a sandboxed command
+	may be able to write, so the request server reads the probe folder there only where the marker names, after links,
+	the configuration folder that the server finds itself, and otherwise in its own, where a command that followed the
+	marker created no file. Claude Code's sandbox denies that
 	folder to every sandboxed command whatever its settings grant, and Codex's sandbox denies it unless the
 	configuration grants the Codex home. The request server deletes the folder and creates it empty when it starts, and
 	reads and deletes the one file that a request names when it takes the request, so concurrent requests never share a
@@ -644,8 +649,12 @@ the settings:
 - A file that holds the request's value shows that no sandbox confines the command, and the new session gets none. A
 	missing file, or one that holds anything else, shows that the sandbox confines it, and the new session gets that
 	harness's sandbox with the part of the policy that CAT reads from the current settings or configuration that it
-	needs, whatever Claude Code's `sandbox.enabled` says. A command cannot turn a sandboxed session into an unsandboxed
-	one: a sandboxed command cannot create the file, and a request without the file gets a sandbox.
+	needs, whatever Claude Code's `sandbox.enabled` says. A request without a value, or with a value of another form,
+	counts as one whose file is missing. A command cannot turn a sandboxed session into an unsandboxed one: a sandboxed
+	command cannot create the file, and a request without the file or without a value gets a sandbox. Every check that
+	the server makes for the request, of the new session's policy, of the targets of the links in the request's project
+	and of the paths of a worktree operation, uses the reading that the probe selects, which the server takes before
+	the first of them.
 - On native Windows, where CAT cannot reproduce Claude Code's sandbox, a Claude Code command whose file is missing is
 	refused a new session, and the message asks you to run Claude Code in WSL2, or the command without a sandbox; a
 	command whose file is present gets a new session without a sandbox.
@@ -653,7 +662,8 @@ the settings:
 	as when a Codex permission profile or `writable_roots` names the Codex home, or when Claude Code's managed
 	`sandbox.enabledPlatforms` leaves the platform out. The settings then decide, as the next items describe, and so they
 	do for the trials of Codex's prompt optimizer, whose launcher Codex runs outside its sandbox, so that a probe there
-	would always write its file.
+	would always write its file: their requests carry no value, and a Codex request whose file is missing gets
+	what the session's configuration gives it.
 
 The probe tests the command, not the session. A request from a command that Claude Code runs through
 `dangerouslyDisableSandbox` or a matching `sandbox.excludedCommands` entry, or that Codex runs outside its sandbox after
