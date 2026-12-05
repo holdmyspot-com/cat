@@ -57,7 +57,7 @@ public record WorktreeRequest(Operation operation, String campaign)
 	private static final Pattern CAMPAIGN_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
 	private static final String OPERATION = "operation";
 	private static final String CAMPAIGN = "campaign";
-	private static final Set<String> FIELDS = Set.of(OPERATION, CAMPAIGN);
+	private static final Set<String> FIELDS = Set.of(OPERATION, CAMPAIGN, SandboxProbes.FIELD);
 
 	/**
 	 * Creates a request.
@@ -90,7 +90,8 @@ public record WorktreeRequest(Operation operation, String campaign)
 	}
 
 	/**
-	 * Publishes the request into a requests directory under a new identifier.
+	 * Publishes the request into a requests directory under a new identifier, after running the asking command's
+	 * sandbox probe. Only a prompt optimizer's campaigns ask for worktrees.
 	 *
 	 * @param json     the document mapper
 	 * @param requests the requests directory
@@ -104,6 +105,7 @@ public record WorktreeRequest(Operation operation, String campaign)
 		requireThat(requests, "requests").isNotNull();
 		String id = PREFIX + UUID.randomUUID();
 		ObjectNode manifest = json.createObjectNode().put(OPERATION, operation.label()).put(CAMPAIGN, campaign);
+		SandboxProbes.stamp(manifest, requests, id, true, json);
 		RequestArchive.packDocument(json, requests.resolve(id + RequestArchive.EXTENSION), manifest,
 			RequestLimits.IN_NESTED_SESSION);
 		return id;

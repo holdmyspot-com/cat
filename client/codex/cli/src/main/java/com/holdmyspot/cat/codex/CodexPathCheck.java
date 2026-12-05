@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WritablePathEntries.Finding;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
@@ -57,6 +59,36 @@ public final class CodexPathCheck
 	}
 
 	/**
+	 * Indicates whether the probe of the {@code sandbox-status} command shows that the command ran without a sandbox:
+	 * it wrote its probe file, and the policy that Codex applies to the asking thread keeps commands from writing the
+	 * probe's folder.
+	 *
+	 * @param session      the session
+	 * @param reader       reads the session's sandbox
+	 * @param askingThread the thread that asks, or empty for the session's main thread
+	 * @param probe        the outcome of the probe
+	 * @return {@code true} if the command ran without a sandbox, or {@code false} if it ran in one or the probe proves
+	 *   nothing
+	 */
+	private static boolean ranUnconfined(CodexSession session, CodexPolicyReader reader, Optional<String> askingThread,
+		CommandProbe probe)
+	{
+		if (!probe.written())
+			return false;
+		try
+		{
+			ParentPolicy policy = ParentPolicy.UNSANDBOXED.intersect(reader.readForCommand(session, askingThread));
+			// A policy without a sandbox lets commands write every folder
+			return !policy.mayWrite(probe.folder());
+		}
+		catch (IOException | PolicyRefusal _)
+		{
+			// Without the policy, a written file does not show that the command ran outside a sandbox
+			return false;
+		}
+	}
+
+	/**
 	 * Returns the report of what the session's sandbox lets its commands do with each folder on {@code PATH}: it reads
 	 * the session's configuration, command line and recorded policy, and settles each folder that the reading leaves
 	 * uncertain with {@code codex sandbox}, which applies the permissions profile that the session selects. It runs no
@@ -64,23 +96,33 @@ public final class CodexPathCheck
 	 * launch or program CAT cannot read, is not tested, and its uncertain folders stay "may be writable" and name the
 	 * cause. On native Windows the report ends with the recommendation of Codex's {@code mxc} sandbox implementation when
 	 * Codex applies another one to the session.
+	 * <p>
+	 * The probe of the {@code sandbox-status} command decides first, as it decides the sandbox of a child that the same
+	 * command would ask for: a command that wrote its probe file, where the policy that Codex applies to the asking
+	 * thread keeps commands from writing the probe's folder, ran without a sandbox, and the report says so and checks no
+	 * folder. A command that could not write its file gets the report of the policy that Codex applies, as does one
+	 * whose probe proves nothing because that policy lets commands write the folder or cannot be read.
 	 *
 	 * @param session      the session, whose environment holds the {@code PATH} of its commands
 	 * @param reader       reads the session's sandbox
 	 * @param askingThread the thread that asks, or empty for the session's main thread
 	 * @param platform     the platform that runs the session
+	 * @param probe        the outcome of the probe that the {@code sandbox-status} command ran
 	 * @param tester       starts the write test
 	 * @return the report
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static String report(CodexSession session, CodexPolicyReader reader, Optional<String> askingThread,
-		Platform platform, Tester tester)
+		Platform platform, CommandProbe probe, Tester tester)
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(reader, "reader").isNotNull();
 		requireThat(askingThread, "askingThread").isNotNull();
 		requireThat(platform, "platform").isNotNull();
+		requireThat(probe, "probe").isNotNull();
 		requireThat(tester, "tester").isNotNull();
+		if (ranUnconfined(session, reader, askingThread, probe))
+			return WritablePathEntries.unconfinedReport(HARNESS_NAME);
 		SandboxWrites writes = reader.readWideWrites(session, askingThread);
 		List<String> problems = new ArrayList<>(writes.problems());
 		String untested = "";
@@ -106,7 +148,7 @@ public final class CodexPathCheck
 			untested = "CAT cannot find the program of the Codex process that runs this session among the processes " +
 				"that run the request server";
 		}
-		WritabilityProbe probe;
+		WritabilityProbe writeTest;
 		if (untested.isEmpty())
 		{
 			Path program = codex.orElseThrow();
@@ -116,15 +158,15 @@ public final class CodexPathCheck
 			CodexWriteTest.Session replayed = new CodexWriteTest.Session(selection, session.cwd(), read.overrides(),
 				read.configProfile());
 			// The test starts only when a folder is uncertain
-			probe = folders -> tester.probe(program, replayed).test(folders);
+			writeTest = folders -> tester.probe(program, replayed).test(folders);
 		}
 		else
-			probe = untestable(untested);
+			writeTest = untestable(untested);
 		List<Finding> findings = List.of();
 		try
 		{
 			findings = WritablePathEntries.check(WritablePathEntries.searchPath(session.environment()), session.cwd(),
-				writes, probe);
+				writes, writeTest);
 		}
 		catch (IOException e)
 		{

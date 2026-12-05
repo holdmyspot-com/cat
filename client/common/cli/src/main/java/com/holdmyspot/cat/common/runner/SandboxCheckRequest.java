@@ -69,11 +69,11 @@ public final class SandboxCheckRequest
 	 *
 	 * @param json   the document mapper
 	 * @param inputs the private directory that holds the extracted archive
-	 * @return the value of the asking command's sandbox probe, or empty if the request carries none
+	 * @return the value of the asking command's sandbox probe, or empty if the request carries none or carries one of
+	 *         another form
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the archive holds anything besides its document, or the document is not valid
-	 *                              JSON, has another format version or holds another field, or its probe value is
-	 *                              malformed
+	 *                              JSON, has another format version or holds another field
 	 */
 	public static Optional<String> read(JsonMapper json, Path inputs) throws IOException
 	{

@@ -96,11 +96,7 @@ public final class ClaudePathCheck
 		requireThat(tester, "tester").isNotNull();
 		Optional<Boolean> confined = confinement(session, processes, platform, probe);
 		if (confined.isPresent() && !confined.get())
-		{
-			return "CAT: the sandbox-status command of this " + ClaudePolicyReader.HARNESS_NAME + " session ran " +
-				"without a sandbox, so a command that runs as it did may write any folder that the user can, and CAT " +
-				"checks no folder on PATH.\n" + WritablePathEntries.COVERAGE;
-		}
+			return WritablePathEntries.unconfinedReport(ClaudePolicyReader.HARNESS_NAME);
 		if (platform.isWindows())
 		{
 			if (confined.isPresent())

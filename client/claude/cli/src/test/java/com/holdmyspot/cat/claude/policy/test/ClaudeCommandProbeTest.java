@@ -6,6 +6,7 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.runner.SandboxProbes;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.launcher.ChildNeedsSource;
 import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
@@ -42,7 +43,7 @@ public final class ClaudeCommandProbeTest
 	/**
 	 * Verifies that a command whose probe file is absent runs in Claude Code's sandbox, so that its child gets that
 	 * sandbox with the policy that the current settings give it, even though the settings turn the sandbox off, as a
-	 * self-relaunch can hold it on; without a probe the settings decide.
+	 * self-relaunch can hold it on. A request that carries no probe value counts as one whose file is absent.
 	 *
 	 * @throws IOException if the fixture cannot be created or its policy cannot be read
 	 */
@@ -65,8 +66,10 @@ public final class ClaudeCommandProbeTest
 			requireThat(child.writeRoots(), "writeRoots").contains(session);
 			requireThat(child.writeRoots(), "writeRoots").doesNotContain(fixture.home);
 
-			ParentPolicy settings = bound.parentPolicy(Optional.empty());
-			requireThat(settings.sandboxed(), "settingsSandboxed").isFalse();
+			CommandProbe missing = SandboxProbes.take(probes(fixture), "request", Optional.empty());
+			requireThat(missing.written(), "missingWritten").isFalse();
+			ParentPolicy withoutValue = bound.parentPolicy(Optional.empty(), Optional.of(missing));
+			requireThat(withoutValue.sandboxed(), "withoutValueSandboxed").isTrue();
 		}
 	}
 
@@ -129,8 +132,8 @@ public final class ClaudeCommandProbeTest
 
 	/**
 	 * Verifies that on native Windows a command whose probe file is absent is refused a child, because CAT cannot
-	 * reproduce Claude Code's native Windows sandbox, whatever the settings say, and so is its prompt optimizer, while
-	 * one whose file is present gets a child without a sandbox.
+	 * reproduce Claude Code's native Windows sandbox, whatever the settings say, and so is its prompt optimizer and a
+	 * request that carries no probe value, while one whose file is present gets a child without a sandbox.
 	 *
 	 * @throws IOException if the fixture cannot be created or its policy cannot be read
 	 */
@@ -156,6 +159,15 @@ public final class ClaudeCommandProbeTest
 			SessionRefusedException optimizer = expectThrows(SessionRefusedException.class,
 				() -> bound.sandboxRefusal(Optional.empty(), absent));
 			requireThat(optimizer.getMessage(), "optimizer").contains("native Windows sandbox");
+
+			Optional<CommandProbe> missing = Optional.of(SandboxProbes.take(probes(fixture), "request",
+				Optional.empty()));
+			SessionRefusedException withoutValue = expectThrows(SessionRefusedException.class,
+				() -> bound.bound("claude", session, List.of(), ExtraPermissions.NONE, Optional.empty(), missing, NEEDS,
+					_ ->
+					{
+					}));
+			requireThat(withoutValue.getMessage(), "withoutValue").contains("native Windows sandbox");
 
 			ChildPolicy child = bound.bound("claude", session, List.of(), ExtraPermissions.NONE, Optional.empty(),
 				Optional.of(new CommandProbe(probes(fixture), true)), NEEDS, _ ->

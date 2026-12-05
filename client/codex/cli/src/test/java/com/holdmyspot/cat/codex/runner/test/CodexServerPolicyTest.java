@@ -166,15 +166,15 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 			Map<String, CommandProbe> outcomes = new LinkedHashMap<>();
 			try (ExecutorService executor = Executors.newFixedThreadPool(manifests.size()))
 			{
-				Map<String, Future<Optional<CommandProbe>>> taken = new LinkedHashMap<>();
+				Map<String, Future<CommandProbe>> taken = new LinkedHashMap<>();
 				for (Map.Entry<String, ObjectNode> entry : manifests.entrySet())
 				{
 					Optional<String> value = SandboxProbes.value(entry.getValue());
-					Callable<Optional<CommandProbe>> take = () -> SandboxProbes.take(probes, entry.getKey(), value);
+					Callable<CommandProbe> take = () -> SandboxProbes.take(probes, entry.getKey(), value);
 					taken.put(entry.getKey(), executor.submit(take));
 				}
-				for (Map.Entry<String, Future<Optional<CommandProbe>>> entry : taken.entrySet())
-					outcomes.put(entry.getKey(), entry.getValue().get().orElseThrow());
+				for (Map.Entry<String, Future<CommandProbe>> entry : taken.entrySet())
+					outcomes.put(entry.getKey(), entry.getValue().get());
 			}
 			requireThat(outcomes.get("present").written(), "presentWritten").isTrue();
 			requireThat(outcomes.get("mismatched").written(), "mismatchedWritten").isFalse();
@@ -221,8 +221,9 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 
 	/**
 	 * Verifies that the Codex prompt optimizer, whose launcher runs outside Codex's sandbox, sends its requests without a
-	 * probe, so that the configuration decides its trials' sandbox: a request that carries no value creates no file and
-	 * gets the sandbox that the configuration gives.
+	 * probe, so that the configuration decides its trials' sandbox: a request that carries no value creates no file, and
+	 * the server, which counts it as one whose file is absent, gives it the sandbox that the configuration gives, and no
+	 * sandbox where the configuration gives none.
 	 *
 	 * @throws IOException if the fixture cannot be created or the policy cannot be read
 	 */
@@ -242,11 +243,16 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 			requireThat(SandboxProbes.value(manifest), "value").isEmpty();
 			requireThat(Files.exists(probes.resolve("trial")), "fileExists").isFalse();
 
-			Optional<CommandProbe> probe = SandboxProbes.take(probes, "trial", SandboxProbes.value(manifest));
-			requireThat(probe, "probe").isEmpty();
+			Optional<CommandProbe> probe = Optional.of(SandboxProbes.take(probes, "trial",
+				SandboxProbes.value(manifest)));
+			requireThat(probe.orElseThrow().written(), "written").isFalse();
 			ChildBound bound = new ChildBound(fixture.source(Optional.of(CODEX_START)));
 			requireThat(bound.sandboxRefusal(Optional.empty(), probe), "refusal").isEmpty();
 			requireThat(bound.parentPolicy(Optional.empty(), probe).sandboxed(), "sandboxed").isTrue();
+
+			Files.writeString(fixture.home.resolve(".codex/config.toml"), "sandbox_mode = \"danger-full-access\"\n");
+			requireThat(bound.parentPolicy(Optional.empty(), probe), "fullAccess").isEqualTo(ParentPolicy.UNSANDBOXED);
+			requireThat(bound.sandboxRefusal(Optional.empty(), probe), "fullAccessRefusal").isPresent();
 		}
 	}
 

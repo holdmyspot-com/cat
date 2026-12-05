@@ -124,7 +124,9 @@ public final class CodexRequestServerCli
 	 * Returns the report that the server gives the {@code sandbox-status} skill: at each request it finds the Codex
 	 * session that runs the server, reads what its sandbox lets its commands do with each folder on {@code PATH}, and
 	 * settles each folder that the reading leaves uncertain with {@code codex sandbox}, which the server starts with
-	 * the session's permissions profile and the {@code write-probe} command of this plugin.
+	 * the session's permissions profile and the {@code write-probe} command of this plugin. The probe of the skill's
+	 * command decides first whether a sandbox confines the command, as it decides for a child that the same command
+	 * would ask for, so that the report matches that child.
 	 *
 	 * @param scope       the borrowed process scope, which starts the write test
 	 * @param plugin      the absolute folder of the plugin
@@ -145,9 +147,7 @@ public final class CodexRequestServerCli
 		Path writeProbe = WriteProbeCommand.program(plugin, platform);
 		String userName = System.getProperty("user.name", "");
 		Path accountHome = Path.of(System.getProperty("user.home"));
-		// Codex's configuration decides whether its sandbox confines the session's commands, so the probe of the skill's
-		// command is not read
-		return _ ->
+		return probe ->
 		{
 			CodexCommandSession found;
 			try
@@ -160,7 +160,7 @@ public final class CodexRequestServerCli
 					List.of("CAT could not find this session: " + e.messageFor(HARNESS_NAME)));
 			}
 			CodexPolicyReader reader = new CodexPolicyReader(CodexSystemFiles.ofThisMachine(userName));
-			return CodexPathCheck.report(found.session(), reader, found.askingThread(), platform,
+			return CodexPathCheck.report(found.session(), reader, found.askingThread(), platform, probe,
 				(codex, session) -> new CodexWriteTest(scope, codex, writeProbe, session, testEnvironment,
 					WRITE_TEST_TIMEOUT));
 		};

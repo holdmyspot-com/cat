@@ -30,7 +30,8 @@ import tools.jackson.databind.node.ObjectNode;
  * server. Before it sends the request, the command creates a file named by the request in a folder that the session's
  * sandbox keeps its commands from writing, holding a random value that the request also carries. The server reads and
  * deletes that one file when it takes the request: a file that holds the value shows that no sandbox confined the
- * command, and a missing one that a sandbox did.
+ * command, and a missing one that a sandbox did. A request that carries no value, or one of another form, counts as
+ * one whose file is missing.
  * <p>
  * The request and the file come from the session's commands, so the server treats both as untrusted: it reads only
  * the file that the request's own name names, never follows a link, and counts only a regular file that holds exactly
@@ -64,6 +65,45 @@ public final class SandboxProbes
 	}
 
 	/**
+	 * Returns the probe folder in which a session's request server takes the probes of the session's commands. The
+	 * commands create their files in the folder that the marker of the session's CAT session directory records, so the
+	 * server takes the folder from the same marker. The marker lies in the project, which those commands may be able to
+	 * write, so the server trusts it only where it names, after links, the configuration folder that the server finds
+	 * itself, and then uses that folder's real path, which no link that a command changes later can redirect. Where it
+	 * does not, the server uses the folder in its own configuration folder, in which a command that followed the marker
+	 * created no file, so that its request counts as one whose file is missing.
+	 *
+	 * @param session       the session's CAT session directory
+	 * @param configuration the absolute configuration folder of the session's harness, as the server finds it
+	 * @param json          the JSON mapper that reads the marker
+	 * @return the folder
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code configuration} is not absolute
+	 */
+	public static Path folder(SessionDirectory session, Path configuration, JsonMapper json)
+	{
+		requireThat(session, "session").isNotNull();
+		requireThat(configuration, "configuration").isNotNull().isAbsolute();
+		requireThat(json, "json").isNotNull();
+		Path own = SessionDirectory.sandboxProbes(configuration, session.sessionId());
+		Optional<SessionDirectory.Owner> owner = SessionDirectory.owner(session.directory(), json);
+		if (owner.isEmpty())
+			return own;
+		try
+		{
+			Path real = configuration.toRealPath();
+			if (!owner.get().configurationDirectory().toRealPath().equals(real))
+				return own;
+			return SessionDirectory.sandboxProbes(real, session.sessionId());
+		}
+		catch (IOException _)
+		{
+			// A folder that does not exist names no folder that the server finds
+			return own;
+		}
+	}
+
+	/**
 	 * Deletes everything that a session's probe folder holds, without following a link, and creates the folder empty,
 	 * so that no file that a command created before the server started can pass for a request's.
 	 *
@@ -79,44 +119,41 @@ public final class SandboxProbes
 	}
 
 	/**
-	 * Returns the probe value that a request carries.
+	 * Returns the probe value that a request carries. A value that is not one that a command creates counts as none,
+	 * since a request that a command sends from inside a sandbox may carry any value.
 	 *
 	 * @param manifest the request's manifest
-	 * @return the value, or empty if the request carries none
+	 * @return the value, or empty if the request carries none or one of another form
 	 * @throws NullPointerException if {@code manifest} is null
-	 * @throws IOException          if the value is not one that a command creates
 	 */
-	public static Optional<String> value(JsonNode manifest) throws IOException
+	public static Optional<String> value(JsonNode manifest)
 	{
 		requireThat(manifest, "manifest").isNotNull();
 		JsonNode value = manifest.path(FIELD);
-		if (value.isMissingNode())
-			return Optional.empty();
 		if (!value.isString() || !VALUE.matcher(value.stringValue()).matches())
-		{
-			throw new IOException("A request's " + FIELD + " must be " + VALUE_BYTES * 2 + " lowercase hexadecimal " +
-				"digits");
-		}
+			return Optional.empty();
 		return Optional.of(value.stringValue());
 	}
 
 	/**
 	 * Takes the probe of the command that sent a request: reads the file that the request's name names in the
-	 * session's probe folder, compares it with the request's value and deletes it.
+	 * session's probe folder, compares it with the request's value and deletes it. A request without a value, or whose
+	 * name cannot name a probe file, counts as one whose command could not create its file, so that a command that
+	 * leaves the value out gets what a command that a sandbox confines gets.
 	 *
 	 * @param folder the session's probe folder
 	 * @param name   the request's name, which names its probe file
 	 * @param value  the probe value that the request carries, or empty if it carries none
-	 * @return the outcome, or empty if the request carries no value or its name cannot name a probe file
+	 * @return the outcome
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static Optional<CommandProbe> take(Path folder, String name, Optional<String> value)
+	public static CommandProbe take(Path folder, String name, Optional<String> value)
 	{
 		requireThat(folder, "folder").isNotNull();
 		requireThat(name, "name").isNotNull();
 		requireThat(value, "value").isNotNull();
 		if (!NAME.matcher(name).matches())
-			return Optional.empty();
+			return new CommandProbe(folder, false);
 		Path file = folder.resolve(name);
 		boolean written = false;
 		try
@@ -131,9 +168,7 @@ public final class SandboxProbes
 			// A missing or unreadable file is a probe whose write was denied
 		}
 		discard(file);
-		if (value.isEmpty())
-			return Optional.empty();
-		return Optional.of(new CommandProbe(folder, written));
+		return new CommandProbe(folder, written);
 	}
 
 	/**

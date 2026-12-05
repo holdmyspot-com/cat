@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -201,6 +202,53 @@ public final class CodexSandboxStatusTest
 			String report = session.sandboxStatus(bin.toString(), recorder, "exec", "task");
 
 			requireThat(report, "report").contains(configuration.toString()).contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * The report follows the probe of the {@code sandbox-status} command, as the child that the same command asks for
+	 * does: a command that created its probe file, in a folder that the session's sandbox denies, ran without a sandbox,
+	 * so the report says so and checks no folder, while one that could not create it gets the report of the session's
+	 * sandbox, and a file in a folder that the sandbox lets commands write proves nothing.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void reportFollowsCommandProbe() throws IOException
+	{
+		// Requirement: R-I115
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory(
+				"codex-sandbox-status-")));
+			Path tools = session.folder("other/tools");
+			Path bin = Files.createDirectories(tools.resolve("bin"));
+			session.write("home/.codex/config.toml", """
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				writable_roots = [%s]
+				network_access = true
+				""".formatted(CodexParentSession.toml(tools)));
+			Recorder recorder = new Recorder(Result.Created.INSTANCE);
+
+			String written = session.sandboxStatus(bin.toString(), recorder, new CommandProbe(session.probes(), true),
+				"exec", "task");
+			requireThat(written, "written").contains("ran without a sandbox").doesNotContain(bin.toString()).
+				contains(WritablePathEntries.COVERAGE);
+
+			String denied = session.sandboxStatus(bin.toString(), recorder, new CommandProbe(session.probes(), false),
+				"exec", "task");
+			requireThat(denied, "denied").contains("- " + bin + ": writable").doesNotContain("ran without a sandbox");
+
+			session.write("home/.codex/config.toml", """
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				writable_roots = [%s, %s]
+				network_access = true
+				""".formatted(CodexParentSession.toml(tools), CodexParentSession.toml(session.codexHome())));
+			String granted = session.sandboxStatus(bin.toString(), recorder, new CommandProbe(session.probes(), true),
+				"exec", "task");
+			requireThat(granted, "granted").contains("- " + bin + ": writable").doesNotContain("ran without a sandbox");
 		}
 	}
 

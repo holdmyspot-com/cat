@@ -162,6 +162,26 @@ public final class ChildBound
 	}
 
 	/**
+	 * Reads the parent's policy now, as {@link #readings(Optional)} does, but lets the probe of the command that asks
+	 * decide whether a sandbox confines the parent, as {@link #parentPolicy(Optional, Optional)} does.
+	 *
+	 * @param askingThread the identifier that the parent's harness gives the thread that asks, or empty for the
+	 *                     parent's main thread
+	 * @param probe        the outcome of the probe that the asking command ran, or empty if it ran none whose outcome
+	 *                     counts
+	 * @return the readings, before intersection
+	 * @throws NullPointerException    if any of the arguments are null
+	 * @throws SessionRefusedException if the parent's policy cannot be read safely; the message says how to fix it
+	 */
+	public List<ParentPolicy> readings(Optional<String> askingThread, Optional<CommandProbe> probe)
+		throws SessionRefusedException
+	{
+		requireThat(askingThread, "askingThread").isNotNull();
+		requireThat(probe, "probe").isNotNull();
+		return policies(askingThread, probe);
+	}
+
+	/**
 	 * Returns the narrowed owner policy after verifying a source against each authenticated reading separately.
 	 *
 	 * @param askingThread the requesting thread, or empty for the parent's main thread

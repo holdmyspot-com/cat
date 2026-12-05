@@ -161,7 +161,8 @@ public final class SandboxProbeRequestsTest
 
 	/**
 	 * Verifies that the server counts a probe file only if it is a regular file named by the request that holds exactly
-	 * the request's value, and deletes the file whatever it holds.
+	 * the request's value, deletes the file whatever it holds, and treats a request without a value, or with one of
+	 * another form, as one whose file is missing.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -178,35 +179,33 @@ public final class SandboxProbeRequestsTest
 
 			Files.writeString(folder.resolve("matching"), value);
 			requireThat(SandboxProbes.take(folder, "matching", Optional.of(value)), "matching").
-				isEqualTo(Optional.of(new CommandProbe(folder, true)));
+				isEqualTo(new CommandProbe(folder, true));
 			requireThat(Files.exists(folder.resolve("matching")), "matchingExists").isFalse();
 
 			Files.writeString(folder.resolve("longer"), value + "0");
 			requireThat(SandboxProbes.take(folder, "longer", Optional.of(value)), "longer").
-				isEqualTo(Optional.of(new CommandProbe(folder, false)));
+				isEqualTo(new CommandProbe(folder, false));
 			requireThat(Files.exists(folder.resolve("longer")), "longerExists").isFalse();
 
 			requireThat(SandboxProbes.take(folder, "missing", Optional.of(value)), "missing").
-				isEqualTo(Optional.of(new CommandProbe(folder, false)));
+				isEqualTo(new CommandProbe(folder, false));
 
 			Files.writeString(folder.resolve("unasked"), value);
-			requireThat(SandboxProbes.take(folder, "unasked", Optional.empty()), "unasked").isEmpty();
+			requireThat(SandboxProbes.take(folder, "unasked", Optional.empty()), "unasked").
+				isEqualTo(new CommandProbe(folder, false));
 			requireThat(Files.exists(folder.resolve("unasked")), "unaskedExists").isFalse();
 
 			Path outside = Files.writeString(folder.resolveSibling("outside"), value);
-			requireThat(SandboxProbes.take(folder, "../outside", Optional.of(value)), "escaping").isEmpty();
+			requireThat(SandboxProbes.take(folder, "../outside", Optional.of(value)), "escaping").
+				isEqualTo(new CommandProbe(folder, false));
 			requireThat(Files.readString(outside), "outside").isEqualTo(value);
 
 			JsonMapper json = JsonMapper.builder().build();
-			try
-			{
-				SandboxProbes.value(json.createObjectNode().put(SandboxProbes.FIELD, value.toUpperCase(Locale.ROOT)));
-				throw new AssertionError("An upper-case value was accepted");
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "message").contains(SandboxProbes.FIELD);
-			}
+			requireThat(SandboxProbes.value(json.createObjectNode().put(SandboxProbes.FIELD,
+				value.toUpperCase(Locale.ROOT))), "upperCase").isEmpty();
+			requireThat(SandboxProbes.value(json.createObjectNode().put(SandboxProbes.FIELD, 1)), "number").isEmpty();
+			requireThat(SandboxProbes.value(json.createObjectNode().put(SandboxProbes.FIELD, value)), "valid").
+				isEqualTo(Optional.of(value));
 		}
 	}
 

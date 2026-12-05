@@ -493,6 +493,23 @@ public final class WritablePathEntries
 	}
 
 	/**
+	 * Returns the report of a session whose {@code sandbox-status} command ran without a sandbox, as its sandbox probe
+	 * shows: a command that runs as it did may write every folder that the user can, so CAT checks no folder.
+	 *
+	 * @param harnessName the name of the session's harness, as the user knows it
+	 * @return the report
+	 * @throws NullPointerException     if {@code harnessName} is null
+	 * @throws IllegalArgumentException if {@code harnessName} is blank
+	 */
+	public static String unconfinedReport(String harnessName)
+	{
+		requireThat(harnessName, "harnessName").isNotBlank();
+		return "CAT: the sandbox-status command of this " + harnessName + " session ran without a sandbox, so a " +
+			"command that runs as it did may write any folder that the user can, and CAT checks no folder on PATH.\n" +
+			COVERAGE;
+	}
+
+	/**
 	 * Returns the report that tells the user what the session's sandbox lets its commands do with each folder of the
 	 * search path, what CAT could not read, and which commands the check covers. A reading that found no folder and
 	 * failed nowhere names no folder, because the sandbox grants no write to one, or no sandbox is in effect and there is

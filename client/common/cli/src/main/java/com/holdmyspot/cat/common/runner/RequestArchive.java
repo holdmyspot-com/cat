@@ -1228,8 +1228,7 @@ public final class RequestArchive
 			toolOutputTokenLimit, turnCopy, agent,
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
-			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
-			SandboxProbes.value(value));
+			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome);
 	}
 
 	/**
@@ -1579,8 +1578,6 @@ public final class RequestArchive
 	 *                           requester to have a sandbox
 	 * @param harnessHome        the absolute harness home that the session uses as its configuration folder, or empty
 	 *                           for an isolated one; only a request to a session's request server names one
-	 * @param sandboxProbe       the value of the sandbox probe that the requesting command ran, or empty if it ran
-	 *                           none; only a request to a session's request server carries one
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1590,8 +1587,7 @@ public final class RequestArchive
 		int requestDepth,
 		Optional<Integer> capacityWait, Optional<Integer> maximumConcurrency, boolean heldOut, Optional<String> resume,
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
-		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
-		Optional<String> sandboxProbe)
+		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome)
 	{
 	}
 

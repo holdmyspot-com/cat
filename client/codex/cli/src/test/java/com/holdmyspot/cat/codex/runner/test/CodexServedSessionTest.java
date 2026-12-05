@@ -4,11 +4,14 @@ import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
 import com.holdmyspot.cat.codex.runner.CodexServedSession;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WindowsCommandLine;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.RequestServer;
+import com.holdmyspot.cat.common.runner.SandboxProbes;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -23,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
@@ -87,6 +91,87 @@ public final class CodexServedSessionTest
 			requireThat(session.project(), "project").isEqualTo(fixture.project);
 			requireThat(session.askingThread(), "askingThread").isEmpty();
 			requireThat(session.harness(), "harness").isEqualTo(new ProcessIdentity(4200, "1731067200"));
+		}
+	}
+
+	/**
+	 * Verifies that the server reads the sandbox probes of its session's commands in the folder in which they create
+	 * them, the configuration folder that the session's marker records, here a link to Codex's home that
+	 * {@code CODEX_HOME} names: the file that the asking command creates through the marker's folder is the file that
+	 * the server finds, at the folder's real path, which no later change of the link can redirect.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the session cannot be identified
+	 */
+	@Test
+	public void serverFindsCommandProbeFile() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.rollout("", "");
+			Path linked = fixture.home.resolve("codex-link");
+			try
+			{
+				Files.createSymbolicLink(linked, fixture.codexHome);
+			}
+			catch (UnsupportedOperationException | IOException _)
+			{
+				// Windows lets only some accounts create links
+				return;
+			}
+			Map<String, String> environment = new HashMap<>(fixture.environment());
+			environment.put("CODEX_HOME", linked.toString());
+			Path requests = fixture.marker(linked);
+
+			RequestServer.Session session = CodexServedSession.sessions(environment, PLUGIN, fixture.home,
+				NO_PROCESSES, fixture.ancestors(), fixture.reader()).find();
+			Path probes = SandboxProbes.folder(SessionDirectory.resolve(fixture.project, SESSION_ID, JSON),
+				session.configurationDirectory(), JSON);
+			SandboxProbes.recreate(probes);
+			ObjectNode manifest = JSON.createObjectNode();
+			SandboxProbes.stamp(manifest, requests, "request-1", false, JSON);
+			CommandProbe probe = SandboxProbes.take(probes, "request-1", SandboxProbes.value(manifest));
+
+			requireThat(probes, "probes").isEqualTo(SessionDirectory.sandboxProbes(fixture.codexHome.toRealPath(),
+				SESSION_ID));
+			requireThat(probe.written(), "written").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the server does not trust a marker that names another configuration folder than Codex's home, which
+	 * the session's commands could write: it reads the probes in Codex's home, so that a file that a command creates in
+	 * the folder that the marker names proves nothing.
+	 *
+	 * @throws IOException   if the fixture cannot be written
+	 * @throws PolicyRefusal if the session cannot be identified
+	 */
+	@Test
+	public void ignoresMarkerOfAnotherFolder() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.rollout("", "");
+			Path other = Files.createDirectories(fixture.project.resolve("other-codex"));
+			Path requests = fixture.marker(other);
+			Files.createDirectories(SessionDirectory.sandboxProbes(other, SESSION_ID));
+
+			RequestServer.Session session = CodexServedSession.sessions(fixture.environment(), PLUGIN, fixture.home,
+				NO_PROCESSES, fixture.ancestors(), fixture.reader()).find();
+			Path probes = SandboxProbes.folder(SessionDirectory.resolve(fixture.project, SESSION_ID, JSON),
+				session.configurationDirectory(), JSON);
+			SandboxProbes.recreate(probes);
+			ObjectNode manifest = JSON.createObjectNode();
+			SandboxProbes.stamp(manifest, requests, "request-1", false, JSON);
+			CommandProbe probe = SandboxProbes.take(probes, "request-1", SandboxProbes.value(manifest));
+
+			requireThat(probes, "probes").isEqualTo(SessionDirectory.sandboxProbes(session.configurationDirectory(),
+				SESSION_ID));
+			requireThat(Files.exists(SessionDirectory.sandboxProbes(other, SESSION_ID).resolve("request-1")),
+				"createdInMarkerFolder").isTrue();
+			requireThat(probe.written(), "written").isFalse();
 		}
 	}
 
@@ -411,6 +496,37 @@ public final class CodexServedSessionTest
 		Map<String, String> environment()
 		{
 			return Map.of("CODEX_THREAD_ID", SESSION_ID, "CODEX_HOME", codexHome.toString());
+		}
+
+		/**
+		 * Returns the processes that run a request server that the session's main thread starts.
+		 *
+		 * @return the processes, from the server's parent up
+		 */
+		List<ProcessDescription> ancestors()
+		{
+			return List.of(
+				new ProcessDescription(4300, Optional.of("1731067201"), Optional.of("/bin/bash"),
+					Optional.empty(), Optional.of(List.of("-c", server.toString()))),
+				new ProcessDescription(4200, Optional.of("1731067200"), Optional.of("/opt/codex/bin/codex"),
+					Optional.of("codex"), Optional.of(List.of())));
+		}
+
+		/**
+		 * Writes the marker of the session's CAT session directory, as CAT writes it, naming a configuration folder.
+		 *
+		 * @param configuration the configuration folder that the marker names
+		 * @return the folder into which the session's commands publish their requests
+		 * @throws IOException if the files cannot be written
+		 */
+		Path marker(Path configuration) throws IOException
+		{
+			Path directory = Files.createDirectories(project.resolve(SessionDirectory.ROOT).resolve(SESSION_ID));
+			ObjectNode marker = JSON.createObjectNode().put("harness", "codex").
+				put("configuration_directory", configuration.toString()).put("created_at", "2026-11-05T12:00:00Z");
+			marker.putArray("transcripts");
+			Files.write(directory.resolve("session.json"), JSON.writeValueAsBytes(marker));
+			return Files.createDirectories(directory.resolve("requests"));
 		}
 
 		/**

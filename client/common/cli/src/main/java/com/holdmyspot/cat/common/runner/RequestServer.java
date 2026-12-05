@@ -856,7 +856,7 @@ public final class RequestServer
 			try (ExclusiveFileLock _ = lock.get())
 			{
 				// Only one server serves the session, so no other server reads the files that this one deletes
-				Path probes = SessionDirectory.sandboxProbes(session.configurationDirectory(), directory.sessionId());
+				Path probes = SandboxProbes.folder(directory, session.configurationDirectory(), tools.json());
 				SandboxProbes.recreate(probes);
 				serve(session, directory, probes, bound, host, errors, tools.fileLocks(), cleanup, comparison);
 			}
@@ -1099,18 +1099,19 @@ public final class RequestServer
 		 * Takes the sandbox probe of the command that sent a request from the session's probe folder.
 		 *
 		 * @param id    the request's name
-		 * @param value the probe value that the request carries, or empty if it carries none
-		 * @return the outcome, or empty if the request carries no value
+		 * @param value the probe value that the request carries, or empty if it carries none or carries one of another
+		 *              form
+		 * @return the outcome; a request without a value counts as one whose command could not create its file
 		 */
 		@Override
 		public Optional<CommandProbe> probe(String id, Optional<String> value)
 		{
-			return SandboxProbes.take(probes, id, value);
+			return Optional.of(SandboxProbes.take(probes, id, value));
 		}
 
 		/**
-		 * Carries out a worktree request on a campaign of the session's own {@code optimizer} directory, once the
-		 * session's policy shows that its commands cannot write the repository's configuration or hooks.
+		 * Carries out a worktree request as {@link #worktree(WorktreeRequest, Optional)} does, for a requesting command
+		 * that could not create its probe file.
 		 *
 		 * @param request the request
 		 * @return the response
@@ -1118,10 +1119,25 @@ public final class RequestServer
 		@Override
 		public WorktreeResponse worktree(WorktreeRequest request)
 		{
+			return worktree(request, Optional.of(new CommandProbe(probes, false)));
+		}
+
+		/**
+		 * Carries out a worktree request on a campaign of the session's own {@code optimizer} directory, once the
+		 * policy that the requesting command's probe selects shows that the session's commands cannot write the
+		 * repository's configuration or hooks.
+		 *
+		 * @param request the request
+		 * @param probe   the outcome of the requesting command's sandbox probe
+		 * @return the response
+		 */
+		@Override
+		public WorktreeResponse worktree(WorktreeRequest request, Optional<CommandProbe> probe)
+		{
 			ParentPolicy policy;
 			try
 			{
-				policy = bound.parentPolicy(askingThread);
+				policy = bound.parentPolicy(askingThread, probe);
 			}
 			catch (SessionRefusedException e)
 			{
@@ -1141,6 +1157,20 @@ public final class RequestServer
 		public List<ParentPolicy> ownerPolicies() throws SessionRefusedException
 		{
 			return bound.readings(askingThread);
+		}
+
+		/**
+		 * Reads the policy of the session that runs the server, as {@link #ownerPolicies()} does, with the requesting
+		 * command's probe deciding whether a sandbox confines the session's commands.
+		 *
+		 * @param probe the outcome of the requesting command's sandbox probe
+		 * @return the readings that the probe selects
+		 * @throws SessionRefusedException if the policy cannot be read safely
+		 */
+		@Override
+		public List<ParentPolicy> ownerPolicies(Optional<CommandProbe> probe) throws SessionRefusedException
+		{
+			return bound.readings(askingThread, probe);
 		}
 
 		@Override
@@ -1207,7 +1237,7 @@ public final class RequestServer
 		 * counts.
 		 *
 		 * @param request       the request
-		 * @param probe         the outcome of the asking command's sandbox probe, or empty if it ran none
+		 * @param probe         the outcome of the asking command's sandbox probe, or empty if the site takes none
 		 * @param resultsFolder the request's results folder
 		 * @return the prepared launch
 		 * @throws SessionRefusedException if the session's policy cannot be read safely or does not allow what the new
@@ -1278,7 +1308,7 @@ public final class RequestServer
 		 * Returns why the session cannot run what needs a sandbox, with the sandbox probe of the asking command deciding
 		 * whether a sandbox confines the session where the probe counts.
 		 *
-		 * @param probe the outcome of the asking command's sandbox probe, or empty if it ran none
+		 * @param probe the outcome of the asking command's sandbox probe, or empty if the site takes none
 		 * @return the reason, or empty if the session's commands run in a sandbox
 		 * @throws SessionRefusedException if the session's policy cannot be read safely
 		 */
@@ -1299,7 +1329,7 @@ public final class RequestServer
 		 * harness reads the session outside its sandbox. A request whose command ran no probe counts as one whose
 		 * write was denied.
 		 *
-		 * @param probe the outcome of the {@code sandbox-status} command's sandbox probe, or empty if it ran none
+		 * @param probe the outcome of the {@code sandbox-status} command's sandbox probe, or empty if the site takes none
 		 * @return the report
 		 * @throws IOException if the report cannot be made
 		 */

@@ -44,6 +44,10 @@ public final class FakeParentPolicySource implements ParentPolicySource
 	 * the policy that the source reads.
 	 */
 	private Optional<ParentPolicy> confined = Optional.empty();
+	/**
+	 * Why the parent's harness cannot give a child the parent's type of sandbox, or empty if it can.
+	 */
+	private Optional<PolicyRefusal> selectionRefusal = Optional.empty();
 
 	/**
 	 * Creates a source.
@@ -122,6 +126,22 @@ public final class FakeParentPolicySource implements ParentPolicySource
 		synchronized (this)
 		{
 			confined = Optional.of(policy);
+		}
+	}
+
+	/**
+	 * Has the parent's harness refuse to give a child the parent's type of sandbox, as Claude Code's native Windows
+	 * sandbox, which CAT cannot reproduce, does.
+	 *
+	 * @param refusal the refusal
+	 * @throws NullPointerException if {@code refusal} is null
+	 */
+	public void refuseSelection(PolicyRefusal refusal)
+	{
+		requireThat(refusal, "refusal").isNotNull();
+		synchronized (this)
+		{
+			selectionRefusal = Optional.of(refusal);
 		}
 	}
 
@@ -236,11 +256,13 @@ public final class FakeParentPolicySource implements ParentPolicySource
 	}
 
 	@Override
-	public Map<String, String> sandboxSelection(Optional<String> askingThread)
+	public Map<String, String> sandboxSelection(Optional<String> askingThread) throws PolicyRefusal
 	{
 		requireThat(askingThread, "askingThread").isNotNull();
 		synchronized (this)
 		{
+			if (selectionRefusal.isPresent())
+				throw selectionRefusal.get();
 			return selection;
 		}
 	}

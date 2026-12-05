@@ -3,11 +3,13 @@ package com.holdmyspot.cat.codex.policy.test;
 import com.holdmyspot.cat.codex.CodexPathCheck;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.codex.policy.CodexPolicyReader;
 import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WindowsCommandLine;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -350,11 +352,38 @@ public final class CodexParentSession
 	 */
 	public String sandboxStatus(String searchPath, CodexPathCheck.Tester tester, String... arguments)
 	{
+		return sandboxStatus(searchPath, tester, new CommandProbe(probes(), false), arguments);
+	}
+
+	/**
+	 * Returns the report that the session's request server gives the {@code sandbox-status} skill, as
+	 * {@link #sandboxStatus(String, CodexPathCheck.Tester, String...)} does, for a command whose sandbox probe had an
+	 * outcome.
+	 *
+	 * @param searchPath the {@code PATH} of the session's commands
+	 * @param tester     starts the write test
+	 * @param probe      the outcome of the sandbox probe that the {@code sandbox-status} command ran
+	 * @param arguments  the arguments of the session's Codex process
+	 * @return the report
+	 */
+	public String sandboxStatus(String searchPath, CodexPathCheck.Tester tester, CommandProbe probe,
+		String... arguments)
+	{
 		CodexSession base = session(arguments);
 		Map<String, String> environment = new HashMap<>(base.environment());
 		environment.put("PATH", searchPath);
 		CodexSession session = new CodexSession(base.ancestors(), environment, home, project, transcript, SESSION_ID);
-		return CodexPathCheck.report(session, reader(), Optional.empty(), platform, tester);
+		return CodexPathCheck.report(session, reader(), Optional.empty(), platform, probe, tester);
+	}
+
+	/**
+	 * Returns the folder in which the session's commands create the files of their sandbox probes.
+	 *
+	 * @return the folder
+	 */
+	public Path probes()
+	{
+		return SessionDirectory.sandboxProbes(codexHome(), SESSION_ID);
 	}
 
 	/**

@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
+import com.holdmyspot.cat.common.runner.ArchiveLinkTarget;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
@@ -89,6 +90,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -2317,8 +2319,8 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Verifies that the server treats a probe file that is a link, or a folder, as missing, refuses a probe value that
-	 * is not one that a command creates, and never follows the link.
+	 * Verifies that the server treats a probe file that is a link, or a folder, as missing, and a probe value that is
+	 * not one that a command creates as no value, which gives the child a sandbox, and never follows the link.
 	 *
 	 * @throws IOException          if the fixture cannot be created or a request cannot be served
 	 * @throws InterruptedException if the test is interrupted
@@ -2368,11 +2370,128 @@ public final class RequestServerTest
 				Files.writeString(fixture.probes().resolve(malformed), "../x");
 				response = server.request(malformed, fixture.manifest().put("model", "opus").put("sandbox_probe", "../x"));
 				requireThat(response.path("status").asString(), "malformedStatus").withContext(response, "response").
-					isEqualTo("refused");
-				requireThat(response.path("reason").asString(), "malformedReason").contains("sandbox_probe");
-				requireThat(bounds.containsKey("opus"), "malformedStarted").isFalse();
+					isEqualTo("completed");
+				requireThat(bounds.get("opus").sandboxed(), "malformedSandboxed").isTrue();
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
 				fixture.processes.end(fixture.harness);
 				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a request that carries no probe value, or one of the wrong type, counts as one whose command could
+	 * not create its probe file, even when the parent's settings turn the sandbox off and a file in the probe folder
+	 * holds a value: its child gets the sandbox that would confine the parent's commands, and where the parent's harness
+	 * cannot give a child that sandbox, as on native Windows, the request is refused.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void requestWithoutProbeValueGetsSandbox() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114
+		try (Fixture fixture = new Fixture())
+		{
+			Map<String, ChildPolicy> bounds = new java.util.concurrent.ConcurrentHashMap<>();
+			fixture.child = boundRecorder(fixture, bounds);
+			fixture.configuration = fixture.commandConfiguration();
+			fixture.policy.allow(ParentPolicy.UNSANDBOXED);
+			fixture.policy.confine(fixture.policy(List.of(fixture.project)));
+			try (Fixture.Running server = fixture.start())
+			{
+				String missing = UUID.randomUUID().toString();
+				Files.writeString(fixture.probes().resolve(missing), "a".repeat(64));
+				JsonNode response = server.request(missing, fixture.manifest());
+				requireThat(response.path("status").asString(), "missingStatus").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(bounds.get("haiku").sandboxed(), "missingSandboxed").isTrue();
+
+				String typed = UUID.randomUUID().toString();
+				Files.writeString(fixture.probes().resolve(typed), "1");
+				response = server.request(typed, fixture.manifest().put("model", "sonnet").put("sandbox_probe", 1));
+				requireThat(response.path("status").asString(), "typedStatus").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(bounds.get("sonnet").sandboxed(), "typedSandboxed").isTrue();
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
+
+				fixture.policy.refuseSelection(new PolicyRefusal("the harness's sandbox cannot be reproduced",
+					"Run the command without a sandbox"));
+				response = server.request(UUID.randomUUID().toString(), fixture.manifest().put("model", "opus"));
+				requireThat(response.path("status").asString(), "refusedStatus").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "refusedReason").
+					contains("the harness's sandbox cannot be reproduced");
+				requireThat(bounds.containsKey("opus"), "refusedStarted").isFalse();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server checks the targets of a request's links against the reading that the request's probe
+	 * selects, taken before the check: a request whose command could not create its probe file is refused a link to a
+	 * file that the sandbox that would confine the parent's commands denies, even when the parent's settings turn the
+	 * sandbox off.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void linkTargetsUseProbeReading() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114
+		try (Fixture fixture = new Fixture())
+		{
+			Path secret = Files.createDirectories(fixture.root.resolve("secret"));
+			Path token = Files.writeString(secret.resolve("token"), "secret");
+			fixture.policy.allow(ParentPolicy.UNSANDBOXED);
+			fixture.policy.confine(new ParentPolicy(true, List.of(fixture.project), List.of(), List.of(secret),
+				List.of(), HostAccess.listed(Set.of(MODEL_HOST)), false, List.of()));
+			try (Fixture.Running server = fixture.start())
+			{
+				String id = UUID.randomUUID().toString();
+				server.publish(id, fixture.manifest().put("sandbox_probe", "f".repeat(64)),
+					Map.of("project/link", ArchiveLinkTarget.text(token)));
+				JsonNode response = server.await(id);
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").
+					contains("may not read because its sandbox denies " + secret);
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server checks a worktree operation against the reading that the request's probe selects: a
+	 * prompt optimizer whose command could not create its probe file is refused an operation where the sandbox that
+	 * would confine the parent's commands lets them write the repository's configuration, even when the parent's
+	 * settings turn the sandbox off.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void worktreeUsesProbeReading() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114
+		try (Fixture fixture = new Fixture())
+		{
+			Git git = fixture.repository();
+			fixture.policy.allow(ParentPolicy.UNSANDBOXED);
+			fixture.policy.confine(fixture.policy(List.of(fixture.project)));
+			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+			try (Fixture.Running server = fixture.start())
+			{
+				String message = refusal(() -> server.client().add(fixture.project, campaign));
+				requireThat(message, "message").contains("lets its commands write " +
+					fixture.project.resolve(".git/config"));
+				requireThat(Files.exists(campaign.resolve("worktree"), LinkOption.NOFOLLOW_LINKS), "worktree").isFalse();
+				requireThat(TestRepositories.worktreeCount(git), "count").isEqualTo(1L);
 			}
 		}
 	}
@@ -3285,12 +3404,34 @@ public final class RequestServerTest
 			 */
 			private void publish(String id, ObjectNode manifest) throws IOException
 			{
+				publish(id, manifest, Map.of());
+			}
+
+			/**
+			 * Writes a request archive, as {@link #publish(String, ObjectNode)} does, with symbolic links in the project,
+			 * without waiting for its response.
+			 *
+			 * @param id       the request's identifier
+			 * @param manifest the manifest
+			 * @param links    the target of each link, by its entry name
+			 * @throws IOException if the request cannot be written
+			 */
+			private void publish(String id, ObjectNode manifest, Map<String, String> links) throws IOException
+			{
 				JsonMapper json = JsonMapper.builder().build();
 				Path staging = requests.resolveSibling(id + "-staging.tar");
 				try (OutputStream bytes = Files.newOutputStream(staging);
 				     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes))
 				{
+					archive.setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU);
 					entry(archive, "request.json", json.writeValueAsBytes(manifest));
+					for (Map.Entry<String, String> link : links.entrySet())
+					{
+						TarArchiveEntry entry = new TarArchiveEntry(link.getKey(), TarConstants.LF_SYMLINK, true);
+						entry.setLinkName(link.getValue());
+						archive.putArchiveEntry(entry);
+						archive.closeArchiveEntry();
+					}
 					entry(archive, "project/", new byte[0]);
 					entry(archive, "project/marker", "original".getBytes(StandardCharsets.UTF_8));
 					entry(archive, "prompts/0", "hello".getBytes(StandardCharsets.UTF_8));
