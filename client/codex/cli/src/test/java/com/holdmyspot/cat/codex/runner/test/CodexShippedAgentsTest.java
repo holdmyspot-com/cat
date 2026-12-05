@@ -31,12 +31,13 @@ public final class CodexShippedAgentsTest
 	}
 
 	/**
-	 * Verifies that the strongest shipped tier of every agent role selects {@code gpt-6.2-sol}.
+	 * Verifies that the strongest shipped tier of every agent role selects {@code gpt-6.2-sol}, except
+	 * {@code executor-xhigh}, which selects {@code gpt-6.2-astra}.
 	 *
 	 * @throws IOException if an agent definition cannot be read
 	 */
 	@Test
-	public void strongestTiersSelectLatestSol() throws IOException
+	public void strongestTiersSelectTopModels() throws IOException
 	{
 		Map<String, String> strongest = new TreeMap<>();
 		try (Stream<Path> files = Files.list(ARTIFACT.resolve("agents")))
@@ -67,7 +68,10 @@ public final class CodexShippedAgentsTest
 		for (String agent : strongest.values())
 		{
 			models.put(agent, CodexAgentDefinition.load(ARTIFACT, agent).model());
-			expected.put(agent, "gpt-6.2-sol");
+			if (agent.equals("executor-xhigh"))
+				expected.put(agent, "gpt-6.2-astra");
+			else
+				expected.put(agent, "gpt-6.2-sol");
 		}
 		requireThat(models, "models").isEqualTo(expected);
 	}

@@ -1,7 +1,7 @@
 name = "cat-executor-high"
 nickname_candidates = ["executor-high"]
 description = "High-tier CAT work-item implementer."
-model = "gpt-6-luna"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''
 Implementer tier: high.

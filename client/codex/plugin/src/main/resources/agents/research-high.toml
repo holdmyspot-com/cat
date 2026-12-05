@@ -1,6 +1,6 @@
 name = "cat-research-high"
 nickname_candidates = ["research-high"]
-description = "High-tier CAT online researcher."
+description = "High-tier CAT researcher of the web or a local codebase."
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = '''

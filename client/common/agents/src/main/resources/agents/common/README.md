@@ -1,8 +1,8 @@
 # Shared agent bodies
 
-These harness-neutral bodies define stakeholder reviews, design and plan drafting, online research, and work-item
-implementation. Claude and Codex wrappers supply only harness metadata, a capability tier, and an include reference to
-the matching body.
+These harness-neutral bodies define stakeholder reviews, design and plan drafting, research of the web or a local
+codebase, and work-item implementation. Claude and Codex wrappers supply only harness metadata, a capability tier, and
+an include reference to the matching body.
 
 Stakeholder bodies review a declared change and report evidence-based findings or a clean approval. The planner body
 drafts design and plan text as proposed text with its location. These bodies instruct agents not to edit files. Codex

@@ -125,6 +125,50 @@ public final class RuleReferencesTest
 	}
 
 	/**
+	 * Verifies the build rejects a packaged artifact whose rule names a file of its own directory, as {@code ./x.md},
+	 * that the artifact does not hold, even when no packaged rule has that file name, so that a route to a rule that
+	 * one harness's rules must supply fails the build of the harness that lacks it.
+	 *
+	 * @throws IOException for the expected rejection
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp =
+		"(?s).*name files that it does not hold:\\n" +
+			"rules/include/common/delegation/agent-types\\.md:2: `\\./executor-agents\\.md`.*")
+	public void rejectsMissingSiblingReference() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path artifact = cleanup.add(Files.createTempDirectory("cat-rule-references-"));
+			write(artifact, "rules/include/common/delegation/agent-types.md",
+				"# Agent Types\nWhen you choose an `executor-*` agent, lazy load `./executor-agents.md`.\n");
+			RuleArtifactRouter.route(artifact, scope.yaml());
+
+			RuleReferences.requireResolvable(artifact);
+		}
+	}
+
+	/**
+	 * Verifies the build accepts a packaged artifact whose rule named a file of its own directory, as {@code ./x.md},
+	 * that the artifact holds, once packaging writes that reference through the plugin directory.
+	 *
+	 * @throws IOException if the artifact cannot be written, routed or checked
+	 */
+	@Test
+	public void acceptsRoutedSiblingReference() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path artifact = cleanup.add(Files.createTempDirectory("cat-rule-references-"));
+			write(artifact, "rules/include/common/delegation/agent-types.md",
+				"# Agent Types\nWhen you choose an `executor-*` agent, lazy load `./executor-agents.md`.\n");
+			write(artifact, "rules/include/common/delegation/executor-agents.md", "# Executor Agents\n");
+			RuleArtifactRouter.route(artifact, scope.yaml());
+
+			RuleReferences.requireResolvable(artifact);
+		}
+	}
+
+	/**
 	 * Verifies the build does not take a path that starts at a root, such as {@code /etc/goals.md}, for a reference
 	 * that is relative to the file's directory, even when its file name is that of a packaged rule.
 	 *

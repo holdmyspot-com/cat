@@ -1,0 +1,93 @@
+package com.holdmyspot.cat.distribution.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.testng.annotations.Test;
+
+/**
+ * Tests the model and reasoning effort that each of CAT's agent definitions binds to its tier.
+ */
+public final class AgentBindingsTest
+{
+	/**
+	 * The {@code model} entry of a Claude Code agent's frontmatter or of a Codex agent's TOML file.
+	 */
+	private static final Pattern MODEL = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
+	/**
+	 * The {@code effort} entry of a Claude Code agent's frontmatter or the {@code model_reasoning_effort} entry of a
+	 * Codex agent's TOML file.
+	 */
+	private static final Pattern EFFORT = Pattern.compile(
+		"(?m)^(?:effort|model_reasoning_effort)\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
+
+	/**
+	 * Creates the test.
+	 */
+	public AgentBindingsTest()
+	{
+	}
+
+	/**
+	 * Verifies that every Codex agent of a tier binds that tier's model and effort: each low tier runs the cheapest
+	 * model at low effort, each medium tier the next model at medium effort, each high tier and {@code executor-high}
+	 * the model above it at high effort, and {@code executor-xhigh} the strongest model at high effort.
+	 *
+	 * @throws IOException if an agent definition cannot be read
+	 */
+	@Test
+	public void codexTiersBindTheirProfiles() throws IOException
+	{
+		Map<String, List<String>> profiles = Map.of(
+			"low", List.of("gpt-6-luna", "low"),
+			"medium", List.of("gpt-6.1-terra", "medium"),
+			"high", List.of("gpt-6.2-sol", "high"),
+			"xhigh", List.of("gpt-6.2-astra", "high"));
+		for (String family : List.of("executor", "planner", "research", "requirements", "architecture", "business",
+			"deployment", "design", "legal", "performance", "security", "testing", "ux"))
+		{
+			for (String tier : List.of("low", "medium", "high"))
+				requireBinding(family + "-" + tier + ".toml", profiles.get(tier));
+		}
+		requireBinding("executor-xhigh.toml", profiles.get("xhigh"));
+	}
+
+	/**
+	 * Verifies that Claude's {@code executor-low} agent runs its cheapest model at medium effort.
+	 *
+	 * @throws IOException if the agent definition cannot be read
+	 */
+	@Test
+	public void claudeExecutorLowRunsAtMediumEffort() throws IOException
+	{
+		requireBinding("executor-low.md", List.of("haiku", "medium"));
+	}
+
+	/**
+	 * Requires that an agent definition binds a model and an effort.
+	 *
+	 * @param fileName the definition's file name in the plugin's {@code agents} folder
+	 * @param profile  the model and the effort that the definition must bind
+	 * @throws IOException if the definition cannot be read
+	 */
+	private static void requireBinding(String fileName, List<String> profile) throws IOException
+	{
+		try (InputStream in = AgentBindingsTest.class.getClassLoader().getResourceAsStream("agents/" + fileName))
+		{
+			requireThat(in, fileName).isNotNull();
+			String definition = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+			Matcher model = MODEL.matcher(definition);
+			requireThat(model.find(), fileName + ".hasModel").isTrue();
+			requireThat(model.group(1), fileName + ".model").isEqualTo(profile.getFirst());
+			Matcher effort = EFFORT.matcher(definition);
+			requireThat(effort.find(), fileName + ".hasEffort").isTrue();
+			requireThat(effort.group(1), fileName + ".effort").isEqualTo(profile.get(1));
+		}
+	}
+}

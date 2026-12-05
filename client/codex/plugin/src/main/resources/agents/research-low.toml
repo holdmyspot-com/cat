@@ -1,6 +1,6 @@
 name = "cat-research-low"
 nickname_candidates = ["research-low"]
-description = "Low-tier CAT online researcher."
+description = "Low-tier CAT researcher of the web or a local codebase."
 model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = '''

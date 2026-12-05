@@ -1,7 +1,7 @@
 name = "cat-requirements-medium"
 nickname_candidates = ["requirements-medium"]
 description = "Medium-tier CAT Requirements reviewer."
-model = "gpt-6-luna"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 Reviewer tier: medium.

@@ -1,6 +1,6 @@
 ---
 name: research-high
-description: "High-tier CAT online researcher."
+description: "High-tier CAT researcher of the web or a local codebase."
 model: opus
 effort: high
 tools: Read, Grep, Glob, WebSearch, WebFetch

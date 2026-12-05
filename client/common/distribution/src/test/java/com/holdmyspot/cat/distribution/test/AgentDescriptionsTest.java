@@ -48,6 +48,31 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
+	 * Verifies that the research agents of both harnesses are described, in every tier, as researchers of the web or a
+	 * local codebase, so that a parent choosing an agent for a question about a local codebase finds them.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void researcherCoversWebAndLocalCode() throws IOException, URISyntaxException
+	{
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (String tier : List.of("low", "medium", "high"))
+			{
+				String name = "research-" + tier;
+				String definition = agents.get(name);
+				requireThat(definition, harness + "-" + name).isNotNull();
+				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
+					isEqualTo(capitalized + "-tier CAT researcher of the web or a local codebase.");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the planner agents of both harnesses are described as design and plan drafters in every tier, and
 	 * that their wrappers name the tier as a drafter's, not a reviewer's.
 	 *

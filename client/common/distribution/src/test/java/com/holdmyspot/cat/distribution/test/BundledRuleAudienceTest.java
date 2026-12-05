@@ -4,14 +4,22 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -22,6 +30,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import com.holdmyspot.cat.distribution.bundle.RuleArtifactRouter;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -455,81 +464,405 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Verifies the bundled delegation rule routes an agent choosing which implementer agent runs a delegated task to the
-	 * shipped companion that maps tasks onto CAT's implementer tiers before each launch of one, that the delegation
-	 * rule has a parent launch every CAT agent without a model or effort setting and leaves other agents to their own
-	 * rules, that the companion has the parent choose the tier again for each task, that every tier the companion
-	 * names ships in both harnesses' plugins, and that the companion names neither harness's models, so its text
-	 * stays harness-neutral.
+	 * Verifies an agent that is about to choose an agent for a delegated task reaches the agent-type rule in two ways,
+	 * from the delegation rule and, before it launches a CAT agent, from the workflow index. Also verifies that the
+	 * agent-type rule has the parent choose the agent family by the task's responsibility, send research of the web or
+	 * a local codebase and a read-only fact check to a research agent and a runbook operator or a gate or test-suite run
+	 * to an executor agent, launch every CAT agent without a model or effort setting and leave other agents to their own
+	 * rules, choose the family and tier again before each launch, record in a note, plan or handoff what a task's
+	 * contract leaves open and not a family or tier, and route each agent type to its own tier rule, and that the
+	 * delegation rule no longer holds the agent families or the tiers that the agent-type rule and the tier rules now
+	 * hold.
 	 *
-	 * @throws IOException if the bundled rules or agent definitions cannot be read, copied or routed
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
-	public void delegationRoutesToExecutorAgents() throws IOException, URISyntaxException
+	public void agentTypeRuleRoutesToTierRules() throws IOException, URISyntaxException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
 			BundledRules.copy(plugin.resolve("rules"));
 			RuleArtifactRouter.route(plugin, scope.yaml());
-			Path companion = plugin.resolve("rules/include/common/delegation/executor-agents.md");
+			Path include = plugin.resolve("rules/include/common");
+			String agentTypesPath = "`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/agent-types.md`";
 
-			String delegation = Files.readString(plugin.resolve("rules/include/common/delegation.md")).
-				replaceAll("\\s+", " ");
+			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
 			requireThat(delegation, "delegation").
-				contains("When choosing which of CAT's executor agents runs a delegated task, and before each " +
-					"launch of one, including a launch whose agent a note or handoff already names, lazy load " +
-					"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/executor-agents.md`.").
+				contains("Before choosing the agent for a delegated task, lazy load " + agentTypesPath + ".").
+				doesNotContain("CAT ships these agent families").
+				doesNotContain("- `research-*`: researches").
+				doesNotContain("Launch each CAT agent with no model or effort setting of your own").
+				doesNotContain("Before delegating research that needs a repository's source").
+				doesNotContain("Choose the tier of each CAT agent other than").
+				doesNotContain("Move a whole self-contained task to a lower tier").
+				doesNotContain("Send a reviewer's re-review of a fix to the same reviewer").
+				doesNotContain("re-brief the task one tier up").
+				doesNotContain("one tier below").
+				doesNotContain("executor-agents.md").
+				doesNotContain(FORMER_PREFIX + "executor").doesNotContain(FORMER_PREFIX + "builder").
+				doesNotContain(FORMER_PREFIX + "review");
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
+				contains("Before launching a CAT agent, lazy load " + agentTypesPath + ".");
+
+			Path agentTypesRule = include.resolve("delegation/agent-types.md");
+			requireThat(agentTypesRule, "agentTypesRule").isRegularFile();
+			String agentTypesText = Files.readString(agentTypesRule);
+			requireThat(agentTypesText, "agentTypesText").
+				startsWith("# Delegation: Choosing an Agent Type\n\n## Design Goals\n");
+			String agentTypes = oneLine(agentTypesText);
+			requireThat(agentTypes, "agentTypes").
 				contains("Launch each CAT agent with no model or effort setting of your own, so that the model and " +
 					"reasoning effort its definition sets apply").
 				contains("This governs CAT's agents only; the harness's catch-all agent and any other agent are " +
-					"launched under the rules that normally govern them.");
-			requireThat(delegation, "delegation").
+					"launched under the rules that normally govern them.").
+				contains("use the harness's catch-all agent only when no CAT agent has the tools the task needs, " +
+					"naming the missing tool when you do").
+				contains("Choose a CAT agent by the task's responsibility, not by which tools the agent has.").
+				contains("Choose the agent family and its tier again before each launch of a CAT agent, including a " +
+					"launch whose agent a note, plan or handoff already names. When you write a note, plan or " +
+					"handoff for a task that you will delegate, record what its contract leaves open, not a family or " +
+					"tier.").
 				contains("- `executor-*`:").contains("- `planner-*`:").
 				contains("- `planner-*`: drafts design or plan text, including decisions, requirements, work items, " +
 					"gates and recorded rulings. - `requirements-*`: checks a plan or a change against the request, " +
 					"design or plan that it implements.").doesNotContain("`" + "feasi" + "bility-*`").
 				doesNotContain("`performance-*`, `requirements-*`").
+				contains("- `research-*`: researches the web or a local codebase.").
+				contains("Send research of the web or a local codebase, including a read-only fact check, to the CAT " +
+					"agents whose names start with `research`.").
+				contains("Have an `executor-*` agent follow a runbook as its operator, or run a gate or a test suite " +
+					"and report its results, because such a task needs a shell.").
+				doesNotContain("online").
 				doesNotContain(FORMER_PREFIX + "executor").doesNotContain(FORMER_PREFIX + "builder").
 				doesNotContain(FORMER_PREFIX + "review");
-			requireThat(Files.exists(plugin.resolve("rules/include/common/delegation/" + FORMER_PREFIX +
-				"executor-agents.md")), "oldCompanionExists").isFalse();
-			requireThat(companion, "companion").isRegularFile();
-			String guidance = Files.readString(companion);
-			requireThat(guidance, "guidance").startsWith("# Delegation: Executor Agents\n");
-			String flatGuidance = guidance.replaceAll("\\s+", " ");
-			requireThat(flatGuidance, "flatGuidance").
-				contains("launch each with no model or effort setting of your own").
-				contains("A tier used for an earlier task, or recorded in your notes or a handoff, selects nothing: " +
-					"choose again for every task");
-
-			ClassLoader loader = BundledRuleAudienceTest.class.getClassLoader();
-			Pattern model = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
-			for (String tier : List.of("low", "medium", "high", "xhigh"))
+			String prefix = "`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/";
+			List<String> routes = List.of(
+				"When you choose an `executor-*` agent, lazy load " + prefix + "executor-agents.md`.",
+				"When you choose a `requirements-*`, `architecture-*`, `business-*`, `deployment-*`, `design-*`, " +
+					"`legal-*`, `performance-*`, `security-*`, `testing-*` or `ux-*` agent, lazy load " + prefix +
+					"reviewer-agents.md`.",
+				"When you choose a `planner-*` agent, lazy load " + prefix + "planner-agents.md`.",
+				"When you choose a `research-*` agent, lazy load " + prefix + "research-agents.md`.");
+			// The tier rules that a route names differ by harness, so each harness's copy resolves the routes
+			for (String harness : List.of("claude", "codex"))
 			{
-				requireThat(guidance, "guidance").contains("`executor-" + tier + "`");
-				for (String definition : List.of("agents/executor-" + tier + ".md",
-					"agents/executor-" + tier + ".toml"))
-				{
-					try (InputStream in = loader.getResourceAsStream(definition))
-					{
-						requireThat(in, definition).isNotNull();
-						Matcher matcher = model.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-						requireThat(matcher.find(), definition + "HasModel").isTrue();
-						requireThat(guidance, "guidance").doesNotContain(matcher.group(1));
-					}
-				}
+				Path harnessPlugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+				BundledRules.copy(harnessPlugin.resolve("rules"), harness);
+				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
+				String routed = oneLine(Files.readString(harnessPlugin.resolve(
+					"rules/include/common/delegation/agent-types.md")));
+				for (String route : routes)
+					requireThat(routed, harness + ".agentTypes").contains(route);
 			}
 		}
 	}
 
 	/**
-	 * Verifies research that needs a repository's source is delegated with a local clone: the delegation rule, which
-	 * the workflow index routes to before every delegation, has the parent shallow-clone each named repository into the
-	 * session's temporary folder, name its path in the brief, and resume the same agent when its report lists more
-	 * repositories; the shared research instructions have the agent search the clone and list the repositories it still
-	 * needs; and the research agents of both harnesses stay without a shell, because they read untrusted content.
+	 * Supplies each harness whose tier rules to check, with the extension of its agent definitions.
+	 *
+	 * @return the harness's name and the extension
+	 */
+	@DataProvider
+	public Object[][] harnessesWithAgentExtensions()
+	{
+		return new Object[][]{{"claude", ".md"}, {"codex", ".toml"}};
+	}
+
+	/**
+	 * Verifies the agent-type rule routes each agent family that a harness ships to exactly one tier rule, that the
+	 * harness's plugin holds each of those tier rules, and that each tier rule holds one tier table that names every
+	 * tier that the harness ships for its families, as its agent definitions declare them. Also verifies the executor
+	 * tier rule has the parent choose the tier again for each task and names no model, so its text stays independent of
+	 * the models that the definitions bind, and that it keeps even its highest tier to a decided work item, sending a
+	 * choice that a user or a documented interface can observe to the parent or a planner first; that each tier rule
+	 * holds its harness's own question for each tier and names no other harness; that the reviewer, planner and
+	 * research tier rules name no runbook operator or test-suite run, whose tasks the agent-type rule sends to an
+	 * executor agent; and that only Claude's reviewer tier rule ties the tier of the requirements review of an executor
+	 * agent's commits to that agent's tier.
+	 *
+	 * @param harness   the harness whose rules to check
+	 * @param extension the extension of the harness's agent definitions
+	 * @throws IOException        if the bundled rules or agent definitions cannot be read, copied or routed
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test(dataProvider = "harnessesWithAgentExtensions")
+	public void tierRulesShipInEachHarness(String harness, String extension) throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"), harness);
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			Path delegation = plugin.resolve("rules/include/common/delegation");
+			requireThat(Files.exists(delegation.resolve(FORMER_PREFIX + "executor-agents.md")), "oldCompanionExists").
+				isFalse();
+
+			Map<String, List<String>> typeFamilies = routedFamilies(delegation.resolve("agent-types.md"));
+			Map<String, SortedSet<String>> shipped = shippedTiers(harness, extension);
+			List<String> routedFamilies = new ArrayList<>();
+			typeFamilies.values().forEach(routedFamilies::addAll);
+			requireThat(routedFamilies, harness + "RoutedFamilies").size().
+				isEqualTo(new TreeSet<>(routedFamilies).size());
+			requireThat(new TreeSet<>(routedFamilies), harness + "RoutedFamilies").
+				isEqualTo(new TreeSet<>(shipped.keySet()));
+
+			String otherHarness = "Claude";
+			if (harness.equals("claude"))
+				otherHarness = "Codex";
+			Pattern tierBullet = Pattern.compile("(?m)^- (?:`[a-z]+-([a-z]+)`|([A-Z][a-z]+)):");
+			for (Map.Entry<String, List<String>> type : typeFamilies.entrySet())
+			{
+				String name = type.getKey();
+				Path tierRule = delegation.resolve(name);
+				requireThat(tierRule, harness + "." + name).isRegularFile();
+				String text = Files.readString(tierRule);
+				requireThat(text, harness + "." + name).startsWith("# Delegation: ").contains("\n## Design Goals\n").
+					doesNotContain(otherHarness);
+
+				SortedSet<String> tiers = shipped.get(type.getValue().getFirst());
+				for (String family : type.getValue())
+					requireThat(shipped.get(family), harness + "." + family + ".tiers").isEqualTo(tiers);
+				List<String> named = new ArrayList<>();
+				Matcher matcher = tierBullet.matcher(text);
+				while (matcher.find())
+				{
+					String tier = matcher.group(1);
+					if (tier == null)
+						tier = matcher.group(2);
+					named.add(tier.toLowerCase(Locale.ROOT));
+				}
+				requireThat(named, harness + "." + name + ".tierTable").size().isEqualTo(tiers.size());
+				requireThat(new TreeSet<>(named), harness + "." + name + ".tiersNamed").isEqualTo(tiers);
+			}
+
+			String executor = Files.readString(delegation.resolve("executor-agents.md"));
+			requireThat(executor, "executor").startsWith("# Delegation: Executor Agents\n");
+			requireThat(oneLine(executor), "executor").
+				contains("launch each with no model or effort setting of your own, as the agent-type rule directs " +
+					"for every CAT agent.").
+				contains("A tier used for an earlier task, or recorded in your notes or a handoff, selects nothing: " +
+					"choose again for every task").
+				contains("when that is the tier of the agent that did the work and it can still receive a message, " +
+					"send it to that agent, which still holds the work's context.").
+				contains("An `executor-xhigh` agent still implements a decided work item.").
+				contains("settle it yourself or have a planner draft it before you launch any executor agent.").
+				doesNotContain("leave open a choice that a user or a documented interface can observe, and name").
+				doesNotContain("When you cannot name the open choice").
+				doesNotContain("open internal implementation choice that the contract names");
+			ClassLoader loader = BundledRuleAudienceTest.class.getClassLoader();
+			Pattern model = Pattern.compile("(?m)^model\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
+			for (String tier : shipped.get("executor"))
+			{
+				requireThat(executor, "executor").contains("`executor-" + tier + "`");
+				String definition = "agents/executor-" + tier + extension;
+				try (InputStream in = loader.getResourceAsStream(definition))
+				{
+					requireThat(in, definition).isNotNull();
+					Matcher matcher = model.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+					requireThat(matcher.find(), definition + "HasModel").isTrue();
+					requireThat(executor, "executor").doesNotContain(matcher.group(1));
+				}
+			}
+
+			for (String type : List.of("reviewer", "planner", "research"))
+			{
+				requireThat(oneLine(Files.readString(delegation.resolve(type + "-agents.md"))), harness + "." + type).
+					doesNotContain("by the judgment that the whole task needs").
+					doesNotContain("one tier below").
+					doesNotContain("runbook").
+					doesNotContain("a test suite").
+					contains("Move a whole self-contained task to a lower tier and not a piece of one").
+					contains("re-brief the task one tier up with its findings attached, and do not start over.");
+			}
+			requireThat(oneLine(Files.readString(delegation.resolve("reviewer-agents.md"))), harness + ".reviewer").
+				contains("Send a reviewer's re-review of a fix to the same reviewer: resuming it reuses its context, " +
+					"and a fresh agent re-reads everything.");
+			if (harness.equals("codex"))
+			{
+				requireThat(oneLine(Files.readString(delegation.resolve("reviewer-agents.md"))), "codex.reviewer").
+					doesNotContain("`requirements-high` for `executor-xhigh`");
+			}
+			requireThat(oneLine(Files.readString(delegation.resolve("research-agents.md"))), harness + ".research").
+				contains("in the lowest tier whose answer you can accept");
+			for (Map.Entry<String, List<String>> rule : tierQuestions(harness).entrySet())
+			{
+				String text = oneLine(Files.readString(delegation.resolve(rule.getKey())));
+				for (String sentence : rule.getValue())
+					requireThat(text, harness + "." + rule.getKey()).contains(sentence);
+			}
+		}
+	}
+
+	/**
+	 * Returns the sentences of each harness's own tier rules: the question that selects each tier and the guidance
+	 * around the questions, which differ between the harnesses.
+	 *
+	 * @param harness the harness whose tier rules to return
+	 * @return the sentences that each tier rule holds, by the tier rule's file name
+	 */
+	private static Map<String, List<String>> tierQuestions(String harness)
+	{
+		if (harness.equals("claude"))
+		{
+			return Map.of(
+				"executor-agents.md", List.of(
+					"- `executor-low`: does the contract give every edit as exact text at an exact place, or every " +
+						"command to run as written, so that the agent decides nothing?",
+					"makes only internal choices, such as a helper's structure, a type's layout or the arrangement of " +
+						"the tests, whose result a build, test or diff check can accept without repeating the task's " +
+						"analysis?",
+					"- Select the highest tier only for a task that no check can accept without repeating its " +
+						"analysis,",
+					"- `executor-xhigh`: does the contract state every behavior that a user or a documented interface " +
+						"can observe, and can no build, test or diff check accept the result without repeating the " +
+						"task's analysis, and do you delegate the task rather than doing it yourself? A " +
+						"security-sensitive",
+					"When the contract leaves open a choice that a user or a documented interface can observe, settle " +
+						"it yourself or have a planner draft it before you launch any executor agent.",
+					"Move the task to a higher tier only when that decision cannot be settled before the agent works."),
+				"reviewer-agents.md", List.of(
+					"- Low: can every check in the brief be decided by finding, or failing to find, text that the " +
+						"brief names in files that it names?",
+					"- Medium: does the brief list every criterion that the reviewer checks,",
+					"- High: must the reviewer find for itself what could be wrong,",
+					"When a `requirements-*` agent reviews an `executor-*` agent's commits before you integrate them, " +
+						"launch `requirements-high` for `executor-xhigh`, and `requirements-medium` for " +
+						"`executor-high` and `executor-medium`."),
+				"planner-agents.md", List.of(
+					"- Low: does the brief give the words to record,",
+					"- Medium: does the brief state every decision that the text depends on,",
+					"- High: does the brief leave a design choice to the planner,"),
+				"research-agents.md", List.of(
+					"The questions apply alike to a question about the web and to a lookup in a local codebase.",
+					"- Low: is the answer a location, a quotation or a yes or no that you can confirm by opening what " +
+						"it cites,",
+					"- Medium: is the answer a list or a trace that must be complete,",
+					"- High: is the answer an explanation of a behavior,"));
+		}
+		return Map.of(
+			"executor-agents.md", List.of(
+				"- `executor-low`: does the contract specify the locations and exact edits, or the commands and how " +
+					"to interpret their results,",
+				"- `executor-xhigh`: after you clarify the contract, does implementation still require difficult " +
+					"algorithmic, causal or interacting-system reasoning",
+				"- `executor-high`: does the agent need to choose internal implementation details within settled " +
+					"external behavior,",
+				"When the contract leaves a product requirement or an interface policy open, settle it yourself or " +
+					"have a planner draft it before you launch any executor agent.",
+				"Raise the tier only when the clarified contract still leaves implementation reasoning that the " +
+					"current tier cannot handle."),
+			"reviewer-agents.md", List.of(
+				"independently of the tier of the executor agent whose work it reviews",
+				"- Low: is the entire review an exact comparison against supplied, authoritative expected content",
+				"- Medium: can the reviewer judge the change against explicit requirements and established invariants",
+				"- High: does the review require independent judgment about missing requirements"),
+			"planner-agents.md", List.of(
+				"Planners return proposed text and do not edit files.",
+				"- Low: have you supplied the decisions, content and placement rules,",
+				"- Medium: are the goals, approach and decision criteria settled,",
+				"- High: must the planner resolve design alternatives or conflicting constraints,"),
+			"research-agents.md", List.of(
+				"whether its sources are on the web or in a local codebase",
+				"Require source references in the answer that let you check it.",
+				"- Low: have you named the question and the relevant sources or files,",
+				"- Medium: must the agent discover relevant sources or files,",
+				"- High: must the agent evaluate competing explanations,"));
+	}
+
+	/**
+	 * Returns the agent families that the agent-type rule routes to each tier rule.
+	 *
+	 * @param agentTypes the agent-type rule
+	 * @return the families of each tier rule, by the tier rule's file name, in the order of the routes
+	 * @throws IOException if the rule cannot be read
+	 */
+	private static Map<String, List<String>> routedFamilies(Path agentTypes) throws IOException
+	{
+		Pattern route = Pattern.compile("When you choose an? (.+?) agent, lazy load " +
+			"`\\$\\{CAT_PLUGIN_ROOT}/rules/include/common/delegation/([a-z]+-agents\\.md)`\\.");
+		Pattern family = Pattern.compile("`([a-z]+)-\\*`");
+		Map<String, List<String>> typeFamilies = new LinkedHashMap<>();
+		Matcher routes = route.matcher(oneLine(Files.readString(agentTypes)));
+		while (routes.find())
+		{
+			List<String> families = new ArrayList<>();
+			Matcher matcher = family.matcher(routes.group(1));
+			while (matcher.find())
+				families.add(matcher.group(1));
+			requireThat(families, routes.group(2) + "Families").isNotEmpty();
+			requireThat(typeFamilies.put(routes.group(2), families), routes.group(2) + "EarlierRoute").isNull();
+		}
+		requireThat(typeFamilies, "tierRules").isNotEmpty();
+		return typeFamilies;
+	}
+
+	/**
+	 * Returns the tiers that a harness ships for each agent family, as its agent definitions declare them.
+	 *
+	 * @param harness   the harness
+	 * @param extension the extension of the harness's agent definitions
+	 * @return the tiers of each family, by the family's name
+	 * @throws IOException        if the class path cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	private static Map<String, SortedSet<String>> shippedTiers(String harness, String extension)
+		throws IOException, URISyntaxException
+	{
+		Pattern definition = Pattern.compile("(.+)-(low|medium|high|xhigh)" + Pattern.quote(extension));
+		Map<String, SortedSet<String>> tiers = new LinkedHashMap<>();
+		for (URL url : Collections.list(BundledRuleAudienceTest.class.getClassLoader().getResources("agents")))
+		{
+			if (!url.toString().matches(".*" + Pattern.quote(harness) + "[-/]plugin.*"))
+				continue;
+			URI root = url.toURI();
+			if (!root.getScheme().equals("jar"))
+			{
+				collectTiers(Path.of(root), definition, tiers);
+				continue;
+			}
+			String location = root.getSchemeSpecificPart();
+			try (FileSystem contents = FileSystems.newFileSystem(Path.of(new URI(location.substring(0,
+				location.indexOf("!/"))))))
+			{
+				collectTiers(contents.getPath("/agents"), definition, tiers);
+			}
+		}
+		requireThat(tiers, harness + "ShippedAgents").isNotEmpty();
+		return tiers;
+	}
+
+	/**
+	 * Adds the family and tier of each agent definition in a folder.
+	 *
+	 * @param agents     the folder that holds the agent definitions
+	 * @param definition matches a definition's file name, capturing the family and the tier
+	 * @param tiers      receives the tiers of each family, by the family's name
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static void collectTiers(Path agents, Pattern definition, Map<String, SortedSet<String>> tiers)
+		throws IOException
+	{
+		try (Stream<Path> files = Files.list(agents))
+		{
+			for (Path file : files.toList())
+			{
+				Matcher matcher = definition.matcher(file.getFileName().toString());
+				if (matcher.matches())
+					tiers.computeIfAbsent(matcher.group(1), family -> new TreeSet<>()).add(matcher.group(2));
+			}
+		}
+	}
+
+	/**
+	 * Verifies research that needs a repository's source is delegated with a local clone: each harness's research tier
+	 * rule, which the agent-type rule routes to when the parent chooses a research agent, has the parent shallow-clone
+	 * each named repository into the session's temporary folder, or name the project's directory for a question about
+	 * the project's own code, name its path in the brief, and resume the same agent when its report lists more
+	 * repositories; the shared research instructions have the agent search the clone or the project's directory and
+	 * list the repositories it still needs; and the research agents of both harnesses stay without a shell, because
+	 * they read untrusted content.
 	 *
 	 * @throws IOException if the bundled rules or agent definitions cannot be read, copied or routed
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -546,25 +879,39 @@ public final class BundledRuleAudienceTest
 
 			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
 				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/delegation.md`");
-			requireThat(oneLine(Files.readString(include.resolve("delegation.md"))), "delegation").
-				contains("Before delegating research that needs a repository's source, shallow-clone each repository " +
-					"that the question names").
-				contains("`git clone --depth 1 --filter=blob:none --branch <tag>`").
-				contains("into the session's temporary folder and name the clone's path in the brief").
-				contains("clone them and resume the same agent with a message instead of starting a new one").
-				contains("Never build or run code from a clone");
+			for (String harness : List.of("claude", "codex"))
+			{
+				Path harnessPlugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+				BundledRules.copy(harnessPlugin.resolve("rules"), harness);
+				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
+				Path delegation = harnessPlugin.resolve("rules/include/common/delegation");
+				requireThat(oneLine(Files.readString(delegation.resolve("agent-types.md"))), harness + ".agentTypes").
+					contains("When you choose a `research-*` agent, lazy load " +
+						"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/research-agents.md`.");
+				Path researchRule = delegation.resolve("research-agents.md");
+				requireThat(oneLine(Files.readString(researchRule)), harness + ".research").
+					contains("Research agents read untrusted content and must not run commands").
+					contains("A question about the project's own code needs no clone: name the project's directory " +
+						"in the brief.").
+					contains("Before delegating research that needs a repository's source, shallow-clone each " +
+						"repository that the question names").
+					contains("`git clone --depth 1 --filter=blob:none --branch <tag>`").
+					contains("into the session's temporary folder and name the clone's path in the brief").
+					contains("clone them and resume the same agent with a message instead of starting a new one").
+					contains("Never build or run code from a clone");
+			}
 
 			ClassLoader loader = BundledRuleAudienceTest.class.getClassLoader();
 			try (InputStream in = loader.getResourceAsStream("agents/common/research.md"))
 			{
 				requireThat(in, "research.md").isNotNull();
 				requireThat(oneLine(new String(in.readAllBytes(), StandardCharsets.UTF_8)), "research").
-					contains("When the parent names a local clone of a repository, answer source questions by " +
-						"searching and reading it").
-					contains("citing file paths with line numbers and the commit that the clone is at").
+					contains("When the parent names a local clone of a repository, or the project's own directory " +
+						"for a question about the project's code, answer source questions by searching and reading it").
+					contains("citing file paths with line numbers and the commit that it is at").
 					contains("end the report with a list of each repository that you need, the tag or commit, " +
 						"and why").
-					contains("Never run or build anything from a clone");
+					contains("Never run or build anything from a clone or the project's directory");
 			}
 			Pattern tools = Pattern.compile("(?m)^tools:\\s*(.*)$");
 			for (String tier : List.of("low", "medium", "high"))
@@ -1268,10 +1615,11 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Verifies the delegation rule has a parent run a requirements review of an executor agent's commits after their
-	 * decisive checks and before integration, unless the work item is purely mechanical, with the reviewer one tier
-	 * below the executor agent, the combined diff as a file and no report. It also verifies the rule sends an accepted
-	 * finding to the same executor agent, routes an unsettled decision and a design dispute, and that the companion
-	 * sends a result that fails acceptance for an unsettled decision to the same agent.
+	 * decisive checks and before integration, unless the work item is purely mechanical, with the combined diff as a
+	 * file and no report, and leaves the reviewer's tier to the reviewer tier rule. It also verifies the rule sends an
+	 * accepted finding to the same executor agent, routes an unsettled decision and a design dispute, and that the
+	 * executor tier rule of each harness sends a result that fails acceptance for an unsettled decision to the same
+	 * agent.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied or routed
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1296,8 +1644,7 @@ public final class BundledRuleAudienceTest
 				contains("After the decisive checks of an `executor-*` agent's commits pass, and before you integrate " +
 					"them, have a `requirements-*` agent review them, unless the work item is purely mechanical: its " +
 					"contract states each edit's location and content, as an `executor-low` task's does.").
-				contains("`requirements-high` for `executor-xhigh`, `requirements-medium` for `executor-high` and " +
-					"`requirements-low` for `executor-medium`.").
+				doesNotContain("`requirements-high` for `executor-xhigh`").
 				contains("Save the commits' combined diff to a file").
 				contains("Do not give it that agent's report").
 				contains("that agent's worktree root").
@@ -1322,9 +1669,16 @@ public final class BundledRuleAudienceTest
 					"agent, and do not send it to the executor agent.").
 				contains("Dismiss a finding that the governing passages do not support, and state why when you report " +
 					"the result.");
-			requireThat(oneLine(Files.readString(include.resolve("delegation/executor-agents.md"))), "companion").
-				contains("when that is the tier of the agent that did the work and it can still receive a message, " +
-					"send it to that agent, which still holds the work's context.");
+			for (String harness : List.of("claude", "codex"))
+			{
+				Path harnessPlugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+				BundledRules.copy(harnessPlugin.resolve("rules"), harness);
+				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
+				Path executorRule = harnessPlugin.resolve("rules/include/common/delegation/executor-agents.md");
+				requireThat(oneLine(Files.readString(executorRule)), harness + ".executorTierRule").
+					contains("when that is the tier of the agent that did the work and it can still receive a " +
+						"message, send it to that agent, which still holds the work's context.");
+			}
 		}
 	}
 
@@ -1587,7 +1941,8 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies every reference that a bundled rule makes to Clear Writing guidance is a known reference, and that a rule
 	 * which refers to guidance held outside {@code write-clearly/replies.md} lists the file that holds it among the
-	 * prerequisites it lazy loads first.
+	 * prerequisites it lazy loads first. The rules of each harness are checked as its plugin holds them, including the
+	 * tier rules that each harness supplies with its own content.
 	 * <p>
 	 * A reference is any occurrence, in a routed rule's text outside its Markdown headings, of "Clear Writing" or
 	 * "clear-writing" in any letter case. Each reference must be part of a phrase that {@link #CLEAR_WRITING_REFERENCES}
@@ -1605,46 +1960,50 @@ public final class BundledRuleAudienceTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
-			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
-			BundledRules.copy(plugin.resolve("rules"));
-			RuleArtifactRouter.route(plugin, scope.yaml());
-			Path rules = plugin.resolve("rules");
-			String dependencies = Files.readString(rules.resolve("common/lazy-rule-dependencies.md"));
 			Pattern reference = Pattern.compile("(?i)clear[ -]writing");
 			List<String> unknown = new ArrayList<>();
 			List<String> unused = new ArrayList<>(CLEAR_WRITING_REFERENCES.keySet());
-			try (Stream<Path> files = Files.walk(rules))
+			// Each harness supplies its own tier rules, so each harness's rules are walked as its plugin holds them
+			for (String harness : List.of("claude", "codex"))
 			{
-				for (Path file : files.filter(Files::isRegularFile).toList())
+				Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+				BundledRules.copy(plugin.resolve("rules"), harness);
+				RuleArtifactRouter.route(plugin, scope.yaml());
+				Path rules = plugin.resolve("rules");
+				String dependencies = Files.readString(rules.resolve("common/lazy-rule-dependencies.md"));
+				try (Stream<Path> files = Files.walk(rules))
 				{
-					String name = rules.relativize(file).toString().replace('\\', '/');
-					String text = oneLine(Files.readString(file).replaceAll("(?m)^#.*$", ""));
-					String prefix = "When lazy loading `${CAT_PLUGIN_ROOT}/rules/" + name + "`, first lazy load ";
-					int start = dependencies.indexOf(prefix);
-					String prerequisites;
-					if (start < 0)
-						prerequisites = "";
-					else
-						prerequisites = dependencies.substring(start, dependencies.indexOf('\n', start));
-					for (Map.Entry<String, List<String>> known : CLEAR_WRITING_REFERENCES.entrySet())
+					for (Path file : files.filter(Files::isRegularFile).toList())
 					{
-						if (!text.contains(known.getKey()))
-							continue;
-						unused.remove(known.getKey());
-						text = text.replace(known.getKey(), "");
-						for (String holder : known.getValue())
+						String name = rules.relativize(file).toString().replace('\\', '/');
+						String text = oneLine(Files.readString(file).replaceAll("(?m)^#.*$", ""));
+						String prefix = "When lazy loading `${CAT_PLUGIN_ROOT}/rules/" + name + "`, first lazy load ";
+						int start = dependencies.indexOf(prefix);
+						String prerequisites;
+						if (start < 0)
+							prerequisites = "";
+						else
+							prerequisites = dependencies.substring(start, dependencies.indexOf('\n', start));
+						for (Map.Entry<String, List<String>> known : CLEAR_WRITING_REFERENCES.entrySet())
 						{
-							if (holder.equals(CLEAR_WRITING_REPLIES) || holder.equals(name))
+							if (!text.contains(known.getKey()))
 								continue;
-							requireThat(prerequisites, name + "Prerequisites").
-								contains("`${CAT_PLUGIN_ROOT}/rules/" + holder + "`");
+							unused.remove(known.getKey());
+							text = text.replace(known.getKey(), "");
+							for (String holder : known.getValue())
+							{
+								if (holder.equals(CLEAR_WRITING_REPLIES) || holder.equals(name))
+									continue;
+								requireThat(prerequisites, harness + "." + name + "Prerequisites").
+									contains("`${CAT_PLUGIN_ROOT}/rules/" + holder + "`");
+							}
 						}
-					}
-					Matcher matcher = reference.matcher(text);
-					while (matcher.find())
-					{
-						unknown.add(name + ": " + text.substring(Math.max(0, matcher.start() - 40),
-							Math.min(text.length(), matcher.end() + 40)));
+						Matcher matcher = reference.matcher(text);
+						while (matcher.find())
+						{
+							unknown.add(harness + "/" + name + ": " + text.substring(Math.max(0, matcher.start() - 40),
+								Math.min(text.length(), matcher.end() + 40)));
+						}
 					}
 				}
 			}

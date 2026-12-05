@@ -45,19 +45,12 @@
 - Run each delegated implementation task on the least costly available agent whose result a build, test or diff check
 	can accept, by settling the choices a task leaves open before delegating the edits that follow from them, so that
 	mechanical edits neither wait for nor pay for judgment that they do not need.
-- Put more of the delegated work on lower tiers without raising the total tokens spent, by moving whole self-contained
-	tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each handoff costs
-	or to retries of a task that a tier too low guessed wrong.
 <!-- A parent sent a credential-handling change, whose brief already settled every behavior, to its most costly
      implementer as one task, and later sent three more fixes to that same delegate as a follow-up message, so neither
      the split nor the agent was chosen again. -->
 - Choose the split and the agent for every piece of delegated work, including work added to a delegate that is running
 	or has returned, from what its contract still leaves open, so that neither the importance of a subject nor a
 	delegate's earlier choice selects the agent.
-<!-- A coordinator launched about ten CAT implementer agents with a model setting of its own, so each "high" agent ran
-     on the costliest model. -->
-- Run each CAT agent that a parent launches on the model and reasoning effort that its definition sets, so that a
-	setting given at launch does not change the cost of the agent that the parent chose.
 <!-- A project review found that a fix's design-level approach should be settled with the user before the fix's
      implementation is delegated, and not left open for the delegate. -->
 - Put a fix's open design-level approach, what it does and how it decides, to the user in a few lines before the fix is
@@ -85,10 +78,9 @@
      requirements, and a reviewer that has not read the executor agent's report is not anchored on its account of the
      change. -->
 - Before a parent integrates an `executor-*` agent's commits for a work item that is not purely mechanical, have a
-	fresh requirements reviewer, one tier below the executor agent, check them against the work item and the
-	requirements, decisions and design that it cites. Commits whose tests pass but that miss or change a requirement are
-	then fixed by the executor agent that wrote them before integration, and a dispute with the design itself reaches
-	the user.
+	fresh requirements reviewer check them against the work item and the requirements, decisions and design that it
+	cites. Commits whose tests pass but that miss or change a requirement are then fixed by the executor agent that
+	wrote them before integration, and a dispute with the design itself reaches the user.
 - Start a delegate for a reported defect only when the defect is confirmed and its fix fits the project's documented
 	intent, so that no clone and long run is spent on a diagnosis that a read-only check finds sooner.
 - Leave a delegate's command logs, outputs and results retrievable after a failure, an interruption or a lost report,
@@ -150,9 +142,7 @@ placement or a wording, from the edits that follow once those choices are made. 
 higher-level model or in a task contract that leaves nothing to decide, then delegate the edits as their own tasks; when
 those edits are too small to outweigh a subagent's fixed cost, whoever settles the choices makes them. Give each task to
 the least costly available agent whose result a build, a test or a check of its diff can accept, and keep with the
-higher-level model the high-judgment work listed near the end of this rule. When choosing which of CAT's executor agents
-runs a delegated task, and before each launch of one, including a launch whose agent a note or handoff already names,
-lazy load `delegation/executor-agents.md`.
+higher-level model the high-judgment work listed near the end of this rule.
 
 Delegate the drafting of the governing design or plan text to `planner-*`, in the lowest tier that fits, and apply the
 text it returns yourself, because CAT's executor agents may not edit either document. Put a product-policy choice to the
@@ -174,44 +164,7 @@ whose fix the documented intent allows. Take a fix that needs a change to that i
 and a recommendation. An `executor-*` agent that only diagnoses spends a clone and a long run to learn what a read-only
 check finds sooner.
 
-Choose a CAT agent by the task's responsibility, not by which tools the agent has. CAT ships these agent families in
-each harness, each in the tiers low, medium and high, and `executor-*` also in xhigh. Only `executor-*` edits files or
-runs commands; the others return text.
-
-- `executor-*`: implements one decided work item.
-- `planner-*`: drafts design or plan text, including decisions, requirements, work items, gates and recorded rulings.
-- `requirements-*`: checks a plan or a change against the request, design or plan that it implements.
-- `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`, `security-*`, `testing-*` and
-	`ux-*`: check a change from the stakeholder viewpoint that the name gives.
-- `research-*`: researches online.
-
-Run every delegated task on a CAT agent, and use the harness's catch-all agent only when no CAT agent has the tools the
-task needs, naming the missing tool when you do. Launch each CAT agent with no model or effort setting of your own, so
-that the model and reasoning effort its definition sets apply: a setting given at launch replaces them, and the agent
-then runs at a different cost than the one its name states. When a task needs another model or effort, launch the CAT
-agent whose definition sets it. This governs CAT's agents only; the harness's catch-all agent and any other agent are
-launched under the rules that normally govern them. Send online research to the CAT agents whose names start with
-`research`, in the lowest tier whose answer you can accept.
-Those agents read untrusted content and must not run commands, so Claude's have no shell. Before delegating research that needs a repository's
-source, shallow-clone each repository that the question names, with `git clone --depth 1 --filter=blob:none --branch
-<tag>` or a fetch of the named commit, into the session's temporary folder and name the clone's path in the brief. When
-the agent's report lists more repositories that it needs, clone them and resume the same agent with a message instead of
-starting a new one. Never build or run code from a clone.
-
-Choose the tier of each CAT agent other than `executor-*`, such as a reviewer, a research agent, a runbook operator or
-a fact checker, by the judgment that the whole task needs. The tier of an `executor-*` agent follows
-`delegation/executor-agents.md`. Move a whole self-contained task to a lower tier and not a piece of one: each handoff
-costs a brief and the new agent's re-reading, and a low tier that guesses wrong costs more in retries than it saves.
-
-- Low: a read-only fact check with a named question and named files; running a gate or a test suite and reporting its
-	results; a rename or a wording fix with exact targets.
-- Medium: an operator that follows a runbook whose decision points the brief lists; sorting or placing items against
-	stated criteria; a review of a text-only change.
-- High: code in which a design gap, concurrency, timing or a security flaw can hide, and the review of such code.
-
-Send a reviewer's re-review of a fix to the same reviewer: resuming it reuses its context, and a fresh agent re-reads
-everything. When one of these agents reports that it cannot decide something, and you cannot settle the choice from
-what it found, re-brief the task one tier up with its findings attached, and do not start over.
+Before choosing the agent for a delegated task, lazy load `delegation/agent-types.md`.
 
 Decompose and choose an agent this way for every piece of delegated work, including more work for a delegate that is
 running or has returned: that work is a new task, so split it and choose its agent as for a new launch, and send it to
@@ -264,22 +217,20 @@ as missing.
 
 After the decisive checks of an `executor-*` agent's commits pass, and before you integrate them, have a
 `requirements-*` agent review them, unless the work item is purely mechanical: its contract states each edit's location
-and content, as an `executor-low` task's does. Launch the reviewer one tier below the executor agent that made the
-commits: `requirements-high` for `executor-xhigh`, `requirements-medium` for `executor-high` and `requirements-low` for
-`executor-medium`. Save the commits' combined diff to a file, because a reviewer may have no shell to run the
-version-control tool, and give the reviewer that file, that agent's worktree root, and a reading list of the task
-contract and of the work item, requirements, decisions and design sections that it cites. Do not give it that agent's
-report, so that its review does not start from its account of the change. Ask it whether the commits implement each of
-those, whether their tests check what each one requires, and whether they change behavior that none of them asks for.
-Decide each finding yourself, from the evidence it cites. Send each finding that you accept to the same executor agent,
-which still holds the work's context, as a fix within its contract and allowlist; when that agent can no longer receive
-a message, launch a new one of the same tier with the same contract, its commits and the finding. When a finding shows
-that the task needed a decision that its contract did not settle, settle that decision first, then send the fix to the
-same executor agent unless the completed contract selects another tier; in that case launch that tier with the completed
-contract, the commits and the finding. Rerun the decisive checks on the fix before you integrate it. A finding that
-disputes the design itself, rather than how the commits follow it, is a design question: put it to the user, or, when
-another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss a finding that
-the governing passages do not support, and state why when you report the result.
+and content, as an `executor-low` task's does. Save the commits' combined diff to a file, because a reviewer may have no
+shell to run the version-control tool, and give the reviewer that file, that agent's worktree root, and a reading list
+of the task contract and of the work item, requirements, decisions and design sections that it cites. Do not give it
+that agent's report, so that its review does not start from its account of the change. Ask it whether the commits
+implement each of those, whether their tests check what each one requires, and whether they change behavior that none of
+them asks for. Decide each finding yourself, from the evidence it cites. Send each finding that you accept to the same
+executor agent, which still holds the work's context, as a fix within its contract and allowlist; when that agent can no
+longer receive a message, launch a new one of the same tier with the same contract, its commits and the finding. When a
+finding shows that the task needed a decision that its contract did not settle, settle that decision first, then send
+the fix to the same executor agent unless the completed contract selects another tier; in that case launch that tier
+with the completed contract, the commits and the finding. Rerun the decisive checks on the fix before you integrate it.
+A finding that disputes the design itself, rather than how the commits follow it, is a design question: put it to the
+user, or, when another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss
+a finding that the governing passages do not support, and state why when you report the result.
 
 After you integrate a delegate's commits, stop that delegate through the harness's stop operation. A delegate that
 reported its result and stays open looks active to the user and can refuse a later report.

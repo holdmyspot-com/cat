@@ -119,9 +119,10 @@ public final class RuleReferences
 	/**
 	 * Rejects an assembled plugin whose Markdown files reference a missing packaged rule, or name a packaged rule
 	 * relative to the file that holds the reference. A reference through the plugin directory must name a packaged
-	 * file. A relative reference must not resolve to a packaged rule, and must name a packaged file when its file name
-	 * is that of a packaged rule; other relative references, such as a project's {@code README.md}, name files outside
-	 * the plugin and are not checked.
+	 * file. A relative reference must not resolve to a packaged rule, and must name a packaged file when it starts with
+	 * {@code ./}, which names a file of the referring file's own directory, or when its file name is that of a packaged
+	 * rule; other relative references, such as a project's {@code README.md}, name files outside the plugin and are not
+	 * checked.
 	 *
 	 * @param artifact the assembled plugin
 	 * @throws NullPointerException if {@code artifact} is null
@@ -223,7 +224,8 @@ public final class RuleReferences
 			if (reference.startsWith(root + "/"))
 				return Optional.of(artifact.resolve(reference.substring(root.length() + 1)).normalize());
 		}
-		return relative(reference, file).filter(path -> ruleNames.contains(path.getFileName().toString()));
+		return relative(reference, file).filter(path -> reference.startsWith("./") ||
+			ruleNames.contains(path.getFileName().toString()));
 	}
 
 	/**
