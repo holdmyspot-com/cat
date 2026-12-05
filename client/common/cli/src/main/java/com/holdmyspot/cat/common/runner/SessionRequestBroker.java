@@ -38,8 +38,10 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
@@ -289,6 +291,32 @@ public final class SessionRequestBroker implements Closeable
 	private IOException failure;
 	private int accepted;
 	private boolean stopped;
+	/**
+	 * Guards the decision to admit a launch together with the stop of admissions, and is held only while one of them
+	 * runs, never by work that waits, so that stopping admissions does not wait for work that holds this instance's
+	 * monitor.
+	 */
+	private final Object admissionGate = new Object();
+	/**
+	 * Indicates whether a launch that arrives is answered as stopped. It is written only while holding the admission
+	 * gate, and read without it to refuse a launch early.
+	 */
+	private volatile boolean admissionsStopped;
+	/**
+	 * The number of the current round of admissions, which each resumption of admissions starts anew, guarded by the
+	 * admission gate.
+	 */
+	private long admissionRound;
+	/**
+	 * Told of each admission while the admission gate is held, guarded by the admission gate.
+	 */
+	private Runnable admissionListener = () ->
+	{
+	};
+	/**
+	 * The round of admissions that admitted each request, by request identifier, guarded by this instance's monitor.
+	 */
+	private final Map<String, Long> admittedRounds = new HashMap<>();
 
 	/**
 	 * Creates a broker for an already prepared nested session whose session has no CAT plugin that its requested sessions
@@ -589,7 +617,7 @@ public final class SessionRequestBroker implements Closeable
 			return takeRetainedTrial(id, file, directory);
 		if (id.startsWith(HookComparisonRequest.PREFIX))
 			return takeHookComparison(id, file, directory);
-		if (stopped)
+		if (stopped || admissionsStopped)
 		{
 			respond(id, "", site.closedStatus(), site.closedReason(), "", directory);
 			return true;
@@ -624,6 +652,15 @@ public final class SessionRequestBroker implements Closeable
 					respond(id, "", "refused", refusal.get(), "", directory);
 					return true;
 				}
+			}
+			// The request that arrives while admissions are stopped has been read, and is answered without counting it
+			if (!admit(id))
+			{
+				respond(id, "", site.closedStatus(), site.closedReason(), "", directory);
+				return true;
+			}
+			if (request.resume().isEmpty())
+			{
 				accepted += 1;
 				site.accepted(json, accepted);
 			}
@@ -2062,27 +2099,88 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Stops children and pending requests on a turn interruption. Later turns may submit new requests against the
-	 * nested session's remaining count.
+	 * Stops admitting requested sessions: a launch that arrives from now until {@link #resumeAdmissions()} is answered as
+	 * stopped. A launch that was admitted earlier is not affected; {@link #stopChildren(long, StopListener)} stops it.
+	 * <p>
+	 * This method does not wait for this instance's monitor, which discovery and the stop of children hold while they
+	 * work, so that a slow stop of sessions cannot delay it. It waits only for the decision to admit a launch that is
+	 * under way, which does not wait for anything.
 	 *
-	 * @throws IOException if termination or response publication fails
+	 * @return the number of the round of admissions that it stopped, which names the launches that
+	 *         {@link #stopChildren(long, StopListener)} stops
 	 */
-	public void stopChildren() throws IOException
+	public long stopAdmissions()
 	{
+		synchronized (admissionGate)
+		{
+			admissionsStopped = true;
+			return admissionRound;
+		}
+	}
+
+	/**
+	 * Admits requested sessions again after {@link #stopAdmissions()}, in a new round of admissions. A later stop of the
+	 * earlier round leaves the sessions that this round admits.
+	 */
+	public void resumeAdmissions()
+	{
+		synchronized (admissionGate)
+		{
+			++admissionRound;
+			admissionsStopped = false;
+		}
+	}
+
+	/**
+	 * Sets what the broker does when it admits a launch, which it does while holding its admission gate so that
+	 * {@link #stopAdmissions()} never returns before a launch that it does not stop has been told of. The listener must
+	 * not wait.
+	 *
+	 * @param listener what to do once for each admission
+	 * @throws NullPointerException if {@code listener} is null
+	 */
+	public void onAdmission(Runnable listener)
+	{
+		requireThat(listener, "listener").isNotNull();
+		synchronized (admissionGate)
+		{
+			admissionListener = listener;
+		}
+	}
+
+	/**
+	 * Admits a launch unless admissions are stopped.
+	 *
+	 * @param id the request identifier
+	 * @return {@code true} if the launch is admitted
+	 */
+	private boolean admit(String id)
+	{
+		synchronized (admissionGate)
+		{
+			if (admissionsStopped)
+				return false;
+			admittedRounds.put(id, admissionRound);
+			admissionListener.run();
+			return true;
+		}
+	}
+
+	/**
+	 * Stops children and pending requests on a turn interruption. Later turns may submit new requests against the
+	 * nested session's remaining count. The children's runners are stopped at the same time, each on its own thread, so
+	 * that a runner that is slow to stop does not delay the others.
+	 *
+	 * @param listener told of each runner that was still running when it was stopped, from the thread that stopped it
+	 * @throws NullPointerException if {@code listener} is null
+	 * @throws IOException          if termination or response publication fails
+	 */
+	public void stopChildren(StopListener listener) throws IOException
+	{
+		requireThat(listener, "listener").isNotNull();
 		synchronized (this)
 		{
-			for (String id : processes.keySet())
-				HarnessProcessTermination.stopRunner(processes.get(id));
-			for (Map.Entry<String, String> entry : harnesses.entrySet())
-			{
-				Path directory = site.responses().resolve(entry.getKey());
-				if (!Files.exists(directory.resolve("response.json")))
-				{
-					cancel(entry.getKey());
-					respond(entry.getKey(), entry.getValue(), "stopped", "The requesting turn stopped",
-						copyChildEvidence(entry.getKey(), directory), directory);
-				}
-			}
+			stopRequests(Long.MAX_VALUE, listener);
 			boolean wasStopped = stopped;
 			stopped = true;
 			try
@@ -2094,6 +2192,130 @@ public final class SessionRequestBroker implements Closeable
 				stopped = wasStopped;
 			}
 		}
+	}
+
+	/**
+	 * Stops the children and the pending requests that the given round of admissions or an earlier one admitted, and
+	 * leaves those that a later round admitted. A stop that runs late, after admissions resumed, therefore does not
+	 * stop the sessions that the next turn requested. Unlike {@link #stopChildren(StopListener)}, it does not refuse the
+	 * requests that it discovers: {@link #stopAdmissions()} refuses them for as long as the round lasts.
+	 *
+	 * @param round    the round that {@link #stopAdmissions()} returned
+	 * @param listener told of each runner that was still running when it was stopped, from the thread that stopped it
+	 * @throws NullPointerException if {@code listener} is null
+	 * @throws IOException          if termination or response publication fails
+	 * @see #stopChildren(StopListener)
+	 */
+	public void stopChildren(long round, StopListener listener) throws IOException
+	{
+		requireThat(listener, "listener").isNotNull();
+		synchronized (this)
+		{
+			stopRequests(round, listener);
+			scan();
+		}
+	}
+
+	/**
+	 * Stops the runners and answers the pending requests that a round of admissions or an earlier one admitted. Call it
+	 * while holding this instance's monitor.
+	 *
+	 * @param round    the last round whose launches it stops
+	 * @param listener told of each runner that was still running when it was stopped
+	 * @throws IOException if termination or response publication fails
+	 */
+	private void stopRequests(long round, StopListener listener) throws IOException
+	{
+		stopRunners(round, listener);
+		for (Map.Entry<String, String> entry : harnesses.entrySet())
+		{
+			if (admittedRounds.getOrDefault(entry.getKey(), 0L) > round)
+				continue;
+			Path directory = site.responses().resolve(entry.getKey());
+			if (!Files.exists(directory.resolve("response.json")))
+			{
+				cancel(entry.getKey());
+				respond(entry.getKey(), entry.getValue(), "stopped", "The requesting turn stopped",
+					copyChildEvidence(entry.getKey(), directory), directory);
+			}
+		}
+	}
+
+	/**
+	 * Stops the runners that a round of admissions or an earlier one admitted at the same time, each on its own thread,
+	 * and waits until all have ended. Call it while holding this instance's monitor.
+	 *
+	 * @param round    the last round whose launches it stops
+	 * @param listener told of each runner that was still running when it was stopped
+	 * @throws IOException if a runner cannot be stopped, or the listener fails
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	private void stopRunners(long round, StopListener listener) throws IOException
+	{
+		try (ExecutorService stoppers = Executors.newThreadPerTaskExecutor(
+			Thread.ofPlatform().name("stop-runner-", 0).factory()))
+		{
+			List<Future<Void>> stops = new ArrayList<>();
+			for (Map.Entry<String, Process> entry : processes.entrySet())
+			{
+				String id = entry.getKey();
+				if (admittedRounds.getOrDefault(id, 0L) > round)
+					continue;
+				Process runner = entry.getValue();
+				stops.add(stoppers.submit(() ->
+				{
+					boolean running = runner.isAlive();
+					HarnessProcessTermination.stopRunner(runner);
+					if (running)
+						listener.stopped(id);
+					return null;
+				}));
+			}
+			IOException failed = null;
+			for (Future<Void> stop : stops)
+			{
+				IOException failure;
+				try
+				{
+					stop.get();
+					continue;
+				}
+				catch (ExecutionException e)
+				{
+					if (e.getCause() instanceof IOException cause)
+						failure = cause;
+					else
+						failure = new IOException(e.getCause().getMessage(), e.getCause());
+				}
+				catch (InterruptedException e)
+				{
+					Thread.currentThread().interrupt();
+					failure = new IOException("Interrupted while waiting for the runners to stop", e);
+				}
+				if (failed == null)
+					failed = failure;
+				else
+					failed.addSuppressed(failure);
+			}
+			if (failed != null)
+				throw failed;
+		}
+	}
+
+	/**
+	 * Hears of each requested session that {@link #stopChildren(StopListener)} or
+	 * {@link #stopChildren(long, StopListener)} stops.
+	 */
+	@FunctionalInterface
+	public interface StopListener
+	{
+		/**
+		 * Called once a requested session's runner has been stopped.
+		 *
+		 * @param requestId the identifier of the request that started the session
+		 * @throws IOException if the stop cannot be recorded
+		 */
+		void stopped(String requestId) throws IOException;
 	}
 
 	@Override

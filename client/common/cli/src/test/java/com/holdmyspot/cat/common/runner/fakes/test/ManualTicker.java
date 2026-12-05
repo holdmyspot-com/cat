@@ -6,6 +6,8 @@ import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 
 import java.io.Closeable;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -18,6 +20,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class ManualTicker implements HeartbeatTicker
 {
 	private final List<Runnable> running = new CopyOnWriteArrayList<>();
+	/**
+	 * The thread that last ran each action in {@link #tickApart()}.
+	 */
+	private final Map<Runnable, Thread> apart = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates a ticker that runs no action.
@@ -46,5 +52,26 @@ public final class ManualTicker implements HeartbeatTicker
 		requireThat(running, "running").isNotEmpty();
 		for (Runnable action : running)
 			action.run();
+	}
+
+	/**
+	 * Starts each running action once on a thread of its own, as the real ticker runs each action apart from the
+	 * others, and does not wait for it. An action that an earlier call started and that has not returned is not started
+	 * again, so that an action that waits does not stop the other actions from running.
+	 *
+	 * @throws IllegalArgumentException if no action is running
+	 */
+	public void tickApart()
+	{
+		requireThat(running, "running").isNotEmpty();
+		for (Runnable action : running)
+		{
+			apart.compute(action, (_, thread) ->
+			{
+				if (thread != null && thread.isAlive())
+					return thread;
+				return Thread.ofPlatform().daemon().name("manual-ticker").start(action);
+			});
+		}
 	}
 }

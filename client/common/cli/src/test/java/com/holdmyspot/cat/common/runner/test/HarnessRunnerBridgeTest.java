@@ -6,6 +6,8 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
 import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -19,14 +21,22 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
@@ -34,14 +44,20 @@ import com.holdmyspot.cat.common.runner.Conversation;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.HarnessRunnerBridge;
+import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
+import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
+import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
+import com.holdmyspot.cat.common.runner.SessionRequestAccess;
+import com.holdmyspot.cat.common.runner.SessionRequestForwarder;
 import com.holdmyspot.cat.common.runner.TurnMode;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.runner.fakes.test.ManualTicker;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedProcess;
@@ -64,6 +80,18 @@ public final class HarnessRunnerBridgeTest
 	 * The harness session that an interrupted nested session records.
 	 */
 	private static final String RESUMED_SESSION = "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90";
+	/**
+	 * The record that starts a turn.
+	 */
+	private static final String TURN = "{\"type\":\"turn\",\"prompt\":\"first\"}\n";
+	/**
+	 * The record that interrupts the turn in progress.
+	 */
+	private static final String INTERRUPT = "{\"type\":\"interrupt\"}\n";
+	/**
+	 * The record that completes the session.
+	 */
+	private static final String COMPLETE = "{\"type\":\"complete\"}\n";
 	/**
 	 * Creates the test fixture.
 	 */
@@ -1964,6 +1992,460 @@ public final class HarnessRunnerBridgeTest
 	}
 
 	/**
+	 * Verifies that the time that a requested session needs to stop does not delay the interrupt of the session's own
+	 * turn. The session's stop takes six seconds, as the session's clock measures them, and is held until the turn has
+	 * ended: the turn ends within a second of the interrupt's receipt and at least five seconds before the stop ends,
+	 * and the requested session is stopped.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void slowStopDoesNotDelayInterrupt() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch turnEnded = new CountDownLatch(1);
+		CountDownLatch stopMayFinish = new CountDownLatch(1);
+		try (RequestingParent parent = new RequestingParent(1);
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			SignalingWriter output = new SignalingWriter("\"type\":\"turn_completed\"", turnEnded,
+				new CountDownLatch(0)))
+		{
+			// The stop does not end, and the clock does not move, until the test lets it
+			child.whenExited(() ->
+			{
+				awaitUninterruptibly(stopMayFinish);
+				parent.scope.clock().advance(Duration.ofSeconds(6));
+			});
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(child))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			input.send(INTERRUPT);
+			boolean endedWhileStopBlocked = turnEnded.await(10, TimeUnit.SECONDS);
+			Instant endedAt = parent.scope.clock().instant();
+			stopMayFinish.countDown();
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(endedWhileStopBlocked, "endedWhileStopBlocked").isTrue();
+			requireThat(child.isAlive(), "childAlive").isFalse();
+			JsonMapper json = JsonMapper.builder().build();
+			List<JsonNode> records = output.toString().lines().map(json::readTree).toList();
+			Instant receivedAt = Instant.parse(recordsOfType(records, "interrupted").getFirst().
+				path("received_at").asString(""));
+			Instant stoppedAt = Instant.parse(recordsOfType(records, "session_stopped").getFirst().
+				path("stopped_at").asString(""));
+			requireThat(Duration.between(receivedAt, endedAt), "turnEndedAfterReceipt").isLessThan(Duration.ofSeconds(1));
+			requireThat(Duration.between(endedAt, stoppedAt), "stopEndedAfterTurn").
+				isGreaterThanOrEqualTo(Duration.ofSeconds(5));
+		}
+	}
+
+	/**
+	 * Verifies that no requested session is admitted once the bridge has received an interrupt: a session that the
+	 * interrupted session's commands request after the turn has ended is answered as stopped and never started.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void admitsNoSessionAfterInterrupt() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch turnEnded = new CountDownLatch(1);
+		try (RequestingParent parent = new RequestingParent(2);
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli late = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			Writer output = new SignalingWriter("\"type\":\"turn_completed\"", turnEnded, new CountDownLatch(0)))
+		{
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(child, late))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			input.send(INTERRUPT);
+			requireThat(turnEnded.await(20, TimeUnit.SECONDS), "turnEnded").isTrue();
+			boolean answered = true;
+			try
+			{
+				parent.launch(Duration.ofSeconds(3));
+			}
+			catch (IOException _)
+			{
+				// The request was not answered, which the assertion below reports with its cause
+				answered = false;
+			}
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(parent.starts.get(), "starts").isEqualTo(1);
+			requireThat(answered, "answered").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that no launch is admitted while the bridge writes the {@code interrupted} record, which can take as long
+	 * as the client needs to read it: a launch that arrives then is answered as stopped and never started.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void refusesLaunchWhileInterruptedIsWritten() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch interruptedWritten = new CountDownLatch(1);
+		CountDownLatch writeMayEnd = new CountDownLatch(1);
+		try (RequestingParent parent = new RequestingParent(2);
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli late = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			Writer output = new SignalingWriter("\"type\":\"interrupted\"", interruptedWritten, writeMayEnd))
+		{
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(child, late))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			input.send(INTERRUPT);
+			requireThat(interruptedWritten.await(10, TimeUnit.SECONDS), "interruptedWritten").isTrue();
+			boolean answered = true;
+			try
+			{
+				parent.launch(Duration.ofSeconds(3));
+			}
+			catch (IOException _)
+			{
+				// The request was not answered, which the assertion below reports with its cause
+				answered = false;
+			}
+			writeMayEnd.countDown();
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(answered, "answered").isTrue();
+			requireThat(parent.starts.get(), "starts").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that an interrupt that reaches the bridge after the turn ended is ignored and the session keeps serving:
+	 * a launch that arrives afterwards is admitted and started, and the interrupt writes no record of a stop.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void admitsLaunchAfterIgnoredInterrupt() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch endingTurnCompleted = new CountDownLatch(2);
+		try (RequestingParent parent = new RequestingParent(2, 1, 1);
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli late = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			CountingWriter output = new CountingWriter("\"type\":\"turn_completed\"", endingTurnCompleted))
+		{
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(child, late))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			input.send(INTERRUPT);
+			// The next turn ends by itself, and the interrupt after it has no turn to stop
+			input.send(TURN);
+			requireThat(endingTurnCompleted.await(10, TimeUnit.SECONDS), "endingTurnCompleted").isTrue();
+			input.send(INTERRUPT);
+			input.awaitHandled();
+			Thread.ofPlatform().daemon().name("late-launch").start(() ->
+			{
+				try
+				{
+					parent.launch(Duration.ofSeconds(60));
+				}
+				catch (IOException | RuntimeException _)
+				{
+					// The test needs only the start, which it checks below
+				}
+			});
+			boolean secondStarted = parent.secondStarted.await(10, TimeUnit.SECONDS);
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(secondStarted, "secondStarted").isTrue();
+			requireThat(parent.starts.get(), "starts").isEqualTo(2);
+			String records = output.toString();
+			requireThat(records.split("\"type\":\"interrupted\"", -1).length - 1, "interruptedRecords").isEqualTo(1);
+			requireThat(records.split("\"type\":\"admissions_stopped\"", -1).length - 1, "admissionsStoppedRecords").
+				isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that an interrupt that finds no turn refuses no launch, not even one that the broker discovers while the
+	 * bridge handles the interrupt. The bridge is held while it handles the interrupt, at its second read of the clock,
+	 * where a bridge that stopped admissions first would be refusing launches.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void ignoredInterruptRefusesNoLaunch() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch endingTurnCompleted = new CountDownLatch(2);
+		CountDownLatch release = new CountDownLatch(1);
+		CountDownLatch blocked = new CountDownLatch(1);
+		CountDownLatch settled = new CountDownLatch(1);
+		try (RequestingParent parent = new RequestingParent(2, 1, 1);
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli late = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			CountingWriter output = new CountingWriter("\"type\":\"turn_completed\"", endingTurnCompleted))
+		{
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(child, late))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			input.send(INTERRUPT);
+			input.send(TURN);
+			requireThat(endingTurnCompleted.await(10, TimeUnit.SECONDS), "endingTurnCompleted").isTrue();
+			input.awaitHandled();
+
+			// The launch has written its request but is not discovered until the interrupt is being handled. The
+			// interrupt reads the clock once to time its receipt, and a second read is held. A bridge that handles the
+			// ignored interrupt without that read asks for the next record, which opens settled. One that reads the
+			// clock again is held, never asks, and fails the wait for settled
+			parent.scanMayRun = new CountDownLatch(1);
+			parent.holding.holdClock(1, release, blocked);
+			input.whenHandled(settled);
+			Thread.ofPlatform().daemon().name("late-launch").start(() ->
+			{
+				try
+				{
+					parent.launch(Duration.ofSeconds(60));
+				}
+				catch (IOException | RuntimeException _)
+				{
+					// The test needs only the start, which it checks below
+				}
+			});
+			parent.awaitRequested(2);
+			input.send(INTERRUPT);
+			requireThat(settled.await(10, TimeUnit.SECONDS), "settled").isTrue();
+			// The hold is where a bridge that stopped admissions would refuse the launch, so settled must have been
+			// opened by the bridge's request for the next record and not by a bridge that was held there
+			requireThat(blocked.getCount(), "blockedCount").isEqualTo(1L);
+			parent.scanMayRun.countDown();
+			boolean secondStarted = parent.secondStarted.await(10, TimeUnit.SECONDS);
+			release.countDown();
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(secondStarted, "secondStarted").isTrue();
+			requireThat(parent.starts.get(), "starts").isEqualTo(2);
+		}
+		finally
+		{
+			// A failed assertion must not leave the bridge held
+			release.countDown();
+		}
+	}
+
+	/**
+	 * Verifies that the bridge admits requested sessions again when the turn that an interrupt meant to stop ended
+	 * before the bridge could record the interrupt. The bridge is held after it found the turn active and before it
+	 * writes the {@code interrupted} record, and the turn ends meanwhile.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void turnEndedBeforeRecordResumesAdmissions() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch turnMayEnd = new CountDownLatch(1);
+		CountDownLatch turnCompleted = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		CountDownLatch blocked = new CountDownLatch(1);
+		try (RequestingParent parent = new RequestingParent(1, 0, 1, turnMayEnd);
+			FakeHarnessCli late = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			CountingWriter output = new CountingWriter("\"type\":\"turn_completed\"", turnCompleted))
+		{
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(late))), input, output);
+			input.send(TURN);
+			requireThat(parent.endingRunning.await(10, TimeUnit.SECONDS), "endingRunning").isTrue();
+			input.awaitHandled();
+
+			// The bridge reads the JSON mapper once to parse the interrupt, and its second read builds the interrupted
+			// record, which comes after the bridge found the turn active
+			parent.holding.holdJson(1, release, blocked);
+			input.send(INTERRUPT);
+			requireThat(blocked.await(10, TimeUnit.SECONDS), "blocked").isTrue();
+			turnMayEnd.countDown();
+			requireThat(turnCompleted.await(10, TimeUnit.SECONDS), "turnCompleted").isTrue();
+			release.countDown();
+			input.awaitHandled();
+			Thread.ofPlatform().daemon().name("late-launch").start(() ->
+			{
+				try
+				{
+					parent.launch(Duration.ofSeconds(60));
+				}
+				catch (IOException | RuntimeException _)
+				{
+					// The test needs only the start, which it checks below
+				}
+			});
+			boolean started = parent.started.await(10, TimeUnit.SECONDS);
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(started, "started").isTrue();
+			requireThat(parent.starts.get(), "starts").isEqualTo(1);
+			String records = output.toString();
+			requireThat(records.contains("\"type\":\"interrupted\""), "interrupted").isFalse();
+			requireThat(records.contains("\"type\":\"admissions_stopped\""), "admissionsStopped").isFalse();
+		}
+		finally
+		{
+			// A failed assertion must not leave the bridge held
+			release.countDown();
+			turnMayEnd.countDown();
+		}
+	}
+
+	/**
+	 * Verifies that the stop of an earlier interrupt does not stop a session that the next turn requested. The earlier
+	 * interrupt's stop is held until the next turn has begun and has requested its session, and ends after it.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void interruptStopSparesNextTurnsSession() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		CountDownLatch firstTurnEnded = new CountDownLatch(1);
+		CountDownLatch stopMayFinish = new CountDownLatch(1);
+		try (RequestingParent parent = new RequestingParent(2, 2, 0);
+			FakeHarnessCli first = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli second = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			Writer output = new SignalingWriter("\"type\":\"turn_completed\"", firstTurnEnded,
+				new CountDownLatch(0)))
+		{
+			first.whenExited(() -> awaitUninterruptibly(stopMayFinish));
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(first, second))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			input.send(INTERRUPT);
+			requireThat(firstTurnEnded.await(10, TimeUnit.SECONDS), "firstTurnEnded").isTrue();
+			input.send(TURN);
+			parent.awaitRequested(2);
+			stopMayFinish.countDown();
+			requireThat(parent.secondStarted.await(10, TimeUnit.SECONDS), "secondStarted").isTrue();
+			boolean secondSurvived = second.isAlive();
+			input.send(INTERRUPT);
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			requireThat(secondSurvived, "secondSurvived").isTrue();
+			requireThat(first.isAlive(), "firstAlive").isFalse();
+			requireThat(second.isAlive(), "secondAlive").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that an interrupt that stops requested sessions leaves a record of the time that the bridge received it,
+	 * a record of the time that it stopped admitting sessions and of the time of the last admission, and one record of
+	 * the time that it stopped each session, all read from the session's clock.
+	 *
+	 * @throws IOException          if the bridge fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void recordsTimesOfInterruptAndStops() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (RequestingParent parent = new RequestingParent(1);
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			});
+			LiveInput input = new LiveInput();
+			StringWriter output = new StringWriter())
+		{
+			// The session needs two seconds to stop, as the session's clock measures them
+			child.whenExited(() -> parent.scope.clock().advance(Duration.ofSeconds(2)));
+			CompletableFuture<NestedSession> serving = parent.serve(parent.starter(new ConcurrentLinkedQueue<>(
+				List.of(child))), input, output);
+			input.send(TURN);
+			requireThat(parent.started.await(10, TimeUnit.SECONDS), "started").isTrue();
+			// The interrupt arrives one second after the session was admitted
+			parent.scope.clock().advance(Duration.ofSeconds(1));
+			input.send(INTERRUPT);
+			input.send(COMPLETE);
+			input.end();
+			awaitServed(serving);
+
+			JsonMapper json = JsonMapper.builder().build();
+			List<JsonNode> records = output.toString().lines().map(json::readTree).toList();
+			List<String> types = records.stream().map(record -> record.path("type").asString("")).toList();
+			List<JsonNode> interrupted = recordsOfType(records, "interrupted");
+			List<JsonNode> admissions = recordsOfType(records, "admissions_stopped");
+			List<JsonNode> stops = recordsOfType(records, "session_stopped");
+			requireThat(interrupted, "interrupted").size().isEqualTo(1);
+			requireThat(interrupted.getFirst().path("received_at").asString(""), "receivedAt").
+				isEqualTo("2026-10-01T00:00:01Z");
+			requireThat(admissions, "admissions").size().isEqualTo(1);
+			requireThat(admissions.getFirst().path("stopped_at").asString(""), "admissionsStoppedAt").
+				isEqualTo("2026-10-01T00:00:01Z");
+			requireThat(admissions.getFirst().path("last_admitted_at").asString(""), "lastAdmittedAt").
+				isEqualTo("2026-10-01T00:00:00Z");
+			requireThat(stops, "stops").size().isEqualTo(1);
+			requireThat(stops.getFirst().path("request_id").asString(""), "requestId").isNotBlank();
+			requireThat(stops.getFirst().path("stopped_at").asString(""), "sessionStoppedAt").
+				isEqualTo("2026-10-01T00:00:03Z");
+			requireThat(types.indexOf("interrupted"), "interruptedIndex").
+				isLessThan(types.indexOf("admissions_stopped"));
+		}
+	}
+
+	/**
 	 * Verifies an interrupt that reaches the bridge after its turn ended is ignored and the bridge keeps serving later
 	 * requests. The bridge's turn thread is held right after it writes {@code turn_completed}
 	 * until the bridge has handled the interrupt, so the interrupt reaches the bridge while the thread that ran the
@@ -2138,6 +2620,543 @@ public final class HarnessRunnerBridgeTest
 		if (!Files.exists(path))
 			return missingValue;
 		return Files.readString(path);
+	}
+
+	/**
+	 * Waits for the bridge that a test started to return.
+	 *
+	 * @param serving the bridge's result
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	private static void awaitServed(CompletableFuture<NestedSession> serving) throws InterruptedException
+	{
+		try
+		{
+			serving.get(20, TimeUnit.SECONDS);
+		}
+		catch (ExecutionException | TimeoutException e)
+		{
+			throw new AssertionError("The bridge did not complete", e);
+		}
+	}
+
+	/**
+	 * Returns the records of one type.
+	 *
+	 * @param records the records
+	 * @param type    the type
+	 * @return the records whose {@code type} is {@code type}, in order
+	 */
+	private static List<JsonNode> recordsOfType(List<JsonNode> records, String type)
+	{
+		return records.stream().filter(record -> record.path("type").asString("").equals(type)).toList();
+	}
+
+	/**
+	 * Waits for a latch to open for at most 20 seconds, so that a held thread never hangs a test, and keeps the
+	 * thread's interrupt status if the wait is interrupted.
+	 *
+	 * @param latch the latch
+	 */
+	private static void awaitBounded(CountDownLatch latch)
+	{
+		try
+		{
+			latch.await(20, TimeUnit.SECONDS);
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/**
+	 * Waits for a latch to open, and keeps the thread's interrupt status if the wait is interrupted.
+	 *
+	 * @param latch the latch
+	 */
+	private static void awaitUninterruptibly(CountDownLatch latch)
+	{
+		try
+		{
+			latch.await();
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/**
+	 * A scope that holds the thread of the bridge under test where the test says: at its next read of the clock after
+	 * the first ones, or at its next read of the JSON mapper. Every other thread, and every read while nothing is held,
+	 * passes through.
+	 */
+	private static final class HoldingScope extends AbstractHarnessRunnerScope
+	{
+		private static final String BRIDGE_THREAD = "bridge-under-test";
+		private final TestHarnessRunnerScope inner;
+		private final Clock clock;
+		private final AtomicInteger clockReads = new AtomicInteger();
+		private final AtomicInteger jsonReads = new AtomicInteger();
+		private volatile Hold clockHold;
+		private volatile Hold jsonHold;
+
+		/**
+		 * Describes where a thread is held and what ends the hold.
+		 *
+		 * @param allowed how many reads pass before the next one is held
+		 * @param release the latch that releases the held thread
+		 * @param blocked opens when a thread is held
+		 */
+		private record Hold(int allowed, CountDownLatch release, CountDownLatch blocked)
+		{
+		}
+
+		/**
+		 * Creates a scope around another one.
+		 *
+		 * @param inner the scope that supplies the clock, the ticker and everything else
+		 */
+		private HoldingScope(TestHarnessRunnerScope inner)
+		{
+			super(inner);
+			this.inner = inner;
+			Clock delegate = inner.clock();
+			clock = new Clock()
+			{
+				@Override
+				public ZoneId getZone()
+				{
+					return delegate.getZone();
+				}
+
+				@Override
+				public Clock withZone(ZoneId zone)
+				{
+					return delegate.withZone(zone);
+				}
+
+				@Override
+				public Instant instant()
+				{
+					Instant now = delegate.instant();
+					holdIfBridge(clockHold, clockReads);
+					return now;
+				}
+			};
+		}
+
+		/**
+		 * Holds the bridge's thread at its first read of the clock after {@code allowed} reads.
+		 *
+		 * @param allowed how many reads pass first
+		 * @param release the latch that releases the thread
+		 * @param blocked opens when the thread is held
+		 */
+		private void holdClock(int allowed, CountDownLatch release, CountDownLatch blocked)
+		{
+			clockReads.set(0);
+			clockHold = new Hold(allowed, release, blocked);
+		}
+
+		/**
+		 * Holds the bridge's thread at its first read of the JSON mapper after {@code allowed} reads.
+		 *
+		 * @param allowed how many reads pass first
+		 * @param release the latch that releases the thread
+		 * @param blocked opens when the thread is held
+		 */
+		private void holdJson(int allowed, CountDownLatch release, CountDownLatch blocked)
+		{
+			jsonReads.set(0);
+			jsonHold = new Hold(allowed, release, blocked);
+		}
+
+		/**
+		 * Holds the calling thread if it is the bridge's and the hold applies to this read.
+		 *
+		 * @param hold  the hold, or {@code null} for none
+		 * @param reads counts the bridge's reads since the hold was set
+		 */
+		private static void holdIfBridge(Hold hold, AtomicInteger reads)
+		{
+			if (hold == null || !Thread.currentThread().getName().equals(BRIDGE_THREAD))
+				return;
+			if (reads.incrementAndGet() <= hold.allowed())
+				return;
+			hold.blocked().countDown();
+			awaitBounded(hold.release());
+		}
+
+		@Override
+		public Clock clock()
+		{
+			ensureOpen();
+			return clock;
+		}
+
+		@Override
+		public JsonMapper json()
+		{
+			JsonMapper mapper = super.json();
+			holdIfBridge(jsonHold, jsonReads);
+			return mapper;
+		}
+
+		@Override
+		protected HeartbeatTicker heartbeatTicker()
+		{
+			ensureOpen();
+			return inner.heartbeatTicker();
+		}
+	}
+
+	/**
+	 * A bridge input whose records the test sends one at a time, so that the bridge reads each when the test chooses.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe, except that one thread reads it.
+	 */
+	private static final class LiveInput extends Reader
+	{
+		private static final String END = "end";
+		private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+		private StringReader current = new StringReader("");
+		/**
+		 * How many records the test has sent, and how many times the bridge has asked for a record, guarded by
+		 * {@code counts}, not by this instance's monitor, which the bridge's reader holds while it waits for a record. The
+		 * bridge asks for the record that follows a record only after it has handled it.
+		 */
+		private final Object counts = new Object();
+		private int sent;
+		private int asked;
+		private CountDownLatch handled;
+
+		/**
+		 * Makes a record available to the bridge.
+		 *
+		 * @param line the record, with its line terminator
+		 */
+		private void send(String line)
+		{
+			synchronized (counts)
+			{
+				++sent;
+			}
+			lines.add(line);
+		}
+
+		/**
+		 * Opens a latch when the bridge next asks for a record after the test sent one, which shows that it handled every
+		 * record sent until then.
+		 *
+		 * @param latch the latch to open
+		 */
+		private void whenHandled(CountDownLatch latch)
+		{
+			synchronized (counts)
+			{
+				handled = latch;
+			}
+		}
+
+		/**
+		 * Waits until the bridge has handled every record that the test sent, which it shows by asking for the next one.
+		 *
+		 * @throws InterruptedException if the test is interrupted while it waits
+		 * @throws IOException          if the bridge does not ask in time
+		 */
+		private void awaitHandled() throws InterruptedException, IOException
+		{
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			synchronized (counts)
+			{
+				while (asked <= sent)
+				{
+					long remaining = deadline - System.nanoTime();
+					if (remaining <= 0)
+						throw new IOException("The bridge did not handle the records that were sent");
+					TimeUnit.NANOSECONDS.timedWait(counts, remaining);
+				}
+			}
+		}
+
+		/**
+		 * Ends the input once the bridge has read every record sent before.
+		 */
+		private void end()
+		{
+			lines.add(END);
+		}
+
+		@Override
+		public int read(char[] buffer, int offset, int length) throws IOException
+		{
+			while (true)
+			{
+				int count = current.read(buffer, offset, length);
+				if (count != -1)
+					return count;
+				try
+				{
+					synchronized (counts)
+					{
+						++asked;
+						if (handled != null && asked > sent)
+							handled.countDown();
+						counts.notifyAll();
+					}
+					String next = lines.take();
+					if (next.equals(END))
+						return -1;
+					current = new StringReader(next);
+				}
+				catch (InterruptedException e)
+				{
+					Thread.currentThread().interrupt();
+					throw new IOException("Interrupted while waiting for the next bridge input", e);
+				}
+			}
+		}
+
+		@Override
+		public void close()
+		{
+		}
+	}
+
+	/**
+	 * A parent session whose runner serves session requests, and that has launched one requested session when its turn
+	 * starts. Its turn ends only when the bridge interrupts it.
+	 * <p>
+	 * <b>Thread Safety:</b> The test thread uses this class; the bridge that {@link #serve serve} starts uses its
+	 * session on its own thread.
+	 */
+	private static final class RequestingParent implements AutoCloseable
+	{
+		private final TemporaryDirectories cleanup = new TemporaryDirectories();
+		private final TestHarnessRunnerScope scope = new TestHarnessRunnerScope();
+		/**
+		 * The scope that the bridge runs in, which can hold the bridge's thread where it reads the clock or the JSON
+		 * mapper.
+		 */
+		private final HoldingScope holding = new HoldingScope(scope);
+		private final JsonMapper json = JsonMapper.builder().build();
+		/**
+		 * Opens when a turn that ends by itself has begun.
+		 */
+		private final CountDownLatch endingRunning = new CountDownLatch(1);
+		/**
+		 * Holds each launch's heartbeat until it opens, so that the broker does not discover the launch until then.
+		 */
+		private volatile CountDownLatch scanMayRun;
+		/**
+		 * Opens when the broker has started a requested session.
+		 */
+		private final CountDownLatch started = new CountDownLatch(1);
+		/**
+		 * Opens when the broker has started a second requested session.
+		 */
+		private final CountDownLatch secondStarted = new CountDownLatch(1);
+		/**
+		 * How many requested sessions the broker has started.
+		 */
+		private final AtomicInteger starts = new AtomicInteger();
+		/**
+		 * How many launches have been made, and the latch of each, which opens once the launch has written its request.
+		 */
+		private final AtomicInteger launches = new AtomicInteger();
+		private final Map<Integer, CountDownLatch> requestWritten = new ConcurrentHashMap<>();
+		private final NestedSessionManager manager;
+		private final NestedSession nestedSession;
+		private final Path project;
+		private final Path requests;
+		private final HarnessRunnerOptions options;
+		private final ScriptedProcess process;
+
+		/**
+		 * Creates the parent session, whose only turn ends when the bridge interrupts it.
+		 *
+		 * @param sessionRequests how many sessions the parent session may request
+		 * @throws IOException if the session's folders cannot be created
+		 */
+		private RequestingParent(int sessionRequests) throws IOException
+		{
+			this(sessionRequests, 1, 0);
+		}
+
+		/**
+		 * Creates the parent session. Each turn that ends when the bridge interrupts it launches a requested session
+		 * first, and the turns that end by themselves follow them.
+		 *
+		 * @param sessionRequests how many sessions the parent session may request
+		 * @param interruptible   how many turns end when the bridge interrupts them
+		 * @param ending          how many turns that end by themselves follow them
+		 * @throws IOException if the session's folders cannot be created
+		 */
+		private RequestingParent(int sessionRequests, int interruptible, int ending) throws IOException
+		{
+			this(sessionRequests, interruptible, ending, null);
+		}
+
+		/**
+		 * Creates the parent session, as {@link #RequestingParent(int, int, int)} does, except that each turn that ends
+		 * by itself stays active until a latch opens.
+		 *
+		 * @param sessionRequests how many sessions the parent session may request
+		 * @param interruptible   how many turns end when the bridge interrupts them
+		 * @param ending          how many turns that end by themselves follow them
+		 * @param endingMayEnd    the latch that holds each turn that ends by itself, or {@code null} to hold none
+		 * @throws IOException if the session's folders cannot be created
+		 */
+		private RequestingParent(int sessionRequests, int interruptible, int ending, CountDownLatch endingMayEnd)
+			throws IOException
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-requesting-"));
+			manager = new NestedSessionManager(new FileLocks(), root.resolve("results"), Clock.systemUTC(),
+				Yielding.fileReplacer());
+			nestedSession = manager.create("claude");
+			project = Files.createDirectories(nestedSession.directory().resolve("project"));
+			Files.writeString(project.resolve("marker"), "original");
+			requests = Files.createDirectory(SessionRequestAccess.requestsDirectory(nestedSession));
+			Files.createDirectory(SessionRequestAccess.responsesDirectory(nestedSession));
+			options = HarnessRunnerOptions.parse(new String[]{"--artifact", root.toString(), "--project",
+				project.toString(), "--model", "model-a", "--effort", "effort-a", "--session-requests",
+				String.valueOf(sessionRequests)}, "harness", HarnessTemporaryRoot.of(root));
+			// The session's command launches a requested session and waits for it to end, which only its stop does
+			List<Turn> turns = new ArrayList<>();
+			for (int i = 0; i < interruptible; ++i)
+			{
+				turns.add(Turn.blocksUntilInterrupted().withCheckpoint(_ ->
+					Thread.ofPlatform().daemon().name("requesting-command").start(() ->
+					{
+						try
+						{
+							launch(Duration.ofSeconds(60));
+						}
+						catch (IOException | RuntimeException _)
+						{
+							// The test that needs the answer launches for itself and reports it
+						}
+					})));
+			}
+			for (int i = 0; i < ending; ++i)
+			{
+				Turn turn = Turn.replies("done");
+				if (endingMayEnd != null)
+				{
+					turn = turn.withCheckpoint(_ ->
+					{
+						endingRunning.countDown();
+						awaitBounded(endingMayEnd);
+					});
+				}
+				turns.add(turn);
+			}
+			process = new ScriptedProcess(turns, new ArrayList<>());
+		}
+
+		/**
+		 * Waits until the launch with the given number has written its request, counting from one.
+		 *
+		 * @param number the launch's number
+		 * @throws InterruptedException if the test is interrupted while it waits
+		 */
+		private void awaitRequested(int number) throws InterruptedException
+		{
+			requireThat(requested(number).await(10, TimeUnit.SECONDS), "requested" + number).isTrue();
+		}
+
+		/**
+		 * Returns the latch of a launch.
+		 *
+		 * @param number the launch's number, counting from one
+		 * @return the latch, which opens once the launch has written its request
+		 */
+		private CountDownLatch requested(int number)
+		{
+			return requestWritten.computeIfAbsent(number, _ -> new CountDownLatch(1));
+		}
+
+		/**
+		 * Returns a starter that counts the sessions that it starts.
+		 *
+		 * @param children the processes that it returns, one for each session
+		 * @return the starter
+		 */
+		private RequestedSessionStarter starter(Queue<FakeHarnessCli> children)
+		{
+			return (_, _, _) ->
+			{
+				if (starts.incrementAndGet() == 2)
+					secondStarted.countDown();
+				started.countDown();
+				return children.remove();
+			};
+		}
+
+		/**
+		 * Starts a bridge for the parent session on its own thread.
+		 *
+		 * @param starter starts the requested sessions
+		 * @param input   the bridge's input
+		 * @param output  the bridge's output
+		 * @return the bridge's result
+		 */
+		private CompletableFuture<NestedSession> serve(RequestedSessionStarter starter, Reader input, Writer output)
+		{
+			CompletableFuture<NestedSession> serving = new CompletableFuture<>();
+			Thread.ofPlatform().daemon().name("bridge-under-test").start(() ->
+			{
+				try
+				{
+					serving.complete(HarnessRunnerBridge.serve(() -> new LiveNestedSession(nestedSession, process, holding),
+						manager, options, json, Yielding.fileReplacer(), input, output, starter));
+				}
+				catch (IOException | RuntimeException e)
+				{
+					serving.completeExceptionally(e);
+				}
+			});
+			return serving;
+		}
+
+		/**
+		 * Launches a requested session, as the parent session's command does, and waits for the answer.
+		 *
+		 * @param patience how long to wait for the answer
+		 * @return the launch's exit status
+		 * @throws IOException if the launch is not answered in time or fails
+		 */
+		private int launch(Duration patience) throws IOException
+		{
+			long deadline = System.nanoTime() + patience.toNanos();
+			CountDownLatch written = requested(launches.incrementAndGet());
+			return SessionRequestForwarder.forward("claude", new String[]{"--project", project.toString(), "--model",
+				"haiku", "--effort", "low"}, new StringReader("{\"type\":\"turn\",\"prompt\":\"nested\"}\n" +
+				"{\"type\":\"complete\"}\n"), requests, () ->
+				{
+					// The launch pauses only after it has written its request
+					written.countDown();
+					CountDownLatch gate = scanMayRun;
+					if (gate != null)
+						awaitBounded(gate);
+					if (System.nanoTime() - deadline > 0)
+						throw new IOException("The runner did not answer the launch");
+					// Each heartbeat action runs apart, so that one that waits for the bridge's output does not stop the
+					// broker from discovering the launch
+					scope.heartbeatTicker().tickApart();
+					LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+				}, OutputStream.nullOutputStream(), new PrintWriter(new StringWriter(), true));
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			process.close();
+			scope.close();
+			cleanup.close();
+		}
 	}
 
 	/**
@@ -2317,6 +3336,43 @@ public final class HarnessRunnerBridgeTest
 			catch (InterruptedException _)
 			{
 				Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+	/**
+	 * Output that opens a latch once for each record that contains a marker.
+	 */
+	private static final class CountingWriter extends StringWriter
+	{
+		private final String marker;
+		private final CountDownLatch seen;
+		private int counted;
+
+		/**
+		 * Creates output that counts down {@code seen} for each occurrence of {@code marker} that it is given.
+		 *
+		 * @param marker the text that identifies the awaited records
+		 * @param seen   counts down once for each of them
+		 */
+		private CountingWriter(String marker, CountDownLatch seen)
+		{
+			this.marker = marker;
+			this.seen = seen;
+		}
+
+		@Override
+		public void flush()
+		{
+			super.flush();
+			String text = toString();
+			int occurrences = 0;
+			for (int index = text.indexOf(marker); index != -1; index = text.indexOf(marker, index + marker.length()))
+				++occurrences;
+			while (counted < occurrences)
+			{
+				++counted;
+				seen.countDown();
 			}
 		}
 	}

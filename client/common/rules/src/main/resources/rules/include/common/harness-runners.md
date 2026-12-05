@@ -299,6 +299,20 @@ to look into one particular event, with a search of that file. When turn `<n>` e
 `interrupted` or `failed`. A `failed` turn does not end the conversation: the `turn_failed` record before that line
 names the cause, such as a usage limit, and the next `turn` message, sent now or once the cause is gone, continues the
 same session.
+
+An `{"interrupt": true}` message that ends a turn adds these records to `from-child.jsonl`, with times in
+ISO-8601 UTC:
+
+- `interrupted` has `received_at`, the time at which the session received the message. It precedes the end of the turn
+  that it stops.
+- `admissions_stopped` has `stopped_at`, the time at which the session stopped admitting the nested sessions that it
+  serves, and `last_admitted_at`, the time of its last admission. `last_admitted_at` is absent when it admitted none.
+  No nested session was admitted after the interrupt when `last_admitted_at` is absent or not later than `received_at`.
+  The session resumes admitting at the next `turn` message.
+- `session_stopped` has `request_id`, the request of a nested session that was admitted before the interrupt, and
+  `stopped_at`, the time at which that session stopped. It follows the end of the turn when stopping takes longer than
+  the turn.
+
 Before you read a turn's reply, lazy load `./external-waits.md` and wait for turn `<n>` to end with one `wait-until`
 and a deadline that exceeds the longest the turn may take, such as `--deadline 2h`. Its check is the reply command
 below with `--status-only`, which exits with `75` while the turn has not ended, `0` once it completed, and `1` once it

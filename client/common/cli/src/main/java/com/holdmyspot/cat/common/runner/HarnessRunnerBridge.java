@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -92,6 +93,20 @@ public final class HarnessRunnerBridge
 	 * {@code quiet_seconds}, and repeats it every 30 seconds while the turn stays quiet.
 	 * The session's {@link HarnessRunnerScope} supplies the clock that times the quiet turn and the heartbeat that checks
 	 * it.
+	 * <p>
+	 * When the session serves requests for other sessions, an {@code interrupt} request stops the admission of
+	 * requested sessions as soon as the bridge has read the time that it received the request, before anything
+	 * that waits, if a turn is active. An {@code interrupt} request that arrives when no turn is active is
+	 * ignored, the session keeps serving, and no request is refused. When the turn ends between that check and
+	 * the record of the interrupt, the bridge admits requested sessions again at once. An {@code interrupt}
+	 * request that arrives during a turn is recorded as {@code interrupted}, with {@code received_at}, the time
+	 * of its receipt. The bridge then records {@code admissions_stopped} with {@code stopped_at}, the time that
+	 * the admission stopped, and {@code last_admitted_at}, the time of the last admission of a requested
+	 * session, which is absent when none was admitted. No session was admitted after {@code received_at} unless
+	 * {@code last_admitted_at} is later than it. The bridge stops the requested sessions that were admitted
+	 * until then at the same time as it interrupts the turn, not before, and records {@code session_stopped}
+	 * with {@code request_id} and {@code stopped_at} for each one. The next turn admits requested sessions
+	 * again. Times are in the session's clock.
 	 *
 	 * @param starter starts the isolated persistent session
 	 *
@@ -203,11 +218,15 @@ public final class HarnessRunnerBridge
 			turnMode = TurnMode.STANDARD;
 		// Why the last turn failed, if the bridge kept serving after it failed
 		AtomicReference<IOException> failedTurn = new AtomicReference<>();
+		// The time of the last admission of a requested session, if the broker has admitted one
+		AtomicReference<Instant> lastAdmittedAt = new AtomicReference<>();
 		try
 		{
 			try (LiveNestedSession session = starter.start();
 				ClientOutput client = ClientOutput.open(session, output);
-				SessionRequestBroker broker = requestBroker(session, manager, options, requestedStarter))
+				SessionRequestBroker broker = requestBroker(session, manager, options, requestedStarter,
+					lastAdmittedAt);
+				InterruptStops interruptStops = new InterruptStops())
 			{
 				try
 				{
@@ -233,6 +252,9 @@ public final class HarnessRunnerBridge
 							if (type.equals("turn"))
 							{
 								awaitActiveTurn(activeTurn);
+								// An interrupt stopped admissions for the turn that it ended, not for the turns that follow
+								if (broker != null)
+									broker.resumeAdmissions();
 								failedTurn.set(null);
 								String prompt = requiredText(request, "prompt");
 								int currentTurn = turnNumber + 1;
@@ -303,7 +325,7 @@ public final class HarnessRunnerBridge
 											if (terminalFailure != null)
 												persistTerminalFailure(manager, session, currentTurn, terminalFailure);
 											if (broker != null)
-												broker.stopChildren();
+												broker.stopChildren(requestId -> recordSessionStopped(session, client, requestId));
 											reportTurnFailure(session, client, e);
 											if (session.processIsAlive())
 											{
@@ -368,21 +390,59 @@ public final class HarnessRunnerBridge
 							}
 							else if (type.equals("interrupt"))
 							{
+								// The time of receipt is read before anything that can wait, so that the 15 seconds that bound an
+								// interrupt are measured from it
+								Instant received = session.scope().clock().instant();
+								// The session's commands may still ask for sessions, and nothing that waits for the client or for
+								// the turn may come between the receipt and the refusal of their requests. An interrupt that
+								// finds no turn to stop is ignored, and the session keeps serving, so it refuses no request: a
+								// stray interrupt must not stop a session that a background driver is serving. The flag is read
+								// without waiting for the output.
+								long stoppedRound = 0;
+								Instant admissionsStoppedAt = null;
+								Instant lastAdmitted = null;
+								boolean stoppedHere = false;
+								if (broker != null && client.turnActive())
+								{
+									stoppedHere = true;
+									stoppedRound = broker.stopAdmissions();
+									admissionsStoppedAt = session.scope().clock().instant();
+									lastAdmitted = lastAdmittedAt.get();
+								}
 								// A client cannot know whether its interrupt reaches the bridge before or after the turn ends. Once the
-								// turn has ended there is nothing to stop, so the request is ignored and the session keeps serving.
+								// turn has ended there is nothing to stop, so the request is ignored, the admissions that the
+								// check above stopped resume, and the session keeps serving.
+								boolean interruptedTurn = false;
 								if (client.turnActive())
 								{
 									awaitRequestedTurnStart(request, activeTurnStarted);
 									activeTurnInterrupted.set(true);
 									// The record precedes the end of the turn that it stops, so a client can tell which turn the
 									// interrupt ended
-									if (client.writeInTurn(event(session.scope(), "interrupted")))
+									ObjectNode interrupted = event(session.scope(), "interrupted").
+										put("received_at", received.toString());
+									if (client.writeInTurn(interrupted))
 									{
+										interruptedTurn = true;
 										if (broker != null)
-											broker.stopChildren();
+										{
+											// Neither the interrupt nor the record waits for the requested sessions to stop, which takes
+											// as long as the slowest of them needs. The stop covers the sessions admitted until now, not
+											// those that the next turn admits.
+											ObjectNode admissionsStopped = event(session.scope(), "admissions_stopped").
+												put("stopped_at", admissionsStoppedAt.toString());
+											if (lastAdmitted != null)
+												admissionsStopped.put("last_admitted_at", lastAdmitted.toString());
+											client.write(admissionsStopped);
+											long round = stoppedRound;
+											interruptStops.start(() -> broker.stopChildren(round, requestId ->
+												recordSessionStopped(session, client, requestId)));
+										}
 										session.interrupt();
 									}
 								}
+								if (!interruptedTurn && stoppedHere)
+									broker.resumeAdmissions();
 							}
 							else if (type.equals("complete"))
 							{
@@ -801,13 +861,15 @@ public final class HarnessRunnerBridge
 	 * @param manager the nested session's lifecycle manager, which is not null when {@code options} is not null
 	 * @param options runner options, null when the caller does not serve the session as a runner
 	 * @param starter starts child runners
+	 * @param lastAdmittedAt receives the time of each admission of a requested session
 	 * @return the started broker, or null if {@code options} is null or the session's nested session has no requests
 	 *         directory
 	 * @throws NullPointerException if the broker starts and {@code starter} is null
 	 * @throws IOException          if the broker cannot state the nested session's limits
 	 */
 	private static SessionRequestBroker requestBroker(LiveNestedSession session, NestedSessionManager manager,
-		HarnessRunnerOptions options, RequestedSessionStarter starter) throws IOException
+		HarnessRunnerOptions options, RequestedSessionStarter starter, AtomicReference<Instant> lastAdmittedAt)
+		throws IOException
 	{
 		if (options == null || !Files.isDirectory(SessionRequestAccess.requestsDirectory(session.nestedSession())))
 			return null;
@@ -816,6 +878,8 @@ public final class HarnessRunnerBridge
 			session.catPlugin().orElse(null), session.ownerPolicy().orElse(null), starter);
 		try
 		{
+			// Set before the broker starts, so that no admission goes unrecorded
+			broker.onAdmission(() -> lastAdmittedAt.set(session.scope().clock().instant()));
 			if (options.resumeSlot() != null)
 				broker.endUnanswered();
 			broker.start(session.scope().heartbeatTicker());
@@ -951,6 +1015,24 @@ public final class HarnessRunnerBridge
 	}
 
 	/**
+	 * Writes the record that tells the client when a requested session was stopped.
+	 *
+	 * @param session   the live harness session whose clock reads the time
+	 * @param client    the JSONL client output
+	 * @param requestId the identifier of the request that started the session
+	 * @throws IOException if client output fails
+	 */
+	private static void recordSessionStopped(LiveNestedSession session, ClientOutput client, String requestId)
+		throws IOException
+	{
+		assert session != null;
+		assert client != null;
+		assert requestId != null;
+		client.write(event(session.scope(), "session_stopped").put("request_id", requestId).
+			put("stopped_at", session.scope().clock().instant().toString()));
+	}
+
+	/**
 	 * Creates a bridge response object.
 	 *
 	 * @param scope the live session scope
@@ -1065,6 +1147,86 @@ public final class HarnessRunnerBridge
 		try (Stream<Path> files = Files.list(directory))
 		{
 			return files.sorted().toList();
+		}
+	}
+
+	/**
+	 * Stops requested sessions after an interrupt, each stop on its own thread, and waits for the stops when it is
+	 * closed.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is not thread-safe; only the bridge's own thread uses it.
+	 */
+	private static final class InterruptStops implements Closeable
+	{
+		private final List<FutureTask<Void>> stops = new ArrayList<>();
+
+		/**
+		 * A stop of requested sessions.
+		 */
+		@FunctionalInterface
+		interface Stop
+		{
+			/**
+			 * Stops the sessions.
+			 *
+			 * @throws IOException if a session cannot be stopped
+			 */
+			void run() throws IOException;
+		}
+
+		/**
+		 * Runs a stop on its own thread.
+		 *
+		 * @param stop the stop
+		 */
+		void start(Stop stop)
+		{
+			assert stop != null;
+			FutureTask<Void> task = new FutureTask<>(() ->
+			{
+				stop.run();
+				return null;
+			});
+			stops.add(task);
+			Thread.ofPlatform().name("stop-requested-sessions").start(task);
+		}
+
+		/**
+		 * Waits for every stop to end.
+		 *
+		 * @throws IOException if a stop failed or the wait was interrupted
+		 */
+		@Override
+		public void close() throws IOException
+		{
+			IOException failed = null;
+			for (FutureTask<Void> task : stops)
+			{
+				IOException failure;
+				try
+				{
+					task.get();
+					continue;
+				}
+				catch (ExecutionException e)
+				{
+					if (e.getCause() instanceof IOException cause)
+						failure = cause;
+					else
+						failure = new IOException(e.getCause().getMessage(), e.getCause());
+				}
+				catch (InterruptedException e)
+				{
+					Thread.currentThread().interrupt();
+					failure = new IOException("Interrupted while waiting for the requested sessions to stop", e);
+				}
+				if (failed == null)
+					failed = failure;
+				else
+					failed.addSuppressed(failure);
+			}
+			if (failed != null)
+				throw failed;
 		}
 	}
 

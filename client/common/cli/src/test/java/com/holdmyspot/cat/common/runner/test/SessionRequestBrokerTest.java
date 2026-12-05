@@ -997,6 +997,129 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies a request that arrives after the broker stopped admitting sessions is answered as stopped, without
+	 * starting a session, and that a request that arrives after admissions resume is served.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the child-start observation is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void answersRequestAfterAdmissionsStop() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (Fixture fixture = new Fixture("--session-requests", "2");
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			CountDownLatch started = new CountDownLatch(1);
+			AtomicInteger starts = new AtomicInteger();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					starts.incrementAndGet();
+					started.countDown();
+					return child;
+				}))
+			{
+				broker.stopAdmissions();
+				fixture.request("late");
+				broker.scan();
+				requireThat(fixture.await("late").path("status").asString(), "lateStatus").isEqualTo("stopped");
+				requireThat(starts.get(), "startsWhileStopped").isEqualTo(0);
+
+				broker.resumeAdmissions();
+				fixture.request("next");
+				broker.scan();
+				requireThat(started.await(10, TimeUnit.SECONDS), "started").isTrue();
+				requireThat(starts.get(), "startsAfterResume").isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the stop of the sessions that were admitted before an earlier stop of admissions, which runs after
+	 * admissions resumed, leaves a session that was admitted after they resumed, and that the broker tells its
+	 * listener of each admission.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void staleStopSparesLaterAdmission() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (Fixture fixture = new Fixture("--session-requests", "2");
+			FakeHarnessCli earlier = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli later = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Semaphore started = new Semaphore(0);
+			AtomicInteger admissions = new AtomicInteger();
+			Iterator<FakeHarnessCli> children = List.of(earlier, later).iterator();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					started.release();
+					return children.next();
+				}))
+			{
+				broker.onAdmission(admissions::incrementAndGet);
+				fixture.request("first");
+				broker.scan();
+				requireThat(started.tryAcquire(10, TimeUnit.SECONDS), "firstStarted").isTrue();
+				long round = broker.stopAdmissions();
+				broker.resumeAdmissions();
+				fixture.request("second");
+				broker.scan();
+				requireThat(started.tryAcquire(10, TimeUnit.SECONDS), "secondStarted").isTrue();
+
+				List<String> stopped = new CopyOnWriteArrayList<>();
+				broker.stopChildren(round, stopped::add);
+
+				requireThat(earlier.isAlive(), "earlierAlive").isFalse();
+				requireThat(later.isAlive(), "laterAlive").isTrue();
+				requireThat(stopped, "stopped").size().isEqualTo(1);
+				requireThat(admissions.get(), "admissions").isEqualTo(2);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that stopping admissions does not wait for the broker's monitor, which discovery and the stop of children
+	 * hold while they work, so that a slow stop of sessions cannot delay it.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void stopsAdmissionsWhileMonitorIsHeld() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (Fixture fixture = new Fixture();
+			SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					throw new IOException("No requested session may start");
+				}))
+		{
+			CountDownLatch stopped = new CountDownLatch(1);
+			synchronized (broker)
+			{
+				Thread.ofPlatform().daemon().start(() ->
+				{
+					broker.stopAdmissions();
+					stopped.countDown();
+				});
+				requireThat(stopped.await(5, TimeUnit.SECONDS), "stoppedWhileMonitorHeld").isTrue();
+			}
+		}
+	}
+
+	/**
 	 * Supplies the parent bridge's terminal and interruption paths.
 	 *
 	 * @return the bridge lifecycle paths
