@@ -64,6 +64,14 @@
 		<requirements.version>13.2</requirements.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<testng.version>7.12.0</testng.version>
+		<!--
+			The number of test threads for each CPU core. Surefire and Failsafe pass it to TestNG as a total thread count, and
+			their perCoreThreadCount applies only to Surefire's JUnit 4.7 provider, so the listener in client-common-testng
+			multiplies it by the number of cores before the suite runs, as described in
+			https://github.com/testng-team/testng/issues/524. A module's TestNG tests get that listener from a test-scoped
+			dependency on client-common-testng. The root POM cannot declare it for all modules, because client-common-testng
+			inherits from the root POM.
+		-->
 		<test.thread.count>4</test.thread.count>
 	</properties>
 
@@ -116,6 +124,12 @@
 				<groupId>com.holdmyspot.cat</groupId>
 				<artifactId>client-common-skills</artifactId>
 				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.holdmyspot.cat</groupId>
+				<artifactId>client-common-testng</artifactId>
+				<version>${project.version}</version>
+				<scope>test</scope>
 			</dependency>
 			<dependency>
 				<groupId>com.holdmyspot.cat</groupId>

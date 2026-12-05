@@ -1,0 +1,3 @@
+# The class path consumers of this module, which load it as a plain jar, read this entry. The module descriptor
+# declares the same listener for this module's own tests, which run on the module path.
+com.holdmyspot.cat.common.testng.PerCoreThreadCount
