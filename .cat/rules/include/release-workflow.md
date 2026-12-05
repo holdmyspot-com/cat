@@ -86,5 +86,6 @@ that platform, and run the full Build once more. Never push fix after fix and wa
 ### After the release run passes
 
 Once the release run passes and its contents are verified, install the released plugin into Claude Code and Codex
-yourself through CAT's documented update path (user ruling, 2026-11-03). The plugin's installing rule still applies:
+yourself through CAT's documented update path (user ruling, 2026-11-03). While the plan defers Codex's live checks, the
+user installs the Codex plugin. The plugin's installing rule still applies:
 install only when no running campaign, probe or screen in that harness uses the installed copy.
