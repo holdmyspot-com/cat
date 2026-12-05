@@ -473,19 +473,19 @@ public final class FakeWorkspaceContractTest
 	}
 
 	/**
-	 * Verifies that deleting an authoring copy leaves another copy available.
+	 * Verifies that authoring copies are deleted together, and none before.
 	 *
 	 * @param stagedFiles whether the fake writes staged files
 	 * @throws IOException if the fixture or check fails
 	 */
 	@Test(dataProvider = "modes")
-	public void deletesOnlySelectedAuthoringCopy(boolean stagedFiles) throws IOException
+	public void deletesAuthoringCopiesTogether(boolean stagedFiles) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("workspace-contract-"));
 			new WorkspaceContract(new ContractWorkspace(root, true, stagedFiles)).
-				deletesOnlySelectedAuthoringCopy();
+				deletesAuthoringCopiesTogether();
 		}
 	}
 

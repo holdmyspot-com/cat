@@ -1487,10 +1487,11 @@ public final class SessionRequestBrokerTest
 				requireThat(resumed, "resumed").doesNotContain("--project");
 				requireThat(requestIds.get(1), "resumeRequestId").isNotEqualTo(originalRequest);
 				requireOriginalRequest(bindingsAtStart.get(1), originalRequest);
-				// The slot is emptied once the resumed session's response is published
-				for (int check = 0; check < 1_000_000 && Files.exists(slot); ++check)
+				// The slot is emptied once the resumed session's response is published, and keeps its folder
+				for (int check = 0; check < 1_000_000 && holdsAnything(slot); ++check)
 					Thread.yield();
-				requireThat(Files.exists(slot), "slotRetained").isFalse();
+				requireThat(holdsAnything(slot), "slotRetained").isFalse();
+				requireThat(Files.isDirectory(slot), "slotFolderKept").isTrue();
 			}
 		}
 	}
@@ -3504,7 +3505,7 @@ public final class SessionRequestBrokerTest
 				// Each request gives its slot back after the broker tried to answer it
 				Path slots = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession);
 				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-				while (started.get() < 2 || hasSlotDirectories(slots))
+				while (started.get() < 2 || holdsSlotContents(slots))
 				{
 					if (System.nanoTime() > deadline)
 						throw new AssertionError("The broker did not try to answer both requests");
@@ -3565,7 +3566,7 @@ public final class SessionRequestBrokerTest
 				// The broker answers the request on a thread of its own and gives the slot back afterwards
 				Path slots = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession);
 				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-				while (started.get() < 1 || hasSlotDirectories(slots))
+				while (started.get() < 1 || holdsSlotContents(slots))
 				{
 					if (System.nanoTime() > deadline)
 						throw new AssertionError("The broker did not try to answer the first request");
@@ -3620,7 +3621,7 @@ public final class SessionRequestBrokerTest
 				heartbeat.get().run();
 				Path slots = SessionRequestAccess.requestedSlotsDirectory(fixture.nestedSession);
 				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-				while (started.get() < 1 || hasSlotDirectories(slots))
+				while (started.get() < 1 || holdsSlotContents(slots))
 				{
 					if (System.nanoTime() > deadline)
 						throw new AssertionError("The broker did not try to answer the request");
@@ -3650,19 +3651,39 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Indicates whether the slots directory still contains a slot. Startup lock files stay beside the slots.
+	 * Indicates whether a slot under the slots directory still holds anything. An emptied slot keeps its folder, and
+	 * startup lock files stay beside the slots.
 	 *
 	 * @param slots the slots directory
-	 * @return {@code true} if a slot directory remains
+	 * @return {@code true} if a slot directory holds an entry
 	 * @throws IOException if the directory cannot be listed
 	 */
-	private static boolean hasSlotDirectories(Path slots) throws IOException
+	private static boolean holdsSlotContents(Path slots) throws IOException
 	{
 		if (!Files.isDirectory(slots, LinkOption.NOFOLLOW_LINKS))
 			return false;
 		try (Stream<Path> entries = Files.list(slots))
 		{
-			return entries.anyMatch(path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS));
+			return entries.filter(path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)).
+				anyMatch(SessionRequestBrokerTest::holdsAnything);
+		}
+	}
+
+	/**
+	 * Indicates whether a folder holds anything.
+	 *
+	 * @param folder the folder
+	 * @return {@code true} if the folder exists and holds an entry
+	 */
+	private static boolean holdsAnything(Path folder)
+	{
+		try (Stream<Path> contents = Files.list(folder))
+		{
+			return contents.findAny().isPresent();
+		}
+		catch (IOException _)
+		{
+			return false;
 		}
 	}
 

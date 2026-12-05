@@ -120,7 +120,7 @@ public final class PortFakesTest
 
 			Path copy = workspace.prepareAuthoringCopy(incumbent);
 			requireThat(workspace.authoringCopies(), "preparedCopies").containsExactly(List.of(copy));
-			workspace.deleteAuthoringCopy(copy);
+			workspace.deleteAuthoringCopies();
 			requireThat(workspace.authoringCopies(), "authoringCopies").isEmpty();
 
 			Overlay edited = incumbent.write(Path.of("prompt.md"), new FileContent("edited".getBytes(UTF_8)),

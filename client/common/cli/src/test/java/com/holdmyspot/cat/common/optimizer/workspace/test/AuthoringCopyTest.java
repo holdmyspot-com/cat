@@ -186,15 +186,17 @@ public final class AuthoringCopyTest
 	}
 
 	/**
-	 * Verifies that deleting a copy removes it, that deleting a copy that does not exist does nothing, and that the
+	 * Verifies that copies stay until the workspace deletes all of them together, that deleting when no copy exists does
+	 * nothing, that a copy prepared next to the leftovers of an earlier slice gets a directory of its own, and that the
 	 * workspace routes preparation, scanning and deletion through the port.
 	 *
 	 * @throws IOException if the fixture cannot be created or prepared
 	 */
 	@Test
-	public void deletesCopyThroughPort() throws IOException
+	public void deletesCopiesTogetherThroughPort() throws IOException
 	{
 		// Requirement: R-W5
+		// Requirement: R-I116
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			LinkedProject project = ProjectFixtures.linkedProject(cleanup.add(Files.createTempDirectory("cat-authoring-")));
@@ -204,10 +206,17 @@ public final class AuthoringCopyTest
 			Path copy = port.prepareAuthoringCopy(Overlay.of(project.tree().inventory()));
 			requireThat(port.scanAuthoringCopy(copy).entries().get(Path.of("prompt.md")), "prompt").
 				isEqualTo(file("prompt"));
-			port.deleteAuthoringCopy(copy);
-			port.deleteAuthoringCopy(copy);
+			Path other = port.prepareAuthoringCopy(Overlay.of(project.tree().inventory()));
+			requireThat(other, "other").isNotEqualTo(copy);
+			requireThat(Files.isDirectory(copy), "copyBeforeDeletion").isTrue();
+			requireThat(Files.isDirectory(other), "otherBeforeDeletion").isTrue();
+			port.deleteAuthoringCopies();
+			port.deleteAuthoringCopies();
 
 			requireThat(Files.exists(copy), "copyExists").isFalse();
+			requireThat(Files.exists(other), "otherExists").isFalse();
+			Path later = port.prepareAuthoringCopy(Overlay.of(project.tree().inventory()));
+			requireThat(Files.isDirectory(later), "later").isTrue();
 		}
 	}
 

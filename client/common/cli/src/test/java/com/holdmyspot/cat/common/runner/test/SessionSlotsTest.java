@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
@@ -96,6 +97,74 @@ public final class SessionSlotsTest
 			requireThat(second.root(), "root").isEqualTo(base.resolve("d1"));
 			requireThat(second.slotId(), "slotId").isEqualTo("s-1");
 			try (Stream<Path> entries = Files.list(second.root()))
+			{
+				requireThat(entries.toList(), "entries").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that releasing a slot empties it and keeps its folder at the same path, so that a session whose
+	 * settings deny the folder never finds it missing between checking it and mounting over it.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void keepsFolderOfReleasedSlot() throws IOException, InterruptedException
+	{
+		// Requirement: R-I116
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("slots-"));
+			SessionSlots slots = new SessionSlots(base, 2, new Liveness());
+			SessionSlots.Slot first = slots.acquire(false);
+			SessionSlots.Slot heldOut = slots.acquire(true);
+			Files.writeString(Files.createDirectories(first.root().resolve("claude/s-1/home")).resolve("login"),
+				"login");
+			Files.writeString(first.root().resolve("request.json"), "{}");
+			Object key = Files.readAttributes(first.root(), BasicFileAttributes.class).fileKey();
+
+			slots.release(first);
+			slots.release(heldOut);
+
+			requireThat(Files.isDirectory(first.root(), LinkOption.NOFOLLOW_LINKS), "developmentFolder").isTrue();
+			requireThat(Files.isDirectory(heldOut.root(), LinkOption.NOFOLLOW_LINKS), "heldOutFolder").isTrue();
+			requireThat(Files.readAttributes(first.root(), BasicFileAttributes.class).fileKey(), "fileKey").
+				isEqualTo(key);
+			try (Stream<Path> entries = Files.list(first.root()))
+			{
+				requireThat(entries.toList(), "entries").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that releasing a slot whose nested session recorded a harness session, once the session's processes have
+	 * ended, removes the nested session and keeps the slot's folder.
+	 *
+	 * @throws IOException          if the filesystem operation fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 30_000)
+	public void emptiesSessionAndKeepsSlotFolder() throws IOException, InterruptedException
+	{
+		// Requirement: R-I116
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Liveness liveness = new Liveness();
+			liveness.end();
+			SessionSlots slots = new SessionSlots(cleanup.add(Files.createTempDirectory("slots-")), 1, liveness);
+			SessionSlots.Slot slot = slots.acquire(false);
+			NestedSession nestedSession = interruptedSession(jvm, slot, SESSION_ID);
+			Files.writeString(nestedSession.directory().resolve("home/login"), "login");
+
+			slots.release(slot);
+
+			requireThat(Files.isDirectory(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotFolder").isTrue();
+			requireThat(Files.exists(nestedSession.directory(), LinkOption.NOFOLLOW_LINKS), "sessionFolder").isFalse();
+			try (Stream<Path> entries = Files.list(slot.root()))
 			{
 				requireThat(entries.toList(), "entries").isEmpty();
 			}
@@ -609,7 +678,11 @@ public final class SessionSlotsTest
 			requireThat(resuming.getMessage(), "resuming").contains("resuming");
 			slots.retain(resumed);
 			requireThat(slots.discard(SESSION_ID), "discarded").isTrue();
-			requireThat(Files.exists(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotExists").isFalse();
+			requireThat(Files.isDirectory(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotFolder").isTrue();
+			try (Stream<Path> entries = Files.list(slot.root()))
+			{
+				requireThat(entries.toList(), "entries").isEmpty();
+			}
 			requireThat(slots.discard(SESSION_ID), "discardedAgain").isFalse();
 			requireThat(slots.acquire(false), "next").isEqualTo(slot);
 		}
@@ -1264,7 +1337,11 @@ public final class SessionSlotsTest
 			discard.join(WAIT);
 
 			requireThat(discarded.get(), "discarded").isEqualTo(true);
-			requireThat(Files.exists(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotExists").isFalse();
+			requireThat(Files.isDirectory(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotFolder").isTrue();
+			try (Stream<Path> entries = Files.list(slot.root()))
+			{
+				requireThat(entries.toList(), "entries").isEmpty();
+			}
 		}
 	}
 

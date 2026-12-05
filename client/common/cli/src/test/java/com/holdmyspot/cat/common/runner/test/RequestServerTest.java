@@ -474,7 +474,8 @@ public final class RequestServerTest
 				ChildPolicy bound = bounds.get();
 				requireThat(bound.writeRoots(), "writeRoots").isEqualTo(List.of(resultsFolder));
 				requireThat(bound.hosts(), "hosts").isEqualTo(Set.of(MODEL_HOST));
-				requireThat(awaitAbsent(resultsFolder), "resultsFolderRemains").isFalse();
+				requireThat(awaitEmptied(resultsFolder), "resultsFolderHoldsFiles").isFalse();
+				requireThat(Files.isDirectory(resultsFolder), "resultsFolderKept").isTrue();
 				requireThat(copied.get(), "copied").contains("README.md").contains(".cat/sessions/" + SESSION_ID).
 					doesNotContain(".cat/sessions/" + SESSION_ID + "/" + RequestServer.REQUESTS).
 					doesNotContain(".cat/sessions/" + SESSION_ID + "/responses").
@@ -933,7 +934,9 @@ public final class RequestServerTest
 					requireThat(requests.filter(path -> path.toString().endsWith(".tar")).toList(),
 						"requests").isEmpty();
 				}
-				requireThat(awaitAbsent(served.getFirst().resultsFolder()), "servedResultsFolderRemains").isFalse();
+				Path servedFolder = served.getFirst().resultsFolder();
+				requireThat(awaitEmptied(servedFolder), "servedResultsFolderHoldsFiles").isFalse();
+				requireThat(Files.isDirectory(servedFolder), "servedResultsFolderKept").isTrue();
 			}
 		}
 	}
@@ -2912,18 +2915,36 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Waits, for a bounded time, until the server removes a path once it has answered the request that the path
-	 * belongs to.
+	 * Waits, for a bounded time, until the server empties a folder once it has answered the request that the folder
+	 * belongs to. The server keeps the folder itself, at its path.
 	 *
-	 * @param path the path
-	 * @return {@code true} if the path still exists when the wait ends
+	 * @param folder the folder
+	 * @return {@code true} if the folder still holds anything when the wait ends
 	 */
-	private static boolean awaitAbsent(Path path)
+	private static boolean awaitEmptied(Path folder)
 	{
 		long deadline = System.nanoTime() + WAIT.toNanos();
-		while (Files.exists(path) && System.nanoTime() < deadline)
+		while (holdsAnything(folder) && System.nanoTime() < deadline)
 			Thread.yield();
-		return Files.exists(path);
+		return holdsAnything(folder);
+	}
+
+	/**
+	 * Indicates whether a folder holds anything.
+	 *
+	 * @param folder the folder
+	 * @return {@code true} if the folder exists and holds an entry
+	 */
+	private static boolean holdsAnything(Path folder)
+	{
+		try (Stream<Path> entries = Files.list(folder))
+		{
+			return entries.findAny().isPresent();
+		}
+		catch (IOException _)
+		{
+			return false;
+		}
 	}
 
 	/**

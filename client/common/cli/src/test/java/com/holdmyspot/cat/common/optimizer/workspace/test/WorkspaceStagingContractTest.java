@@ -448,13 +448,13 @@ public final class WorkspaceStagingContractTest
 	 * @throws IOException if the fixture or check fails
 	 */
 	@Test
-	public void deletesOnlySelectedAuthoringCopy() throws IOException
+	public void deletesAuthoringCopiesTogether() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("workspace-contract-"));
 			new WorkspaceContract(new ContractWorkspace(root, false, true)).
-				deletesOnlySelectedAuthoringCopy();
+				deletesAuthoringCopiesTogether();
 		}
 	}
 

@@ -1509,7 +1509,7 @@ public final class ClaudeSessionsTest
 			requireThat(loaded.unreachable(), "linked").isEmpty();
 			requireThat(loaded.trials().stream().map(DerivedSource::path).toList(), "trials").
 				isEqualTo(List.of("CLAUDE.md", "docs/handbook.md", "docs/reply-rules.md"));
-			workspace.deleteAuthoringCopy(copy);
+			workspace.deleteAuthoringCopies();
 		}
 	}
 

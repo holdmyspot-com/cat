@@ -128,7 +128,6 @@ import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.RetainedTrialUnresumableException;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -378,6 +377,12 @@ public final class Driver implements AutoCloseable
 				authentications = evaluatorAuthentications(ports);
 			}
 			Reconciler.Recovery recovery = Reconciler.reconcile(context, campaign, now);
+			if (runningSlice)
+			{
+				// No session of this campaign runs yet, so the copies that an earlier slice left, for example when its
+				// process ended abruptly, are no session's
+				context.workspace().deleteAuthoringCopies();
+			}
 			Instant began = now;
 			if (sliceStart != null)
 				began = sliceStart;
@@ -636,9 +641,11 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Cancels the sessions that still run, so that their trials rerun later as the same logical trials, persists the
-	 * campaign and releases its lock.
+	 * campaign, deletes the slice's authoring copies together, and releases its lock. The copies are deleted even if
+	 * cancelling a session fails; a failure of both keeps the cancellation's failure and suppresses the deletion's.
 	 *
-	 * @throws IOException if a session cannot be interrupted, or the store or the lock cannot be written
+	 * @throws IOException if a session cannot be interrupted, the authoring copies cannot be deleted, or the store or the
+	 *   lock cannot be written
 	 */
 	@Override
 	public void close() throws IOException
@@ -651,8 +658,24 @@ public final class Driver implements AutoCloseable
 		}
 		try (lock; nearMissDirectories)
 		{
-			if (!isDrained())
-				cancel("The driver closed before the session ended", context.clock().instant());
+			try
+			{
+				if (!isDrained())
+					cancel("The driver closed before the session ended", context.clock().instant());
+			}
+			catch (IOException | RuntimeException e)
+			{
+				try
+				{
+					context.workspace().deleteAuthoringCopies();
+				}
+				catch (IOException suppressed)
+				{
+					e.addSuppressed(suppressed);
+				}
+				throw e;
+			}
+			context.workspace().deleteAuthoringCopies();
 		}
 	}
 
@@ -2630,7 +2653,6 @@ public final class Driver implements AutoCloseable
 		}
 		catch (IOException e)
 		{
-			context.workspace().deleteAuthoringCopy(copy);
 			promptAuthorFailed("The prompt author session could not start: " + describe(e));
 		}
 	}
@@ -2737,7 +2759,8 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Consumes the end of a prompt author session and deletes the prompt author's copy.
+	 * Consumes the end of a prompt author session. The prompt author's copy stays until the driver closes, because the
+	 * settings of a session that still runs may deny it.
 	 *
 	 * @param promptAuthor the session
 	 * @param result the session's result, or {@code null} if the session failed with an exception
@@ -2747,27 +2770,20 @@ public final class Driver implements AutoCloseable
 	private void promptAuthorEnded(InFlight.PromptAuthor promptAuthor, SessionResult result, Throwable failure)
 		throws IOException
 	{
-		try
+		switch (result)
 		{
-			switch (result)
+			case null -> promptAuthorFailed("The prompt author session failed: " + describe(failure));
+			case SessionResult.Completed completed ->
 			{
-				case null -> promptAuthorFailed("The prompt author session failed: " + describe(failure));
-				case SessionResult.Completed completed ->
-				{
-					submit(promptAuthor, completed);
-				}
-				// The prompt author starts again with the same brief once the harness's shared hold ends, or once the user
-				// runs the command again
-				case SessionResult.RateLimited _, SessionResult.Refused _, SessionResult.LaunchRefused _ ->
-				{
-				}
-				case SessionResult.Interrupted _ -> promptAuthorFailed("The prompt author session was interrupted");
-				case SessionResult.Failed failed -> promptAuthorFailed(failed.reason());
+				submit(promptAuthor, completed);
 			}
-		}
-		finally
-		{
-			context.workspace().deleteAuthoringCopy(promptAuthor.copy());
+			// The prompt author starts again with the same brief once the harness's shared hold ends, or once the user
+			// runs the command again
+			case SessionResult.RateLimited _, SessionResult.Refused _, SessionResult.LaunchRefused _ ->
+			{
+			}
+			case SessionResult.Interrupted _ -> promptAuthorFailed("The prompt author session was interrupted");
+			case SessionResult.Failed failed -> promptAuthorFailed(failed.reason());
 		}
 	}
 
@@ -3544,7 +3560,8 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Interrupts every session that still runs and returns its trial to the queue, to rerun later as the same
-	 * logical trial. Prompt author copies are deleted. Every session is interrupted even if interrupting one fails.
+	 * logical trial. Prompt author copies stay until the driver closes. Every session is interrupted even if
+	 * interrupting one fails.
 	 *
 	 * @param reason why the sessions are cancelled
 	 * @param now the current time
@@ -3569,7 +3586,7 @@ public final class Driver implements AutoCloseable
 					abandoned.addAll(waiters(judge.judging()));
 				}
 				case InFlight.Triage triage -> abandoned.add(triage.triaging().key());
-				// The prompt author copy is cleaned up by interrupt(); prompt authors have no logical trial to queue.
+				// Prompt authors have no logical trial to queue
 				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _, InFlight.NearMiss _ ->
 				{
 				}
@@ -3577,7 +3594,7 @@ public final class Driver implements AutoCloseable
 
 			try
 			{
-				interrupt(session);
+				session.handle().interrupt();
 			}
 			catch (IOException e)
 			{
@@ -3647,7 +3664,7 @@ public final class Driver implements AutoCloseable
 			sessions.remove();
 			try
 			{
-				interrupt(session);
+				session.handle().interrupt();
 			}
 			catch (IOException e)
 			{
@@ -3686,27 +3703,6 @@ public final class Driver implements AutoCloseable
 	private boolean isRemoved(TrialKey key)
 	{
 		return Reconciler.find(campaign, key).isEmpty();
-	}
-
-	/**
-	 * Interrupts a session and deletes its prompt author copy even if the interrupt fails. If both operations fail, the
-	 * cleanup failure is suppressed on the interrupt failure.
-	 *
-	 * @param session the running session
-	 * @throws IOException if the interrupt cannot be delivered or the prompt author copy cannot be deleted
-	 */
-	private void interrupt(InFlight session) throws IOException
-	{
-		if (session instanceof InFlight.PromptAuthor promptAuthor)
-		{
-			Closeable cleanup = () -> context.workspace().deleteAuthoringCopy(promptAuthor.copy());
-			try (cleanup)
-			{
-				promptAuthor.handle().interrupt();
-			}
-			return;
-		}
-		session.handle().interrupt();
 	}
 
 	/**

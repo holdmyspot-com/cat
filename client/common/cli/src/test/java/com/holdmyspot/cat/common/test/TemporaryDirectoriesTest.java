@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.stream.Stream;
 
 import org.testng.annotations.Test;
 
@@ -65,6 +66,40 @@ public final class TemporaryDirectoriesTest
 
 			requireThat(Files.exists(deleted, LinkOption.NOFOLLOW_LINKS), "deletedExists").isFalse();
 			requireThat(Files.readString(kept), "kept").isEqualTo("kept");
+		}
+	}
+
+	/**
+	 * Verifies that emptying a directory deletes its files, subdirectories with their read-only files, and links without
+	 * following them, keeps the directory itself and leaves a missing directory missing.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void emptiesDirectoryAndKeepsIt() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("temporary-directories-"));
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path kept = Files.writeString(outside.resolve("kept.txt"), "kept");
+			Path emptied = Files.createDirectories(root.resolve("emptied"));
+			Files.writeString(emptied.resolve("file.txt"), "file");
+			Path nested = Files.createDirectories(emptied.resolve("nested/deeper"));
+			Path readOnly = Files.writeString(nested.resolve("object"), "object");
+			PortableFiles.setReadOnly(readOnly);
+			Files.createSymbolicLink(emptied.resolve("link"), outside);
+
+			TemporaryDirectories.deleteContents(emptied);
+			TemporaryDirectories.deleteContents(root.resolve("missing"));
+
+			requireThat(emptied, "emptied").isDirectory();
+			try (Stream<Path> entries = Files.list(emptied))
+			{
+				requireThat(entries.toList(), "entries").isEmpty();
+			}
+			requireThat(Files.readString(kept), "kept").isEqualTo("kept");
+			requireThat(Files.exists(root.resolve("missing"), LinkOption.NOFOLLOW_LINKS), "missingExists").isFalse();
 		}
 	}
 

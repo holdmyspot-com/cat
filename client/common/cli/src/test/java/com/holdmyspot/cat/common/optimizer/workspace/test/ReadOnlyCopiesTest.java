@@ -264,7 +264,7 @@ public final class ReadOnlyCopiesTest
 				requireThat(entry instanceof SymbolicLink, link + "WasLink").isTrue();
 				requireThat(after.entries().get(link), link + "AfterTheSession").isEqualTo(entry);
 			}
-			copies.delete(copy);
+			copies.deleteAll();
 			requireThat(Files.exists(copy), "copyExists").isFalse();
 		}
 	}

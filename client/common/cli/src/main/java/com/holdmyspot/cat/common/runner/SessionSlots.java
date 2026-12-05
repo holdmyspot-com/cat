@@ -57,6 +57,10 @@ import tools.jackson.databind.json.JsonMapper;
  * emptying the slot removes it without stopping anything; a manifest that cannot be read or is malformed keeps the slot
  * from being emptied.
  * <p>
+ * Emptying a slot removes what is in its directory and keeps the directory at its path. A session whose settings deny
+ * a sibling slot's directory checks that directory and then mounts over it, and a directory that was deleted between
+ * the two fails the mount.
+ * <p>
  * A slot whose nested session records the session that its harness reported, and no end, is <b>retained</b>: its
  * session was interrupted and may continue, so no other session takes the slot, and a session that needs a slot of the
  * part takes the next slot instead, numbered past the slots' count if need be. No more sessions of a part run at once
@@ -460,7 +464,7 @@ public final class SessionSlots
 					throw new SessionRefusedException("A process that the nested session " + sessionId + " recorded is " +
 						"still alive");
 				}
-				removeSlot(slot, records);
+				emptyContents(slot, records);
 			}
 			return true;
 		}
@@ -653,7 +657,7 @@ public final class SessionSlots
 						return stuck(requestId, slot);
 					if (!trialSettled(trial))
 						return new RetainedTrialResponse(requestId, Status.BUSY, Optional.empty(), OptionalInt.empty());
-					removeSlot(slot, trial.records());
+					emptyContents(slot, trial.records());
 					return new RetainedTrialResponse(requestId, Status.DISCARDED, Optional.empty(), OptionalInt.empty());
 				}
 				if (isStuck(trial))
@@ -1138,14 +1142,14 @@ public final class SessionSlots
 	}
 
 	/**
-	 * Stops the processes that the slot's previous session recorded, and if none remains alive, removes the slot's
-	 * directory. Each nested session's manifest is removed after everything else in the nested session, so that a removal
-	 * that stops partway leaves the record of the nested session's processes for the next attempt. A stuck slot is left
-	 * as it is, and nothing in it is signalled.
+	 * Stops the processes that the slot's previous session recorded, and if none remains alive, removes everything in the
+	 * slot's directory and keeps the directory. Each nested session's manifest is removed after everything else in the
+	 * nested session, so that a removal that stops partway leaves the record of the nested session's processes for the
+	 * next attempt. A stuck slot is left as it is, and nothing in it is signalled.
 	 *
 	 * @param slot the slot
-	 * @return {@code true} if the slot has no directory, or {@code false} if a recorded process remains alive or the slot
-	 *   is stuck
+	 * @return {@code true} if the slot's directory holds nothing, or {@code false} if a recorded process remains alive or
+	 *   the slot is stuck
 	 * @throws IOException if the slot cannot be emptied
 	 */
 	private boolean empty(Slot slot) throws IOException
@@ -1158,7 +1162,7 @@ public final class SessionSlots
 			List<RecordedNestedSession> records = manifests(slot.root());
 			if (!startupSettled(readPermit(slot)) || isStuck(records) || !stopRecordedProcesses(records))
 				return false;
-			removeSlot(slot, records);
+			emptyContents(slot, records);
 			return true;
 		}
 	}
@@ -1181,17 +1185,19 @@ public final class SessionSlots
 	}
 
 	/**
-	 * Removes the settled session and its ownership records while holding the stable lock outside the slot.
+	 * Removes the settled session and its ownership records while holding the stable lock outside the slot. The slot's
+	 * directory stays at its path, because a running session whose settings deny the directory checks it and then
+	 * mounts over it, and a directory that disappeared in between fails the mount.
 	 *
-	 * @param slot    the slot to remove
+	 * @param slot    the slot to empty
 	 * @param records the nested sessions whose manifests are removed after their other files
-	 * @throws IOException if the slot cannot be removed
+	 * @throws IOException if the slot cannot be emptied
 	 */
-	private static void removeSlot(Slot slot, List<RecordedNestedSession> records) throws IOException
+	private static void emptyContents(Slot slot, List<RecordedNestedSession> records) throws IOException
 	{
 		for (RecordedNestedSession record : records)
 			NestedSessionManager.deleteSessionFolder(record.directory());
-		TemporaryDirectories.deleteRecursively(slot.root());
+		TemporaryDirectories.deleteContents(slot.root());
 	}
 
 	/**

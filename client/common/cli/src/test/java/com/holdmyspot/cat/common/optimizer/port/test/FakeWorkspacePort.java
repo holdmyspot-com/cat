@@ -466,14 +466,13 @@ public final class FakeWorkspacePort implements WorkspacePort
 	}
 
 	@Override
-	public void deleteAuthoringCopy(Path copy) throws IOException
+	public void deleteAuthoringCopies() throws IOException
 	{
 		synchronized (lock)
 		{
-			requireThat(copy, "copy").isNotNull();
-			authoringCopies.remove(copy);
-			promptAuthorEffects.remove(copy);
-			TemporaryDirectories.deleteRecursively(linkedEffects(copy));
+			authoringCopies.clear();
+			promptAuthorEffects.clear();
+			TemporaryDirectories.deleteRecursively(root.resolve("linked"));
 		}
 	}
 

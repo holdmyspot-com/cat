@@ -7308,7 +7308,62 @@ public final class DriverTest
 				requireThat(campaign.development().working().number(), "working").isEqualTo(1);
 				requireThat(result.status().outcome(), "outcome").isEqualTo("infrastructure failure");
 				requireThat(result.status().outcomeDetail(), "outcomeDetail").contains("forbidden");
-				requireThat(harness.workspace().authoringCopies(), "authoringCopies").isEmpty();
+			}
+			requireThat(harness.workspace().authoringCopies(), "authoringCopies").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the copy of a prompt author session that ended stays while the slice runs, so that no folder that
+	 * another running session's settings deny disappears under it, and that the driver deletes every copy of the slice
+	 * together when it closes.
+	 * <p>
+	 * Each prompt author attempt makes a forbidden edit, so each ends and fails, and the driver starts the next one,
+	 * until the failure limit stops the slice.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void keepsPromptAuthorCopiesUntilDriverCloses() throws IOException
+	{
+		// Requirement: R-I116
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				developing().development("safety", 50, 1).failure(Builder.testCase("safety", "logs")).
+					round(new Round(Map.of("safety", 0))).build());
+			harness.promptAuthors(request -> harness.edit(request, Path.of("README.md")));
+			try (Driver driver = harness.open())
+			{
+				harness.runSlice(driver);
+				requireThat(harness.workspace().authoringCopies().size(), "copies").
+					isEqualTo(Driver.PROMPT_AUTHOR_FAILURE_LIMIT);
+			}
+			requireThat(harness.workspace().authoringCopies(), "copiesAfterClose").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that opening a slice deletes the authoring copies that an earlier slice left behind, as an earlier driver
+	 * that a crash ended does, and that the slice's own copies are made after that.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void deletesLeftoverCopiesWhenSliceOpens() throws IOException
+	{
+		// Requirement: R-I116
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				developing().development("safety", 50, 1).failure(Builder.testCase("safety", "logs")).
+					round(new Round(Map.of("safety", 0))).build());
+			Path leftover = harness.workspace().prepareAuthoringCopy(harness.candidate("fork"));
+			requireThat(harness.workspace().authoringCopies(), "before").containsExactly(List.of(leftover));
+
+			try (Driver _ = harness.open())
+			{
+				requireThat(harness.workspace().authoringCopies(), "afterOpen").isEmpty();
 			}
 		}
 	}
@@ -7547,8 +7602,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a failed prompt author interrupt still deletes its copy, attempts every remaining interrupt,
-	 * preserves each interrupt failure, and queues the interrupted trials for another run.
+	 * Verifies that a failed prompt author interrupt still lets the driver delete the slice's copies when it closes,
+	 * attempts every remaining interrupt, preserves each interrupt failure, and queues the interrupted trials for another
+	 * run.
 	 *
 	 * @param rejectTrials whether trial interrupts fail as well
 	 * @throws IOException the simulated interrupt failure

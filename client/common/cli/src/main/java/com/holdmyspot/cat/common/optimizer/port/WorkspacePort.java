@@ -169,7 +169,7 @@ public interface WorkspacePort
 	 * Returns the project of a prompt author session as the session left it, with the symbolic links that the session
 	 * started with. The runner's copy of the session's project holds no link, so a link of the authoring copy that the
 	 * effects do not replace with a file is as the session left it, as {@link #scanPromptAuthorEffects(Path, Path)}
-	 * counts it. {@link #deleteAuthoringCopy(Path)} deletes the returned directory with the authoring copy.
+	 * counts it. {@link #deleteAuthoringCopies()} deletes the returned directory with the authoring copies.
 	 *
 	 * @param copy a directory that {@link #prepareAuthoringCopy(Overlay)} returned, which the session's project source
 	 *   was
@@ -182,13 +182,14 @@ public interface WorkspacePort
 	Path linkedPromptAuthorEffects(Path copy, Path effects) throws IOException;
 
 	/**
-	 * Deletes an authoring copy. Deleting a copy that does not exist does nothing.
+	 * Deletes every authoring copy, together, with the directories that hold each copy's linked effects. A copy stays
+	 * until this method deletes it, because a running session may have the copies of other sessions among the folders
+	 * that its settings deny, and a folder that disappears after the session's harness checks it fails the harness's
+	 * commands. Call it once no session that uses a copy runs. Deleting when no copy exists does nothing.
 	 *
-	 * @param copy a directory that {@link #prepareAuthoringCopy(Overlay)} returned
-	 * @throws NullPointerException if {@code copy} is null
-	 * @throws IOException if the copy cannot be deleted
+	 * @throws IOException if a copy cannot be deleted
 	 */
-	void deleteAuthoringCopy(Path copy) throws IOException;
+	void deleteAuthoringCopies() throws IOException;
 
 	/**
 	 * Reconnects the optimization worktree to the base's repository after the project moved or was copied, which

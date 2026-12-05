@@ -10,6 +10,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Owns temporary directories created during one operation and recursively deletes them when closed.
@@ -50,6 +51,35 @@ public final class TemporaryDirectories implements AutoCloseable
 	{
 		for (int index = directories.size() - 1; index >= 0; --index)
 			deleteRecursively(directories.get(index));
+	}
+
+	/**
+	 * Deletes every file and directory below a directory and keeps the directory itself, at the same path. A directory
+	 * that does not exist stays absent. Symbolic links are deleted, not followed, and read-only files and directories are
+	 * deleted as {@link #deleteRecursively(Path)} deletes them. A path that is not a directory, such as a symbolic link
+	 * to one, is deleted as {@link #deleteRecursively(Path)} deletes it.
+	 *
+	 * @param directory the directory to empty
+	 * @throws IOException if an entry cannot be deleted; the entries that were deleted stay deleted
+	 */
+	public static void deleteContents(Path directory) throws IOException
+	{
+		assert directory != null;
+		if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
+		{
+			deleteRecursively(directory);
+			return;
+		}
+		// Removing an entry needs the right to write its directory
+		if (PortableFiles.isReadOnly(directory))
+			PortableFiles.clearReadOnly(directory);
+		List<Path> entries;
+		try (Stream<Path> listed = Files.list(directory))
+		{
+			entries = listed.toList();
+		}
+		for (Path entry : entries)
+			deleteRecursively(entry);
 	}
 
 	/**

@@ -195,9 +195,9 @@ public final class Workspace implements WorkspacePort
 	}
 
 	@Override
-	public void deleteAuthoringCopy(Path copy) throws IOException
+	public void deleteAuthoringCopies() throws IOException
 	{
-		authoringCopies.delete(copy);
+		authoringCopies.deleteAll();
 	}
 
 	/**

@@ -587,7 +587,7 @@ public final class WorkspaceContract
 		requireThat(Files.readString(replaced.resolve(ContractWorkspace.FILE_ALIAS)), "replacedContent").
 			isEqualTo("written by the session");
 
-		port.deleteAuthoringCopy(copy);
+		port.deleteAuthoringCopies();
 		requireThat(Files.exists(replaced, LinkOption.NOFOLLOW_LINKS), "linkedExists").isFalse();
 	}
 
@@ -605,20 +605,25 @@ public final class WorkspaceContract
 	}
 
 	/**
-	 * Checks that deleting a copy leaves another copy available and permits repeated deletion.
+	 * Checks that no copy is deleted before the workspace deletes all of them together, that a copy prepared later is
+	 * available, and that deleting when no copy exists does nothing.
 	 *
 	 * @throws IOException if a workspace operation fails
 	 */
-	public void deletesOnlySelectedAuthoringCopy() throws IOException
+	public void deletesAuthoringCopiesTogether() throws IOException
 	{
+		// Requirement: R-I116
 		WorkspacePort port = subject.port();
 		Path first = port.prepareAuthoringCopy(candidate());
 		Path second = port.prepareAuthoringCopy(candidate());
-		port.deleteAuthoringCopy(first);
-		requireThat(subject.copyExists(first), "deletedCopy").isFalse();
-		requireThat(subject.copyExists(second), "retainedCopy").isTrue();
-		port.deleteAuthoringCopy(first);
-		requireThat(port.scanAuthoringCopy(second).entries(), "retainedInventory").
+		requireThat(subject.copyExists(first), "firstBeforeDeletion").isTrue();
+		requireThat(subject.copyExists(second), "secondBeforeDeletion").isTrue();
+		port.deleteAuthoringCopies();
+		requireThat(subject.copyExists(first), "firstDeleted").isFalse();
+		requireThat(subject.copyExists(second), "secondDeleted").isFalse();
+		port.deleteAuthoringCopies();
+		Path third = port.prepareAuthoringCopy(candidate());
+		requireThat(port.scanAuthoringCopy(third).entries(), "laterInventory").
 			isEqualTo(candidate().snapshot().entries());
 	}
 

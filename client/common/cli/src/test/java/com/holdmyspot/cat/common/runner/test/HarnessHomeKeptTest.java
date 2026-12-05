@@ -115,7 +115,11 @@ public final class HarnessHomeKeptTest
 			requireThat(snapshot(home), "afterResume").isEqualTo(before);
 
 			requireThat(slots.discard(SESSION_ID), "discarded").isTrue();
-			requireThat(Files.exists(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotExists").isFalse();
+			requireThat(Files.isDirectory(slot.root(), LinkOption.NOFOLLOW_LINKS), "slotFolderKept").isTrue();
+			try (Stream<Path> contents = Files.list(slot.root()))
+			{
+				requireThat(contents.findAny().isPresent(), "slotHoldsFiles").isFalse();
+			}
 			requireThat(snapshot(home), "afterDiscard").isEqualTo(before);
 		}
 	}

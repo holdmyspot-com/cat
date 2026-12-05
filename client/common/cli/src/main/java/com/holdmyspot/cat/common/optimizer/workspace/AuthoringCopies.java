@@ -92,26 +92,10 @@ public final class AuthoringCopies
 		Files.createDirectories(storage);
 		Path copy = Files.createTempDirectory(storage, "copy-");
 		Path copies = copiesOf(copy);
-		try
-		{
-			LinkedTree linked = LinkedTree.of(working.snapshot(), copy, copies, _ -> true, readOnly);
-			if (linked.hasCopies())
-				linked.writeCopies(tree, working, Files.createDirectories(copies));
-			linked.writeProject(tree, working, copy);
-		}
-		catch (IOException | RuntimeException e)
-		{
-			try
-			{
-				TemporaryDirectories.deleteRecursively(copy);
-				TemporaryDirectories.deleteRecursively(copies);
-			}
-			catch (IOException suppressed)
-			{
-				e.addSuppressed(suppressed);
-			}
-			throw e;
-		}
+		LinkedTree linked = LinkedTree.of(working.snapshot(), copy, copies, _ -> true, readOnly);
+		if (linked.hasCopies())
+			linked.writeCopies(tree, working, Files.createDirectories(copies));
+		linked.writeProject(tree, working, copy);
 		return copy;
 	}
 
@@ -163,7 +147,7 @@ public final class AuthoringCopies
 	 * the effects do not replace with a file is as the session left it, as {@link #scanEffects(Path, Path)} counts it.
 	 * The links keep their target text, and the returned directory lies beside the authoring copy at the same depth, so
 	 * a relative link that leads to the read-only copies beside the authoring copy leads to them from the returned
-	 * directory too. {@link #delete(Path)} deletes the returned directory with the authoring copy.
+	 * directory too. {@link #deleteAll()} deletes the returned directory with the authoring copies.
 	 *
 	 * @param copy a directory that {@link #prepare(Overlay)} returned, which the session's project source was
 	 * @param effects the directory that holds the session's project effects
@@ -230,19 +214,17 @@ public final class AuthoringCopies
 	}
 
 	/**
-	 * Deletes an authoring copy. Deleting a copy that does not exist does nothing.
+	 * Deletes every authoring copy, with the read-only copies and the linked effects beside each, together. No other
+	 * method deletes a copy: a prompt author session that runs while other sessions run may have the copies of finished
+	 * sessions among the folders that its settings deny, and a folder that disappears after the session's harness checks
+	 * it fails the commands that the harness then starts. Call this once no session that uses a copy runs. Deleting when
+	 * no copy exists does nothing.
 	 *
-	 * @param copy a directory that {@link #prepare(Overlay)} returned
-	 * @throws NullPointerException if {@code copy} is null
-	 * @throws IllegalArgumentException if {@code copy} is not a directory that this class prepared
-	 * @throws IOException if the copy cannot be deleted
+	 * @throws IOException if a copy cannot be deleted
 	 */
-	public void delete(Path copy) throws IOException
+	public void deleteAll() throws IOException
 	{
-		Path normalized = requireCopy(copy);
-		TemporaryDirectories.deleteRecursively(normalized);
-		TemporaryDirectories.deleteRecursively(copiesOf(normalized));
-		TemporaryDirectories.deleteRecursively(viewOf(normalized));
+		TemporaryDirectories.deleteRecursively(storage);
 	}
 
 	/**

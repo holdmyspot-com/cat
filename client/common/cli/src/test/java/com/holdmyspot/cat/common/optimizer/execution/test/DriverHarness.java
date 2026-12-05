@@ -408,9 +408,9 @@ public final class DriverHarness
 			}
 
 			@Override
-			public void deleteAuthoringCopy(Path copy) throws IOException
+			public void deleteAuthoringCopies() throws IOException
 			{
-				fakeWorkspace.deleteAuthoringCopy(copy);
+				fakeWorkspace.deleteAuthoringCopies();
 			}
 
 			@Override
