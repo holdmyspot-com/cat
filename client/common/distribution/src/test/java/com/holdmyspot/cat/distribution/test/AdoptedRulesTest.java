@@ -426,6 +426,23 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that the shortest-response guidance limits concision to the response text, so that it never reduces the
+	 * investigation the answer depends on.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void concisionLeavesInvestigationIntact() throws IOException
+	{
+		String name = "rules/include/common/write-clearly/replies.md";
+		requireThat(bundled(name), name).
+			contains("Concision governs the response text only: it never reduces the files read, checks run, or depth " +
+				"of cause analysis that the answer depends on").
+			contains("because a shorter reply built on a shallower check trades correctness for length").
+			contains("without reducing the investigation the answer depends on");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path

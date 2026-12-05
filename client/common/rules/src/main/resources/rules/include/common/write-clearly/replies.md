@@ -6,7 +6,7 @@
 	translating project-specific shorthand; for a rule or prompt, the executing agent is the primary reader and a user
 	must still be able to audit the same guidance.
 - Use the shortest response that preserves the answer, required action, decision-relevant evidence, material conditions,
-	and readability at the reader's requested level of detail.
+	and readability at the reader's requested level of detail, without reducing the investigation the answer depends on.
 - Keep a status update faithful to its evidence by distinguishing confirmation that the planned action still applies
 	from evidence that requires a correction.
 - Let the reader see any text a message refers to, because it is restated or was shown shortly before, instead of
@@ -88,7 +88,9 @@ Concision does not permit leaving out text that the message refers to when that 
 the section on showing referred text defines. It also does not permit omitting a condition, uncertainty, consequence,
 recovery action, or causal explanation that changes the reader's decision. Before finalizing, remove repetition and
 optional elaboration, then confirm that the remaining response is readable and complete for the requested outcome. Do
-not remove a sentence merely because it is explanatory or does not itself prescribe an action.
+not remove a sentence merely because it is explanatory or does not itself prescribe an action. Concision governs the
+response text only: it never reduces the files read, checks run, or depth of cause analysis that the answer depends on,
+because a shorter reply built on a shallower check trades correctness for length.
 
 When discussing different scenarios, consider a compact visual before writing the comparison as prose. Use a table for
 repeated distinctions, a timeline for changing states, or a tree for branching choices when it makes a material
