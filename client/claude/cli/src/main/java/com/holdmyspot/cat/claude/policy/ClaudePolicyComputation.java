@@ -186,6 +186,14 @@ final class ClaudePolicyComputation
 		}
 		addWrites(writeRoots, writeDenials, projectRestricted, managedRulesOnly || managedDomainsOnly);
 		addReads(readDenials, readReallowances);
+		for (String inside : ClaudeRelease.BUILT_IN_HOME_WRITES)
+		{
+			Path folder = session.userHome().resolve(inside);
+			// Claude Code drops a folder that a setting keeps commands from reading. The policy drops it even when
+			// another setting lets commands read it again, which may deny more than Claude Code does.
+			if (!isInsideAny(folder, readDenials))
+				writeRoots.add(folder);
+		}
 		Path projectSettings = session.projectDirectory().resolve(".claude");
 		protectedSources.add(projectSettings.resolve("settings.json"));
 		protectedSources.add(projectSettings.resolve("settings.local.json"));
@@ -328,10 +336,21 @@ final class ClaudePolicyComputation
 		if (session.temporaryDirectory().isPresent())
 			writeRoots.add(session.temporaryDirectory().get());
 
-		for (Path root : List.copyOf(writeRoots))
+		List<Path> protectedFolders = new ArrayList<>(writeRoots);
+		// Claude Code also protects these paths in each ancestor of the working folder and of the user's home folder
+		for (Path folder = session.projectDirectory(); folder != null; folder = folder.getParent())
+			protectedFolders.add(folder);
+		for (Path folder = session.userHome(); folder != null; folder = folder.getParent())
+			protectedFolders.add(folder);
+		for (Path folder : distinct(protectedFolders))
 		{
-			for (String inside : ClaudeRelease.BUILT_IN_WRITE_DENIALS)
-				writeDenials.add(root.resolve(inside));
+			// Claude Code also protects paths in .claude that it names only while it runs, such as the record of its
+			// own writes, so the policy protects the whole folder
+			writeDenials.add(folder.resolve(".claude"));
+			for (String inside : ClaudeRelease.FOLDER_WRITE_DENIALS)
+				writeDenials.add(folder.resolve(inside));
+			for (String inside : ClaudeRelease.GIT_WRITE_DENIALS)
+				writeDenials.add(folder.resolve(inside));
 		}
 		writeDenials.add(session.configurationDirectory());
 		writeDenials.add(session.managedDirectory());

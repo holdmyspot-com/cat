@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.claude.policy.test;
 
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
+import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 import static com.holdmyspot.cat.claude.policy.test.ClaudeSessionFixture.json;
@@ -567,6 +569,71 @@ public final class ClaudePolicyReaderTest
 				"{\"sandbox\": {\"enabled\": false}}"));
 			requireThat(fixture.policy(), "policy").isEqualTo(ParentPolicy.UNSANDBOXED);
 		}
+	}
+
+	/**
+	 * Verifies that the policy keeps commands from writing what Claude Code's sandbox keeps them from writing in the
+	 * project folder's ancestors, which no write root holds itself: {@code .mcp.json}, the settings and extensions in
+	 * {@code .claude}, and a repository's hooks and configuration.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void deniesWritesInProjectAncestors() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+
+			ParentPolicy policy = fixture.policy();
+
+			requireThat(policy.writeDenials(), "writeDenials").contains(fixture.project.resolve(".mcp.json")).
+				contains(fixture.root.resolve(".mcp.json")).contains(fixture.root.resolve(".claude")).
+				contains(fixture.root.resolve(".git/hooks")).contains(fixture.root.resolve(".git/config"));
+		}
+	}
+
+	/**
+	 * Verifies that commands may write the built-in folders in the user's home folder, apart from one that a setting
+	 * keeps them from reading.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void homeWriteFoldersUnlessUnreadable() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true, "filesystem": {"denyRead": ["%s"]}}}""".formatted(
+				json(fixture.home.resolve(".npm"))));
+
+			ParentPolicy policy = fixture.policy();
+
+			requireThat(policy.writeRoots(), "writeRoots").contains(fixture.home.resolve(".claude/debug")).
+				doesNotContain(fixture.home.resolve(".npm/_logs"));
+		}
+	}
+
+	/**
+	 * Verifies that the session of a macOS user whose name is {@code ..} lists only the device's managed property
+	 * list, because no folder of the user's own has that name.
+	 */
+	@Test
+	public void oddUserNameListsDevicePropertyList()
+	{
+		// Requirement: R-I112
+		if (!Path.of("/Library").isAbsolute())
+			throw new SkipException("A macOS property list is not an absolute path on this platform");
+		ClaudeSession session = ClaudeSession.of(Map.of(), 1, Path.of("/project"), Path.of("/home/.claude"),
+			Path.of("/home"), "..", Platform.MACOS_ARM64);
+
+		requireThat(session.unreadableManagedSources(), "unreadableManagedSources").isEqualTo(List.of(
+			Path.of("/Library/Managed Preferences/com.anthropic.claudecode.plist")));
 	}
 
 	/**

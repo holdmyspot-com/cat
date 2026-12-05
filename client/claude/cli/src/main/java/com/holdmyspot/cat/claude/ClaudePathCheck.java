@@ -121,8 +121,8 @@ public final class ClaudePathCheck
 				filter(Path::isAbsolute).toList();
 			SandboxWrites writes = ClaudeWriteGrants.read(new ClaudeWriteGrants.Session(session.userHome(),
 				session.configurationDirectory(), List.of(session.projectDirectory()), true,
-				session.temporaryDirectory(), ClaudeWriteGrants.managedDirectories(platform), propertyLists, launch,
-				platform));
+				session.temporaryDirectory(), ClaudeSession.fallbackTemporaryDirectory(environment),
+				ClaudeWriteGrants.managedDirectories(platform), propertyLists, launch, platform));
 			problems.addAll(writes.problems());
 			WritabilityProbe probe;
 			if (untested.isEmpty())

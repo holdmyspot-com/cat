@@ -580,8 +580,8 @@ public final class ClaudeManagedPropertyListTest
 		 */
 		private Session session(List<Path> propertyLists)
 		{
-			return new Session(userHome, config, List.of(project), true, Optional.empty(), List.of(managed),
-				propertyLists, Optional.of(NO_OPTIONS), Platform.MACOS_ARM64);
+			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
+				List.of(managed), propertyLists, Optional.of(NO_OPTIONS), Platform.MACOS_ARM64);
 		}
 
 		/**

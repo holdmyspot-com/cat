@@ -37,14 +37,18 @@ import tools.jackson.databind.json.JsonMapper;
  * missing sandbox already lets commands write anywhere. Settings that disagree on whether the sandbox is enabled leave
  * it possibly on, so their grants are possible.
  * <p>
- * The reading follows Claude Code 2.1.318. The settings of the highest scope that sets a value decide it, in the order
+ * The reading follows Claude Code 2.1.337. The settings of the highest scope that sets a value decide it, in the order
  * managed, command line, local, project, user. A path that starts with {@code //} is the absolute path after the first
  * slash, and a path that starts with {@code ~/} is below the user's home folder. Any other path, including one that
  * starts with {@code ~user} or holds {@code $VAR}, is literal text: a relative path. A relative path of the sandbox's
  * file settings is relative to the user's configuration folder for the user's settings, to the file's folder for a
  * settings file of the command line, and to the working folder for every other scope. Only {@code *}, {@code ?},
  * {@code [} and {@code ]} make a path a pattern. On Linux and WSL the sandbox drops a pattern, and on macOS and Windows
- * it matches what the pattern spells.
+ * it matches what the pattern spells. On Windows a path of the sandbox's file settings that starts with {@code ~\},
+ * {@code %USERPROFILE%}, {@code %APPDATA%} or {@code %LOCALAPPDATA%}, and holds neither {@code %HOMEDRIVE%} nor
+ * {@code %HOMEPATH%}, names the folder that those forms stand for. CAT takes {@code %APPDATA%} and
+ * {@code %LOCALAPPDATA%} as the folders in the user's home folder that Claude Code uses when the variables name no
+ * absolute folder, so a path that holds them names a possible folder.
  * <p>
  * The managed settings come from up to three sources: the settings that the organization manages from its server, the
  * settings of the macOS managed property list, and the managed settings file with its drop-ins, in that order of
@@ -101,14 +105,45 @@ public final class ClaudeWriteGrants
 	public static final List<Path> BUILT_IN_WRITES = List.of(Path.of("/tmp/claude").toAbsolutePath(),
 		Path.of("/private/tmp/claude").toAbsolutePath());
 	/**
-	 * The paths inside each folder that commands may write that the sandbox keeps them from writing.
+	 * The folders inside the user's home folder that the sandbox lets commands write without any setting, unless a
+	 * setting keeps commands from reading them and no setting lets them read them again.
 	 */
-	public static final List<String> BUILT_IN_WRITE_DENIALS = List.of(".claude", ".git/hooks", ".git/config");
+	public static final List<String> BUILT_IN_HOME_WRITES = List.of(".npm/_logs", ".claude/debug");
+	/**
+	 * The paths that the sandbox keeps commands from writing inside the working folder, inside its ancestors up to
+	 * the user's home folder and inside each folder that commands may write.
+	 */
+	public static final List<String> FOLDER_WRITE_DENIALS = List.of(".claude/launch.json", ".claude/workflows",
+		".claude/routines", ".claude/output-styles", ".claude/scheduled_tasks.json", ".claude/loop.md", ".mcp.json",
+		".claude/skills", ".claude/commands", ".claude/agents", ".claude/hooks", ".claude/settings.json",
+		".claude/settings.local.json");
+	/**
+	 * The paths of a Git repository that the sandbox keeps commands from writing.
+	 */
+	public static final List<String> GIT_WRITE_DENIALS = List.of(".git/hooks", ".git/config");
+	/**
+	 * The paths inside Claude Code's configuration folder that the sandbox keeps commands from writing whatever the
+	 * settings say.
+	 */
+	public static final List<String> CONFIGURATION_WRITE_DENIALS = List.of("local", "jobs", "seed-admin", "daemon",
+		"shell-snapshots", "session-env", "plugins", "hooks", "skills", "workflows", "commands", "agents", "routines",
+		"rules", "output-styles", "scheduled_tasks.json", "launch.json", "CLAUDE.md", "projects", "daemon.json",
+		"policy-limits.json", "backups", "loop.md", "cowork_plugins", "sessions", "mcp-skill-archives",
+		"mcp-discovery-cache", "shares", "remote-settings-helper-consent", "remote-settings-consent.json",
+		"remote-settings.json", "state");
 	/**
 	 * The environment variable that names the temporary folder that Claude Code gives commands, which the sandbox
 	 * lets them write.
 	 */
 	public static final String TEMPORARY_DIRECTORY_VARIABLE = "CLAUDE_CODE_TMPDIR";
+	/**
+	 * The environment variable that Claude Code sets for sandboxed commands, unless it is already set, to the
+	 * temporary folder that it gives them: {@code claude-<uid>} inside the folder that
+	 * {@value #TEMPORARY_DIRECTORY_VARIABLE} names or else the system's temporary folder, or {@code claude-<uid>}
+	 * inside the system's temporary folder when that path is longer than 44 bytes. The sandbox lets commands write
+	 * that folder.
+	 */
+	public static final String FALLBACK_TEMPORARY_DIRECTORY_VARIABLE = "CLAUDE_TMPDIR";
 	/**
 	 * The settings key that makes Claude Code on WSL apply the Windows policy chain, including registry policies that
 	 * CAT cannot read.
@@ -125,6 +160,21 @@ public final class ClaudeWriteGrants
 	private static final String GLOB_CHARACTERS = "*?[]";
 	private static final Pattern WINDOWS_ABSOLUTE = Pattern.compile("^(?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])");
 	private static final Pattern RULE_DRIVE = Pattern.compile("^/([A-Za-z])(/.*)?$");
+	/**
+	 * The start of a path that Claude Code on Windows expands with the user's folders, after any white space.
+	 */
+	private static final Pattern WINDOWS_HOME_FORM = Pattern.compile(
+		"^\\s*(?:~\\\\|%(?:USERPROFILE|APPDATA|LOCALAPPDATA)%)", Pattern.CASE_INSENSITIVE);
+	/**
+	 * The variables whose presence anywhere in a path keeps Claude Code on Windows from expanding the user's folders
+	 * in it.
+	 */
+	private static final Pattern WINDOWS_HOME_PARTS = Pattern.compile("%HOME(?:DRIVE|PATH)%",
+		Pattern.CASE_INSENSITIVE);
+	private static final Pattern APP_DATA = Pattern.compile("%APPDATA%", Pattern.CASE_INSENSITIVE);
+	private static final Pattern LOCAL_APP_DATA = Pattern.compile("%LOCALAPPDATA%", Pattern.CASE_INSENSITIVE);
+	private static final Pattern USER_PROFILE = Pattern.compile("%USERPROFILE%", Pattern.CASE_INSENSITIVE);
+	private static final Pattern LEADING_HOME = Pattern.compile("^\\s*~\\\\");
 	/**
 	 * The characters that keep a user's name from naming a folder of its own: a slash or a control character.
 	 */
@@ -175,38 +225,43 @@ public final class ClaudeWriteGrants
 	/**
 	 * What is known of the session.
 	 *
-	 * @param userHome                the user's absolute home folder
-	 * @param configurationDirectory  the absolute folder that holds the user's settings
-	 * @param projectDirectories      the absolute project folders whose settings may apply: the session's project
-	 *                                folder alone when it is known, otherwise every folder that may be the project
-	 * @param projectKnown            {@code true} if the first of {@code projectDirectories} is the session's project
-	 *                                folder
-	 * @param temporaryDirectory      the temporary folder that Claude Code gives commands, if one is named
-	 * @param managedDirectories      the folders that may hold managed settings
-	 * @param managedPropertyLists    the macOS property lists that may hold managed settings, in the order that Claude
-	 *                                Code reads them
-	 * @param launch                  the command line options, or empty if the command line is not known
-	 * @param platform                the platform that Claude Code runs on, which decides how its sandbox reads a path
-	 *                                that holds a pattern
+	 * @param userHome                   the user's absolute home folder
+	 * @param configurationDirectory     the absolute folder that holds the user's settings
+	 * @param projectDirectories         the absolute project folders whose settings may apply: the session's project
+	 *                                   folder alone when it is known, otherwise every folder that may be the project
+	 * @param projectKnown               {@code true} if the first of {@code projectDirectories} is the session's
+	 *                                   project folder
+	 * @param temporaryDirectory         the temporary folder that Claude Code gives commands, if one is named
+	 * @param fallbackTemporaryDirectory the folder that {@value #FALLBACK_TEMPORARY_DIRECTORY_VARIABLE} names, which
+	 *                                   may be the temporary folder that the sandbox lets commands write, if one is
+	 *                                   named
+	 * @param managedDirectories         the folders that may hold managed settings
+	 * @param managedPropertyLists       the macOS property lists that may hold managed settings, in the order that
+	 *                                   Claude Code reads them
+	 * @param launch                     the command line options, or empty if the command line is not known
+	 * @param platform                   the platform that Claude Code runs on, which decides how its sandbox reads a
+	 *                                   path that holds a pattern
 	 */
 	public record Session(Path userHome, Path configurationDirectory, List<Path> projectDirectories,
-		boolean projectKnown, Optional<Path> temporaryDirectory, List<Path> managedDirectories,
-		List<Path> managedPropertyLists, Optional<Launch> launch, Platform platform)
+		boolean projectKnown, Optional<Path> temporaryDirectory, Optional<Path> fallbackTemporaryDirectory,
+		List<Path> managedDirectories, List<Path> managedPropertyLists, Optional<Launch> launch, Platform platform)
 	{
 		/**
 		 * Creates the description.
 		 *
-		 * @param userHome                the user's absolute home folder
-		 * @param configurationDirectory  the absolute folder that holds the user's settings
-		 * @param projectDirectories      the absolute project folders whose settings may apply
-		 * @param projectKnown            {@code true} if the first of {@code projectDirectories} is the session's
-		 *                                project folder
-		 * @param temporaryDirectory      the temporary folder that Claude Code gives commands, if one is named
-		 * @param managedDirectories      the folders that may hold managed settings
-		 * @param managedPropertyLists    the macOS property lists that may hold managed settings, in the order that
-		 *                                Claude Code reads them
-		 * @param launch                  the command line options, or empty if the command line is not known
-		 * @param platform                the platform that Claude Code runs on
+		 * @param userHome                   the user's absolute home folder
+		 * @param configurationDirectory     the absolute folder that holds the user's settings
+		 * @param projectDirectories         the absolute project folders whose settings may apply
+		 * @param projectKnown               {@code true} if the first of {@code projectDirectories} is the session's
+		 *                                   project folder
+		 * @param temporaryDirectory         the temporary folder that Claude Code gives commands, if one is named
+		 * @param fallbackTemporaryDirectory the folder that {@value #FALLBACK_TEMPORARY_DIRECTORY_VARIABLE} names, if
+		 *                                   one is named
+		 * @param managedDirectories         the folders that may hold managed settings
+		 * @param managedPropertyLists       the macOS property lists that may hold managed settings, in the order that
+		 *                                   Claude Code reads them
+		 * @param launch                     the command line options, or empty if the command line is not known
+		 * @param platform                   the platform that Claude Code runs on
 		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if a path is relative
 		 */
@@ -216,6 +271,7 @@ public final class ClaudeWriteGrants
 			requireThat(configurationDirectory, "configurationDirectory").isAbsolute();
 			projectDirectories = List.copyOf(projectDirectories);
 			requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
+			requireThat(fallbackTemporaryDirectory, "fallbackTemporaryDirectory").isNotNull();
 			managedDirectories = List.copyOf(managedDirectories);
 			managedPropertyLists = List.copyOf(managedPropertyLists);
 			requireThat(launch, "launch").isNotNull();
@@ -223,6 +279,7 @@ public final class ClaudeWriteGrants
 			for (Path project : projectDirectories)
 				requireThat(project, "project").isAbsolute();
 			temporaryDirectory.ifPresent(path -> requireThat(path, "temporaryDirectory").isAbsolute());
+			fallbackTemporaryDirectory.ifPresent(path -> requireThat(path, "fallbackTemporaryDirectory").isAbsolute());
 			for (Path directory : managedDirectories)
 				requireThat(directory, "managedDirectory").isAbsolute();
 			for (Path source : managedPropertyLists)
@@ -338,9 +395,14 @@ public final class ClaudeWriteGrants
 	private enum Syntax
 	{
 		/**
-		 * The syntax of the sandbox's file settings and of {@code permissions.additionalDirectories}.
+		 * The syntax of the sandbox's file settings.
 		 */
 		SANDBOX,
+		/**
+		 * The syntax of {@code permissions.additionalDirectories}: the sandbox's syntax, without the Windows forms of
+		 * the user's folders.
+		 */
+		DIRECTORY,
 		/**
 		 * The syntax of the specifier of a permission rule.
 		 */
@@ -862,8 +924,14 @@ public final class ClaudeWriteGrants
 			}
 			for (Path root : BUILT_IN_WRITES)
 				grant(root, "Claude Code's built-in write folders", false);
+			// Claude Code drops a folder that a setting keeps commands from reading, which CAT does not weigh
+			for (String inside : BUILT_IN_HOME_WRITES)
+				grant(session.userHome().resolve(inside), "Claude Code's built-in write folders", true);
 			session.temporaryDirectory().ifPresent(directory -> grant(directory, "the session's temporary folder",
 				false));
+			// The variable names another folder if it was set before Claude Code started
+			session.fallbackTemporaryDirectory().ifPresent(directory -> grant(directory,
+				"the session's temporary folder that " + FALLBACK_TEMPORARY_DIRECTORY_VARIABLE + " names", true));
 			for (Layer layer : layers)
 			{
 				boolean untrusted = (layer.scope() == Scope.PROJECT || layer.scope() == Scope.LOCAL) && projectRestricted;
@@ -875,7 +943,7 @@ public final class ClaudeWriteGrants
 				}
 				for (String entry : strings(layer, "permissions", "additionalDirectories"))
 				{
-					addEntry(entry, Syntax.SANDBOX, layer, "permissions.additionalDirectories in " + layer.source(),
+					addEntry(entry, Syntax.DIRECTORY, layer, "permissions.additionalDirectories in " + layer.source(),
 						layer.certain() && !notManaged);
 				}
 				for (String rule : strings(layer, "permissions", "allow"))
@@ -957,15 +1025,71 @@ public final class ClaudeWriteGrants
 						addDenial(specifier.get(), Syntax.RULE, commandLine);
 				}
 			}
-			denials.add(session.configurationDirectory());
+			for (String inside : CONFIGURATION_WRITE_DENIALS)
+				denials.add(session.configurationDirectory().resolve(inside));
 			denials.addAll(session.managedDirectories());
 			for (WriteGrant grant : grants)
 			{
 				if (grant.possible())
 					continue;
-				for (String inside : BUILT_IN_WRITE_DENIALS)
+				for (String inside : FOLDER_WRITE_DENIALS)
+					denials.add(grant.path().resolve(inside));
+				for (String inside : GIT_WRITE_DENIALS)
 					denials.add(grant.path().resolve(inside));
 			}
+			if (session.projectKnown() && !session.projectDirectories().isEmpty())
+				addAncestorDenials(session.projectDirectories().getFirst());
+		}
+
+		/**
+		 * Adds the denials that Claude Code applies outside the folders that commands may write: those of
+		 * {@link #FOLDER_WRITE_DENIALS} in the working folder and each of its ancestors up to the user's home folder,
+		 * and {@code .mcp.json} in every ancestor of the working folder and of the user's home folder.
+		 *
+		 * @param project the session's working folder
+		 */
+		private void addAncestorDenials(Path project)
+		{
+			Path home = session.userHome();
+			boolean belowHome = true;
+			for (Path folder = project; folder != null; folder = folder.getParent())
+			{
+				if (mayBeAutomountRoot(folder))
+					continue;
+				denials.add(folder.resolve(".mcp.json"));
+				if (belowHome)
+				{
+					for (String inside : FOLDER_WRITE_DENIALS)
+						denials.add(folder.resolve(inside));
+				}
+				if (folder.equals(home))
+					belowHome = false;
+			}
+			for (Path folder = home; folder != null; folder = folder.getParent())
+			{
+				if (mayBeAutomountRoot(folder))
+					continue;
+				denials.add(folder.resolve(".mcp.json"));
+				if (folder.equals(home))
+				{
+					for (String inside : FOLDER_WRITE_DENIALS)
+						denials.add(folder.resolve(inside));
+				}
+			}
+		}
+
+		/**
+		 * Indicates whether a folder may be the root of an automounter map, in which Claude Code applies none of the
+		 * denials of {@link #addAncestorDenials(Path)}: on Linux and WSL, a folder directly inside the filesystem's
+		 * root folder may be one.
+		 *
+		 * @param folder a folder
+		 * @return {@code true} if it may be
+		 */
+		private boolean mayBeAutomountRoot(Path folder)
+		{
+			Path parent = folder.getParent();
+			return session.platform().isLinux() && parent != null && parent.getParent() == null;
 		}
 
 		/**
@@ -994,6 +1118,45 @@ public final class ClaudeWriteGrants
 		 */
 		private List<Named> name(String entry, Syntax syntax, Layer layer)
 		{
+			if (syntax != Syntax.SANDBOX || !session.platform().isWindows() ||
+				!WINDOWS_HOME_FORM.matcher(entry).find() || WINDOWS_HOME_PARTS.matcher(entry).find())
+			{
+				return nameSpelled(entry, syntax, layer);
+			}
+			// Claude Code on Windows expands the user's folders in a path that starts with one of them
+			Path home = session.userHome();
+			boolean certain = true;
+			String expanded = entry;
+			// The variables of Claude Code's process may name other folders, which CAT cannot see
+			if (APP_DATA.matcher(expanded).find() || LOCAL_APP_DATA.matcher(expanded).find())
+				certain = false;
+			expanded = APP_DATA.matcher(expanded).replaceAll(Matcher.quoteReplacement(
+				home.resolve("AppData").resolve("Roaming").toString()));
+			expanded = LOCAL_APP_DATA.matcher(expanded).replaceAll(Matcher.quoteReplacement(
+				home.resolve("AppData").resolve("Local").toString()));
+			expanded = USER_PROFILE.matcher(expanded).replaceAll(Matcher.quoteReplacement(home.toString()));
+			expanded = LEADING_HOME.matcher(expanded).replaceFirst("~/");
+			String stripped = expanded.stripLeading();
+			// CAT does not know how Claude Code reads the white space that is left before the path
+			if (!stripped.equals(expanded))
+				certain = false;
+			List<Named> named = nameSpelled(stripped, syntax, layer);
+			if (certain)
+				return named;
+			return named.stream().map(folder -> new Named(folder.path(), false)).toList();
+		}
+
+		/**
+		 * Returns the folders that an entry may name, after Claude Code has expanded the Windows forms of the user's
+		 * folders in it.
+		 *
+		 * @param entry  the entry
+		 * @param syntax the syntax of the entry
+		 * @param layer  the layer that holds the entry
+		 * @return the folders, which are none if the sandbox drops the entry
+		 */
+		private List<Named> nameSpelled(String entry, Syntax syntax, Layer layer)
+		{
 			if (entry.isBlank())
 				return List.of();
 			String spelled = entry;
@@ -1012,7 +1175,7 @@ public final class ClaudeWriteGrants
 					absolute = ruleDrive(absolute);
 				return place(List.of(absolute), true);
 			}
-			if (spelled.startsWith("/") && syntax == Syntax.SANDBOX)
+			if (spelled.startsWith("/") && syntax != Syntax.RULE)
 				return place(List.of(spelled), true);
 			// The other paths are literal text, even one that starts with ~user or holds $VAR
 			Bases bases;
@@ -1022,7 +1185,7 @@ public final class ClaudeWriteGrants
 				bases = settingsFolders(layer);
 				relative = spelled;
 			}
-			else if (syntax == Syntax.SANDBOX)
+			else if (syntax != Syntax.RULE)
 			{
 				bases = settingsFolders(layer);
 				relative = "/" + spelled;

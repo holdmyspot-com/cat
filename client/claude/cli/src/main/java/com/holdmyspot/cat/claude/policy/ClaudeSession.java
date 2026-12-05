@@ -1,11 +1,12 @@
 package com.holdmyspot.cat.claude.policy;
 
+import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -88,29 +89,52 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 	 * @param userHome               the user's absolute home folder
 	 * @param userName               the user's login name
 	 * @return the session
-	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code processId} is not positive, or a folder is not absolute
+	 * @throws NullPointerException          if any of the arguments are null
+	 * @throws IllegalArgumentException      if {@code processId} is not positive, or a folder is not absolute
+	 * @throws UnsupportedOperationException if CAT does not support the computer's operating system
 	 */
 	public static ClaudeSession of(Map<String, String> environment, long processId, Path projectDirectory,
 		Path configurationDirectory, Path userHome, String userName)
 	{
+		return of(environment, processId, projectDirectory, configurationDirectory, userHome, userName,
+			Platform.current());
+	}
+
+	/**
+	 * Returns the session that runs a command, from the command's environment, the session's process and project
+	 * folder, and the platform that the session runs on.
+	 *
+	 * @param environment            the command's environment variables
+	 * @param processId              the identifier of the session's Claude Code process
+	 * @param projectDirectory       the session's absolute project folder
+	 * @param configurationDirectory the session's configuration folder, as
+	 *                               {@link #configurationDirectory(Map, Path)} returns it
+	 * @param userHome               the user's absolute home folder
+	 * @param userName               the user's login name
+	 * @param platform               the platform that the session runs on
+	 * @return the session
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code processId} is not positive, or a folder is not absolute
+	 */
+	public static ClaudeSession of(Map<String, String> environment, long processId, Path projectDirectory,
+		Path configurationDirectory, Path userHome, String userName, Platform platform)
+	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(userName, "userName").isNotNull();
+		requireThat(platform, "platform").isNotNull();
 		Optional<Path> temporaryDirectory = absolute(environment, ClaudeRelease.TEMPORARY_DIRECTORY_VARIABLE);
 
-		String operatingSystem = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-		boolean macOs = operatingSystem.startsWith("mac");
-		boolean windows = operatingSystem.startsWith("windows");
 		Path managedDirectory;
 		List<Path> otherManagedDirectories = new ArrayList<>();
 		List<Path> unreadableManagedSources = new ArrayList<>();
-		if (macOs)
+		if (platform.isMacos())
 		{
 			managedDirectory = ClaudeRelease.MACOS_MANAGED_DIRECTORY;
-			for (String preference : ClaudeRelease.MACOS_MANAGED_PREFERENCES)
-				unreadableManagedSources.add(Path.of(preference.formatted(userName)));
+			// A property list that is not an absolute path on this machine's filesystem names no file here
+			unreadableManagedSources.addAll(ClaudeWriteGrants.managedPropertyLists(platform, userName).stream().
+				filter(Path::isAbsolute).toList());
 		}
-		else if (windows)
+		else if (platform.isWindows())
 			managedDirectory = ClaudeRelease.WINDOWS_MANAGED_DIRECTORY;
 		else
 		{
@@ -119,6 +143,21 @@ public record ClaudeSession(long processId, Path projectDirectory, Path userHome
 		}
 		return new ClaudeSession(processId, projectDirectory, userHome, configurationDirectory, temporaryDirectory,
 			managedDirectory, otherManagedDirectories, unreadableManagedSources);
+	}
+
+	/**
+	 * Returns the folder that {@code CLAUDE_TMPDIR} names in a command's environment. Claude Code sets it to the
+	 * temporary folder that the sandbox lets commands write, unless the variable was already set, so the folder may
+	 * be writable.
+	 *
+	 * @param environment the command's environment variables
+	 * @return the absolute folder, or empty if the variable is absent, blank, or not an absolute path
+	 * @throws NullPointerException if {@code environment} is null
+	 */
+	public static Optional<Path> fallbackTemporaryDirectory(Map<String, String> environment)
+	{
+		requireThat(environment, "environment").isNotNull();
+		return absolute(environment, ClaudeRelease.FALLBACK_TEMPORARY_DIRECTORY_VARIABLE);
 	}
 
 	/**

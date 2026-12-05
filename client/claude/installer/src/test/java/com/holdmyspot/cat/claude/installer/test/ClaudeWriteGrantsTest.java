@@ -389,7 +389,7 @@ public final class ClaudeWriteGrantsTest
 			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
 				"{\"allowWrite\":[\"rel\"]}}}");
 			Session session = new Session(fixture.userHome, fixture.config, List.of(inner, fixture.project), false,
-				Optional.empty(), List.of(managed), List.of(), Optional.empty(), Platform.current());
+				Optional.empty(), Optional.empty(), List.of(managed), List.of(), Optional.empty(), Platform.current());
 
 			SandboxWrites writes = ClaudeWriteGrants.read(session);
 
@@ -769,7 +769,7 @@ public final class ClaudeWriteGrantsTest
 			Path broken = fixture.write(fixture.project.resolve(".claude/settings.json"), "{not json");
 			Path unreadable = fixture.write(fixture.root.resolve("preferences.plist"), "<plist/>");
 			Session session = new Session(fixture.userHome, fixture.config, List.of(fixture.project), true,
-				Optional.empty(), List.of(), List.of(unreadable), Optional.of(Fixture.NO_OPTIONS),
+				Optional.empty(), Optional.empty(), List.of(), List.of(unreadable), Optional.of(Fixture.NO_OPTIONS),
 				Platform.current());
 
 			SandboxWrites writes = ClaudeWriteGrants.read(session);
@@ -1182,6 +1182,107 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * Claude Code's built-in write folders in the user's home folder are possible grants, because a setting that keeps
+	 * commands from reading one of them takes it away.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void homeWriteFoldersArePossible() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			for (String inside : List.of(".npm/_logs", ".claude/debug"))
+				requireThat(fixture.grantAt(writes, fixture.userHome.resolve(inside)).possible(), inside).isTrue();
+		}
+	}
+
+	/**
+	 * The folder that {@code CLAUDE_TMPDIR} names is a possible grant: Claude Code sets it to the temporary folder that
+	 * the sandbox lets commands write, unless it was already set.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void fallbackTemporaryFolderIsPossible() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			Path fallback = Files.createDirectories(fixture.root.resolve("tmp/claude-1000"));
+			Session session = new Session(fixture.userHome, fixture.config, List.of(fixture.project), true,
+				Optional.empty(), Optional.of(fallback), List.of(), List.of(), Optional.of(Fixture.NO_OPTIONS),
+				Platform.current());
+
+			SandboxWrites writes = ClaudeWriteGrants.read(session);
+
+			requireThat(fixture.grantAt(writes, fallback).possible(), "possible").isTrue();
+		}
+	}
+
+	/**
+	 * The sandbox keeps commands from writing the settings and extensions in {@code .claude} and {@code .mcp.json} in
+	 * the project folder and its ancestors, and the named paths in the configuration folder, but not the rest of those
+	 * folders.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void deniesOnlyProtectedClaudePaths() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			requireThat(writes.denials(), "denials").contains(fixture.project.resolve(".claude/settings.json")).
+				contains(fixture.project.resolve(".claude/hooks")).contains(fixture.project.resolve(".mcp.json")).
+				contains(fixture.root.resolve(".claude/skills")).contains(fixture.root.resolve(".mcp.json")).
+				contains(fixture.config.resolve("hooks")).contains(fixture.config.resolve("local")).
+				doesNotContain(fixture.config).doesNotContain(fixture.project.resolve(".claude"));
+		}
+	}
+
+	/**
+	 * On Windows a path of the sandbox's file settings that starts with {@code %USERPROFILE%} or {@code ~\} names a
+	 * folder in the user's home folder, one that starts with {@code %APPDATA%} possibly names one, as Claude Code
+	 * expands them, and the same text in {@code permissions.additionalDirectories} stays literal.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void expandsWindowsHomeVariables() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[\"%USERPROFILE%/tools\",\"%appdata%/npm\",\" ~\\\\bin\"]}}," +
+				"\"permissions\":{\"additionalDirectories\":[\"%USERPROFILE%/listed\"]}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known(Platform.WINDOWS_X64));
+
+			Path roaming = fixture.userHome.resolve("AppData").resolve("Roaming");
+			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("tools")).possible(), "tools").isFalse();
+			requireThat(fixture.grantAt(writes, roaming.resolve("npm")).possible(), "npm").isTrue();
+			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("bin")).possible(), "bin").isFalse();
+			requireThat(fixture.grants(writes, fixture.userHome.resolve("listed")), "listed").isEmpty();
+		}
+	}
+
+	/**
 	 * Test data: a project, a configuration folder and a home folder in one temporary folder.
 	 */
 	private static final class Fixture
@@ -1254,8 +1355,8 @@ public final class ClaudeWriteGrantsTest
 		 */
 		private Session known(List<Path> managedDirectories)
 		{
-			return new Session(userHome, config, List.of(project), true, Optional.empty(), managedDirectories,
-				List.of(), Optional.of(NO_OPTIONS), Platform.current());
+			return new Session(userHome, config, List.of(project), true, Optional.empty(), Optional.empty(),
+				managedDirectories, List.of(), Optional.of(NO_OPTIONS), Platform.current());
 		}
 
 		/**
@@ -1293,8 +1394,8 @@ public final class ClaudeWriteGrantsTest
 		 */
 		private Session session(List<Path> projects, boolean projectKnown, Optional<Launch> launch, Platform platform)
 		{
-			return new Session(userHome, config, projects, projectKnown, Optional.empty(), List.of(), List.of(),
-				launch, platform);
+			return new Session(userHome, config, projects, projectKnown, Optional.empty(), Optional.empty(),
+				List.of(), List.of(), launch, platform);
 		}
 
 		/**

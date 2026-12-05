@@ -23,6 +23,23 @@ import static com.holdmyspot.cat.claude.policy.ClaudeOption.Effect.UNSUPPORTED;
  * The facts about the Claude Code release that CAT reads a session's sandbox policy for: its command-line options,
  * where it looks for settings, and what its sandbox lets commands write without any setting. Each fact was read from
  * that release's {@code --help} output or its bundled program. A later release may change them; correct them here.
+ * <p>
+ * The bundled program leaves these facts open, because the release decides them while it runs:
+ * <ul>
+ *   <li>Which further paths the sandbox keeps commands from writing. It names some only while it runs, such as paths
+ *   in {@code .claude} and in the configuration folder and, inside a Git repository's folders, more than the hooks
+ *   and the configuration, including those of the folder that a linked worktree shares with its main worktree. The
+ *   policy therefore protects the whole {@code .claude} folder of each protected folder and the whole configuration
+ *   folder, but protects no Git path other than {@link #GIT_WRITE_DENIALS} in each protected folder.</li>
+ *   <li>Which write roots get {@link #FOLDER_WRITE_DENIALS} and {@link #GIT_WRITE_DENIALS}. The program applies the
+ *   first to the working folder, its ancestors, the user's home folder and the added folders, and the second to the
+ *   repository of the working folder; CAT applies both to every write root as well.</li>
+ *   <li>Whether a built-in rule keeps commands from reading a folder of {@link #BUILT_IN_HOME_WRITES}, which would
+ *   take it away.</li>
+ *   <li>Where the system's temporary folder of Claude Code's process is. The sandbox lets commands write
+ *   {@code claude-<uid>} in it when the temporary folder inside {@code CLAUDE_CODE_TMPDIR} has a path longer than 44
+ *   bytes; only {@link #FALLBACK_TEMPORARY_DIRECTORY_VARIABLE} may name it.</li>
+ * </ul>
  */
 final class ClaudeRelease
 {
@@ -146,11 +163,6 @@ final class ClaudeRelease
 	 */
 	static final String MANAGED_DROP_INS = ClaudeWriteGrants.MANAGED_DROP_INS;
 	/**
-	 * The macOS managed preferences that may hold managed settings, as {@code %s} for the user's name. CAT cannot read
-	 * them.
-	 */
-	static final List<String> MACOS_MANAGED_PREFERENCES = ClaudeWriteGrants.MACOS_MANAGED_PREFERENCES;
-	/**
 	 * The copy of the settings that the user's organization manages from its server, inside Claude Code's
 	 * configuration folder. It is read as managed settings whose precedence over the managed files is not known.
 	 */
@@ -166,14 +178,30 @@ final class ClaudeRelease
 	 */
 	static final List<Path> BUILT_IN_WRITES = ClaudeWriteGrants.BUILT_IN_WRITES;
 	/**
+	 * The folders inside the user's home folder that the sandbox lets commands write without any setting, unless a
+	 * setting keeps commands from reading them and no setting lets them read them again.
+	 */
+	static final List<String> BUILT_IN_HOME_WRITES = ClaudeWriteGrants.BUILT_IN_HOME_WRITES;
+	/**
 	 * The environment variable that names the temporary folder that Claude Code gives commands, which the sandbox lets
 	 * them write.
 	 */
 	static final String TEMPORARY_DIRECTORY_VARIABLE = ClaudeWriteGrants.TEMPORARY_DIRECTORY_VARIABLE;
 	/**
-	 * The paths inside each folder that commands may write that the sandbox keeps them from writing.
+	 * The environment variable that Claude Code sets for sandboxed commands, unless it is already set, to the
+	 * temporary folder that the sandbox lets them write.
 	 */
-	static final List<String> BUILT_IN_WRITE_DENIALS = ClaudeWriteGrants.BUILT_IN_WRITE_DENIALS;
+	static final String FALLBACK_TEMPORARY_DIRECTORY_VARIABLE =
+		ClaudeWriteGrants.FALLBACK_TEMPORARY_DIRECTORY_VARIABLE;
+	/**
+	 * The paths that the sandbox keeps commands from writing inside the working folder, inside its ancestors up to
+	 * the user's home folder and inside each folder that commands may write.
+	 */
+	static final List<String> FOLDER_WRITE_DENIALS = ClaudeWriteGrants.FOLDER_WRITE_DENIALS;
+	/**
+	 * The paths of a Git repository that the sandbox keeps commands from writing.
+	 */
+	static final List<String> GIT_WRITE_DENIALS = ClaudeWriteGrants.GIT_WRITE_DENIALS;
 	/**
 	 * The settings of each scope that Claude Code loads, by the name that {@code --setting-sources} gives it.
 	 */
