@@ -8,6 +8,8 @@
 	is not killed on a guess that it is stale.
 - An agent hands back its result or sends its final reply only when no command it started is still running, so that
 	the harness does not hold it open and its report is delivered.
+- A subagent's hand-back or final reply delivers its report to its caller, so that a report that only fills a pause
+	in a wait cannot take the place of the real report.
 
 ## Guidance
 
@@ -29,3 +31,15 @@ output file may belong to a wait still in progress.
 Before you hand back your result or send your final reply, list the background commands you started, and stop every one
 that is still running by its process ID or through the harness's stop operation. Hand back or reply only when none
 remains.
+
+Block on a background command's process with the longest limit that the wait operation allows, and wait on it again
+when that limit passes, as the external waits rule describes. When you cannot block on the command, for example because
+the harness has moved it into the background or the remaining wait outlasts any wait that the tool allows, and the
+harness resumes you when the command completes, end your turn without handing back or replying, and let its completion
+notice resume you. A hand-back or a final reply is your report: it is never a way to pause.
+
+A hand-back or final reply is never a placeholder, an empty report, or a progress note.
+
+If you must hand back before the work is done, for example because you are blocked, first stop your background commands
+as above. Then mark the report as interim and give what your caller needs to resume you: what is done, the results so
+far, what remains, and what you were waiting on.

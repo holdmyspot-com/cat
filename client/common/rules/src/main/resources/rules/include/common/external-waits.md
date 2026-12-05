@@ -68,6 +68,9 @@ because the wait returns as soon as the process exits. When that limit passes fi
 with the same limit, with no message or other tool call in between. Such a continuation is part of the one wait, not a
 completion check.
 
+When you cannot block on the process and the harness resumes you when it exits, end your turn without handing back or
+replying, as the background commands rule describes: a hand-back or final reply is never a way to pause.
+
 A query for a different fact is not a completion check, such as a failed job's log or the details of a step that your
 current work needs; run it when that work needs it. When the wait ends without the operation's result, such as when
 `wait-until` exits with 3, one status query to establish the current state is part of handling that outcome.
@@ -76,7 +79,8 @@ Before blocking, send one line that names what you are waiting on and when the d
 the wait until it ends, and send no progress reports. When the user asks a question during the wait, answer it, then
 resume the same wait. When a turn starts without a message from the user while the wait runs, such as a goal
 continuation, the running wait is already verified: block on the same wait process again, with no status query and no
-message, and end the turn only when the wait ends.
+message, and end the turn only when the wait ends, or when you cannot block on the process and the harness
+will resume you, as above.
 
 When `wait-until` exits with 124, the wait ends: report the last state that it printed.
 
