@@ -2906,6 +2906,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I109 | Struck 2026-12-04 (user ruling, D238): Codex runs its commands only in PowerShell on Windows, so `codex-installer.sh` keeps refusing in Git Bash. Former text: On Windows, `codex-installer.sh` run from Git Bash installs CAT for Codex as `claude-installer.sh` does for Claude Code, through one install path for every platform that runs the archive's `bin/installer.bat` on Windows, with the harness home as a Windows path; no refusal and no extensionless POSIX launcher in the Windows Codex plugin. | §8 entry scripts, D238, D212 | WI-243 | U: Bats tests of the entry script with a fake Windows platform; W: Windows CI run of the entry script for both harnesses from Git Bash |
 | R-I110 | The POSIX and batch plugin launchers run Java from `bin/runtime` of the plugin that holds them, wherever the plugin folder lies (a POSIX launcher however it is reached, including through a symbolic link; a batch launcher, which cannot resolve links in its own path, from `bin\runtime` beside the path it was run by), and read neither `bin/runtime-binding` nor `bin/bundled-runtime`; a runtime without an executable `bin/java` is refused with the unusable-runtime status and a message naming it. | D239 | WI-244 | U: `PluginLaunchersTest`, `jlink-launchers.bats`, `codex-plugin-launchers-windows.bats`; W: the Windows Bats files on the hosted Build |
 | R-I111 | In a `run-part` command whose `rg` writes straight into the saved output, `rg` runs with `--max-columns=500 --max-columns-preview` and prints every line it finds, on POSIX through the `rg` override and in PowerShell through `RipgrepOutputLimit`; no line limit applies and `CAT_RG_LINE_LIMIT` has no effect. | D240 | WI-245 | U: `RipgrepOutputLimitTest`, `CodexRunPartTest`, `codex-plugin-launchers.bats` |
+| R-I112 | The sandbox policy reader follows Claude Code 2.1.337: it recognizes every option of 2.1.337's `--help` output with the arity Claude Code gives it, accepts `--reply-on-resume` as a flag with no effect on the sandbox, still refuses the options whose effect it cannot read and every option that 2.1.337 does not list, and names 2.1.337 in its refusals. Every other release fact that it encodes matches 2.1.337. | D241 | WI-247 | U: `ClaudeOptionTableTest` on the recorded 2.1.337 help output, a test that a session started with `--reply-on-resume` gets its policy, and the tests of each corrected fact |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -10265,6 +10266,29 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `optimize-medium`. Nothing.
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
+
+### WI-247 — CAT reads a session's sandbox policy as Claude Code 2.1.337 does (Claude Code update, 2026-12-04)
+
+- **Problem:** the request server refuses every session started with `--reply-on-resume`, a hidden flag that Claude Code
+	adds when it resumes a background session, because `ClaudeRelease` lists the options of Claude Code 2.1.318; the
+	user runs 2.1.337 and asked CAT to support it (D241).
+- **Scope:** `ClaudeRelease`, `ClaudeWriteGrants`, `ClaudeSettingsDocument`, `PluginCommand` and every other class or
+	comment that states a fact of Claude Code 2.1.318; `ClaudeOptionTableTest` and its recorded help output; the tests
+	of each corrected fact. Closes R-I112.
+- **Evidence:** the text of the installed 2.1.337 program, extracted once into the session's temporary folder, and its
+	`--help` output beside it. Read those files; do not run, open or copy the installed program, and do not run any
+	`claude` command that changes installed state.
+- **Change:** record 2.1.337's `--help` output in place of 2.1.318's; set `VERSION` to 2.1.337; add `--reply-on-resume`
+	as a flag with no effect on the sandbox; check each listed hidden option, the settings scopes and their order, the
+	managed settings locations, the folders written without a setting and their denials, and the `claude plugin`
+	answers that the installer matches, against the 2.1.337 text, and correct each that differs; update the comments
+	that name 2.1.318 for a fact that still holds.
+- **Verification:** failing-first: `ClaudeOptionTableTest` reads the 2.1.337 help output, and a policy test of a
+	session started with `--reply-on-resume` fails before the change; a test for each corrected fact fails first.
+	Uncached clean verify and the gate-1 Bats files.
+- **Tier and dependencies:** `executor-xhigh`, in its own clone. Needs nothing.
+- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves; the
+	request server starts in this background session after the release is installed.
 
 ### WI-246 — The entry scripts name the argument that they refuse (distribution fix, 2026-12-04)
 
