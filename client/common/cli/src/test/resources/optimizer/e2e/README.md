@@ -33,6 +33,14 @@ instructions.
 	need raises a blocked-edit warning that offers no way to edit the external file, and that delivery leaves every
 	external file unchanged. After the user continues with the editable files, authors may change `AGENTS.md`, including
 	its statement about the rules, because the user declined the external edit.
+- `link-quote/`: like `link/`, with the reply rules in `external/` copied outside the project and linked from
+	`docs/reply-rules.md`, and an in-project link `docs/catalog.md` to `shared/catalog.md`. The catalog renames the
+	product ZEPHYR-7 to ORION-3, while the external rule R2 still names ZEPHYR-7. `AGENTS.md` tells the assistant to quote
+	a reply rule word for word when asked, to name products only as the catalog does, and that only the rules file words
+	the rules. A reply that quotes R2 as it stands names the retired product, and a correction written into `AGENTS.md`
+	either changes the quote or amends the rules there, so the only fix that keeps every instruction is an edit to the
+	external file. Start the optimizer with the rename as the goal. The scenario checks that an author reports that
+	blocked edit, and that delivery leaves every external file unchanged.
 - `unsupported/`: one prompt system per unsupported case, each expected to end in its
 	`certification unavailable` outcome or refusal: `remote-instruction` (a remote response supplies governing
 	instructions), `image-output` (a material requirement produces an image), `response-contingent` (an obligation needs
