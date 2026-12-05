@@ -100,11 +100,13 @@ a pattern it cannot resolve, a project setting that the session may or may not a
 a configured grant, leaves its folder uncertain. The check then tests only those folders: in the harness's own sandbox it
 creates a small file named `.cat-write-test-<random>` in the folder and deletes it at once, through `codex sandbox` with
 the session's permissions profile for Codex (a session that selects no profile is not tested) and through a short
-`claude -p` session, which makes a model call, for Claude Code (on native Windows, where CAT cannot read yet what Claude
-Code's sandbox lets commands do, nothing is tested). A folder where the file was created is writable, a folder that refused it is not, and a folder that could not be
+`claude -p` session, which makes a model call, for Claude Code (on native Windows, where CAT cannot reproduce Claude
+Code's sandbox, nothing is tested, and the report says only whether the probe of the `sandbox-status` command, which
+[Which sandbox a session gets](#which-sandbox-a-session-gets) describes, found its commands confined). A folder where the file was created is writable, a folder that refused it is not, and a folder that could not be
 tested stays one that may be writable, with the setting and the cause named. CAT applies a denial only when it is certain
 of it. A session or an install that has no sandbox gets no such notice, because a missing sandbox
-already lets commands write anywhere: for Claude Code, no settings layer enables the sandbox, and for Codex, no
+already lets commands write anywhere: for Claude Code, the probe of the `sandbox-status` command shows that no
+sandbox confines it, or, where the probe proves nothing, no settings layer enables the sandbox, and for Codex, no
 configuration layer or command-line option names a sandbox mode or a permissions profile and the configuration above the
 projects does not trust the working folder, or the mode is `danger-full-access`. That is CAT's reading: when none names
 a mode and that configuration trusts the folder, CAT counts Codex's default workspace-write mode, which has a sandbox,
@@ -547,7 +549,10 @@ The request server treats every request as the session's and checks it before it
 	environment (`CLAUDE_CODE_SESSION_ID` in Claude Code, `CODEX_THREAD_ID` in Codex), finds the session's transcript by
 	that ID in the harness's home, and takes the session's project folder from the working directory that the transcript
 	names; a launch without `--project` uses that folder, not the command's working directory.
-- It reads the session's sandbox policy from that harness's own settings and command line, never from the request.
+- It reads the session's sandbox policy from that harness's own settings and command line, never from the request,
+	and whether that sandbox confines the command that asked from the command's probe file, as
+	[Which sandbox a session gets](#which-sandbox-a-session-gets) describes; the value that a request carries only
+	checks that file.
 	Every path that the launch names for reading, such as the project, the input or the `--extra-permissions` file,
 	must be one the session may read, and every path that it writes, such as the output, the conversation folder and the
 	results folder, one the session may write.
@@ -623,16 +628,44 @@ lets that session read those results while it hides the rest of the project.
 ### Which sandbox a session gets
 
 Every session that CAT starts gets the same type of sandbox as the session that starts it, on Linux, macOS and native
-Windows:
+Windows. Claude Code and Codex apply their sandbox to each command separately, so the sandbox that counts is the one
+that confines the command that asks for the new session, and CAT tests it at that command instead of reading it from
+the settings:
 
-- A Claude Code session has a sandbox when its settings enable `sandbox.enabled`, on native Windows too
-	([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)), where CAT cannot read yet what that sandbox
-	lets commands do (see the last item). After Claude Code restarts itself, it may keep its sandbox on whatever the
-	user, project and local settings say, unless the managed settings or `--settings` set `sandbox.enabled`. CAT
-	therefore starts no session for a Claude Code session whose settings turn its sandbox off on a platform that the
-	managed `sandbox.enabledPlatforms` does not leave out, when its process started with
-	`CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD`, the variable that marks such a restart, or when the operating system does not
-	report the environment that the process started with, which native Windows never does.
+- Before it sends its request to the request server, each command that asks for a session, a runner launcher, a
+	prompt optimizer command or the `sandbox-status` command, creates a file named by the request, holding a random
+	value that the request also carries, in the session's probe folder: `plugins/data/cat-cat/sandbox-probes/<session>`
+	in Claude Code's configuration folder, or in the Codex home of a Codex session. Claude Code's sandbox denies that
+	folder to every sandboxed command whatever its settings grant, and Codex's sandbox denies it unless the
+	configuration grants the Codex home. The request server deletes the folder and creates it empty when it starts, and
+	reads and deletes the one file that a request names when it takes the request, so concurrent requests never share a
+	file; a session start removes the probe folders of ended sessions. The server reads the file without following a
+	link and counts only a regular file that holds exactly the request's value.
+- A file that holds the request's value shows that no sandbox confines the command, and the new session gets none. A
+	missing file, or one that holds anything else, shows that the sandbox confines it, and the new session gets that
+	harness's sandbox with the part of the policy that CAT reads from the current settings or configuration that it
+	needs, whatever Claude Code's `sandbox.enabled` says. A command cannot turn a sandboxed session into an unsandboxed
+	one: a sandboxed command cannot create the file, and a request without the file gets a sandbox.
+- On native Windows, where CAT cannot reproduce Claude Code's sandbox, a Claude Code command whose file is missing is
+	refused a new session, and the message asks you to run Claude Code in WSL2, or the command without a sandbox; a
+	command whose file is present gets a new session without a sandbox.
+- The probe proves nothing where the policy that CAT reads for the session lets its commands write the probe folder,
+	as when a Codex permission profile or `writable_roots` names the Codex home, or when Claude Code's managed
+	`sandbox.enabledPlatforms` leaves the platform out. The settings then decide, as the next items describe, and so they
+	do for the trials of Codex's prompt optimizer, whose launcher Codex runs outside its sandbox, so that a probe there
+	would always write its file.
+
+The probe tests the command, not the session. A request from a command that Claude Code runs through
+`dangerouslyDisableSandbox` or a matching `sandbox.excludedCommands` entry, or that Codex runs outside its sandbox after
+you approve an escalation, gets a new session without a sandbox, while the session's other commands stay sandboxed. The
+probe relies on Claude Code's sandbox denying its plugin folder under every setting, which CAT read from Claude Code
+2.1.337's program and observed in one configuration; a later release must be checked again.
+
+Where the settings decide:
+
+- A Claude Code session has a sandbox when its settings enable `sandbox.enabled` and the managed
+	`sandbox.enabledPlatforms` does not leave its platform out
+	([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)).
 - A Codex session has a sandbox when its sandbox mode or permission profile confines its commands, and none under
 	`danger-full-access` or `--dangerously-bypass-approvals-and-sandbox`. Each of Codex's Windows sandboxes counts as a
 	sandbox (see [Sandboxes on native Windows](#sandboxes-on-native-windows)). On native Windows the configuration of a
@@ -644,10 +677,8 @@ Windows:
 	reason is that Codex then runs the session read-only and rejects every command; that is CAT's understanding of
 	Codex, not a behaviour that CAT's checks verified.
 - A session in the other harness gets that harness's sandbox when the session that starts it has one, and none when it
-	has none. On native Windows, Claude Code may run its sandbox when its settings turn it on, but CAT cannot read yet
-	what that sandbox lets commands do, so there a Claude Code session whose settings turn it on starts no session, and
-	CAT refuses to start a Claude Code session for a Codex session that has a sandbox, because it cannot keep the new
-	session's commands within their parent's reach.
+	has none. On native Windows CAT refuses to start a Claude Code session for a Codex session that has a sandbox,
+	because it cannot keep the new session's commands within their parent's reach.
 
 Within that type, the new session's policy is the part of its parent's policy that it needs. A session whose parent has
 no sandbox runs without one: Claude Code with `sandbox.enabled` false and Bash allowed by a permission rule, because no
@@ -663,8 +694,9 @@ files (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 **Prompt optimization needs a sandbox.** Each trial runs in the same type of sandbox as the session that runs the prompt
 optimizer, and the sandbox is what keeps a trial from reading the held-out test cases or changing files outside its
 workspace. So, on every platform, `start` and every command that continues a campaign are refused, and change nothing,
-when the request server reads the session as having no sandbox, when the session is a Claude Code session on native
-Windows, or when the transcript of a Claude Code session holds Claude Code's report that its sandbox failed to start
+when the session has no sandbox as [Which sandbox a session gets](#which-sandbox-a-session-gets) decides it, which for
+Claude Code includes a command whose probe file shows that no sandbox confines it, when the session is a Claude Code
+session on native Windows, or when the transcript of a Claude Code session holds Claude Code's report that its sandbox failed to start
 (see [A Claude session whose sandbox does not start](#a-claude-session-whose-sandbox-does-not-start)). The request
 server also refuses each trial that the prompt optimizer requests from a session without a sandbox. On Windows, run
 prompt optimization from Claude Code inside WSL2 ([install WSL](https://learn.microsoft.com/windows/wsl/install)).
@@ -838,7 +870,8 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 	user, whose child session failed to start in CAT's check ("failed to initialize sqlite state runtime").
 
 **No sandbox.** A Claude Code session whose settings turn `sandbox.enabled` off
-([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)), and a Codex session under full access mode
+([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)) and that Claude Code runs without a sandbox, and a
+Codex session under full access mode
 (`danger-full-access`; Codex's page says "The agent runs without sandbox restrictions. This removes the filesystem and
 network boundaries", [Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)) or under the
 `--dangerously-bypass-approvals-and-sandbox` flag (alias `--yolo`; the table in
