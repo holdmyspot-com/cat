@@ -17,12 +17,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.testng.annotations.Test;
 
 /**
@@ -107,31 +105,6 @@ public final class ClaudeSandboxStatusTest
 	}
 
 	/**
-	 * A session whose settings turn the sandbox off, but whose process's starting environment the system does not
-	 * report, may have a sandbox that a relaunch hold keeps on: the folders that the settings let that sandbox write
-	 * are checked rather than passed over.
-	 *
-	 * @throws IOException if the test filesystem cannot be used
-	 */
-	@Test
-	public void unreportedEnvironmentChecksGrants() throws IOException
-	{
-		// Requirement: R-I60, R-I112
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup);
-			Path bin = Files.createDirectories(fixture.root.resolve("bin"));
-			fixture.settings("{\"sandbox\":{\"enabled\":false,\"filesystem\":{\"allowWrite\":[" +
-				json(bin.toString()) + "]}}}");
-			fixture.startingEnvironment = null;
-
-			String report = fixture.report(Platform.MACOS_ARM64, bin);
-
-			requireThat(report, "report").contains("- " + bin + ": ").doesNotContain("no sandbox in effect");
-		}
-	}
-
-	/**
 	 * When CAT cannot read the session's command line, the uncertain folder stays "may be writable" and names the
 	 * cause, and no test starts, because the test would not run the way the session was started.
 	 *
@@ -161,9 +134,8 @@ public final class ClaudeSandboxStatusTest
 
 	/**
 	 * On native Windows, settings that leave Claude Code's sandbox off give commands no sandbox, and settings that may
-	 * turn it on, or an environment that the system does not report and that may hold a relaunch hold, leave its
-	 * folders unknown, because CAT cannot read Claude Code's Windows sandbox: the report says which, names no folder
-	 * and runs no test.
+	 * turn it on leave its folders unknown, because CAT cannot read Claude Code's Windows sandbox: the report says
+	 * which, names no folder and runs no test.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -185,20 +157,11 @@ public final class ClaudeSandboxStatusTest
 
 			String on = fixture.report(Platform.WINDOWS_X64, bin);
 
-			fixture.settings("{\"sandbox\":{\"enabled\":false,\"filesystem\":{\"allowWrite\":[" +
-				json(bin.toString()) + "]}}}");
-			fixture.startingEnvironment = null;
-
-			String unreported = fixture.report(Platform.WINDOWS_X64, bin);
-
 			requireThat(fixture.claudes, "claudes").isEmpty();
 			requireThat(off, "off").contains("leave its sandbox off").doesNotContain(bin.toString()).
 				contains(WritablePathEntries.COVERAGE);
 			requireThat(on, "on").contains("Windows sandbox may be on").doesNotContain(bin.toString()).
 				contains(WritablePathEntries.COVERAGE);
-			// A relaunch hold that the system does not report may keep the sandbox on
-			requireThat(unreported, "unreported").contains("Windows sandbox may be on").
-				doesNotContain(bin.toString());
 		}
 	}
 
@@ -248,10 +211,6 @@ public final class ClaudeSandboxStatusTest
 		private final Path claude;
 		private List<String> arguments = List.of();
 		private boolean running = true;
-		/**
-		 * The environment that the session's process started with, or {@code null} if the system does not report it.
-		 */
-		private Map<String, String> startingEnvironment = Map.of();
 		private Result answer = new Result.CouldNotRun("no answer was set");
 		private final List<List<Path>> tested = new ArrayList<>();
 		private final List<Path> claudes = new ArrayList<>();
@@ -298,26 +257,12 @@ public final class ClaudeSandboxStatusTest
 				entries.add(folder.toString());
 			Map<String, String> environment = Map.of("PATH", String.join(File.pathSeparator, entries));
 			ClaudeSession session = ClaudeSession.of(Map.of(), PROCESS_ID, project, configuration, home, "user");
-			HarnessProcesses processes = new HarnessProcesses()
+			HarnessProcesses processes = processId ->
 			{
-				@Override
-				public Optional<ProcessDescription> find(long processId)
-				{
-					if (!running || processId != PROCESS_ID)
-						return Optional.empty();
-					return Optional.of(new ProcessDescription(processId, Optional.empty(),
-						Optional.of(claude.toString()), Optional.of("claude"), Optional.of(arguments)));
-				}
-
-				@Override
-				public Optional<Map<String, String>> startingEnvironment(long processId, Set<String> names)
-				{
-					if (!running || processId != PROCESS_ID || startingEnvironment == null)
-						return Optional.empty();
-					Map<String, String> variables = new HashMap<>(startingEnvironment);
-					variables.keySet().retainAll(names);
-					return Optional.of(variables);
-				}
+				if (!running || processId != PROCESS_ID)
+					return Optional.empty();
+				return Optional.of(new ProcessDescription(processId, Optional.empty(), Optional.of(claude.toString()),
+					Optional.of("claude"), Optional.of(arguments)));
 			};
 			return ClaudePathCheck.report(environment, session, processes, platform, (program, launch, directory) ->
 			{

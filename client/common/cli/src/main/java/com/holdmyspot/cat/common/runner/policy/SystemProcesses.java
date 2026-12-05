@@ -1,6 +1,5 @@
 package com.holdmyspot.cat.common.runner.policy;
 
-import com.holdmyspot.cat.common.MacosProcessEnvironment;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.WindowsCommandLine;
 import com.holdmyspot.cat.common.WindowsProcessCommandLine;
@@ -10,13 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-
-import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
  * The running processes that the operating system reports.
@@ -38,9 +32,7 @@ final class SystemProcesses implements HarnessProcesses
 {
 	static
 	{
-		// Only Linux has a process folder
-		HarnessProcessesSecrets.setHarnessProcessesAccess(processFolder -> new SystemProcesses(processFolder,
-			Platform.LINUX_X64));
+		HarnessProcessesSecrets.setHarnessProcessesAccess(processFolder -> new SystemProcesses(processFolder, false));
 	}
 
 	/**
@@ -58,9 +50,9 @@ final class SystemProcesses implements HarnessProcesses
 	 */
 	private final Path processFolder;
 	/**
-	 * The operating system that reports the processes.
+	 * {@code true} to take the arguments of each process from the command line that Windows holds for it.
 	 */
-	private final Platform platform;
+	private final boolean windows;
 
 	/**
 	 * Creates the processes of this computer's operating system.
@@ -72,7 +64,7 @@ final class SystemProcesses implements HarnessProcesses
 		Path processFolder = null;
 		if (Platform.current().isLinux())
 			processFolder = Path.of("/proc");
-		return new SystemProcesses(processFolder, Platform.current());
+		return new SystemProcesses(processFolder, Platform.current().isWindows());
 	}
 
 	/**
@@ -80,12 +72,13 @@ final class SystemProcesses implements HarnessProcesses
 	 *
 	 * @param processFolder Linux's process folder, or null to take the arguments and the start of each process from
 	 *                      {@link ProcessHandle}
-	 * @param platform      the operating system that reports the processes
+	 * @param windows       {@code true} to take the arguments of each process from the command line that Windows holds
+	 *                      for it
 	 */
-	private SystemProcesses(Path processFolder, Platform platform)
+	private SystemProcesses(Path processFolder, boolean windows)
 	{
 		this.processFolder = processFolder;
-		this.platform = platform;
+		this.windows = windows;
 	}
 
 	@Override
@@ -94,70 +87,6 @@ final class SystemProcesses implements HarnessProcesses
 		return ProcessHandle.of(processId).
 			filter(ProcessHandle::isAlive).
 			map(this::describe);
-	}
-
-	/**
-	 * {@inheritDoc}
-	 * <p>
-	 * Linux reports the environment in the file {@code environ} of the process folder, and macOS through
-	 * {@link MacosProcessEnvironment}. Both hold the environment that the process started with, from which removing a
-	 * variable inside the process does not remove it. Windows reports none: the environment that it holds for a
-	 * process is the one that the process has now, which may no longer have a variable that the process started with
-	 * and then removed.
-	 */
-	@Override
-	public Optional<Map<String, String>> startingEnvironment(long processId, Set<String> names)
-	{
-		requireThat(names, "names").isNotNull();
-		if (processFolder != null)
-			return linuxStartingEnvironment(processId, names);
-		if (platform.isMacos())
-		{
-			try
-			{
-				return MacosProcessEnvironment.read(processId, names);
-			}
-			catch (IOException _)
-			{
-				// The kernel cannot be asked, so the environment is unknown
-				return Optional.empty();
-			}
-		}
-		return Optional.empty();
-	}
-
-	/**
-	 * Returns some variables of the environment that a Linux process started with, from the file {@code environ} of
-	 * the process folder.
-	 *
-	 * @param processId the process ID
-	 * @param names     the names of the variables
-	 * @return the value of each named variable that the environment sets, or empty if the file cannot be read
-	 */
-	private Optional<Map<String, String>> linuxStartingEnvironment(long processId, Set<String> names)
-	{
-		byte[] environment;
-		try
-		{
-			environment = Files.readAllBytes(processFolder.resolve(String.valueOf(processId)).resolve("environ"));
-		}
-		catch (IOException _)
-		{
-			// The process ended, or the system hides its environment
-			return Optional.empty();
-		}
-		// A process that has ended but not been reaped yet has an empty environment
-		if (environment.length == 0)
-			return Optional.empty();
-		Map<String, String> variables = new HashMap<>();
-		// Each variable is its name, an equals sign and its value, and ends with a NUL
-		for (String variable : new String(environment, StandardCharsets.UTF_8).split("\0"))
-		{
-			int equals = variable.indexOf('=');
-			if (equals > 0 && names.contains(variable.substring(0, equals)))
-				variables.putIfAbsent(variable.substring(0, equals), variable.substring(equals + 1));
-		}
-		return Optional.of(Map.copyOf(variables));
 	}
 
 	/**
@@ -191,7 +120,7 @@ final class SystemProcesses implements HarnessProcesses
 		Optional<CommandLine> commandLine = commandLine(handle);
 		Optional<String> argumentZero = commandLine.map(CommandLine::argumentZero);
 		Optional<List<String>> arguments = commandLine.map(CommandLine::arguments);
-		if (processFolder == null && !platform.isWindows())
+		if (processFolder == null && !windows)
 			arguments = info.arguments().map(List::of);
 		return new ProcessDescription(handle.pid(), start(handle, info), info.command(), argumentZero, arguments);
 	}
@@ -256,7 +185,7 @@ final class SystemProcesses implements HarnessProcesses
 	 */
 	private Optional<CommandLine> commandLine(ProcessHandle handle)
 	{
-		if (platform.isWindows())
+		if (windows)
 			return windowsCommandLine(handle);
 		if (processFolder == null)
 			return Optional.empty();

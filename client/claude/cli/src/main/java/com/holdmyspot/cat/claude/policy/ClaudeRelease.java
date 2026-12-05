@@ -41,15 +41,6 @@ import static com.holdmyspot.cat.claude.policy.ClaudeOption.Effect.UNSUPPORTED;
  *   repository of the working folder; CAT applies both to every write root as well.</li>
  *   <li>Whether a built-in rule keeps commands from reading a folder of {@link #BUILT_IN_HOME_WRITES}, which would
  *   take it away.</li>
- *   <li>Whether a relaunch hold keeps the sandbox on. A process that starts with {@link #RELAUNCH_SANDBOX_HOLD} set
- *   to a hold that does not leave the sandbox to the settings keeps it on only while a switch that Claude Code's
- *   servers set is on, so the policy refuses a session whose settings turn the sandbox off and whose process started
- *   with such a hold, and the reading of where commands may write takes the sandbox to be possibly on. Because the
- *   program removes the variable after reading it, CAT reads it from the environment that the process started with,
- *   which Linux and macOS report. Native Windows reports only the environment that the process has now, and Linux
- *   and macOS may hide another process's environment; the policy then refuses a session whose settings turn the sandbox
- *   off unless the managed settings or {@code --settings} set {@code sandbox.enabled} or leave the platform out, and
- *   the reading of where commands may write takes the sandbox to be possibly on.</li>
  *   <li>Whether Claude Code's servers set the sandbox switches {@code disableNoSandbox},
  *   {@code forbidUnsandboxedCommands} and {@code requireSandboxedAttempt}. The program's reader of them is stubbed in
  *   2.1.337 and returns no switch, so CAT models none of them; a later release may fill it in.</li>
@@ -219,19 +210,6 @@ final class ClaudeRelease
 	 * The paths of a Git repository that the sandbox keeps commands from writing.
 	 */
 	static final List<String> GIT_WRITE_DENIALS = ClaudeWriteGrants.GIT_WRITE_DENIALS;
-	/**
-	 * The variable through which Claude Code hands a restart of itself the state of its sandbox: a comma-separated list
-	 * of words that starts with {@code on}. Claude Code sets it when it restarts itself after the project's root folder
-	 * moves while its sandbox is on, reads it once when it starts, and removes it from its own environment. A value
-	 * that is not empty and that leaves out {@link #HOLD_LEFT_TO_SETTINGS} keeps the sandbox on, whatever the user,
-	 * project and local settings say, unless the managed settings or {@code --settings} set {@code sandbox.enabled},
-	 * while a switch that Claude Code's servers set is on.
-	 */
-	static final String RELAUNCH_SANDBOX_HOLD = "CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD";
-	/**
-	 * The word of {@link #RELAUNCH_SANDBOX_HOLD} that leaves the sandbox to the settings.
-	 */
-	static final String HOLD_LEFT_TO_SETTINGS = "isOnLeftToSettings";
 	/**
 	 * The settings of each scope that Claude Code loads, by the name that {@code --setting-sources} gives it.
 	 */

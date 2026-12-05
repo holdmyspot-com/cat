@@ -48,10 +48,6 @@ public final class ClaudePolicyReaderTest
 	 */
 	private static final String OFF = """
 		{"sandbox": {"enabled": false}}""";
-	/**
-	 * The variable through which Claude Code hands a restart of itself the state of its sandbox.
-	 */
-	private static final String HOLD = "CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD";
 
 	/**
 	 * Creates the test.
@@ -242,114 +238,6 @@ public final class ClaudePolicyReaderTest
 			fixture.arguments.addAll(List.of("--settings", """
 				{"sandbox": {"enabled": false, "allowUnsandboxedCommands": false}}"""));
 			requireThat(fixture.policy(), "flagTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
-		}
-	}
-
-	/**
-	 * Verifies that a session whose process started with a relaunch hold that may keep Claude Code's sandbox on is
-	 * refused while its settings turn the sandbox off, because whether the hold applies depends on a switch that Claude
-	 * Code's servers set, and that the reader asks the process's environment for that one variable only.
-	 *
-	 * @throws IOException   if the fixture cannot be created
-	 * @throws PolicyRefusal if the policy is refused
-	 */
-	@Test
-	public void relaunchHoldIsRefused() throws IOException, PolicyRefusal
-	{
-		// Requirement: R-I112
-		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
-		{
-			fixture.userSettings(OFF);
-			fixture.environment = Map.of(HOLD, "on,isStrict,isRequired");
-			requireThat(fixture.refusal(), "refusal").startsWith(REFUSAL).contains(HOLD);
-			requireThat(fixture.requestedVariables, "requestedVariables").isEqualTo(Set.of(HOLD));
-			requireThat(expectThrows(PolicyRefusal.class,
-				() -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session())).messageFor(
-				ClaudePolicyReader.HARNESS_NAME), "windows").contains(HOLD);
-
-			fixture.environment = Map.of(HOLD, "on,isOnLeftToSettings");
-			requireThat(fixture.policy(), "leftToSettings").isEqualTo(ParentPolicy.UNSANDBOXED);
-			fixture.environment = Map.of(HOLD, "");
-			requireThat(fixture.policy(), "emptyHold").isEqualTo(ParentPolicy.UNSANDBOXED);
-			fixture.environment = Map.of("OTHER", "on");
-			requireThat(fixture.policy(), "noHold").isEqualTo(ParentPolicy.UNSANDBOXED);
-
-			fixture.environment = Map.of(HOLD, "on");
-			fixture.userSettings(ENABLED);
-			requireThat(fixture.policy().sandboxed(), "settingsTurnOn").isTrue();
-			fixture.userSettings(OFF);
-			Path managedFile = write(fixture.managed.resolve("managed-settings.json"), """
-				{"sandbox": {"enabled": false}}""");
-			requireThat(fixture.policy(), "managedTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
-			write(managedFile, """
-				{"sandbox": {"enabledPlatforms": ["macos"]}}""");
-			requireThat(fixture.policy(), "platformLeftOut").isEqualTo(ParentPolicy.UNSANDBOXED);
-			Files.delete(managedFile);
-			fixture.arguments.addAll(List.of("--settings", """
-				{"sandbox": {"enabled": false}}"""));
-			requireThat(fixture.policy(), "flagTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
-		}
-	}
-
-	/**
-	 * Verifies that a session whose process's starting environment the operating system does not report is refused
-	 * while its settings turn the sandbox off on a platform where the sandbox may run, because CAT cannot tell whether
-	 * the process started with a relaunch hold that keeps the sandbox on, and that managed settings, {@code --settings}
-	 * or a platform that the managed settings leave out still decide such a session.
-	 *
-	 * @throws IOException   if the fixture cannot be created
-	 * @throws PolicyRefusal if the policy is refused
-	 */
-	@Test
-	public void unreportedEnvironmentIsRefused() throws IOException, PolicyRefusal
-	{
-		// Requirement: R-I112
-		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
-		{
-			fixture.userSettings(OFF);
-			fixture.environment = null;
-			requireThat(fixture.refusal(), "refusal").startsWith(REFUSAL).contains(HOLD).
-				contains("Start a new Claude Code session");
-			requireThat(expectThrows(PolicyRefusal.class,
-				() -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session())).messageFor(
-				ClaudePolicyReader.HARNESS_NAME), "windows").contains(HOLD);
-
-			Path managedFile = write(fixture.managed.resolve("managed-settings.json"), """
-				{"sandbox": {"enabled": false}}""");
-			requireThat(fixture.policy(), "managedTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
-			write(managedFile, """
-				{"sandbox": {"enabledPlatforms": ["macos"]}}""");
-			requireThat(fixture.policy(), "platformLeftOut").isEqualTo(ParentPolicy.UNSANDBOXED);
-			Files.delete(managedFile);
-			fixture.arguments.addAll(List.of("--settings", OFF));
-			requireThat(fixture.policy(), "flagTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
-			fixture.arguments.clear();
-			fixture.userSettings(ENABLED);
-			requireThat(fixture.policy().sandboxed(), "settingsTurnOn").isTrue();
-		}
-	}
-
-	/**
-	 * Verifies that the options that the reading of where a session's sandbox lets commands write takes from the
-	 * session's process say whether the process started with a relaunch hold that may keep the sandbox on.
-	 *
-	 * @throws IOException   if the fixture cannot be created
-	 * @throws PolicyRefusal if the process cannot be read
-	 */
-	@Test
-	public void launchReportsRelaunchHold() throws IOException, PolicyRefusal
-	{
-		// Requirement: R-I112
-		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
-		{
-			ClaudePolicyReader reader = fixture.reader();
-			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "noHold").isFalse();
-			fixture.environment = null;
-			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "unreported").isTrue();
-			fixture.environment = Map.of(HOLD, "on,isAutoAllowOff");
-			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "held").isTrue();
-			fixture.environment = Map.of(HOLD, "on,isOnLeftToSettings");
-			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "leftToSettings").isFalse();
 		}
 	}
 

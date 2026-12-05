@@ -190,34 +190,28 @@ public final class ClaudeWriteGrants
 	}
 
 	/**
-	 * The options of the command line that start a session and that decide which settings apply to it, and what the
-	 * environment that the session started with does to its sandbox.
+	 * The options of the command line that start a session and that decide which settings apply to it.
 	 *
-	 * @param addDirectories   the values of {@code --add-dir}, in order
-	 * @param settings         the value of {@code --settings}, which is JSON or the path of a settings file, or empty if
-	 *                         the option is absent
-	 * @param settingSources   the names of the scopes that {@code --setting-sources} lists ({@code user},
-	 *                         {@code project} and {@code local}), or empty if the option is absent
-	 * @param deniedTools      the permission rules that {@code --disallowedTools} lists, in order
-	 * @param restricted       {@code true} if {@code --restricted} is present, which loads no user, project or local
-	 *                         settings
-	 * @param sandboxMayBeHeld {@code true} if the session started as a restart of Claude Code that may keep its
-	 *                         sandbox on whatever the user, project and local settings say, or the operating system
-	 *                         does not report whether it did
+	 * @param addDirectories the values of {@code --add-dir}, in order
+	 * @param settings       the value of {@code --settings}, which is JSON or the path of a settings file, or empty if
+	 *                       the option is absent
+	 * @param settingSources the names of the scopes that {@code --setting-sources} lists ({@code user},
+	 *                       {@code project} and {@code local}), or empty if the option is absent
+	 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
+	 * @param restricted     {@code true} if {@code --restricted} is present, which loads no user, project or local
+	 *                       settings
 	 */
 	public record Launch(List<String> addDirectories, Optional<String> settings, Optional<Set<String>> settingSources,
-		List<String> deniedTools, boolean restricted, boolean sandboxMayBeHeld)
+		List<String> deniedTools, boolean restricted)
 	{
 		/**
 		 * Creates the options.
 		 *
-		 * @param addDirectories   the values of {@code --add-dir}, in order
-		 * @param settings         the value of {@code --settings}, or empty if the option is absent
-		 * @param settingSources   the scopes that {@code --setting-sources} lists, or empty if the option is absent
-		 * @param deniedTools      the permission rules that {@code --disallowedTools} lists, in order
-		 * @param restricted       {@code true} if {@code --restricted} is present
-		 * @param sandboxMayBeHeld {@code true} if the session started as a restart that may keep its sandbox on, or
-		 *                         the operating system does not report whether it did
+		 * @param addDirectories the values of {@code --add-dir}, in order
+		 * @param settings       the value of {@code --settings}, or empty if the option is absent
+		 * @param settingSources the scopes that {@code --setting-sources} lists, or empty if the option is absent
+		 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
+		 * @param restricted     {@code true} if {@code --restricted} is present
 		 * @throws NullPointerException if any argument is null
 		 */
 		public Launch
@@ -227,22 +221,6 @@ public final class ClaudeWriteGrants
 			requireThat(settingSources, "settingSources").isNotNull();
 			settingSources = settingSources.map(Set::copyOf);
 			deniedTools = List.copyOf(deniedTools);
-		}
-
-		/**
-		 * Creates the options of a session that did not start as a restart that may keep its sandbox on.
-		 *
-		 * @param addDirectories   the values of {@code --add-dir}, in order
-		 * @param settings         the value of {@code --settings}, or empty if the option is absent
-		 * @param settingSources   the scopes that {@code --setting-sources} lists, or empty if the option is absent
-		 * @param deniedTools      the permission rules that {@code --disallowedTools} lists, in order
-		 * @param restricted       {@code true} if {@code --restricted} is present
-		 * @throws NullPointerException if any argument is null
-		 */
-		public Launch(List<String> addDirectories, Optional<String> settings, Optional<Set<String>> settingSources,
-			List<String> deniedTools, boolean restricted)
-		{
-			this(addDirectories, settings, settingSources, deniedTools, restricted, false);
 		}
 	}
 
@@ -388,9 +366,8 @@ public final class ClaudeWriteGrants
 
 	/**
 	 * Indicates whether the settings that may apply to a session may turn on Claude Code's sandbox. A settings file
-	 * that CAT cannot read may turn it on, and so may a relaunch hold that the session started with. The sandbox stays
-	 * off when a setting turns it on but the managed {@code sandbox.enabledPlatforms} leaves out the session's
-	 * platform.
+	 * that CAT cannot read may turn it on. The sandbox stays off when a setting turns it on but the managed
+	 * {@code sandbox.enabledPlatforms} leaves out the session's platform.
 	 *
 	 * @param session what is known of the session
 	 * @return {@code true} if the sandbox may be on
@@ -587,7 +564,7 @@ public final class ClaudeWriteGrants
 		/**
 		 * Indicates whether the settings may turn on the sandbox.
 		 *
-		 * @return {@code true} if a setting or a relaunch hold may turn it on and the managed settings may let it run
+		 * @return {@code true} if a setting may turn it on and the managed settings may let it run
 		 * 	on the session's platform, or a settings file cannot be read
 		 */
 		private boolean mayEnableSandbox()
@@ -655,8 +632,7 @@ public final class ClaudeWriteGrants
 		/**
 		 * Decides whether the settings turn the sandbox on. The highest scope that sets {@code sandbox.enabled}
 		 * decides, except that the user's {@code true} outranks the local and project settings while the managed
-		 * settings or {@code --settings} forbid unsandboxed commands and neither sets {@code sandbox.enabled}, and that
-		 * a relaunch hold may keep the sandbox on unless they set it.
+		 * settings or {@code --settings} forbid unsandboxed commands and neither sets {@code sandbox.enabled}.
 		 *
 		 * @return what the settings may decide
 		 */
@@ -688,9 +664,6 @@ public final class ClaudeWriteGrants
 				if (!trustedMaySet && surelyForbidsUnsandboxed())
 					mayBeFalse = false;
 			}
-			// Whether a relaunch hold keeps the sandbox on also depends on a switch that Claude Code's servers set
-			if (session.launch().map(Launch::sandboxMayBeHeld).orElse(false) && !trustedSurelySets)
-				mayBeTrue = true;
 			return new Decision(mayBeTrue, mayBeFalse, source);
 		}
 

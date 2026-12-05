@@ -1488,37 +1488,6 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
-	 * A session that started as a restart of Claude Code that may keep its sandbox on has possible grants although
-	 * its settings turn the sandbox off, unless the managed settings set {@code sandbox.enabled}.
-	 *
-	 * @throws IOException if the test filesystem cannot be used
-	 */
-	@Test
-	public void relaunchHoldMakesGrantsPossible() throws IOException
-	{
-		// Requirement: R-I112
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Fixture fixture = new Fixture(cleanup);
-			Path tools = fixture.root.resolve("tools");
-			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":false,\"filesystem\":" +
-				"{\"allowWrite\":[" + Fixture.json(tools) + "]}}}");
-			Launch held = new Launch(List.of(), Optional.empty(), Optional.empty(), List.of(), false, true);
-			Session session = fixture.known(held);
-
-			requireThat(fixture.grantAt(ClaudeWriteGrants.read(session), tools).possible(), "possible").isTrue();
-			requireThat(ClaudeWriteGrants.mayEnableSandbox(session), "mayEnable").isTrue();
-
-			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
-			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":false}}");
-			Session managedOff = new Session(fixture.userHome, fixture.config, List.of(fixture.project), true,
-				Optional.empty(), Optional.empty(), List.of(managed), List.of(), Optional.of(held), Platform.current());
-			requireThat(ClaudeWriteGrants.read(managedOff).grants(), "managedOff").isEmpty();
-			requireThat(ClaudeWriteGrants.mayEnableSandbox(managedOff), "managedOffMay").isFalse();
-		}
-	}
-
-	/**
 	 * Test data: a project, a configuration folder and a home folder in one temporary folder.
 	 */
 	private static final class Fixture
