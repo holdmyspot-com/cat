@@ -549,6 +549,27 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a resumed session that was started with the unlisted {@code --reply-on-resume} flag, which a
+	 * session's {@code /background} command adds, has its sandbox policy read rather than refused, and that the flag
+	 * takes no value.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void replyOnResumeIsReadAsAFlag() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+			fixture.arguments.addAll(List.of("--resume", "session", "--reply-on-resume", "--settings",
+				"{\"sandbox\": {\"enabled\": false}}"));
+			requireThat(fixture.policy(), "policy").isEqualTo(ParentPolicy.UNSANDBOXED);
+		}
+	}
+
+	/**
 	 * Verifies that a settings file that is not JSON is refused by its path.
 	 *
 	 * @throws IOException if the fixture cannot be created

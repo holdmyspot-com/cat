@@ -29,10 +29,11 @@ final class ClaudeRelease
 	/**
 	 * The Claude Code release that the facts describe.
 	 */
-	static final String VERSION = "2.1.318";
+	static final String VERSION = "2.1.337";
 	/**
 	 * The command-line options. Each option of the release's {@code --help} output is listed, followed by the hidden
-	 * options that hosts of the Claude Agent SDK pass.
+	 * options that hosts of the Claude Agent SDK pass and the one that Claude Code passes to a session that it resumes
+	 * itself.
 	 */
 	static final List<ClaudeOption> OPTIONS = List.of(
 		option(VARIADIC, ADD_DIRECTORIES, "--add-dir"),
@@ -115,7 +116,9 @@ final class ClaudeRelease
 		option(VALUE, NONE, "--system-prompt-file"),
 		option(VALUE, NONE, "--append-system-prompt-file"),
 		option(VALUE, UNSUPPORTED, "--managed-settings"),
-		option(VALUE, UNSUPPORTED, "--project-config-root"));
+		option(VALUE, UNSUPPORTED, "--project-config-root"),
+		// Added by /background to the session that it resumes, which then continues the interrupted reply
+		option(FLAG, NONE, "--reply-on-resume"));
 	/**
 	 * The folder of the managed settings on Linux.
 	 */

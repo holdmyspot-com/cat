@@ -55,7 +55,7 @@ public final class ClaudeOptionTableTest
 	{
 		// Requirement: R-I11
 		String help;
-		try (InputStream in = ClaudeOptionTableTest.class.getResourceAsStream("/policy/claude-2.1.318-help.txt"))
+		try (InputStream in = ClaudeOptionTableTest.class.getResourceAsStream("/policy/claude-2.1.337-help.txt"))
 		{
 			requireThat(in, "help").isNotNull();
 			help = new String(in.readAllBytes(), StandardCharsets.UTF_8);

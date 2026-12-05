@@ -20,7 +20,7 @@ import java.util.List;
 public record PluginCommand(List<String> arguments, String absence)
 {
 	/**
-	 * Claude Code 2.1.318's answer, with exit status 1, to {@code plugin uninstall cat@cat} when CAT is not installed.
+	 * Claude Code 2.1.337's answer, with exit status 1, to {@code plugin uninstall cat@cat} when CAT is not installed.
 	 */
 	private static final String PLUGIN_NOT_FOUND = "Plugin \"cat@cat\" not found";
 	/**
