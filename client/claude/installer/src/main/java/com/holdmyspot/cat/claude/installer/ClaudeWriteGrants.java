@@ -188,7 +188,8 @@ public final class ClaudeWriteGrants
 	}
 
 	/**
-	 * The options of the command line that start a session and that decide which settings apply to it.
+	 * The options of the command line that start a session and that decide which settings apply to it, and what the
+	 * environment that the session started with does to its sandbox.
 	 *
 	 * @param addDirectories the values of {@code --add-dir}, in order
 	 * @param settings       the value of {@code --settings}, which is JSON or the path of a settings file, or empty if
@@ -198,9 +199,11 @@ public final class ClaudeWriteGrants
 	 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
 	 * @param restricted     {@code true} if {@code --restricted} is present, which loads no user, project or local
 	 *                       settings
+	 * @param sandboxHeld    {@code true} if the session started as a restart of Claude Code that may keep its sandbox
+	 *                       on whatever the user, project and local settings say
 	 */
 	public record Launch(List<String> addDirectories, Optional<String> settings, Optional<Set<String>> settingSources,
-		List<String> deniedTools, boolean restricted)
+		List<String> deniedTools, boolean restricted, boolean sandboxHeld)
 	{
 		/**
 		 * Creates the options.
@@ -210,6 +213,7 @@ public final class ClaudeWriteGrants
 		 * @param settingSources the scopes that {@code --setting-sources} lists, or empty if the option is absent
 		 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
 		 * @param restricted     {@code true} if {@code --restricted} is present
+		 * @param sandboxHeld    {@code true} if the session started as a restart that may keep its sandbox on
 		 * @throws NullPointerException if any argument is null
 		 */
 		public Launch
@@ -219,6 +223,22 @@ public final class ClaudeWriteGrants
 			requireThat(settingSources, "settingSources").isNotNull();
 			settingSources = settingSources.map(Set::copyOf);
 			deniedTools = List.copyOf(deniedTools);
+		}
+
+		/**
+		 * Creates the options of a session that did not start as a restart that may keep its sandbox on.
+		 *
+		 * @param addDirectories the values of {@code --add-dir}, in order
+		 * @param settings       the value of {@code --settings}, or empty if the option is absent
+		 * @param settingSources the scopes that {@code --setting-sources} lists, or empty if the option is absent
+		 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
+		 * @param restricted     {@code true} if {@code --restricted} is present
+		 * @throws NullPointerException if any argument is null
+		 */
+		public Launch(List<String> addDirectories, Optional<String> settings, Optional<Set<String>> settingSources,
+			List<String> deniedTools, boolean restricted)
+		{
+			this(addDirectories, settings, settingSources, deniedTools, restricted, false);
 		}
 	}
 
@@ -364,8 +384,9 @@ public final class ClaudeWriteGrants
 
 	/**
 	 * Indicates whether the settings that may apply to a session may turn on Claude Code's sandbox. A settings file
-	 * that CAT cannot read may turn it on. The sandbox stays off when a setting turns it on but the managed
-	 * {@code sandbox.enabledPlatforms} leaves out the session's platform.
+	 * that CAT cannot read may turn it on, and so may a relaunch hold that the session started with. The sandbox stays
+	 * off when a setting turns it on but the managed {@code sandbox.enabledPlatforms} leaves out the session's
+	 * platform.
 	 *
 	 * @param session what is known of the session
 	 * @return {@code true} if the sandbox may be on
@@ -540,13 +561,10 @@ public final class ClaudeWriteGrants
 						"registry policies that CAT cannot read, so they may grant writes that CAT does not know");
 				}
 			}
-			Decision enabled = decide(layer -> bool(layer, "sandbox", "enabled"));
 			managedRulesOnly = anyTrue(Scope.MANAGED, "allowManagedPermissionRulesOnly") ||
 				anyIgnoredTrue("allowManagedPermissionRulesOnly");
-			projectRestricted = anyTrue(Scope.MANAGED, "sandbox", "network", "allowManagedDomainsOnly") ||
-				anyIgnoredTrue("sandbox", "network", "allowManagedDomainsOnly") ||
-				anyFalse(Scope.MANAGED, "sandbox", "allowUnsandboxedCommands") ||
-				anyFalse(Scope.FLAG, "sandbox", "allowUnsandboxedCommands");
+			projectRestricted = mayForbidUnsandboxed();
+			Decision enabled = sandboxEnabled();
 			if (!enabled.mayBeTrue())
 				return new SandboxWrites(List.of(), List.of(), List.copyOf(problems));
 			uncertainEverything = enabled.mayBeFalse();
@@ -559,14 +577,111 @@ public final class ClaudeWriteGrants
 		/**
 		 * Indicates whether the settings may turn on the sandbox.
 		 *
-		 * @return {@code true} if a setting may turn it on and the managed settings may let it run on the session's
-		 * 	platform, or a settings file cannot be read
+		 * @return {@code true} if a setting or a relaunch hold may turn it on and the managed settings may let it run
+		 * 	on the session's platform, or a settings file cannot be read
 		 */
 		private boolean mayEnableSandbox()
 		{
 			collectLayers();
-			return !problems.isEmpty() ||
-				decide(layer -> bool(layer, "sandbox", "enabled")).mayBeTrue() && platformMayBeEnabled();
+			projectRestricted = mayForbidUnsandboxed();
+			return !problems.isEmpty() || sandboxEnabled().mayBeTrue() && platformMayBeEnabled();
+		}
+
+		/**
+		 * Indicates whether the managed settings or {@code --settings} may forbid unsandboxed commands, which makes
+		 * Claude Code ignore some project settings.
+		 *
+		 * @return {@code true} if they may
+		 */
+		private boolean mayForbidUnsandboxed()
+		{
+			return anyTrue(Scope.MANAGED, "sandbox", "network", "allowManagedDomainsOnly") ||
+				anyIgnoredTrue("sandbox", "network", "allowManagedDomainsOnly") ||
+				anyFalse(Scope.MANAGED, "sandbox", "allowUnsandboxedCommands") ||
+				anyFalse(Scope.FLAG, "sandbox", "allowUnsandboxedCommands");
+		}
+
+		/**
+		 * Indicates whether the managed settings or {@code --settings} surely forbid unsandboxed commands. Claude Code
+		 * takes {@code sandbox.allowUnsandboxedCommands} from the managed settings, and from {@code --settings} only
+		 * when the managed settings do not set it.
+		 *
+		 * @return {@code true} if they surely do
+		 */
+		private boolean surelyForbidsUnsandboxed()
+		{
+			boolean managedSets = false;
+			boolean managedMayAllow = anyIgnoredTrue("sandbox", "allowUnsandboxedCommands");
+			boolean managedForbids = false;
+			for (Layer layer : layers)
+			{
+				if (layer.scope() != Scope.MANAGED)
+					continue;
+				if (layer.certain() && bool(layer, "sandbox", "network", "allowManagedDomainsOnly").orElse(false))
+					return true;
+				if (at(layer, "sandbox", "allowUnsandboxedCommands").isMissingNode())
+					continue;
+				managedSets = true;
+				Optional<Boolean> allow = bool(layer, "sandbox", "allowUnsandboxedCommands");
+				if (allow.orElse(true))
+					managedMayAllow = true;
+				else if (layer.certain())
+					managedForbids = true;
+			}
+			if (managedSets)
+				return managedForbids && !managedMayAllow;
+			boolean flagForbids = false;
+			for (Layer layer : layers)
+			{
+				if (layer.scope() != Scope.FLAG || at(layer, "sandbox", "allowUnsandboxedCommands").isMissingNode())
+					continue;
+				if (bool(layer, "sandbox", "allowUnsandboxedCommands").orElse(true) || !layer.certain())
+					return false;
+				flagForbids = true;
+			}
+			return flagForbids;
+		}
+
+		/**
+		 * Decides whether the settings turn the sandbox on. The highest scope that sets {@code sandbox.enabled}
+		 * decides, except that the user's {@code true} outranks the local and project settings while the managed
+		 * settings or {@code --settings} forbid unsandboxed commands and neither sets {@code sandbox.enabled}, and that
+		 * a relaunch hold may keep the sandbox on unless they set it.
+		 *
+		 * @return what the settings may decide
+		 */
+		private Decision sandboxEnabled()
+		{
+			Decision settings = decide(layer -> bool(layer, "sandbox", "enabled"));
+			boolean mayBeTrue = settings.mayBeTrue();
+			boolean mayBeFalse = settings.mayBeFalse();
+			Layer source = settings.source();
+			boolean trustedMaySet = false;
+			boolean trustedSurelySets = false;
+			Layer userEnable = null;
+			for (Layer layer : layers)
+			{
+				boolean trusted = layer.scope() == Scope.MANAGED || layer.scope() == Scope.FLAG;
+				if (trusted && !at(layer, "sandbox", "enabled").isMissingNode())
+				{
+					trustedMaySet = true;
+					trustedSurelySets |= layer.certain();
+				}
+				if (layer.scope() == Scope.USER && userEnable == null && bool(layer, "sandbox", "enabled").orElse(false))
+					userEnable = layer;
+			}
+			if (userEnable != null && projectRestricted && !trustedSurelySets)
+			{
+				mayBeTrue = true;
+				if (source == null)
+					source = userEnable;
+				if (!trustedMaySet && surelyForbidsUnsandboxed())
+					mayBeFalse = false;
+			}
+			// Whether a relaunch hold keeps the sandbox on also depends on a switch that Claude Code's servers set
+			if (session.launch().map(Launch::sandboxHeld).orElse(false) && !trustedSurelySets)
+				mayBeTrue = true;
+			return new Decision(mayBeTrue, mayBeFalse, source);
 		}
 
 		/**

@@ -71,6 +71,10 @@ final class ClaudePolicyComputation
 	 */
 	private final Platform platform;
 	/**
+	 * {@code true} if the session's process started with a relaunch hold that may keep its sandbox on.
+	 */
+	private final boolean sandboxHeld;
+	/**
 	 * The path resolver of the session.
 	 */
 	private final ClaudePaths paths;
@@ -87,12 +91,15 @@ final class ClaudePolicyComputation
 	 * @param commandLine the command line
 	 * @param session     the session
 	 * @param platform    the platform that the session runs on
+	 * @param sandboxHeld {@code true} if the session's process started with a relaunch hold that may keep its sandbox
+	 *                    on
 	 */
 	private ClaudePolicyComputation(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
-		Platform platform)
+		Platform platform, boolean sandboxHeld)
 	{
 		this.layers = layers;
 		this.platform = platform;
+		this.sandboxHeld = sandboxHeld;
 		this.commandLine = commandLine;
 		this.session = session;
 		this.paths = new ClaudePaths(session.projectDirectory(), session.userHome());
@@ -105,17 +112,20 @@ final class ClaudePolicyComputation
 	 * @param commandLine the command line
 	 * @param session     the session
 	 * @param platform    the platform that the session runs on
+	 * @param sandboxHeld {@code true} if the session's process started with a relaunch hold that may keep its sandbox
+	 *                    on
 	 * @return the policy, and the allowed domains that it leaves out because they limit a host to one port
 	 * @throws IOException   if a folder cannot be listed while matching a denied pattern
 	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely, the settings may turn on Claude Code's
-	 *                       sandbox on native Windows, or a git file of a work tree that holds the project folder or a
-	 *                       folder that commands may write cannot be read
+	 *                       sandbox on native Windows, a relaunch hold may keep the sandbox on while the settings turn
+	 *                       it off, or a git file of a work tree that holds the project folder or a folder that
+	 *                       commands may write cannot be read
 	 */
 	static Computed compute(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
-		Platform platform) throws IOException, PolicyRefusal
+		Platform platform, boolean sandboxHeld) throws IOException, PolicyRefusal
 	{
 		ClaudePolicyComputation computation = new ClaudePolicyComputation(List.copyOf(layers), commandLine, session,
-			platform);
+			platform, sandboxHeld);
 		ParentPolicy policy = computation.compute();
 		return new Computed(policy, Set.copyOf(computation.portLimitedDomains));
 	}
@@ -171,8 +181,21 @@ final class ClaudePolicyComputation
 		// The release ignores some project settings when a more trusted scope forbids unsandboxed commands
 		boolean projectRestricted = managedDomainsOnly ||
 			anyFalse(Set.of(MANAGED, FLAG), "sandbox", "allowUnsandboxedCommands");
-		if (!sandboxEnabled(projectRestricted) || !platformEnabled())
+		boolean enabled = sandboxEnabled(projectRestricted);
+		if (!platformEnabled())
 			return ParentPolicy.UNSANDBOXED;
+		if (!enabled)
+		{
+			if (sandboxHeld && !trustedSetsEnabled())
+			{
+				// Whether the hold keeps the sandbox on also depends on a switch that Claude Code's servers set
+				throw new PolicyRefusal("the session's Claude Code process started with " +
+					ClaudeRelease.RELAUNCH_SANDBOX_HOLD + " set, which Claude Code sets when it restarts itself and " +
+					"which may keep its sandbox on although the session's settings turn it off, so CAT does not know " +
+					"whether the session has a sandbox", "Start a new Claude Code session");
+			}
+			return ParentPolicy.UNSANDBOXED;
+		}
 		if (platform.isWindows())
 		{
 			// Whether Claude Code runs its Windows sandbox also depends on a switch that its servers set
@@ -249,23 +272,41 @@ final class ClaudePolicyComputation
 	}
 
 	/**
-	 * Indicates whether the session's sandbox is enabled.
+	 * Indicates whether the session's settings turn its sandbox on. The highest layer that sets {@code sandbox.enabled}
+	 * decides, except that the user's {@code true} outranks the local and project settings while the managed settings
+	 * or {@code --settings} may forbid unsandboxed commands and neither sets {@code sandbox.enabled}.
 	 *
-	 * @param projectRestricted {@code true} if the release ignores some project settings
+	 * @param projectRestricted {@code true} if the managed settings or {@code --settings} may forbid unsandboxed
+	 *                          commands
 	 * @return {@code true} if the sandbox is enabled
 	 * @throws PolicyRefusal if a setting has the wrong type
 	 */
 	private boolean sandboxEnabled(boolean projectRestricted) throws PolicyRefusal
 	{
-		boolean trustedEnable = anyTrue(Set.of(MANAGED, FLAG, USER), "sandbox", "enabled");
+		if (projectRestricted && !trustedSetsEnabled() && anyTrue(Set.of(USER), "sandbox", "enabled"))
+			return true;
 		for (SettingsLayer layer : layers)
 		{
 			Optional<Boolean> enabled = bool(layer, "sandbox", "enabled");
-			if (enabled.isEmpty())
-				continue;
-			if (layer.scope() == PROJECT && !enabled.get() && projectRestricted && trustedEnable)
-				continue;
-			return enabled.get();
+			if (enabled.isPresent())
+				return enabled.get();
+		}
+		return false;
+	}
+
+	/**
+	 * Indicates whether the managed settings or {@code --settings} set {@code sandbox.enabled}, to any value, which
+	 * keeps the user's {@code true} and a relaunch hold from turning the sandbox on.
+	 *
+	 * @return {@code true} if one of them sets it
+	 * @throws PolicyRefusal if the settings hold {@code sandbox} as a value that is not an object
+	 */
+	private boolean trustedSetsEnabled() throws PolicyRefusal
+	{
+		for (SettingsLayer layer : layers)
+		{
+			if ((layer.scope() == MANAGED || layer.scope() == FLAG) && !at(layer, "sandbox", "enabled").isMissingNode())
+				return true;
 		}
 		return false;
 	}

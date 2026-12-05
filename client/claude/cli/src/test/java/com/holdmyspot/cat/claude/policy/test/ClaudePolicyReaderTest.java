@@ -43,6 +43,15 @@ public final class ClaudePolicyReaderTest
 	 */
 	private static final String ENABLED = """
 		{"sandbox": {"enabled": true}}""";
+	/**
+	 * Settings that turn the sandbox off and nothing else.
+	 */
+	private static final String OFF = """
+		{"sandbox": {"enabled": false}}""";
+	/**
+	 * The variable through which Claude Code hands a restart of itself the state of its sandbox.
+	 */
+	private static final String HOLD = "CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD";
 
 	/**
 	 * Creates the test.
@@ -191,6 +200,118 @@ public final class ClaudePolicyReaderTest
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true, "enabledPlatforms": ["linux"]}}""");
 			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+		}
+	}
+
+	/**
+	 * Verifies that the user's {@code sandbox.enabled: true} keeps the sandbox on although the local and project
+	 * settings turn it off, while the managed settings or {@code --settings} forbid unsandboxed commands and neither
+	 * sets {@code sandbox.enabled}, and that the local settings decide otherwise.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void userEnableOutranksLocalWhenForbidden() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+			fixture.localSettings(OFF);
+			fixture.projectSettings(OFF);
+			requireThat(fixture.policy(), "notForbidden").isEqualTo(ParentPolicy.UNSANDBOXED);
+
+			Path managedFile = write(fixture.managed.resolve("managed-settings.json"), """
+				{"sandbox": {"allowUnsandboxedCommands": false}}""");
+			requireThat(fixture.policy().sandboxed(), "managedForbids").isTrue();
+			write(managedFile, """
+				{"sandbox": {"network": {"allowManagedDomainsOnly": true}}}""");
+			requireThat(fixture.policy().sandboxed(), "managedDomainsOnly").isTrue();
+			write(managedFile, """
+				{"sandbox": {"enabled": false, "allowUnsandboxedCommands": false}}""");
+			requireThat(fixture.policy(), "managedTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
+			Files.delete(managedFile);
+
+			fixture.arguments.addAll(List.of("--settings", """
+				{"sandbox": {"allowUnsandboxedCommands": false}}"""));
+			requireThat(fixture.policy().sandboxed(), "flagForbids").isTrue();
+			fixture.arguments.addAll(List.of("--setting-sources", "project,local"));
+			requireThat(fixture.policy(), "userNotLoaded").isEqualTo(ParentPolicy.UNSANDBOXED);
+			fixture.arguments.clear();
+			fixture.arguments.addAll(List.of("--settings", """
+				{"sandbox": {"enabled": false, "allowUnsandboxedCommands": false}}"""));
+			requireThat(fixture.policy(), "flagTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
+		}
+	}
+
+	/**
+	 * Verifies that a session whose process started with a relaunch hold that may keep Claude Code's sandbox on is
+	 * refused while its settings turn the sandbox off, because whether the hold applies depends on a switch that Claude
+	 * Code's servers set, and that the reader asks the process's environment for that one variable only.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void relaunchHoldIsRefused() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(OFF);
+			fixture.environment = Map.of(HOLD, "on,isStrict,isRequired");
+			requireThat(fixture.refusal(), "refusal").startsWith(REFUSAL).contains(HOLD);
+			requireThat(fixture.requestedVariables, "requestedVariables").isEqualTo(Set.of(HOLD));
+			requireThat(expectThrows(PolicyRefusal.class,
+				() -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session())).messageFor(
+				ClaudePolicyReader.HARNESS_NAME), "windows").contains(HOLD);
+
+			fixture.environment = Map.of(HOLD, "on,isOnLeftToSettings");
+			requireThat(fixture.policy(), "leftToSettings").isEqualTo(ParentPolicy.UNSANDBOXED);
+			fixture.environment = Map.of(HOLD, "");
+			requireThat(fixture.policy(), "emptyHold").isEqualTo(ParentPolicy.UNSANDBOXED);
+			fixture.environment = Map.of("OTHER", "on");
+			requireThat(fixture.policy(), "noHold").isEqualTo(ParentPolicy.UNSANDBOXED);
+			fixture.environment = null;
+			requireThat(fixture.policy(), "unreported").isEqualTo(ParentPolicy.UNSANDBOXED);
+
+			fixture.environment = Map.of(HOLD, "on");
+			fixture.userSettings(ENABLED);
+			requireThat(fixture.policy().sandboxed(), "settingsTurnOn").isTrue();
+			fixture.userSettings(OFF);
+			Path managedFile = write(fixture.managed.resolve("managed-settings.json"), """
+				{"sandbox": {"enabled": false}}""");
+			requireThat(fixture.policy(), "managedTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": ["macos"]}}""");
+			requireThat(fixture.policy(), "platformLeftOut").isEqualTo(ParentPolicy.UNSANDBOXED);
+			Files.delete(managedFile);
+			fixture.arguments.addAll(List.of("--settings", """
+				{"sandbox": {"enabled": false}}"""));
+			requireThat(fixture.policy(), "flagTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
+		}
+	}
+
+	/**
+	 * Verifies that the options that the reading of where a session's sandbox lets commands write takes from the
+	 * session's process say whether the process started with a relaunch hold that may keep the sandbox on.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the process cannot be read
+	 */
+	@Test
+	public void launchReportsRelaunchHold() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			ClaudePolicyReader reader = fixture.reader();
+			requireThat(reader.readLaunch(fixture.session()).sandboxHeld(), "unreported").isFalse();
+			fixture.environment = Map.of(HOLD, "on,isAutoAllowOff");
+			requireThat(reader.readLaunch(fixture.session()).sandboxHeld(), "held").isTrue();
+			fixture.environment = Map.of(HOLD, "on,isOnLeftToSettings");
+			requireThat(reader.readLaunch(fixture.session()).sandboxHeld(), "leftToSettings").isFalse();
 		}
 	}
 

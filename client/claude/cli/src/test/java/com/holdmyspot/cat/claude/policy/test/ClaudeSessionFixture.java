@@ -5,6 +5,7 @@ import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -13,8 +14,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * A Claude Code session whose files lie in a temporary folder that stands for the user's file system, and whose
@@ -74,6 +79,14 @@ final class ClaudeSessionFixture implements AutoCloseable
 	 * Whether the fake process is running.
 	 */
 	boolean running = true;
+	/**
+	 * The environment that the fake process started with, or {@code null} if the system does not report it.
+	 */
+	Map<String, String> environment;
+	/**
+	 * The names of the variables that readers asked the fake process's environment for.
+	 */
+	final Set<String> requestedVariables = new LinkedHashSet<>();
 
 	/**
 	 * Creates a fixture.
@@ -193,13 +206,7 @@ final class ClaudeSessionFixture implements AutoCloseable
 	 */
 	ClaudePolicyReader reader(Platform platform)
 	{
-		return new ClaudePolicyReader(processId ->
-		{
-			if (processId != PROCESS_ID || !running)
-				return Optional.empty();
-			return Optional.of(new ProcessDescription(processId, Optional.of(reportedStart),
-				Optional.of("/usr/local/bin/claude"), Optional.empty(), Optional.of(arguments)));
-		}, platform);
+		return new ClaudePolicyReader(new FakeProcesses(), platform);
 	}
 
 	/**
@@ -249,5 +256,31 @@ final class ClaudeSessionFixture implements AutoCloseable
 	public void close() throws IOException
 	{
 		cleanup.close();
+	}
+
+	/**
+	 * The fake process, as the system reports it.
+	 */
+	private final class FakeProcesses implements HarnessProcesses
+	{
+		@Override
+		public Optional<ProcessDescription> find(long processId)
+		{
+			if (processId != PROCESS_ID || !running)
+				return Optional.empty();
+			return Optional.of(new ProcessDescription(processId, Optional.of(reportedStart),
+				Optional.of("/usr/local/bin/claude"), Optional.empty(), Optional.of(arguments)));
+		}
+
+		@Override
+		public Optional<Map<String, String>> startingEnvironment(long processId, Set<String> names)
+		{
+			requestedVariables.addAll(names);
+			if (processId != PROCESS_ID || !running || environment == null)
+				return Optional.empty();
+			Map<String, String> variables = new HashMap<>(environment);
+			variables.keySet().retainAll(names);
+			return Optional.of(Map.copyOf(variables));
+		}
 	}
 }

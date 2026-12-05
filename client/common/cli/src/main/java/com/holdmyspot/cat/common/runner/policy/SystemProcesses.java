@@ -9,8 +9,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
  * The running processes that the operating system reports.
@@ -87,6 +92,42 @@ final class SystemProcesses implements HarnessProcesses
 		return ProcessHandle.of(processId).
 			filter(ProcessHandle::isAlive).
 			map(this::describe);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Only Linux reports the environment, in the file {@code environ} of the process folder. The file holds the
+	 * environment that the process started with, which later changes inside the process do not alter.
+	 */
+	@Override
+	public Optional<Map<String, String>> startingEnvironment(long processId, Set<String> names)
+	{
+		requireThat(names, "names").isNotNull();
+		if (processFolder == null)
+			return Optional.empty();
+		byte[] environment;
+		try
+		{
+			environment = Files.readAllBytes(processFolder.resolve(String.valueOf(processId)).resolve("environ"));
+		}
+		catch (IOException _)
+		{
+			// The process ended, or the system hides its environment
+			return Optional.empty();
+		}
+		// A process that has ended but not been reaped yet has an empty environment
+		if (environment.length == 0)
+			return Optional.empty();
+		Map<String, String> variables = new HashMap<>();
+		// Each variable is its name, an equals sign and its value, and ends with a NUL
+		for (String variable : new String(environment, StandardCharsets.UTF_8).split("\0"))
+		{
+			int equals = variable.indexOf('=');
+			if (equals > 0 && names.contains(variable.substring(0, equals)))
+				variables.putIfAbsent(variable.substring(0, equals), variable.substring(equals + 1));
+		}
+		return Optional.of(Map.copyOf(variables));
 	}
 
 	/**

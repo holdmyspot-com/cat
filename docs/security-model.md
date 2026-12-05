@@ -639,8 +639,10 @@ Windows:
 	reason is that Codex then runs the session read-only and rejects every command; that is CAT's understanding of
 	Codex, not a behaviour that CAT's checks verified.
 - A session in the other harness gets that harness's sandbox when the session that starts it has one, and none when it
-	has none. Claude Code has no sandbox on native Windows, so there CAT refuses to start a Claude Code session for a
-	Codex session that has a sandbox, because the new session's commands would reach further than its parent's.
+	has none. On native Windows, Claude Code may run its sandbox when its settings turn it on, but CAT cannot read yet
+	what that sandbox lets commands do, so there a Claude Code session whose settings turn it on starts no session, and
+	CAT refuses to start a Claude Code session for a Codex session that has a sandbox, because it cannot keep the new
+	session's commands within their parent's reach.
 
 Within that type, the new session's policy is the part of its parent's policy that it needs. A session whose parent has
 no sandbox runs without one: Claude Code with `sandbox.enabled` false and Bash allowed by a permission rule, because no

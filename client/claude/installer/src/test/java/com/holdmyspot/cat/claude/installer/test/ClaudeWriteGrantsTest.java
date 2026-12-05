@@ -1385,6 +1385,72 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * The user's {@code sandbox.enabled: true} keeps the sandbox on although the local settings turn it off, while
+	 * the managed settings forbid unsandboxed commands and do not set {@code sandbox.enabled}, so the user's grants
+	 * are certain; without that restriction, or when the managed settings turn the sandbox off, the local settings
+	 * decide.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void userEnableOutranksLocalWhenForbidden() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + Fixture.json(tools) + "]}}}");
+			fixture.write(fixture.project.resolve(".claude/settings.local.json"), "{\"sandbox\":{\"enabled\":false}}");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			requireThat(ClaudeWriteGrants.read(fixture.known(List.of(managed))).grants(), "notForbidden").isEmpty();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed))), "notForbiddenMay").
+				isFalse();
+
+			Path managedFile = fixture.write(managed.resolve("managed-settings.json"),
+				"{\"sandbox\":{\"allowUnsandboxedCommands\":false}}");
+			SandboxWrites forbidden = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+			requireThat(fixture.grantAt(forbidden, tools).possible(), "forbidden").isFalse();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(fixture.known(List.of(managed))), "forbiddenMay").isTrue();
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabled\":false,\"allowUnsandboxedCommands\":false}}");
+			requireThat(ClaudeWriteGrants.read(fixture.known(List.of(managed))).grants(), "managedOff").isEmpty();
+		}
+	}
+
+	/**
+	 * A session that started as a restart of Claude Code that may keep its sandbox on has possible grants although
+	 * its settings turn the sandbox off, unless the managed settings set {@code sandbox.enabled}.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void relaunchHoldMakesGrantsPossible() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":false,\"filesystem\":" +
+				"{\"allowWrite\":[" + Fixture.json(tools) + "]}}}");
+			Launch held = new Launch(List.of(), Optional.empty(), Optional.empty(), List.of(), false, true);
+			Session session = fixture.known(held);
+
+			requireThat(fixture.grantAt(ClaudeWriteGrants.read(session), tools).possible(), "possible").isTrue();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(session), "mayEnable").isTrue();
+
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":false}}");
+			Session managedOff = new Session(fixture.userHome, fixture.config, List.of(fixture.project), true,
+				Optional.empty(), Optional.empty(), List.of(managed), List.of(), Optional.of(held), Platform.current());
+			requireThat(ClaudeWriteGrants.read(managedOff).grants(), "managedOff").isEmpty();
+			requireThat(ClaudeWriteGrants.mayEnableSandbox(managedOff), "managedOffMay").isFalse();
+		}
+	}
+
+	/**
 	 * Test data: a project, a configuration folder and a home folder in one temporary folder.
 	 */
 	private static final class Fixture

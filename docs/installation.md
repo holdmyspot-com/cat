@@ -12,8 +12,10 @@ your own terminal, or at a Claude Code prompt after `! `. An AI agent follows th
 - The harness's program on your `PATH`: check with `claude --version` or `codex --version`.
 - Linux and macOS: `curl`, `tar`, and `sha256sum` or `shasum`. Windows: PowerShell 5.1 or later.
 - On native Windows, CAT's runners start sessions in both harnesses, each in the same type of sandbox as the session
-  that starts it. Claude Code has no sandbox there, so the sessions that a Claude Code session starts run without one, and a Codex
-  session that runs in a sandbox cannot start Claude Code sessions there, because they would have none,
+  that starts it. Claude Code may run its sandbox there when its settings turn it on, but CAT cannot read yet what that
+  sandbox lets commands do. So the sessions that a Claude Code session starts there run without one, a Claude Code
+  session whose settings turn its sandbox on starts none, a Codex session that runs in a sandbox cannot start Claude
+  Code sessions there, because CAT cannot keep their commands within its reach,
   and prompt optimization, which needs a sandbox, runs from Claude Code inside WSL2 (install your harness and CAT
   there and follow the Linux steps). From Codex, CAT allows it under any of Codex's Windows sandboxes, but use `mxc` or `elevated`,
   because under `unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases.
@@ -340,7 +342,9 @@ token, `status` found a usable file or `remove` left no file; with 2 when it ref
 ### Claude Code sandbox requirements
 
 When the session that starts a runner has Claude Code's sandbox, every Claude Code session that the runner starts runs
-inside it; on native Windows, where Claude Code has no sandbox, it never does. macOS needs no setup. On Linux,
+inside it. On native Windows, where CAT cannot read yet what Claude Code's sandbox lets commands do, no session that
+the runner starts runs in that sandbox, and a Claude Code session whose settings turn it on starts none. macOS needs
+no setup. On Linux,
 install `bubblewrap` and `socat`:
 
 ```bash

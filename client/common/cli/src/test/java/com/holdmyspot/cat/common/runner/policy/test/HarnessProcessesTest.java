@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
 
@@ -192,6 +194,54 @@ public final class HarnessProcessesTest
 		finally
 		{
 			child.destroyForcibly();
+		}
+	}
+
+	/**
+	 * Verifies that a Linux process reports the named variables of the environment that it started with, as the kernel
+	 * reports that environment, and no other variable.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void reportsNamedStartingVariables() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path processFolder = cleanup.add(Files.createTempDirectory("cat-proc-"));
+			long processId = ProcessHandle.current().pid();
+			Path environment = Files.createDirectories(processFolder.resolve(String.valueOf(processId))).
+				resolve("environ");
+			Files.write(environment, "FIRST=one\0OTHER=hidden\0SECOND=a=b,c\0EMPTY=\0".
+				getBytes(StandardCharsets.UTF_8));
+			HarnessProcesses processes = HarnessProcessesSecrets.getHarnessProcessesAccess().system(processFolder);
+
+			Optional<Map<String, String>> variables = processes.startingEnvironment(processId,
+				Set.of("FIRST", "SECOND", "EMPTY", "ABSENT"));
+
+			requireThat(variables, "variables").isEqualTo(Optional.of(Map.of("FIRST", "one", "SECOND", "a=b,c",
+				"EMPTY", "")));
+		}
+	}
+
+	/**
+	 * Verifies that a process whose environment the system does not report has no starting variables, rather than an
+	 * empty environment.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void noStartingVariablesWithoutEnviron() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path processFolder = cleanup.add(Files.createTempDirectory("cat-proc-"));
+			long processId = ProcessHandle.current().pid();
+			HarnessProcesses processes = HarnessProcessesSecrets.getHarnessProcessesAccess().system(processFolder);
+
+			requireThat(processes.startingEnvironment(processId, Set.of("FIRST")), "variables").isEmpty();
 		}
 	}
 

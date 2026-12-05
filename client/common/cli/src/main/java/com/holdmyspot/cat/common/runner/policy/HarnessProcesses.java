@@ -1,7 +1,9 @@
 package com.holdmyspot.cat.common.runner.policy;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
@@ -44,4 +46,20 @@ public interface HarnessProcesses
 	 * @return the process, or empty if no process with that ID is running
 	 */
 	Optional<ProcessDescription> find(long processId);
+
+	/**
+	 * Returns some variables of the environment that a process started with. Only the named variables are read out of
+	 * it; the others are neither kept nor reported.
+	 *
+	 * @param processId the process ID
+	 * @param names     the names of the variables
+	 * @return the value of each named variable that the environment sets, or empty if the operating system does not
+	 * 	report the process's environment
+	 * @throws NullPointerException if {@code names} is null
+	 */
+	default Optional<Map<String, String>> startingEnvironment(long processId, Set<String> names)
+	{
+		requireThat(names, "names").isNotNull();
+		return Optional.empty();
+	}
 }

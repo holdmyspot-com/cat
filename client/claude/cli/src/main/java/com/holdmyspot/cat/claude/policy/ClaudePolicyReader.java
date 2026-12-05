@@ -142,7 +142,24 @@ public final class ClaudePolicyReader
 			sources = Optional.of(names);
 		}
 		return new ClaudeWriteGrants.Launch(commandLine.addDirectories(), commandLine.settings(), sources,
-			commandLine.deniedTools(), commandLine.restricted());
+			commandLine.deniedTools(), commandLine.restricted(), sandboxHeld(processId));
+	}
+
+	/**
+	 * Indicates whether a process started with a relaunch hold that may keep Claude Code's sandbox on: a value of
+	 * {@value ClaudeRelease#RELAUNCH_SANDBOX_HOLD} that is not empty and that does not leave the sandbox to the
+	 * settings. Only that variable is read out of the process's environment.
+	 *
+	 * @param processId the process ID
+	 * @return {@code false} if the process started without such a hold, or the operating system does not report its
+	 * 	environment
+	 */
+	private boolean sandboxHeld(long processId)
+	{
+		Optional<String> hold = processes.startingEnvironment(processId, Set.of(ClaudeRelease.RELAUNCH_SANDBOX_HOLD)).
+			map(variables -> variables.get(ClaudeRelease.RELAUNCH_SANDBOX_HOLD));
+		return hold.isPresent() && !hold.get().isEmpty() &&
+			!List.of(hold.get().split(",", -1)).contains(ClaudeRelease.HOLD_LEFT_TO_SETTINGS);
 	}
 
 	/**
@@ -209,6 +226,13 @@ public final class ClaudePolicyReader
 				"process " + processId, PROCESS_FIX);
 		}
 		ClaudeCommandLine commandLine = ClaudeCommandLine.parse(process.arguments().get());
+		boolean sandboxHeld = sandboxHeld(processId);
+		// The environment that CAT read must be that of the process whose start it checked
+		if (!processes.find(processId).flatMap(ProcessDescription::start).equals(Optional.of(start)))
+		{
+			throw new PolicyRefusal("the session's Claude Code process " + processId + " ended while CAT read it",
+				PROCESS_FIX);
+		}
 
 		for (Path source : session.unreadableManagedSources())
 		{
@@ -285,7 +309,7 @@ public final class ClaudePolicyReader
 			// A stable sort keeps the order of the layers within a scope
 			layers.sort(Comparator.comparing(SettingsLayer::scope));
 			ClaudePolicyComputation.Computed computed = ClaudePolicyComputation.compute(layers, commandLine, session,
-				platform);
+				platform, sandboxHeld);
 			portLimitedDomains.addAll(computed.portLimitedDomains());
 			if (policy == null)
 				policy = computed.policy();
