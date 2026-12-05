@@ -13,10 +13,12 @@ your own terminal, or at a Claude Code prompt after `! `. An AI agent follows th
 - Linux and macOS: `curl`, `tar`, and `sha256sum` or `shasum`. Windows: PowerShell 5.1 or later.
 - On native Windows, CAT's runners start sessions in both harnesses, each in the same type of sandbox as the session
   that starts it. Claude Code may run its sandbox there when its settings turn it on, but CAT cannot read yet what that
-  sandbox lets commands do. So the sessions that a Claude Code session starts there run without one, a Claude Code
-  session whose settings turn its sandbox on starts none, a Codex session that runs in a sandbox cannot start Claude
-  Code sessions there, because CAT cannot keep their commands within its reach,
-  and prompt optimization, which needs a sandbox, runs from Claude Code inside WSL2 (install your harness and CAT
+  sandbox lets commands do. So the sessions that a Claude Code session starts there run without one, and a Claude
+  Code session starts them only when its managed settings or `--settings` set `sandbox.enabled` to `false`, or its
+  managed `sandbox.enabledPlatforms` leaves Windows out: after Claude Code restarts itself, it may keep its sandbox on
+  whatever its other settings say, and Windows does not show CAT whether a session is such a restart. A Codex session
+  that runs in a sandbox cannot start Claude Code sessions there, because CAT cannot keep their commands within its
+  reach, and prompt optimization, which needs a sandbox, runs from Claude Code inside WSL2 (install your harness and CAT
   there and follow the Linux steps). From Codex, CAT allows it under any of Codex's Windows sandboxes, but use `mxc` or `elevated`,
   because under `unelevated` CAT gives a trial no denied reads, so its commands could read the held-out test cases.
   No Windows sandbox has yet run a prompt optimizer trial in CAT's checks. Codex
@@ -343,8 +345,9 @@ token, `status` found a usable file or `remove` left no file; with 2 when it ref
 
 When the session that starts a runner has Claude Code's sandbox, every Claude Code session that the runner starts runs
 inside it. On native Windows, where CAT cannot read yet what Claude Code's sandbox lets commands do, no session that
-the runner starts runs in that sandbox, and a Claude Code session whose settings turn it on starts none. macOS needs
-no setup. On Linux,
+the runner starts runs in that sandbox, and a Claude Code session starts sessions only when its managed settings or
+`--settings` set `sandbox.enabled` to `false`, or its managed `sandbox.enabledPlatforms` leaves Windows out, because
+CAT cannot tell there whether Claude Code restarted itself with its sandbox kept on. macOS needs no setup. On Linux,
 install `bubblewrap` and `socat`:
 
 ```bash

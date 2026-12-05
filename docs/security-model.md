@@ -100,8 +100,8 @@ a pattern it cannot resolve, a project setting that the session may or may not a
 a configured grant, leaves its folder uncertain. The check then tests only those folders: in the harness's own sandbox it
 creates a small file named `.cat-write-test-<random>` in the folder and deletes it at once, through `codex sandbox` with
 the session's permissions profile for Codex (a session that selects no profile is not tested) and through a short
-`claude -p` session, which makes a model call, for Claude Code (native Windows has no Claude Code sandbox, so nothing is
-tested). A folder where the file was created is writable, a folder that refused it is not, and a folder that could not be
+`claude -p` session, which makes a model call, for Claude Code (on native Windows, where CAT cannot read yet what Claude
+Code's sandbox lets commands do, nothing is tested). A folder where the file was created is writable, a folder that refused it is not, and a folder that could not be
 tested stays one that may be writable, with the setting and the cause named. CAT applies a denial only when it is certain
 of it. A session or an install that has no sandbox gets no such notice, because a missing sandbox
 already lets commands write anywhere: for Claude Code, no settings layer enables the sandbox, and for Codex, no
@@ -625,9 +625,14 @@ lets that session read those results while it hides the rest of the project.
 Every session that CAT starts gets the same type of sandbox as the session that starts it, on Linux, macOS and native
 Windows:
 
-- A Claude Code session has a sandbox when its settings enable `sandbox.enabled`, except on native Windows, where Claude
-	Code has no sandbox: it runs commands unsandboxed, or exits at startup when `sandbox.failIfUnavailable` is set
-	([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)).
+- A Claude Code session has a sandbox when its settings enable `sandbox.enabled`, on native Windows too
+	([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)), where CAT cannot read yet what that sandbox
+	lets commands do (see the last item). After Claude Code restarts itself, it may keep its sandbox on whatever the
+	user, project and local settings say, unless the managed settings or `--settings` set `sandbox.enabled`. CAT
+	therefore starts no session for a Claude Code session whose settings turn its sandbox off on a platform that the
+	managed `sandbox.enabledPlatforms` does not leave out, when its process started with
+	`CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD`, the variable that marks such a restart, or when the operating system does not
+	report the environment that the process started with, which native Windows never does.
 - A Codex session has a sandbox when its sandbox mode or permission profile confines its commands, and none under
 	`danger-full-access` or `--dangerously-bypass-approvals-and-sandbox`. Each of Codex's Windows sandboxes counts as a
 	sandbox (see [Sandboxes on native Windows](#sandboxes-on-native-windows)). On native Windows the configuration of a
@@ -832,7 +837,7 @@ isolation than `elevated` ([Codex on Windows](https://learn.chatgpt.com/docs/win
 	a session that CAT starts (they narrowed the session that started it), a turn against a real model host, the Windows sign-in paths, the end of the harness, and a standard local
 	user, whose child session failed to start in CAT's check ("failed to initialize sqlite state runtime").
 
-**No sandbox.** A Claude Code session on native Windows
+**No sandbox.** A Claude Code session whose settings turn `sandbox.enabled` off
 ([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)), and a Codex session under full access mode
 (`danger-full-access`; Codex's page says "The agent runs without sandbox restrictions. This removes the filesystem and
 network boundaries", [Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)) or under the
