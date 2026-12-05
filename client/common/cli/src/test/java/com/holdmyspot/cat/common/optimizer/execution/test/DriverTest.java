@@ -7443,29 +7443,37 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a driver whose interrupted sessions have not ended by the end of the grace period closes without
-	 * deleting the authoring copies, which a later slice's open deletes once its reconciliation has ended the sessions.
+	 * Verifies that a driver whose interrupted sessions have not ended once its interrupt wait is over closes at that
+	 * time, whatever the slice's grace period, without deleting the authoring copies, which a later slice's open deletes
+	 * once its reconciliation has ended the sessions. The command that runs the slice answers within its own limit, so
+	 * the driver may not wait for a second grace period.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
-	@Test
-	public void keepsCopiesWhenSessionOutlastsGrace() throws IOException
+	@Test(timeOut = 30_000)
+	public void keepsCopiesWhenSessionOutlastsWait() throws IOException
 	{
 		// Requirement: R-I116
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				authoring().baseline("formatting", 49, 0).build());
-			harness.settings(new SliceSettings(Duration.ofMinutes(8), Duration.ofMillis(200), Duration.ofSeconds(1)));
+			Duration wait = Duration.ofMillis(200);
+			harness.settings(SliceSettings.DEFAULT.withInterruptWait(wait));
+			requireThat(SliceSettings.DEFAULT.grace(), "grace").isGreaterThan(Duration.ofSeconds(30));
 			List<SessionRole> interrupts = new CopyOnWriteArrayList<>();
+			Instant closeStart;
 			try (Driver driver = Driver.open(harness.context(delayInterrupts(harness.sessions(), interrupts)),
 				DriverHarness.CAMPAIGN).orElseThrow())
 			{
 				harness.settle(driver);
 				requireThat(harness.workspace().authoringCopies().size(), "copies").isEqualTo(1);
+				closeStart = Instant.now();
 			}
+			Duration closing = Duration.between(closeStart, Instant.now());
+			requireThat(closing, "closing").isGreaterThanOrEqualTo(wait).isLessThan(wait.plusSeconds(5));
 			requireThat(interrupts, "interrupts").contains(SessionRole.PROMPT_AUTHOR);
-			requireThat(harness.workspace().authoringCopies().size(), "copiesAfterGrace").isEqualTo(1);
+			requireThat(harness.workspace().authoringCopies().size(), "copiesAfterWait").isEqualTo(1);
 
 			for (FakeSession session : harness.sessions().sessions())
 				session.end(new SessionResult.Interrupted(List.of()));
@@ -7475,6 +7483,20 @@ public final class DriverTest
 				requireThat(harness.workspace().authoringCopies(), "copiesAfterOpen").isEmpty();
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a driver waits at most 15 seconds for the sessions that it interrupted, which is less than the
+	 * default grace period that precedes the interrupt.
+	 */
+	@Test
+	public void waitsFifteenSecondsForSessions()
+	{
+		requireThat(SliceSettings.INTERRUPT_WAIT, "interruptWait").isEqualTo(Duration.ofSeconds(15));
+		requireThat(SliceSettings.DEFAULT.interruptWait(), "defaultInterruptWait").
+			isEqualTo(SliceSettings.INTERRUPT_WAIT);
+		requireThat(SliceSettings.DEFAULT.withoutDeadline().interruptWait(), "backgroundInterruptWait").
+			isEqualTo(SliceSettings.INTERRUPT_WAIT);
 	}
 
 	/**

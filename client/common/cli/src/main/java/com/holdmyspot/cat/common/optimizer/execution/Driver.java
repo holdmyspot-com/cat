@@ -653,9 +653,10 @@ public final class Driver implements AutoCloseable
 	 * Cancels the sessions that still run, so that their trials rerun later as the same logical trials, persists the
 	 * campaign, deletes the slice's authoring copies together once every session that the driver started has ended, and
 	 * releases its lock. A cancelled session only has been asked to stop, and may still use a copy, so the driver waits
-	 * for the sessions to end for at most the slice's grace period. The copies stay if a session has not ended by then,
-	 * or if a session could not be interrupted; the next slice's open deletes them after it has ended the sessions that
-	 * the earlier slice left.
+	 * for the sessions to end for at most {@link SliceSettings#interruptWait()}, which is short because the slice has
+	 * already spent its grace period, or a cancellation's, before it closes. The copies stay if a session has not ended
+	 * by then, or if a session could not be interrupted; the next slice's open deletes them after it has ended the
+	 * sessions that the earlier slice left.
 	 *
 	 * @throws IOException if a session cannot be interrupted, the authoring copies cannot be deleted, or the store or the
 	 *   lock cannot be written
@@ -679,7 +680,7 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Waits, for at most the slice's grace period, until every session that the driver started has ended.
+	 * Waits, for at most the settings' interrupt wait, until every session that the driver started has ended.
 	 *
 	 * @return {@code true} if no session of the driver runs
 	 */
@@ -691,7 +692,7 @@ public final class Driver implements AutoCloseable
 		CompletableFuture<Void> all = CompletableFuture.allOf(sessionEnds.toArray(CompletableFuture[]::new));
 		try
 		{
-			all.get(context.settings().grace().toNanos(), TimeUnit.NANOSECONDS);
+			all.get(context.settings().interruptWait().toNanos(), TimeUnit.NANOSECONDS);
 			return true;
 		}
 		catch (TimeoutException | ExecutionException _)

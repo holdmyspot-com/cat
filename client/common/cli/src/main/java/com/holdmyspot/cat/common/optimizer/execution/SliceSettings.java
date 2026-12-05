@@ -14,9 +14,19 @@ import java.time.Instant;
  * @param grace how long after the budget running sessions may finish before they are cancelled
  * @param background whether the run has no time cutoff
  * @param pollInterval the longest time that {@link SliceRunner} waits before it checks for a host interrupt again
+ * @param interruptWait the longest time that {@link Driver#close()} waits, after it interrupts the sessions that still
+ *   run, for them to end before it keeps the authoring copies for the next slice
  */
-public record SliceSettings(Duration budget, Duration grace, Duration pollInterval, boolean background)
+public record SliceSettings(Duration budget, Duration grace, Duration pollInterval, boolean background,
+	Duration interruptWait)
 {
+	/**
+	 * The longest time that a driver that closes waits for the sessions that it interrupted to end. It is short
+	 * because the slice has already spent its grace period, or a cancellation's, before the driver closes, and the
+	 * command that runs the slice must answer within its own limit.
+	 */
+	public static final Duration INTERRUPT_WAIT = Duration.ofSeconds(15);
+
 	/**
 	 * Creates foreground settings.
 	 *
@@ -26,7 +36,7 @@ public record SliceSettings(Duration budget, Duration grace, Duration pollInterv
 	 */
 	public SliceSettings(Duration budget, Duration grace, Duration pollInterval)
 	{
-		this(budget, grace, pollInterval, false);
+		this(budget, grace, pollInterval, false, INTERRUPT_WAIT);
 	}
 
 	/**
@@ -36,7 +46,20 @@ public record SliceSettings(Duration budget, Duration grace, Duration pollInterv
 	 */
 	public SliceSettings withoutDeadline()
 	{
-		return new SliceSettings(budget, grace, pollInterval, true);
+		return new SliceSettings(budget, grace, pollInterval, true, interruptWait);
+	}
+
+	/**
+	 * Returns settings that differ from these in how long a closing driver waits for the sessions that it interrupted.
+	 *
+	 * @param wait the longest time to wait
+	 * @return the settings
+	 * @throws NullPointerException if {@code wait} is null
+	 * @throws IllegalArgumentException if {@code wait} is negative
+	 */
+	public SliceSettings withInterruptWait(Duration wait)
+	{
+		return new SliceSettings(budget, grace, pollInterval, background, wait);
 	}
 
 	/**
@@ -54,15 +77,18 @@ public record SliceSettings(Duration budget, Duration grace, Duration pollInterv
 	 * @param background whether the run has no time cutoff
 	 * @param pollInterval the longest time that {@link SliceRunner} waits before it checks for a host interrupt
 	 *   again
+	 * @param interruptWait the longest time that {@link Driver#close()} waits for the sessions that it interrupted
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code budget} or {@code pollInterval} are not positive, or {@code grace} is
-	 *   negative
+	 * @throws IllegalArgumentException if {@code budget} or {@code pollInterval} are not positive, or {@code grace} or
+	 *   {@code interruptWait} is negative
 	 */
 	public SliceSettings
 	{
 		requireThat(budget, "budget").isNotNull();
 		requireThat(grace, "grace").isNotNull();
 		requireThat(pollInterval, "pollInterval").isNotNull();
+		requireThat(interruptWait, "interruptWait").isNotNull();
+		requireThat(interruptWait.isNegative(), "interruptWait.isNegative()").isFalse();
 		requireThat(budget.isPositive(), "budget.isPositive()").isTrue();
 		requireThat(grace.isNegative(), "grace.isNegative()").isFalse();
 		requireThat(pollInterval.isPositive(), "pollInterval.isPositive()").isTrue();
