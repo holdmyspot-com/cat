@@ -35,11 +35,13 @@ for one harness, designing common or harness-specific modules, or deciding wheth
 When deciding whether guidance that a confirmed failure involves is user-owned, treat the plugin source in this
 repository as user-owned guidance, because its user is that plugin's developer.
 
-Before saving a memory or recording a lesson, lazy load
+Never save guidance that should persist, such as a user ruling, a correction, a lesson or a working practice, to the
+harness's memory. Before recording it, lazy load
 `${CAT_PLUGIN_ROOT}/rules/include/common/persistent-guidance-placement.md`, then decide whom the guidance serves. When
 it helps people who install CAT and work in their own projects, add it to CAT's shipped rules under
 `client/common/rules`, or to a harness's rules when only that harness is affected. Otherwise, when it helps developers
-working on this project's own source, build, release, or tests, add it as a project rule under `.cat/rules/`.
+working on this project's own source, build, release, or tests, add it as a project rule under `.cat/rules/`, or to
+`plan.md` when it governs the plan's execution, such as a gate's order or reruns.
 
 When creating or revising a Git commit message, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/commit-messages.md`.
 

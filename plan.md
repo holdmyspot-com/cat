@@ -89,6 +89,13 @@ background process was left running.
 		it, and E1 carries the lint checks of WI-15. After a later product fix, only the scenarios whose code paths the fix
 		touched, plus E1, are rerun on the new release; the other passes stand (user ruling, 2026-12-04, replacing "gate 4 on
 		one release").
+	- User ruling, 2026-12-05:
+		- E1 to E6 no longer wait for E7 to pass, which replaces the 2026-12-02 "E7 first" order. They run in parallel
+			with E7 on the release that carries the next fixes.
+		- A rerun checks only the claims that the fix touches. The scenario's other claims stand, with only cheap checks
+			such as checksums. For example, E7 reruns only the blocked-edit warning, plus the external file's SHA-256.
+		- An operator checks each new fixture at the proposal stage before confirming, and stops a run as soon as its
+			claim is seen or ruled out.
 5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
 	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
 
