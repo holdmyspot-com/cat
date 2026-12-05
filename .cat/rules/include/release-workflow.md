@@ -62,6 +62,13 @@ The release tag is `v1.0`, which is also the name of the branch. To replace the 
 5. Verify that the release holds 10 tarballs, a Claude and a Codex package each for linux-x64, linux-arm64, macos-x64,
 	macos-arm64 and windows-x64, and a `SHA256SUMS.txt` of 10 lines.
 
+Push the branch as `git push origin HEAD:refs/heads/v1.0`: a bare `v1.0` refspec fails with "matches more than one"
+while a local tag of that name exists.
+
+Collect fixes into one release: when another fix that the same reruns need is close to integration, wait for it rather
+than releasing each fix alone, because each release costs a Build on five platforms, an install, a session restart and
+reruns.
+
 Pushing the tag publishes the commit's objects even when the branch is not pushed, so ask before pushing the branch.
 Before pushing the branch, delete the local `v1.0` tag with `git tag -d v1.0`, so that `v1.0` names only the branch; the
 remote tag that the release uses stays. Otherwise a local rebase or merge against `v1.0` resolves to the tag, and a
