@@ -19,16 +19,6 @@ Delegate to Claude agents first, using the narrowest CAT agent type that fits. U
 CAT agent has the tools that a task needs, say so and ask. Delegate every fix that you find instead of editing the code
 yourself.
 
-Triage a reported defect before you delegate its fix. Check the report against the design and the code yourself, or
-with a read-only CAT reviewer: whether the behavior contradicts the design, and whether a fix fits the design as it
-stands. Start an executor only for a confirmed defect whose fix the design allows. Take a fix that needs a design change
-to the user first, with options and a recommendation. An executor that only diagnoses spends a clone and a long run to
-learn what a read-only check finds sooner.
-
-Before you stop, restart or replace a running process, such as a request server or a campaign's operator, confirm from
-its own output, lock or session record which session and work it serves. Do not infer it from when it started or from
-the task that launched it.
-
 Give each delegate that builds, tests or edits files its own `git clone` of the branch, outside the main checkout, and
 have it hand back a commit. A `git worktree add` fails in the sandbox, and two agents that run `clean verify` in one
 checkout delete each other's classes and archives.

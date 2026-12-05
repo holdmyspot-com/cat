@@ -45,6 +45,9 @@
 - Run each delegated implementation task on the least costly available agent whose result a build, test or diff check
 	can accept, by settling the choices a task leaves open before delegating the edits that follow from them, so that
 	mechanical edits neither wait for nor pay for judgment that they do not need.
+- Put more of the delegated work on lower tiers without raising the total tokens spent, by moving whole self-contained
+	tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each handoff costs
+	or to retries of a task that a tier too low guessed wrong.
 <!-- A parent sent a credential-handling change, whose brief already settled every behavior, to its most costly
      implementer as one task, and later sent three more fixes to that same delegate as a follow-up message, so neither
      the split nor the agent was chosen again. -->
@@ -86,6 +89,8 @@
 	requirements, decisions and design that it cites. Commits whose tests pass but that miss or change a requirement are
 	then fixed by the executor agent that wrote them before integration, and a dispute with the design itself reaches
 	the user.
+- Start a delegate for a reported defect only when the defect is confirmed and its fix fits the project's documented
+	intent, so that no clone and long run is spent on a diagnosis that a read-only check finds sooner.
 - Leave a delegate's command logs, outputs and results retrievable after a failure, an interruption or a lost report,
 	so that a result is not called missing, and a long delegated run redone, only because its report did not arrive.
 - Keep a brief and a delegate's setup from running unintended commands, committing under another identity or taking
@@ -162,6 +167,13 @@ an internal design with no material consequences, yourself, as the paragraph abo
 When another agent delegated the work to you, report the open approach to that agent instead of asking the user or
 choosing.
 
+Triage a reported defect before you delegate its fix. Check the report against the project's documented intent (its
+design or specification, where one exists) and the code yourself, or with a read-only CAT reviewer: whether the behavior
+contradicts that intent, and whether a fix fits it as it stands. Start an `executor-*` agent only for a confirmed defect
+whose fix the documented intent allows. Take a fix that needs a change to that intent to the user first, with options
+and a recommendation. An `executor-*` agent that only diagnoses spends a clone and a long run to learn what a read-only
+check finds sooner.
+
 Choose a CAT agent by the task's responsibility, not by which tools the agent has. CAT ships these agent families in
 each harness, each in the tiers low, medium and high, and `executor-*` also in xhigh. Only `executor-*` edits files or
 runs commands; the others return text.
@@ -185,6 +197,21 @@ source, shallow-clone each repository that the question names, with `git clone -
 <tag>` or a fetch of the named commit, into the session's temporary folder and name the clone's path in the brief. When
 the agent's report lists more repositories that it needs, clone them and resume the same agent with a message instead of
 starting a new one. Never build or run code from a clone.
+
+Choose the tier of each CAT agent other than `executor-*`, such as a reviewer, a research agent, a runbook operator or
+a fact checker, by the judgment that the whole task needs. The tier of an `executor-*` agent follows
+`delegation/executor-agents.md`. Move a whole self-contained task to a lower tier and not a piece of one: each handoff
+costs a brief and the new agent's re-reading, and a low tier that guesses wrong costs more in retries than it saves.
+
+- Low: a read-only fact check with a named question and named files; running a gate or a test suite and reporting its
+	results; a rename or a wording fix with exact targets.
+- Medium: an operator that follows a runbook whose decision points the brief lists; sorting or placing items against
+	stated criteria; a review of a text-only change.
+- High: code in which a design gap, concurrency, timing or a security flaw can hide, and the review of such code.
+
+Send a reviewer's re-review of a fix to the same reviewer: resuming it reuses its context, and a fresh agent re-reads
+everything. When one of these agents reports that it cannot decide something, and you cannot settle the choice from
+what it found, re-brief the task one tier up with its findings attached, and do not start over.
 
 Decompose and choose an agent this way for every piece of delegated work, including more work for a delegate that is
 running or has returned: that work is a new task, so split it and choose its agent as for a new launch, and send it to

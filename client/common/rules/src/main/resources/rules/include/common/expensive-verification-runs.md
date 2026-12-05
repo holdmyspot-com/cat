@@ -5,8 +5,9 @@
 - An expensive or shared-capacity run verifies a revision whose result will count, and a gate that requires evidence
 	for a specific revision gets it from that revision.
 - A passing result prevents a repeat while it still answers the verification question, unless a new failure warrants
-	rechecking the behavior or the verification requires a fresh run. Agents working at once know which runs exist and
-	wait for an in-progress run that already answers the question.
+	rechecking the behavior or the verification requires a fresh run. After a fix, only the checks that it touches run
+	again, with one end-to-end smoke check, and the earlier passes stand for the rest. Agents working at once know which
+	runs exist and wait for an in-progress run that already answers the question.
 - Before committing resources to an expensive run, confirm its prerequisites and any claimed comparability between
 	targets with the earliest inexpensive observations the workflow supports.
 <!-- A long live check was handed to an agent before anyone had launched it once; it failed on a missing file or a
@@ -14,6 +15,8 @@
 - A long live check or end-to-end run, started by the agent or handed to another agent, starts only after a minute-long
 	preflight has shown that it launches and can read and write what it needs, so a missing file, an unreadable input, a
 	refused permission or a full disk costs a minute and not the run.
+- A long run starts only after its earliest cheap stage has shown that its setup can produce the observation that the
+	run exists for, so that a run that starts cleanly but cannot show the claim is not spent.
 - A run whose result counts only for the final artifact starts after that artifact is final, so that its time is not
 	spent on a revision that a known change replaces.
 - An expensive run is started with the inputs that its question needs, and a wrong input is found when the run starts
@@ -41,6 +44,8 @@
 - A run in progress that a change makes unusable, such as a new build, release or input that it does not use, does not
 	keep running only because it has started: when stopping it is cheap, it is stopped, what it showed is recorded and
 	it starts again on the new version, unless a reason that the user is told, such as diagnostic value, keeps it.
+- A run, started or handed to a delegate, ends as soon as it has answered its question, by showing the claim or by
+	ruling it out, so that its remaining time is not spent for its own sake and what it showed is recorded.
 - A run in which a job has failed keeps using shared capacity only while the rest of the run produces something that
 	the agent needs, such as a cache that does not yet exist, and is cancelled at once otherwise, when the agent started
 	it.
@@ -63,6 +68,11 @@ Before repeating a slow or expensive check, look for a recorded pass. Reuse it w
 affect the result still match and the check covers the current question. Start a new run only when a new failure
 points to the behavior it checks, the question still needs evidence that the earlier result cannot provide, or the
 verification requires a fresh run, such as when repetition is the measurement.
+
+After a fix, rerun only the checks whose code paths the fix touched, or whose claims within a check it touched, and one
+end-to-end smoke check. The earlier passes stand for every other check: re-confirm one only with a cheap check, such as
+comparing a checksum of its inputs, when that is cheap. List the checks that you rerun and the reasoning that selects
+them where the other agents on the task read it, such as the plan or task record.
 
 Before you start a run to test a change to code that only consumes the outputs that earlier runs produced, such as
 result comparison, shard coverage or report tooling, run the changed code locally on artifacts downloaded from a recent
@@ -107,6 +117,11 @@ environment that will run it, under its user, sandbox and working directory:
 	network hosts that it needs.
 - Compare the free disk space with what the run will write, such as clones, build output and logs, and free space first
 	when it is short.
+
+A preflight shows only that the run starts. Also confirm, at the run's earliest cheap stage, that its setup can produce
+the observation that the run exists for, before its expensive part: for example, that a fixture puts pressure on the
+claim under test, checked at a proposal, a plan or a dry-run stage. A run whose setup cannot show the claim would pass
+or fail without answering the question.
 
 Fix a failure before starting the run or handing it over. Run the preflight yourself before the handoff, not as the
 agent's first act, and tell the agent what it showed. When the agent's environment differs from the one that you checked
@@ -188,6 +203,10 @@ release or input, decide at once whether the run's result still counts. Being al
 keep it. When the result no longer counts and stopping the run is cheap, stop it, record what it has shown, and start it
 again on the new version. Keep it running only for a stated reason, such as its diagnostic value, and tell the user that
 reason.
+
+Stop a run that you started, or take back a delegated one, as soon as it has answered its question, either by showing
+the claim or by ruling it out. Do not let it run to completion for its own sake. Record what it showed where the other
+agents on the task read it.
 
 When a job of a run that you started has failed and the run has other jobs that are queued or running, decide as soon
 as you know which job failed whether the rest of the run has value, because a run that is cancelled sooner frees shared
