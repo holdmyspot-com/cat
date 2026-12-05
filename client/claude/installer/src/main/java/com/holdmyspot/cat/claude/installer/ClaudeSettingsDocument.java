@@ -10,7 +10,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Takes a settings document as Claude Code 2.1.318 takes it, for the settings that decide where the sandbox lets
+ * Takes a settings document as Claude Code 2.1.337 takes it, for the settings that decide where the sandbox lets
  * commands write.
  * <p>
  * Claude Code checks a settings document against its schema when it loads the document, and what it does with a value
@@ -18,18 +18,25 @@ import tools.jackson.databind.node.ObjectNode;
  * <ul>
  *   <li>A user, project, local or command line document that holds a rejected value is out of effect as a whole: none
  *   of its settings count, not the sandbox that it enables and not its grants or denials. The exception is a list of
- *   permission rules, from which Claude Code removes the elements that are not strings and keeps the rest.</li>
+ *   permission rules, from which Claude Code removes the elements that are not strings and keeps the rest. It also
+ *   removes the rules that it cannot parse, which CAT keeps, so that it overestimates.</li>
  *   <li>A managed document stays in effect. A Boolean setting that Claude Code can restrict reads the strings
  *   {@code "true"} and {@code "false"} as those Booleans and any other value as its restrictive value:
- *   {@code sandbox.enabled} and {@code allowManagedPermissionRulesOnly} become {@code true}, and
- *   {@code sandbox.filesystem.disabled} and {@code sandbox.allowUnsandboxedCommands} become {@code false}. A setting
- *   that is not an object is dropped, and one that is not a list of strings is dropped too, or loses the elements
- *   that are not strings if some are. A {@code sandbox.filesystem.denyWrite} or {@code denyRead} that Claude Code
- *   could not read in full, and a {@code permissions.deny} or {@code ask} that it could not read at all, withhold the
- *   grants of their block: {@code allowWrite} and {@code allowRead}, or {@code allow} and
- *   {@code additionalDirectories}.</li>
+ *   {@code sandbox.enabled}, {@code allowManagedPermissionRulesOnly} and
+ *   {@code sandbox.network.allowManagedDomainsOnly} become {@code true}, and {@code sandbox.filesystem.disabled} and
+ *   {@code sandbox.allowUnsandboxedCommands} become {@code false}. A {@code sandbox}, {@code sandbox.network} or
+ *   {@code sandbox.filesystem} that is not an object holds those restrictive values in its place, apart from
+ *   {@code sandbox.enabled}, which stays unset. Another setting that is not an object is dropped, and one that is not
+ *   a list of strings is dropped too, or loses the elements that are not strings if some are. A
+ *   {@code sandbox.filesystem.denyWrite} or {@code denyRead} that Claude Code could not read in full, and a
+ *   {@code permissions.deny} or {@code ask} that it could not read at all, withhold the grants of their block:
+ *   {@code allowWrite} and {@code allowRead}, or {@code allow} and {@code additionalDirectories}.</li>
  * </ul>
  * A null value is an absent setting.
+ * <p>
+ * A managed source whose only settings are restrictive values that Claude Code put in place of values it could not
+ * read does not displace the next managed source: the next one supplies the settings, and the restrictive values bind
+ * beside them.
  */
 final class ClaudeSettingsDocument
 {
@@ -84,6 +91,23 @@ final class ClaudeSettingsDocument
 	}
 
 	/**
+	 * Indicates whether Claude Code puts a restrictive value in place of a value of a managed document that it cannot
+	 * read. When it does, the document's settings may be only such values, because CAT does not check the type of every
+	 * setting.
+	 *
+	 * @param document the managed document, which is not changed
+	 * @return {@code true} if Claude Code puts a restrictive value in place of one of its values
+	 * @throws NullPointerException     if {@code document} is null
+	 * @throws IllegalArgumentException if {@code document} is not a JSON object
+	 */
+	static boolean substitutes(JsonNode document)
+	{
+		requireThat(document, "document").isNotNull();
+		requireThat(document.isObject(), "document.isObject()").isTrue();
+		return readManaged(((ObjectNode) document).deepCopy());
+	}
+
+	/**
 	 * Indicates whether a document of a scope that is not managed passes Claude Code's schema, after it removes the
 	 * elements of the lists of permission rules that are not strings.
 	 *
@@ -132,17 +156,25 @@ final class ClaudeSettingsDocument
 	 * Reads a managed document the way Claude Code does, which keeps the document in effect.
 	 *
 	 * @param root the document, which this method changes
+	 * @return {@code true} if Claude Code puts a restrictive value in place of a value that it cannot read
 	 */
-	private static void readManaged(ObjectNode root)
+	private static boolean readManaged(ObjectNode root)
 	{
-		restrictBoolean(root, "allowManagedPermissionRulesOnly", true);
+		boolean substituted = restrictBoolean(root, "allowManagedPermissionRulesOnly", true);
 		JsonNode sandbox = root.path("sandbox");
 		if (isPresent(sandbox))
 		{
 			if (sandbox instanceof ObjectNode object)
-				readManagedSandbox(object);
+				substituted |= readManagedSandbox(object);
 			else
-				root.remove("sandbox");
+			{
+				// The locks of the sandbox take their restrictive values, apart from sandbox.enabled
+				ObjectNode locks = root.putObject("sandbox");
+				locks.put("allowUnsandboxedCommands", false);
+				locks.putObject("network").put("allowManagedDomainsOnly", true);
+				locks.putObject("filesystem").put("disabled", false);
+				substituted = true;
+			}
 		}
 		JsonNode permissions = root.path("permissions");
 		if (isPresent(permissions))
@@ -150,36 +182,45 @@ final class ClaudeSettingsDocument
 			if (permissions instanceof ObjectNode object)
 				readManagedPermissions(object);
 			else
+			{
+				// The permission locks that take their restrictive values do not decide where commands write
 				root.remove("permissions");
+				substituted = true;
+			}
 		}
+		return substituted;
 	}
 
 	/**
 	 * Reads the {@code sandbox} setting of a managed document.
 	 *
 	 * @param sandbox the setting, which this method changes
+	 * @return {@code true} if Claude Code puts a restrictive value in place of a value that it cannot read
 	 */
-	private static void readManagedSandbox(ObjectNode sandbox)
+	private static boolean readManagedSandbox(ObjectNode sandbox)
 	{
-		restrictBoolean(sandbox, "enabled", true);
-		restrictBoolean(sandbox, "allowUnsandboxedCommands", false);
+		boolean substituted = restrictBoolean(sandbox, "enabled", true);
+		substituted |= restrictBoolean(sandbox, "allowUnsandboxedCommands", false);
 		JsonNode network = sandbox.path("network");
 		if (isPresent(network))
 		{
 			if (network instanceof ObjectNode object)
-				restrictBoolean(object, "allowManagedDomainsOnly", true);
+				substituted |= restrictBoolean(object, "allowManagedDomainsOnly", true);
 			else
+			{
 				sandbox.putObject("network").put("allowManagedDomainsOnly", true);
+				substituted = true;
+			}
 		}
 		JsonNode filesystem = sandbox.path("filesystem");
 		if (!isPresent(filesystem))
-			return;
+			return substituted;
 		if (!(filesystem instanceof ObjectNode object))
 		{
-			sandbox.remove("filesystem");
-			return;
+			sandbox.putObject("filesystem").put("disabled", false);
+			return true;
 		}
-		restrictBoolean(object, "disabled", false);
+		substituted |= restrictBoolean(object, "disabled", false);
 		readList(object, "allowWrite");
 		readList(object, "allowRead");
 		boolean readable = readList(object, "denyWrite") == Reading.COMPLETE;
@@ -190,6 +231,7 @@ final class ClaudeSettingsDocument
 			object.remove("allowWrite");
 			object.remove("allowRead");
 		}
+		return substituted;
 	}
 
 	/**
@@ -258,16 +300,20 @@ final class ClaudeSettingsDocument
 	 * @param parent      the setting that holds the Boolean, which this method changes
 	 * @param key         the Boolean's key
 	 * @param restrictive the value that Claude Code uses in place of one that it cannot read
+	 * @return {@code true} if Claude Code puts the restrictive value in place of the setting's value
 	 */
-	private static void restrictBoolean(ObjectNode parent, String key, boolean restrictive)
+	private static boolean restrictBoolean(ObjectNode parent, String key, boolean restrictive)
 	{
 		JsonNode value = parent.path(key);
 		if (!isPresent(value) || value.isBoolean())
-			return;
+			return false;
 		if (value.isString() && (value.stringValue().equals("true") || value.stringValue().equals("false")))
+		{
 			parent.put(key, Boolean.parseBoolean(value.stringValue()));
-		else
-			parent.put(key, restrictive);
+			return false;
+		}
+		parent.put(key, restrictive);
+		return true;
 	}
 
 	/**

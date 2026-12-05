@@ -1182,6 +1182,41 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * In managed settings, a {@code sandbox} or {@code sandbox.filesystem} that is not an object leaves its locks at
+	 * their restrictive values, apart from {@code sandbox.enabled}: unsandboxed commands are forbidden, so the user's
+	 * {@code true} outranks the local {@code false}, and a lower scope cannot lift the filesystem.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void managedNonObjectKeepsLocks() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"),
+				"{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"disabled\":true}}}");
+			fixture.write(fixture.project.resolve(".claude/settings.local.json"), "{\"sandbox\":{\"enabled\":false}}");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			fixture.write(managed.resolve("managed-settings.json"), "{\"sandbox\":\"on\"}");
+			Path nested = Files.createDirectories(fixture.root.resolve("nested"));
+			fixture.write(nested.resolve("managed-settings.json"),
+				"{\"sandbox\":{\"enabled\":true,\"filesystem\":\"all\"}}");
+
+			SandboxWrites sandbox = ClaudeWriteGrants.read(fixture.known(List.of(managed)));
+			SandboxWrites filesystem = ClaudeWriteGrants.read(fixture.known(List.of(nested)));
+
+			requireThat(sandbox.grants(), "sandboxGrants").isNotEmpty();
+			requireThat(fixture.grantAt(sandbox, fixture.project).possible(), "sandbox").isFalse();
+			requireThat(fixture.grants(sandbox, fixture.root.getRoot()), "sandboxRoot").isEmpty();
+			requireThat(filesystem.grants(), "filesystemGrants").isNotEmpty();
+			requireThat(fixture.grants(filesystem, fixture.root.getRoot()), "filesystemRoot").isEmpty();
+			requireThat(sandbox.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
 	 * Claude Code's built-in write folders in the user's home folder are possible grants, because a setting that keeps
 	 * commands from reading one of them takes it away.
 	 *

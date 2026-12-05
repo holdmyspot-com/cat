@@ -55,7 +55,9 @@ import tools.jackson.databind.json.JsonMapper;
  * rank. Unless the highest of them sets {@code managedSourcesBehavior} to {@code merge}, it alone supplies the managed
  * settings, apart from the {@code allowManaged...Only} restrictions, which bind whichever source sets them. Claude
  * Code reads the property list of the user before the one of the device and stops at the first one that it can
- * read, so a list that it can read decides even when it holds no settings.
+ * read, so a list that it can read decides even when it holds no settings. A source whose settings are only the
+ * restrictive values that Claude Code puts in place of values that it cannot read binds beside the next source
+ * instead of in its place.
  * <p>
  * A setting of the wrong type is read as Claude Code reads it, which {@link ClaudeSettingsDocument} describes. Claude
  * Code takes such a settings file out of effect, apart from a managed one, so that no layer holds its settings, and
@@ -528,6 +530,11 @@ public final class ClaudeWriteGrants
 		 * {@code null} if it does not.
 		 */
 		private Layer firstManaged;
+		/**
+		 * {@code true} if the settings of the managed property list may be only restrictive values that Claude Code put
+		 * in place of values that it could not read.
+		 */
+		private boolean propertyListSubstituted;
 		private final List<WriteGrant> grants = new ArrayList<>();
 		private final List<Path> denials = new ArrayList<>();
 		private boolean uncertainEverything;
@@ -870,6 +877,12 @@ public final class ClaudeWriteGrants
 				addCertainly(all, files.size() <= 1);
 				firstManaged = propertyList;
 			}
+			else if (propertyListSubstituted)
+			{
+				// A list whose settings are only restrictive values that Claude Code put in place binds beside the next
+				// source, and CAT does not know whether the list holds other settings
+				addCertainly(all, files.isEmpty());
+			}
 			else
 			{
 				// The list alone supplies the settings, but the restrictions of the other sources still bind
@@ -946,8 +959,11 @@ public final class ClaudeWriteGrants
 				for (String name : settings.propertyNames())
 				{
 					if (!META_SETTINGS.contains(name))
+					{
+						propertyListSubstituted = ClaudeSettingsDocument.substitutes(settings);
 						return new Layer(Scope.MANAGED, source.toString(),
 							ClaudeSettingsDocument.accept(settings, true).orElseThrow(), null, true);
+					}
 				}
 				return null;
 			}

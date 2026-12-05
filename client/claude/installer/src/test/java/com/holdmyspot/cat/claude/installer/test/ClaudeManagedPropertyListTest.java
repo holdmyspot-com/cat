@@ -20,7 +20,7 @@ import org.testng.annotations.Test;
 
 /**
  * Verifies that {@link ClaudeWriteGrants} reads the managed settings that Claude Code keeps in a macOS property list
- * as Claude Code 2.1.318 reads them: the per-user list before the device-level one, the first list that can be read
+ * as Claude Code 2.1.337 reads them: the per-user list before the device-level one, the first list that can be read
  * deciding, and the list ranking above the managed settings file.
  */
 public final class ClaudeManagedPropertyListTest
@@ -145,6 +145,32 @@ public final class ClaudeManagedPropertyListTest
 
 			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("from-list")).possible(), "list").isFalse();
 			requireThat(fixture.grants(writes, fixture.userHome.resolve("from-file")), "file").isEmpty();
+			requireThat(writes.problems(), "problems").isEmpty();
+		}
+	}
+
+	/**
+	 * A property list whose settings may be only the restrictive values that Claude Code puts in place of values it
+	 * cannot read does not displace the managed settings file, so the file's grants are possible.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void substitutedListLeavesFileGrants() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.deviceList, Fixture.XML_HEADER + "<plist version=\"1.0\"><dict><key>sandbox</key>" +
+				"<string>on</string></dict></plist>");
+			fixture.write(fixture.managed.resolve("managed-settings.json"), "{\"sandbox\":{\"enabled\":true," +
+				"\"filesystem\":{\"allowWrite\":[\"~/from-file\"]}}}");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.session(List.of(fixture.userList, fixture.deviceList)));
+
+			requireThat(fixture.grants(writes, fixture.userHome.resolve("from-file")), "file").isNotEmpty();
+			requireThat(fixture.grantAt(writes, fixture.userHome.resolve("from-file")).possible(), "possible").isTrue();
 			requireThat(writes.problems(), "problems").isEmpty();
 		}
 	}
