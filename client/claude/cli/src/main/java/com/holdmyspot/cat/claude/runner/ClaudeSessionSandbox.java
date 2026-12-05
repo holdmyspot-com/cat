@@ -19,8 +19,10 @@ import java.util.Optional;
 
 /**
  * Decides which Claude sessions CAT starts in a sandbox, and why one would not start. Claude Code confines a session's
- * commands in a sandbox on Linux and macOS, and has none on native Windows. A session takes its parent's type of
- * sandbox: a session whose parent has none runs without one on every platform. A session whose model is offered only
+ * commands in a sandbox on Linux and macOS. It may run a sandbox on native Windows too, but CAT cannot read yet what
+ * that sandbox lets commands do, so a parent there whose settings may turn it on is refused, and a session that CAT
+ * starts there has no sandbox. A session takes its parent's type of sandbox: a session whose parent has none runs
+ * without one on every platform. A session whose model is offered only
  * {@link #READ_ONLY_TOOLS} has no command to confine, so it runs without a sandbox too.
  */
 public final class ClaudeSessionSandbox

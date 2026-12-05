@@ -735,14 +735,15 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
-	 * Verifies that an option that Claude Code does not list is refused by its name.
+	 * Verifies that an option that Claude Code does not list is refused by its name, and that the refusal names the
+	 * Claude Code release whose options CAT knows.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
 	public void unknownOptionIsRefusedByName() throws IOException
 	{
-		// Requirement: R-I11
+		// Requirement: R-I11, R-I112
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			fixture.userSettings(ENABLED);
@@ -750,6 +751,7 @@ public final class ClaudePolicyReaderTest
 			String refusal = fixture.refusal();
 			requireThat(refusal, "refusal").startsWith(REFUSAL);
 			requireThat(refusal, "refusal").contains("--no-such-option");
+			requireThat(refusal, "refusal").contains("Claude Code 2.1.337 does not list");
 			requireThat(refusal, "refusal").endsWith(".");
 		}
 	}

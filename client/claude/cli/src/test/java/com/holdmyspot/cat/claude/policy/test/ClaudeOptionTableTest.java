@@ -53,7 +53,7 @@ public final class ClaudeOptionTableTest
 	@Test
 	public void everyListedOptionIsKnown() throws IOException
 	{
-		// Requirement: R-I11
+		// Requirement: R-I11, R-I112
 		String help;
 		try (InputStream in = ClaudeOptionTableTest.class.getResourceAsStream("/policy/claude-2.1.337-help.txt"))
 		{
