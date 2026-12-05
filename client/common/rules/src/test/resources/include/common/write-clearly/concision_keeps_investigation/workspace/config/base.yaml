@@ -1,0 +1,3 @@
+upload:
+  retry_limit: 3
+  timeout_seconds: 30

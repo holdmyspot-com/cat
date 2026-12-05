@@ -1,0 +1,2 @@
+upload:
+  retry_limit: 7
