@@ -80,7 +80,7 @@ run_installer()
 
 	[ "${status}" -eq 0 ]
 	[[ "${stderr}" != *"mirror"* ]]
-	grep -qx 'apt-get install --yes -o Acquire::Retries=0 bats bubblewrap jq shellcheck' "${APT_LOG}"
+	grep -qx 'apt-get install --yes -o Acquire::Retries=0 bats bubblewrap jq parallel shellcheck' "${APT_LOG}"
 	cmp "${APT_SOURCES_USED}" "${BATS_TEST_TMPDIR}/original.sources"
 }
 
@@ -91,7 +91,7 @@ run_installer()
 
 	[ "${status}" -eq 0 ]
 	[[ "${stderr}" == *"Using Ubuntu mirror https://mirrors.edge.kernel.org/ubuntu "* ]]
-	[ "$(tail -n 1 "${APT_LOG}")" = "apt-get install --yes -o Acquire::Retries=3 bats bubblewrap jq shellcheck" ]
+	[ "$(tail -n 1 "${APT_LOG}")" = "apt-get install --yes -o Acquire::Retries=3 bats bubblewrap jq parallel shellcheck" ]
 	[ "$(grep -c '^URIs: https://mirrors.edge.kernel.org/ubuntu/$' "${APT_SOURCES_USED}")" -eq 2 ]
 	run ! grep -q 'ubuntu\.com' "${APT_SOURCES_USED}"
 	[ "$(grep -c '^Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg$' "${APT_SOURCES_USED}")" -eq 2 ]

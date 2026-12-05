@@ -48,7 +48,7 @@ jobs:
         run: .github/scripts/install-linux-test-tools.sh
       - name: Install test tools on macOS
         if: runner.os == 'macOS'
-        run: brew install bats-core jq shellcheck
+        run: brew install bats-core jq parallel shellcheck
       # Chocolatey's community feed can be unavailable to GitHub's runners, and choco then reports success without
       # installing anything, so ShellCheck comes from its own GitHub release, pinned by checksum.
       - name: Install test tools on Windows
@@ -102,19 +102,35 @@ jobs:
           name: test-reports-${{ matrix.platform }}
           path: client/**/target/surefire-reports/
           if-no-files-found: ignore
-      - name: Verify bootstrap boundaries
+      # One step runs every Bats file that a POSIX runner can run, with GNU parallel and --jobs set to the runner's CPU
+      # count, so that the files and the tests in them run concurrently. A failure names its test file in the output.
+      # - bootstrap-*.bats and installer-launcher.bats: the bootstrap boundaries. The Windows step below runs the Windows
+      #   counterparts of these files.
+      # - install-linux-test-tools.bats: the installer's sources rewrite runs here, where the shell and sed are macOS's,
+      #   as well as on Linux.
+      # - jlink-launchers.bats: the POSIX launcher templates; codex-plugin-launchers-windows.bats tests the batch
+      #   launchers on Windows.
+      # - codex-plugin-launchers.bats: the Codex plugin's part launchers.
+      # - release-packages.bats: the tests of the checks that Release makes of these packages.
+      - name: Verify bootstrap boundaries, installers, launchers and release package checks
         if: runner.os != 'Windows'
         run: >-
-          bats client/common/distribution/src/test/bats/bootstrap-common.bats
+          bats --jobs "$(getconf _NPROCESSORS_ONLN)"
+          client/common/distribution/src/test/bats/bootstrap-common.bats
           client/common/distribution/src/test/bats/bootstrap-claude.bats
           client/common/distribution/src/test/bats/bootstrap-codex.bats
           client/common/distribution/src/test/bats/installer-launcher.bats
+          client/common/distribution/src/test/bats/install-linux-test-tools.bats
+          client/common/distribution/src/test/bats/jlink-launchers.bats
+          client/common/distribution/src/test/bats/codex-plugin-launchers.bats
+          client/common/distribution/src/test/bats/release-packages.bats
       # Claude Code installs CAT from Git Bash on Windows, and Codex from PowerShell through codex-installer.ps1,
       # which bootstrap-windows.bats tests.
       # bootstrap-codex.bats runs the Windows Codex plugin's hooks through their .cmd launchers, as Codex does, because
       # that plugin has no POSIX launchers, and codex-plugin-launchers-windows.bats runs that plugin's batch launchers
       # from PowerShell. A Windows installation's installer launchers are PowerShell scripts, which
       # installer-launcher-windows.bats tests in place of installer-launcher.bats and its POSIX launchers.
+      # Git Bash on Windows has no GNU parallel, which bats --jobs needs, so these files run serially.
       - name: Verify bootstrap boundaries on Windows
         if: runner.os == 'Windows'
         run: >-
@@ -124,21 +140,6 @@ jobs:
           client/common/distribution/src/test/bats/bootstrap-windows.bats
           client/common/distribution/src/test/bats/codex-plugin-launchers-windows.bats
           client/common/distribution/src/test/bats/installer-launcher-windows.bats
-      # The installer's sources rewrite runs here, where the shell and sed are macOS's, as well as on Linux.
-      - name: Verify the Linux test-tool installer's mirror rewrite
-        if: runner.os != 'Windows'
-        run: bats client/common/distribution/src/test/bats/install-linux-test-tools.bats
-      # The POSIX launcher templates; codex-plugin-launchers-windows.bats tests the batch launchers on Windows
-      - name: Verify the jlink launcher template
-        if: runner.os != 'Windows'
-        run: bats client/common/distribution/src/test/bats/jlink-launchers.bats
-      - name: Verify the Codex plugin's part launchers
-        if: runner.os != 'Windows'
-        run: bats client/common/distribution/src/test/bats/codex-plugin-launchers.bats
-      # The tests of the checks that Release makes of these packages
-      - name: Verify the release package checks
-        if: runner.os != 'Windows'
-        run: bats client/common/distribution/src/test/bats/release-packages.bats
       - name: Verify native release checksums
         if: steps.release-key.outputs.public-key != '' && runner.os != 'macOS'
         working-directory: client/common/distribution/target/release
