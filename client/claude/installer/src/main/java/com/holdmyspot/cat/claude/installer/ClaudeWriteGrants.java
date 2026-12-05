@@ -565,7 +565,8 @@ public final class ClaudeWriteGrants
 				anyIgnoredTrue("allowManagedPermissionRulesOnly");
 			projectRestricted = mayForbidUnsandboxed();
 			Decision enabled = sandboxEnabled();
-			if (!enabled.mayBeTrue())
+			// The sandbox does not run on a platform that the managed settings leave out
+			if (!enabled.mayBeTrue() || !platformMayBeEnabled())
 				return new SandboxWrites(List.of(), List.of(), List.copyOf(problems));
 			uncertainEverything = enabled.mayBeFalse();
 			addGrants();

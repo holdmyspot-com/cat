@@ -1385,6 +1385,39 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * A Linux session whose managed {@code sandbox.enabledPlatforms} leaves out both {@code linux} and {@code wsl} runs
+	 * without Claude Code's sandbox although its settings turn the sandbox on, so it reports no grant and no denial,
+	 * while a list that names {@code linux} keeps them.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void managedListTurnsLinuxSandboxOff() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path tools = fixture.root.resolve("tools");
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true,\"filesystem\":" +
+				"{\"allowWrite\":[" + Fixture.json(tools) + "],\"denyWrite\":[" + Fixture.json(tools.resolve("bin")) +
+				"]}}}");
+			Path managed = Files.createDirectories(fixture.root.resolve("managed"));
+			Path managedFile = fixture.write(managed.resolve("managed-settings.json"),
+				"{\"sandbox\":{\"enabledPlatforms\":[\"macos\",\"windows\"]}}");
+
+			SandboxWrites off = ClaudeWriteGrants.read(fixture.known(List.of(managed), Platform.LINUX_X64));
+			requireThat(off.grants(), "grants").isEmpty();
+			requireThat(off.denials(), "denials").isEmpty();
+
+			fixture.write(managedFile, "{\"sandbox\":{\"enabledPlatforms\":[\"linux\"]}}");
+			SandboxWrites on = ClaudeWriteGrants.read(fixture.known(List.of(managed), Platform.LINUX_X64));
+			requireThat(fixture.grantAt(on, tools).possible(), "listed").isFalse();
+			requireThat(on.denials(), "listedDenials").isNotEmpty();
+		}
+	}
+
+	/**
 	 * The user's {@code sandbox.enabled: true} keeps the sandbox on although the local settings turn it off, while
 	 * the managed settings forbid unsandboxed commands and do not set {@code sandbox.enabled}, so the user's grants
 	 * are certain; without that restriction, or when the managed settings turn the sandbox off, the local settings
