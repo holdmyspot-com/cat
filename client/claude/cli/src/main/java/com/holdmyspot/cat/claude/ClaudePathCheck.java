@@ -64,9 +64,10 @@ public final class ClaudePathCheck
 	/**
 	 * Returns the report of what the session's sandbox lets its commands do with each folder on {@code PATH}: it reads
 	 * the session's settings and command line, and settles each folder that the reading leaves uncertain with a write
-	 * test in the session's sandbox. It runs no test when no folder is uncertain,
-	 * and none on native Windows, where Claude Code has no sandbox. A folder whose test cannot start, because CAT
-	 * cannot read the session's command line or program, stays "may be writable" and names the cause.
+	 * test in the session's sandbox. It runs no test when no folder is uncertain, and none on native Windows, where
+	 * the session's commands have no sandbox unless its settings may turn on Claude Code's Windows sandbox, which CAT
+	 * cannot read yet. A folder whose test cannot start, because CAT cannot read the session's command line or program,
+	 * stays "may be writable" and names the cause.
 	 *
 	 * @param environment the environment of the session's commands, whose {@code PATH} holds the folders
 	 * @param session     the session
@@ -85,11 +86,7 @@ public final class ClaudePathCheck
 		requireThat(platform, "platform").isNotNull();
 		requireThat(tester, "tester").isNotNull();
 		if (platform.isWindows())
-		{
-			return "CAT: Claude Code has no sandbox on native Windows, so the commands of this " +
-				ClaudePolicyReader.HARNESS_NAME + " session may write any folder that the user can, and CAT checks no " +
-				"folder on PATH.\n" + WritablePathEntries.COVERAGE;
-		}
+			return windowsReport(environment, session, processes, platform);
 		List<String> problems = new ArrayList<>();
 		List<Finding> findings = List.of();
 		try
@@ -114,15 +111,7 @@ public final class ClaudePathCheck
 				untested = "the operating system does not report the program of the session's Claude Code process " +
 					session.processId();
 			}
-			String userName = System.getProperty("user.name", "");
-			// As for the managed settings folders, a list that is not an absolute path on this machine's filesystem, as
-			// macOS's lists are not on Windows, names no file here
-			List<Path> propertyLists = ClaudeWriteGrants.managedPropertyLists(platform, userName).stream().
-				filter(Path::isAbsolute).toList();
-			SandboxWrites writes = ClaudeWriteGrants.read(new ClaudeWriteGrants.Session(session.userHome(),
-				session.configurationDirectory(), List.of(session.projectDirectory()), true,
-				session.temporaryDirectory(), ClaudeSession.fallbackTemporaryDirectory(environment),
-				ClaudeWriteGrants.managedDirectories(platform), propertyLists, launch, platform));
+			SandboxWrites writes = ClaudeWriteGrants.read(writeSession(environment, session, launch, platform));
 			problems.addAll(writes.problems());
 			WritabilityProbe probe;
 			if (untested.isEmpty())
@@ -142,6 +131,73 @@ public final class ClaudePathCheck
 			problems.add(UNREAD + e.getMessage());
 		}
 		return WritablePathEntries.report(ClaudePolicyReader.HARNESS_NAME, findings, problems);
+	}
+
+	/**
+	 * Returns the report of a session on native Windows. Its commands have no sandbox unless its settings may turn on
+	 * Claude Code's Windows sandbox, whose folders CAT cannot read yet, so the report names no folder.
+	 *
+	 * @param environment the environment of the session's commands
+	 * @param session     the session
+	 * @param processes   describes the session's Claude Code process
+	 * @param platform    the platform that runs the session
+	 * @return the report
+	 */
+	private static String windowsReport(Map<String, String> environment, ClaudeSession session,
+		HarnessProcesses processes, Platform platform)
+	{
+		Optional<ClaudeWriteGrants.Launch> launch;
+		try
+		{
+			launch = Optional.of(new ClaudePolicyReader(processes, platform).readLaunch(session));
+		}
+		catch (PolicyRefusal _)
+		{
+			// Without the command line, every settings file that may apply is read
+			launch = Optional.empty();
+		}
+		boolean mayBeOn;
+		try
+		{
+			mayBeOn = ClaudeWriteGrants.mayEnableSandbox(writeSession(environment, session, launch, platform));
+		}
+		catch (IllegalArgumentException _)
+		{
+			// Settings that CAT cannot find may turn the sandbox on
+			mayBeOn = true;
+		}
+		if (mayBeOn)
+		{
+			return "CAT: Claude Code's Windows sandbox may be on for this " + ClaudePolicyReader.HARNESS_NAME +
+				" session, and CAT cannot read yet which folders it lets commands write, so CAT checks no folder on " +
+				"PATH.\n" + WritablePathEntries.COVERAGE;
+		}
+		return "CAT: the settings of this " + ClaudePolicyReader.HARNESS_NAME + " session leave its sandbox off, so " +
+			"its commands may write any folder that the user can, and CAT checks no folder on PATH.\n" +
+			WritablePathEntries.COVERAGE;
+	}
+
+	/**
+	 * Returns what is known of a session for the reading of where its sandbox lets commands write.
+	 *
+	 * @param environment the environment of the session's commands
+	 * @param session     the session
+	 * @param launch      the options of the session's command line, or empty if they are not known
+	 * @param platform    the platform that runs the session
+	 * @return the session
+	 */
+	private static ClaudeWriteGrants.Session writeSession(Map<String, String> environment, ClaudeSession session,
+		Optional<ClaudeWriteGrants.Launch> launch, Platform platform)
+	{
+		String userName = System.getProperty("user.name", "");
+		// As for the managed settings folders, a list that is not an absolute path on this machine's filesystem, as
+		// macOS's lists are not on Windows, names no file here
+		List<Path> propertyLists = ClaudeWriteGrants.managedPropertyLists(platform, userName).stream().
+			filter(Path::isAbsolute).toList();
+		return new ClaudeWriteGrants.Session(session.userHome(), session.configurationDirectory(),
+			List.of(session.projectDirectory()), true, session.temporaryDirectory(),
+			ClaudeSession.fallbackTemporaryDirectory(environment), ClaudeWriteGrants.managedDirectories(platform),
+			propertyLists, launch, platform);
 	}
 
 	/**

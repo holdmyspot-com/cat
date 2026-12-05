@@ -28,9 +28,14 @@ import static com.holdmyspot.cat.claude.policy.ClaudeOption.Effect.UNSUPPORTED;
  * <ul>
  *   <li>Which further paths the sandbox keeps commands from writing. It names some only while it runs, such as paths
  *   in {@code .claude} and in the configuration folder and, inside a Git repository's folders, more than the hooks
- *   and the configuration, including those of the folder that a linked worktree shares with its main worktree. The
- *   policy therefore protects the whole {@code .claude} folder of each protected folder and the whole configuration
- *   folder, but protects no Git path other than {@link #GIT_WRITE_DENIALS} in each protected folder.</li>
+ *   and the configuration. The policy therefore protects the whole {@code .claude} folder of each protected folder
+ *   and the whole configuration folder, but protects no Git path other than {@link #GIT_WRITE_DENIALS} in each
+ *   protected folder and, in a linked worktree that holds the working folder or a write root, its {@code .git} file,
+ *   its {@code commondir} file, and the hooks and the configuration of the folder that it shares with its main
+ *   worktree.</li>
+ *   <li>Whether the sandbox runs on native Windows. It runs there only while a switch that an environment variable or
+ *   Claude Code's servers set is on, so the policy refuses a session on native Windows whose settings turn the sandbox
+ *   on.</li>
  *   <li>Which write roots get {@link #FOLDER_WRITE_DENIALS} and {@link #GIT_WRITE_DENIALS}. The program applies the
  *   first to the working folder, its ancestors, the user's home folder and the added folders, and the second to the
  *   repository of the working folder; CAT applies both to every write root as well.</li>

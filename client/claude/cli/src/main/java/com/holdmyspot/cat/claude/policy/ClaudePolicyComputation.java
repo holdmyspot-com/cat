@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.claude.policy;
 
+import com.holdmyspot.cat.claude.installer.LinkedWorkTree;
 import com.holdmyspot.cat.claude.policy.ClaudePaths.Syntax;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -95,8 +96,7 @@ final class ClaudePolicyComputation
 	}
 
 	/**
-	 * Computes the policy of a session. Claude Code has no sandbox on native Windows, so a session there runs its
-	 * commands without one whatever its settings say.
+	 * Computes the policy of a session.
 	 *
 	 * @param layers      the settings, from the highest precedence to the lowest
 	 * @param commandLine the command line
@@ -104,7 +104,9 @@ final class ClaudePolicyComputation
 	 * @param platform    the platform that the session runs on
 	 * @return the policy, and the allowed domains that it leaves out because they limit a host to one port
 	 * @throws IOException   if a folder cannot be listed while matching a denied pattern
-	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely
+	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely, the settings may turn on Claude Code's
+	 *                       sandbox on native Windows, or a git file of a work tree that holds the project folder or a
+	 *                       folder that commands may write cannot be read
 	 */
 	static Computed compute(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
 		Platform platform) throws IOException, PolicyRefusal
@@ -112,8 +114,6 @@ final class ClaudePolicyComputation
 		ClaudePolicyComputation computation = new ClaudePolicyComputation(List.copyOf(layers), commandLine, session,
 			platform);
 		ParentPolicy policy = computation.compute();
-		if (platform.isWindows())
-			return new Computed(ParentPolicy.UNSANDBOXED, Set.of());
 		return new Computed(policy, Set.copyOf(computation.portLimitedDomains));
 	}
 
@@ -170,6 +170,14 @@ final class ClaudePolicyComputation
 			anyFalse(Set.of(MANAGED, FLAG), "sandbox", "allowUnsandboxedCommands");
 		if (!sandboxEnabled(projectRestricted))
 			return ParentPolicy.UNSANDBOXED;
+		if (platform.isWindows())
+		{
+			// Whether Claude Code runs its Windows sandbox also depends on a switch that its servers set
+			throw new PolicyRefusal("the session's settings turn on Claude Code's sandbox, which Claude Code may run " +
+				"on native Windows, and CAT cannot read yet what Claude Code's Windows sandbox lets commands do",
+				"Start Claude Code in WSL2, whose sandbox CAT reads, or set sandbox.enabled to false and start a new " +
+					"session, which then runs without a sandbox");
+		}
 
 		List<Path> writeRoots = new ArrayList<>();
 		List<Path> writeDenials = new ArrayList<>();
@@ -194,6 +202,7 @@ final class ClaudePolicyComputation
 			if (!isInsideAny(folder, readDenials))
 				writeRoots.add(folder);
 		}
+		addWorkTreeDenials(writeRoots, writeDenials);
 		Path projectSettings = session.projectDirectory().resolve(".claude");
 		protectedSources.add(projectSettings.resolve("settings.json"));
 		protectedSources.add(projectSettings.resolve("settings.local.json"));
@@ -206,6 +215,34 @@ final class ClaudePolicyComputation
 		return new ParentPolicy(true, distinct(writeRoots), distinct(writeDenials), distinct(readDenials),
 			distinct(readReallowances), hosts(projectRestricted, managedDomainsOnly, managedRulesOnly),
 			allowLocalBinding(projectRestricted), allowLocalServices(projectRestricted), distinct(protectedSources));
+	}
+
+	/**
+	 * Adds the paths that keep commands from changing the hooks that git runs and the configuration that it reads in a
+	 * linked work tree that holds the project folder or a folder that commands may write.
+	 *
+	 * @param writeRoots   the folders that commands may write
+	 * @param writeDenials the denied paths
+	 * @throws PolicyRefusal if a git file of such a work tree cannot be read, so that its shared git folder is unknown
+	 */
+	private void addWorkTreeDenials(List<Path> writeRoots, List<Path> writeDenials) throws PolicyRefusal
+	{
+		List<Path> folders = new ArrayList<>();
+		folders.add(session.projectDirectory());
+		folders.addAll(writeRoots);
+		for (Path folder : distinct(folders))
+		{
+			try
+			{
+				LinkedWorkTree.enclosing(folder).ifPresent(tree -> writeDenials.addAll(tree.protectedPaths()));
+			}
+			catch (IOException e)
+			{
+				throw new PolicyRefusal("CAT cannot read the git files of the work tree that holds " + folder + ", " +
+					"so it does not know which git hooks commands could change: " + e.getMessage(),
+					"Make those files readable, then start a new session");
+			}
+		}
 	}
 
 	/**

@@ -1283,6 +1283,60 @@ public final class ClaudeWriteGrantsTest
 	}
 
 	/**
+	 * A working folder that git links to its shared git folder as Claude Code expects, with its git folder in the
+	 * shared folder's {@code worktrees} folder and a link back to the working folder, keeps commands from writing the
+	 * shared folder's hooks and configuration.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void deniesLinkedWorkTreeHooks() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			Path common = Files.createDirectories(fixture.root.resolve("repository/.git/hooks")).getParent();
+			Path gitDirectory = fixture.write(common.resolve("worktrees/project/commondir"), "../..\n").getParent();
+			fixture.write(gitDirectory.resolve("gitdir"), fixture.project.resolve(".git") + "\n");
+			fixture.write(fixture.project.resolve(".git"), "gitdir: " + gitDirectory + "\n");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			requireThat(writes.denials(), "denials").contains(common.resolve("hooks")).
+				contains(common.resolve("config"));
+		}
+	}
+
+	/**
+	 * A working folder whose git folder lies outside a shared folder's {@code worktrees} folder may not get Claude
+	 * Code's denials of the shared folder's hooks and configuration, so they do not count.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void unusualWorkTreeHooksAreUncertain() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			fixture.write(fixture.config.resolve("settings.json"), "{\"sandbox\":{\"enabled\":true}}");
+			Path common = Files.createDirectories(fixture.root.resolve("repository/.git/hooks")).getParent();
+			Path gitDirectory = fixture.write(fixture.root.resolve("links/project/commondir"),
+				common + "\n").getParent();
+			fixture.write(gitDirectory.resolve("gitdir"), fixture.project.resolve(".git") + "\n");
+			fixture.write(fixture.project.resolve(".git"), "gitdir: " + gitDirectory + "\n");
+
+			SandboxWrites writes = ClaudeWriteGrants.read(fixture.known());
+
+			requireThat(writes.denials(), "denials").doesNotContain(common.resolve("hooks")).
+				doesNotContain(common.resolve("config"));
+		}
+	}
+
+	/**
 	 * Test data: a project, a configuration folder and a home folder in one temporary folder.
 	 */
 	private static final class Fixture

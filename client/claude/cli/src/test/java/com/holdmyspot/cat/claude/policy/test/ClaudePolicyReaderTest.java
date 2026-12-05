@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.claude.policy.test;
 
+import com.holdmyspot.cat.claude.policy.ClaudePolicyReader;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
@@ -84,29 +85,41 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
-	 * Verifies that a session on native Windows, where Claude Code has no sandbox, is an unsandboxed parent even when
-	 * its settings turn the sandbox on, and the same settings on Linux and macOS give a sandboxed one.
+	 * Verifies that a session on native Windows whose settings leave Claude Code's sandbox off is an unsandboxed
+	 * parent, and that one whose settings turn it on is refused, because CAT cannot read Claude Code's Windows sandbox,
+	 * while the same settings on Linux and macOS give a sandboxed parent.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the policy is refused
 	 */
 	@Test
-	public void nativeWindowsSessionIsUnsandboxed() throws IOException, PolicyRefusal
+	public void nativeWindowsSandboxIsRefused() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I42
+		// Requirement: R-I42, R-I112
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
+			fixture.userSettings("""
+				{"sandbox": {"enabled": false}}""");
+			for (Platform platform : List.of(Platform.WINDOWS_X64, Platform.WINDOWS_ARM64))
+			{
+				requireThat(fixture.reader(platform).read(fixture.session()).policy(), "policy").
+					withContext(platform, "platform").isEqualTo(ParentPolicy.UNSANDBOXED);
+			}
 			fixture.userSettings(ENABLED);
 			for (Platform platform : Platform.values())
 			{
-				ParentPolicy policy = fixture.reader(platform).read(fixture.session()).policy();
 				if (platform.isWindows())
 				{
-					requireThat(policy, "policy").withContext(platform, "platform").
-						isEqualTo(ParentPolicy.UNSANDBOXED);
+					PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
+						() -> fixture.reader(platform).read(fixture.session()));
+					requireThat(refusal.messageFor(ClaudePolicyReader.HARNESS_NAME), "message").
+						withContext(platform, "platform").contains("Windows sandbox").contains("WSL2");
 				}
 				else
+				{
+					ParentPolicy policy = fixture.reader(platform).read(fixture.session()).policy();
 					requireThat(policy.sandboxed(), "sandboxed").withContext(platform, "platform").isTrue();
+				}
 			}
 		}
 	}
@@ -149,7 +162,8 @@ public final class ClaudePolicyReaderTest
 	/**
 	 * Verifies that a sandboxed Claude Code session on macOS reaches the Keychain whatever its network settings say,
 	 * with or without {@code sandbox.network.allowedDomains}, because Claude Code's Seatbelt profile lets commands
-	 * reach the Keychain's service, and that a session on native Windows, which has no sandbox, is unsandboxed.
+	 * reach the Keychain's service, and that the same settings on native Windows are refused, because CAT cannot read
+	 * Claude Code's Windows sandbox.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the policy is refused
@@ -179,8 +193,7 @@ public final class ClaudePolicyReaderTest
 				}
 			}
 			fixture.userSettings(networks.get(0));
-			ParentPolicy windows = fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy();
-			requireThat(windows, "windows").isEqualTo(ParentPolicy.UNSANDBOXED);
+			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
 		}
 	}
 
@@ -634,6 +647,107 @@ public final class ClaudePolicyReaderTest
 
 		requireThat(session.unreadableManagedSources(), "unreadableManagedSources").isEqualTo(List.of(
 			Path.of("/Library/Managed Preferences/com.anthropic.claudecode.plist")));
+	}
+
+	/**
+	 * Verifies that a working folder that is a linked work tree of git keeps commands from writing the hooks and the
+	 * configuration of the shared git folder that its {@code .git} file and its git folder's {@code commondir} file
+	 * lead to, and from changing either file.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void deniesLinkedWorkTreeHooks() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+			Path common = Files.createDirectories(fixture.root.resolve("repository/.git/hooks")).getParent();
+			Path gitDirectory = write(common.resolve("worktrees/project/commondir"), "../..\n").getParent();
+			write(gitDirectory.resolve("gitdir"), fixture.project.resolve(".git") + "\n");
+			write(fixture.project.resolve(".git"), "gitdir: " + gitDirectory + "\n");
+
+			ParentPolicy policy = fixture.policy();
+
+			requireThat(policy.writeDenials(), "writeDenials").contains(common.resolve("hooks")).
+				contains(common.resolve("config")).contains(gitDirectory.resolve("commondir")).
+				contains(fixture.project.resolve(".git"));
+		}
+	}
+
+	/**
+	 * Verifies that a folder that commands may write inside a linked work tree, whose {@code .git} file names its git
+	 * folder relative to the work tree and whose git folder has no {@code commondir} file, keeps commands from writing
+	 * the hooks and the configuration of that git folder, which git then uses as the shared one.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void deniesHooksOfRelativeWorkTreeLink() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			Path inside = Files.createDirectories(fixture.root.resolve("tree/inside"));
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["%s"]}}}""".formatted(json(inside)));
+			Path gitDirectory = Files.createDirectories(fixture.root.resolve("shared/tree"));
+			write(fixture.root.resolve("tree/.git"), "gitdir: ../shared/tree\r\n");
+
+			ParentPolicy policy = fixture.policy();
+
+			requireThat(policy.writeDenials(), "writeDenials").contains(gitDirectory.resolve("hooks")).
+				contains(gitDirectory.resolve("config")).contains(gitDirectory.resolve("commondir")).
+				contains(fixture.root.resolve("tree/.git"));
+		}
+	}
+
+	/**
+	 * Verifies that a {@code .git} file that git cannot read as a link to a git folder keeps commands from changing it,
+	 * so that git keeps refusing the work tree, and does not refuse the policy.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void malformedGitFileIsDenied() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+			write(fixture.project.resolve(".git"), "not a link\n");
+
+			ParentPolicy policy = fixture.policy();
+
+			requireThat(policy.writeDenials(), "writeDenials").contains(fixture.project.resolve(".git"));
+		}
+	}
+
+	/**
+	 * Verifies that a {@code .git} file that CAT cannot read refuses the policy, because the shared git folder that it
+	 * may lead to is unknown.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void unreadableGitFileIsRefused() throws IOException
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(ENABLED);
+			Path link = write(fixture.project.resolve(".git"), "gitdir: /elsewhere\n");
+			if (Files.getFileStore(link).supportsFileAttributeView("posix"))
+				Files.setPosixFilePermissions(link, Set.of());
+			if (Files.isReadable(link))
+				throw new SkipException("The file system lets this user read a file that has no permissions");
+
+			requireThat(fixture.refusal(), "refusal").contains(link.toString());
+		}
 	}
 
 	/**

@@ -133,25 +133,34 @@ public final class ClaudeSandboxStatusTest
 	}
 
 	/**
-	 * On native Windows Claude Code has no sandbox: the report says so, names no folder and runs no test.
+	 * On native Windows, settings that leave Claude Code's sandbox off give commands no sandbox, and settings that may
+	 * turn it on leave its folders unknown, because CAT cannot read Claude Code's Windows sandbox: the report says
+	 * which, names no folder and runs no test.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
 	public void nativeWindowsRunsNoTest() throws IOException
 	{
-		// Requirement: R-I60, R-I58
+		// Requirement: R-I60, R-I58, R-I112
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
 			Path bin = Files.createDirectories(fixture.root.resolve("bin"));
+			fixture.settings("{\"sandbox\":{\"enabled\":false,\"filesystem\":{\"allowWrite\":[" +
+				json(bin.toString()) + "]}}}");
+
+			String off = fixture.report(Platform.WINDOWS_X64, bin);
+
 			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
 				json(bin.toString()) + "]}}}");
 
-			String report = fixture.report(Platform.WINDOWS_X64, bin);
+			String on = fixture.report(Platform.WINDOWS_X64, bin);
 
 			requireThat(fixture.claudes, "claudes").isEmpty();
-			requireThat(report, "report").contains("no sandbox on native Windows").doesNotContain(bin.toString()).
+			requireThat(off, "off").contains("leave its sandbox off").doesNotContain(bin.toString()).
+				contains(WritablePathEntries.COVERAGE);
+			requireThat(on, "on").contains("Windows sandbox may be on").doesNotContain(bin.toString()).
 				contains(WritablePathEntries.COVERAGE);
 		}
 	}

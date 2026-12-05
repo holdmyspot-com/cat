@@ -363,6 +363,20 @@ public final class ClaudeWriteGrants
 	}
 
 	/**
+	 * Indicates whether the settings that may apply to a session may turn on Claude Code's sandbox. A settings file
+	 * that CAT cannot read may turn it on.
+	 *
+	 * @param session what is known of the session
+	 * @return {@code true} if the sandbox may be on
+	 * @throws NullPointerException if {@code session} is null
+	 */
+	public static boolean mayEnableSandbox(Session session)
+	{
+		requireThat(session, "session").isNotNull();
+		return new Reading(session).mayEnableSandbox();
+	}
+
+	/**
 	 * The scope of a settings layer.
 	 */
 	private enum Scope
@@ -515,6 +529,17 @@ public final class ClaudeWriteGrants
 			addDenials();
 			return new SandboxWrites(distinct(grants), List.copyOf(new LinkedHashSet<>(denials)),
 				List.copyOf(problems));
+		}
+
+		/**
+		 * Indicates whether the settings may turn on the sandbox.
+		 *
+		 * @return {@code true} if a setting may turn it on or a settings file cannot be read
+		 */
+		private boolean mayEnableSandbox()
+		{
+			collectLayers();
+			return !problems.isEmpty() || decide(layer -> bool(layer, "sandbox", "enabled")).mayBeTrue();
 		}
 
 		/**
@@ -1038,7 +1063,44 @@ public final class ClaudeWriteGrants
 					denials.add(grant.path().resolve(inside));
 			}
 			if (session.projectKnown() && !session.projectDirectories().isEmpty())
+			{
 				addAncestorDenials(session.projectDirectories().getFirst());
+				addWorkTreeDenials(session.projectDirectories().getFirst());
+			}
+		}
+
+		/**
+		 * Adds the shared git folder of a working folder that is a linked work tree of git, when Claude Code recognizes
+		 * it as one: Claude Code lets commands write the shared folder, apart from its hooks and its configuration.
+		 *
+		 * @param project the session's working folder
+		 */
+		private void addWorkTreeDenials(Path project)
+		{
+			// Claude Code reads only a .git file in the working folder itself
+			if (!Files.isRegularFile(project.resolve(".git")))
+				return;
+			try
+			{
+				Optional<LinkedWorkTree> tree = LinkedWorkTree.enclosing(project);
+				if (tree.isEmpty() || !tree.get().claudeCodeRecognizes())
+					return;
+				Path common = tree.get().commonDirectory().orElseThrow();
+				// Claude Code does not deny them when a setting lets commands write the shared folder itself
+				for (WriteGrant grant : grants)
+				{
+					if (grant.path().equals(common))
+						return;
+				}
+				denials.add(common.resolve("hooks"));
+				denials.add(common.resolve("config"));
+				// Claude Code may leave the grant out when the links do not spell the folders' real paths
+				grant(common, "the shared git folder of the session's linked git work tree", true);
+			}
+			catch (IOException _)
+			{
+				// A denial that CAT cannot confirm does not count
+			}
 		}
 
 		/**
