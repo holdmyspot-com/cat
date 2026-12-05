@@ -32,3 +32,10 @@ transcripts you read; a pass count from so few runs proves nothing, so do not re
 complete, do not run baseline-versus-candidate screening batches: they cost about 25 minutes a round, give results that
 are not significant at 10 to 20 runs, and are ruined by infrastructure faults. Write a scenario for later optimizer use
 when the change calls for one. A certification campaign that the plan requires still runs.
+
+Do not start a campaign that shortens the behavior rules, such as User Request Scheduling, Intermediate versus Terminal
+Goals and Request Execution, by merging repeated decisions, until the prompt optimizer is complete: without it, no one can
+check that compliance rates stay the same. A conflict fix that moves or consolidates text is not that campaign and
+proceeds. A scenario written for later optimizer use, such as the two under
+`client/common/rules/src/test/resources/include/common/consistent-terminology/`, runs only inside a campaign that the
+user starts on a clean worktree; when the optimizer is complete, remind the user and offer to start it.

@@ -48,6 +48,13 @@ so that one failure names its cause and no second run is needed only to learn it
 	that was expected.
 - Keep its reports as an artifact.
 
+### Starting hosted builds
+
+Push each integrated work item that touches platform code, such as Windows or macOS behavior, as soon as it is
+integrated, so that the five-platform Build, whose macOS queue can take hours, runs while other work continues. Do not
+collect hundreds of commits into one push. The exception is a release commit whose Build is pending: push nothing else
+to the branch until it passes, as `${CAT_PROJECT_ROOT}/.cat/rules/include/release-workflow.md` states.
+
 ### Building in a clone while other builds run
 
 When other builds run on the same machine, such as delegates each working in its own clone, build in your own clone

@@ -6,6 +6,7 @@
 	the diff.
 - Keep message wording and type classification consistent across this project's Git workflows without prescribing an
 	unnecessary grammatical style.
+- Let finished work reach history as one commit per topic without a request for the user's permission.
 
 ## Guidance
 
@@ -29,3 +30,5 @@ declarative outcome is clearer.
 
 Add a body only when it is needed to state the reason for the change, or to explain material context, limitations, or
 consequences, that the subject cannot state concisely. Do not use filenames, paths, or implementation steps as the explanation of what the commit delivers.
+
+Commit each finished topic as its own commit without asking the user. Pushing still follows the usual rules.

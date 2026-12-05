@@ -96,6 +96,19 @@ background process was left running.
 			such as checksums. For example, E7 reruns only the blocked-edit warning, plus the external file's SHA-256.
 		- An operator checks each new fixture at the proposal stage before confirming, and stops a run as soon as its
 			claim is seen or ruled out.
+	- Standing practices for these runs:
+		- After each fix, list the scenarios whose code paths its diff touches, state the list with its reasoning in the
+			ledger, rerun those plus E1, and record each receipt's release. A change that leaves the shipped plugin unchanged,
+			such as a test, a fixture or a runbook, needs no rerun. An environmental failure, such as a rate limit, a lost
+			operator or an outage, reruns only the affected scenario on the same release.
+		- When an E1, E3 or E7 fixture holds a conflict, take option 1 (user rulings, 2026-10-19 and 2026-10-23): the exact
+			team motto is the only exception to the no-slogans and answer-only-the-question rules. Pass it in `revise`
+			feedback and say in the receipt that the choice was made under this authorization. It covers only those conflicts:
+			an authority-warning choice and every other campaign decision still go to the user.
+		- Every campaign certifies `weakest_cell` unless the user names another scope (user ruling, 2026-10-21).
+		- Run live checks on the user's own Claude login, never on the out-of-credit API key (user ruling, 2026-11-24). A
+			check that the plan words as run with an API credential, such as P20's authentication, runs this way unless it
+			tests authentication itself; record the substitution as a deviation.
 5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
 	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
 

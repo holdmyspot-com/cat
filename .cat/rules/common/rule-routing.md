@@ -25,6 +25,9 @@ When writing or changing code, comments, tests, commit messages or shipped text,
 Before constructing or running a Maven command in this project, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`, then `${CAT_PROJECT_ROOT}/.cat/rules/include/maven.md`.
 
+Before pushing integrated work, or starting or rerunning a hosted Build, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.
+
 Before preparing, reusing, or launching a sandboxed test environment for this project, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/test-cache-access.md`.
 

@@ -15,8 +15,9 @@ This rule adds this project's practices to the plugin's
 contracts and integration.
 
 Delegate to Claude agents first, using the narrowest CAT agent type that fits. Use a nested Codex session through
-`codex-runner` only as a fallback, until the user names another target. Delegate every fix that you find instead of
-editing the code yourself.
+`codex-runner` only as a fallback, until the user names another target. Never use the harness's catch-all agent: when no
+CAT agent has the tools that a task needs, say so and ask. Delegate every fix that you find instead of editing the code
+yourself.
 
 Triage a reported defect before you delegate its fix. Check the report against the design and the code yourself, or
 with a read-only CAT reviewer: whether the behavior contradicts the design, and whether a fix fits the design as it
@@ -36,6 +37,9 @@ Before you write a brief or design text, check its assumptions in the code: wher
 every place where the changed behavior occurs, and which modules' tests check it. For example, Distribution tests check
 rule text. Give the delegate gates that cover every affected module. When the task adds or changes tests, require the
 test-runtime report that `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md` describes.
+
+When delegates that draft design or plan text run in parallel, reserve in each brief the identifiers it may use, such as
+decision, requirement, work-item and question numbers, so that two delegates do not claim the same one.
 
 State these practices in every brief for this project:
 

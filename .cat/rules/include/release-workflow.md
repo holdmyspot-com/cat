@@ -9,6 +9,8 @@
 	on that question once its Build has passed.
 - A republished release is the published commit's own packages, and the release's contents are checked after it is
 	published.
+- A release follows verified work without waiting for the user's permission, and the released plugin reaches both
+	harnesses that the maintainer runs without waiting for the user to install it.
 
 ## Guidance
 
@@ -46,6 +48,9 @@ root is the user's goal statement and stays out of commits and releases.
 
 ### Republishing the release
 
+The user authorizes publishing a release whenever its Build has passed on all five platforms, without asking first
+(ruling of 2026-11-27). The question about files that the release leaves out still applies.
+
 The release tag is `v1.0`, which is also the name of the branch. To replace the published release of
 `holdmyspot-com/cat`:
 
@@ -77,3 +82,9 @@ rebase once picked the tag instead of the branch tip.
 When the Build fails on some platforms, the release pauses and the failure is a remote failure: lazy load the plugin's
 `${CAT_PLUGIN_ROOT}/rules/include/common/ci-debugging.md`, reproduce and fix it in an interactive session on a runner of
 that platform, and run the full Build once more. Never push fix after fix and wait for a full Build after each.
+
+### After the release run passes
+
+Once the release run passes and its contents are verified, install the released plugin into Claude Code and Codex
+yourself through CAT's documented update path (user ruling, 2026-11-03). The plugin's installing rule still applies:
+install only when no running campaign, probe or screen in that harness uses the installed copy.
