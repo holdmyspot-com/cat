@@ -7,6 +7,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.UUID;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -22,8 +23,10 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * The request travels as a request archive whose name starts with {@link #PREFIX}, in the same {@code requests}
  * directory as a launch, and is answered by a {@link WorktreeResponse} in the same {@code responses} directory: done,
- * with the report as its result, refused with the reason, or failed with the cause. Its document holds only its format
- * version, so it chooses nothing: not the folders, the settings, nor the programs that the test starts.
+ * with the report as its result, refused with the reason, or failed with the cause. Its document holds its format
+ * version and the value of the sandbox probe that the asking command ran, which shows the request server whether a
+ * sandbox confines that command, so it chooses nothing: not the folders, the settings, nor the programs that the test
+ * starts.
  */
 public final class SandboxStatusRequest
 {
@@ -42,7 +45,8 @@ public final class SandboxStatusRequest
 	}
 
 	/**
-	 * Publishes a request into a requests directory under a new identifier.
+	 * Publishes a request into a requests directory under a new identifier, after running the asking command's
+	 * sandbox probe.
 	 *
 	 * @param json     the document mapper
 	 * @param requests the requests directory
@@ -56,6 +60,7 @@ public final class SandboxStatusRequest
 		requireThat(requests, "requests").isNotNull();
 		String id = PREFIX + UUID.randomUUID();
 		ObjectNode manifest = json.createObjectNode().put(VERSION_FIELD, FORMAT_VERSION);
+		SandboxProbes.stamp(manifest, requests, id, false, json);
 		RequestArchive.packDocument(json, requests.resolve(id + RequestArchive.EXTENSION), manifest,
 			RequestLimits.IN_NESTED_SESSION);
 		return id;
@@ -66,11 +71,13 @@ public final class SandboxStatusRequest
 	 *
 	 * @param json   the document mapper
 	 * @param inputs the private directory that holds the extracted archive
+	 * @return the value of the asking command's sandbox probe, or empty if the request carries none
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the archive holds anything besides its document, or the document is not valid
-	 *                              JSON, has another format version or holds another field
+	 *                              JSON, has another format version or holds another field, or its probe value is
+	 *                              malformed
 	 */
-	public static void read(JsonMapper json, Path inputs) throws IOException
+	public static Optional<String> read(JsonMapper json, Path inputs) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(inputs, "inputs").isNotNull();
@@ -102,11 +109,12 @@ public final class SandboxStatusRequest
 			throw new IOException("Request manifest must be a JSON object");
 		for (String field : value.propertyNames())
 		{
-			if (!field.equals(VERSION_FIELD))
+			if (!field.equals(VERSION_FIELD) && !field.equals(SandboxProbes.FIELD))
 				throw new IOException("A sandbox status request may not choose " + field);
 		}
 		JsonNode version = value.path(VERSION_FIELD);
 		if (!version.isInt() || version.intValue() != FORMAT_VERSION)
 			throw new IOException("A sandbox status request's " + VERSION_FIELD + " must be " + FORMAT_VERSION);
+		return SandboxProbes.value(value);
 	}
 }

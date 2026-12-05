@@ -90,15 +90,15 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
-	 * Verifies that a session on native Windows whose settings leave Claude Code's sandbox off is an unsandboxed
-	 * parent, and that one whose settings turn it on is refused, because CAT cannot read Claude Code's Windows sandbox,
-	 * while the same settings on Linux and macOS give a sandboxed parent.
+	 * Verifies that a session on native Windows whose settings leave Claude Code's sandbox off reads as an unsandboxed
+	 * parent, and one whose settings turn it on reads as a sandboxed parent, as on Linux and macOS: the reading no longer
+	 * refuses it, since whether the sandbox confines the command that asks for a child is tested at that command.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the policy is refused
 	 */
 	@Test
-	public void nativeWindowsSandboxIsRefused() throws IOException, PolicyRefusal
+	public void nativeWindowsSettingsAreRead() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I42, R-I112
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
@@ -113,27 +113,54 @@ public final class ClaudePolicyReaderTest
 			fixture.userSettings(ENABLED);
 			for (Platform platform : Platform.values())
 			{
-				if (platform.isWindows())
-				{
-					PolicyRefusal refusal = expectThrows(PolicyRefusal.class,
-						() -> fixture.reader(platform).read(fixture.session()));
-					requireThat(refusal.messageFor(ClaudePolicyReader.HARNESS_NAME), "message").
-						withContext(platform, "platform").contains("Windows sandbox").contains("WSL2");
-				}
-				else
-				{
-					ParentPolicy policy = fixture.reader(platform).read(fixture.session()).policy();
-					requireThat(policy.sandboxed(), "sandboxed").withContext(platform, "platform").isTrue();
-				}
+				ParentPolicy policy = fixture.reader(platform).read(fixture.session()).policy();
+				requireThat(policy.sandboxed(), "sandboxed").withContext(platform, "platform").isTrue();
 			}
 		}
 	}
 
 	/**
+	 * Verifies that the policy of the sandbox that confines a command is the sandbox's whatever
+	 * {@code sandbox.enabled} says, as when a self-relaunch holds the sandbox on while the settings turn it off, and
+	 * that it has no sandbox on a platform that the managed {@code sandbox.enabledPlatforms} leaves out.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void confinedPolicyIgnoresSandboxEnabled() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I114
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings("""
+				{"sandbox": {"enabled": false}}""");
+			for (Platform platform : Platform.values())
+			{
+				ClaudePolicyReader reader = fixture.reader(platform);
+				ClaudePolicyReading snapshot = reader.read(fixture.session());
+				requireThat(snapshot.policy(), "settingsPolicy").withContext(platform, "platform").
+					isEqualTo(ParentPolicy.UNSANDBOXED);
+				ParentPolicy confined = reader.confinedPolicy(fixture.session(), snapshot);
+				requireThat(confined.sandboxed(), "confinedSandboxed").withContext(platform, "platform").isTrue();
+				requireThat(confined.mayWrite(fixture.project), "projectWritable").withContext(platform, "platform").
+					isTrue();
+			}
+
+			write(fixture.managed.resolve("managed-settings.json"), """
+				{"sandbox": {"enabledPlatforms": ["windows"]}}""");
+			ClaudePolicyReader linux = fixture.reader(Platform.LINUX_X64);
+			ClaudePolicyReading snapshot = linux.read(fixture.session());
+			requireThat(linux.confinedPolicy(fixture.session(), snapshot), "linuxLeftOut").
+				isEqualTo(ParentPolicy.UNSANDBOXED);
+		}
+	}
+
+	/**
 	 * Verifies that the managed {@code sandbox.enabledPlatforms} turns Claude Code's sandbox off on each platform that
-	 * it leaves out, so that a native Windows session whose managed list leaves out Windows is an unsandboxed parent
-	 * rather than refused, while a list that Claude Code may not read, a managed source that may rank first and sets no
-	 * list, or a list outside the managed settings leaves the sandbox on.
+	 * it leaves out, so that a native Windows session whose managed list leaves out Windows is an unsandboxed parent,
+	 * while a list that Claude Code may not read, a managed source that may rank first and sets no list, or a list
+	 * outside the managed settings leaves the sandbox on.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the policy is refused
@@ -158,7 +185,8 @@ public final class ClaudePolicyReaderTest
 
 			write(managedFile, """
 				{"sandbox": {"enabledPlatforms": ["windows"]}}""");
-			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			requireThat(fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy().sandboxed(),
+				"windowsListed").isTrue();
 			requireThat(fixture.reader(Platform.LINUX_X64).read(fixture.session()).policy(), "linuxLeftOut").
 				isEqualTo(ParentPolicy.UNSANDBOXED);
 			requireThat(fixture.reader(Platform.MACOS_ARM64).read(fixture.session()).policy(), "macosLeftOut").
@@ -185,17 +213,20 @@ public final class ClaudePolicyReaderTest
 				{"sandbox": {"enabledPlatforms": ["linux"]}}""");
 			Path dropIn = write(fixture.managed.resolve("managed-settings.d/10-windows.json"), """
 				{"sandbox": {"enabledPlatforms": ["windows"]}}""");
-			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			requireThat(fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy().sandboxed(),
+				"dropInListsWindows").isTrue();
 			Files.delete(dropIn);
 
 			Path remote = write(fixture.configuration.resolve("remote-settings.json"), "{}");
-			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			requireThat(fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy().sandboxed(),
+				"remoteMayRankFirst").isTrue();
 			Files.delete(remote);
 			Files.delete(managedFile);
 
 			fixture.userSettings("""
 				{"sandbox": {"enabled": true, "enabledPlatforms": ["linux"]}}""");
-			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
+			requireThat(fixture.reader(Platform.WINDOWS_X64).read(fixture.session()).policy().sandboxed(),
+				"userListIgnored").isTrue();
 		}
 	}
 
@@ -309,8 +340,6 @@ public final class ClaudePolicyReaderTest
 						withContext(platform, "platform").withContext(settings, "settings").isTrue();
 				}
 			}
-			fixture.userSettings(networks.get(0));
-			expectThrows(PolicyRefusal.class, () -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session()));
 		}
 	}
 

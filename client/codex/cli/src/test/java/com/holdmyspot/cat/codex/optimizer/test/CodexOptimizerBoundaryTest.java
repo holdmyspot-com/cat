@@ -114,7 +114,8 @@ public final class CodexOptimizerBoundaryTest
 				{
 					return policy;
 				}
-			}, project.resolve("rollout.jsonl"), project, Optional.empty(), new ProcessIdentity(42, "fixture"));
+			}, project.resolve("rollout.jsonl"), project, Optional.empty(), new ProcessIdentity(42, "fixture"),
+				root.resolve("codex-home"));
 			CodexOptimizerBoundary boundary = new CodexOptimizerBoundary(plugin, project, () -> session,
 				() -> "sandboxed");
 			requireThat(boundary.backgroundRefusal(), "outsidesandbox").isEmpty();

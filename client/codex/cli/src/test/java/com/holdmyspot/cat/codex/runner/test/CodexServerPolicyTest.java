@@ -9,8 +9,12 @@ import com.holdmyspot.cat.codex.policy.CodexSession;
 import com.holdmyspot.cat.codex.runner.CodexServedSession;
 import com.holdmyspot.cat.codex.runner.TomlStrings;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.SandboxProbes;
 import com.holdmyspot.cat.common.runner.contract.test.ParentPolicySourceContract;
+import com.holdmyspot.cat.common.runner.launcher.ChildBound;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.ProcessIdentity;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
@@ -22,15 +26,23 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
@@ -116,6 +128,125 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 
 			requireThat(livePolicy.writeRoots(), "liveWriteRoots").contains(extra);
 			requireThat(livePolicy.writeRoots(), "liveWriteRoots").contains(fixture.project);
+		}
+	}
+
+	/**
+	 * Verifies that the probe of the command that asks decides whether a Codex parent's sandbox confines it: each of
+	 * three concurrent requests reads its own file in the probe folder under Codex's home, so that the one whose file
+	 * holds its value, as a command that Codex ran outside its sandbox after an escalation approval creates it, gets
+	 * a child without a sandbox, while the ones whose file is absent or holds another value get the sandbox that the
+	 * configuration gives.
+	 *
+	 * @throws IOException          if the fixture cannot be created or the policy cannot be read
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException   if a request cannot be taken
+	 */
+	@Test
+	public void probeDecidesCodexSandbox() throws IOException, InterruptedException, ExecutionException
+	{
+		// Requirement: R-I115
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));
+			Path requests = fixture.sessionDirectory();
+			Path probes = SessionDirectory.sandboxProbes(fixture.home.resolve(".codex"), SESSION_ID);
+			SandboxProbes.recreate(probes);
+			JsonMapper json = JsonMapper.builder().build();
+			Map<String, ObjectNode> manifests = new LinkedHashMap<>();
+			for (String name : List.of("present", "mismatched", "absent"))
+			{
+				ObjectNode manifest = json.createObjectNode();
+				SandboxProbes.stamp(manifest, requests, name, false, json);
+				manifests.put(name, manifest);
+			}
+			Files.writeString(probes.resolve("mismatched"), "0".repeat(64));
+			Files.delete(probes.resolve("absent"));
+
+			Map<String, CommandProbe> outcomes = new LinkedHashMap<>();
+			try (ExecutorService executor = Executors.newFixedThreadPool(manifests.size()))
+			{
+				Map<String, Future<Optional<CommandProbe>>> taken = new LinkedHashMap<>();
+				for (Map.Entry<String, ObjectNode> entry : manifests.entrySet())
+				{
+					Optional<String> value = SandboxProbes.value(entry.getValue());
+					Callable<Optional<CommandProbe>> take = () -> SandboxProbes.take(probes, entry.getKey(), value);
+					taken.put(entry.getKey(), executor.submit(take));
+				}
+				for (Map.Entry<String, Future<Optional<CommandProbe>>> entry : taken.entrySet())
+					outcomes.put(entry.getKey(), entry.getValue().get().orElseThrow());
+			}
+			requireThat(outcomes.get("present").written(), "presentWritten").isTrue();
+			requireThat(outcomes.get("mismatched").written(), "mismatchedWritten").isFalse();
+			requireThat(outcomes.get("absent").written(), "absentWritten").isFalse();
+			try (Stream<Path> left = Files.list(probes))
+			{
+				requireThat(left.toList(), "left").isEmpty();
+			}
+
+			ChildBound bound = new ChildBound(fixture.source(Optional.of(CODEX_START)));
+			requireThat(bound.parentPolicy(Optional.empty(), Optional.of(outcomes.get("present"))), "present").
+				isEqualTo(ParentPolicy.UNSANDBOXED);
+			for (String name : List.of("mismatched", "absent"))
+			{
+				ParentPolicy policy = bound.parentPolicy(Optional.empty(), Optional.of(outcomes.get(name)));
+				requireThat(policy.sandboxed(), "sandboxed").withContext(name, "name").isTrue();
+				requireThat(policy.writeRoots(), "writeRoots").withContext(name, "name").contains(fixture.project);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a written probe file proves nothing where the configuration lets the parent's commands write the
+	 * probe folder, as {@code writable_roots} that names CAT's plugin data folder in Codex's home does, so that the
+	 * configuration decides.
+	 *
+	 * @throws IOException if the fixture cannot be created or the policy cannot be read
+	 */
+	@Test
+	public void probeFolderGrantLeavesSandboxToReader() throws IOException
+	{
+		// Requirement: R-I115
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));
+			fixture.writableRoots(List.of(Files.createDirectories(fixture.home.resolve(".codex/plugins/data/cat-cat"))));
+			Path probes = SessionDirectory.sandboxProbes(fixture.home.resolve(".codex"), SESSION_ID);
+			ChildBound bound = new ChildBound(fixture.source(Optional.of(CODEX_START)));
+
+			ParentPolicy policy = bound.parentPolicy(Optional.empty(), Optional.of(new CommandProbe(probes, true)));
+			requireThat(policy.sandboxed(), "sandboxed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the Codex prompt optimizer, whose launcher runs outside Codex's sandbox, sends its requests without a
+	 * probe, so that the configuration decides its trials' sandbox: a request that carries no value creates no file and
+	 * gets the sandbox that the configuration gives.
+	 *
+	 * @throws IOException if the fixture cannot be created or the policy cannot be read
+	 */
+	@Test
+	public void codexOptimizerKeepsReader() throws IOException
+	{
+		// Requirement: R-I115
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));
+			Path requests = fixture.sessionDirectory();
+			Path probes = SessionDirectory.sandboxProbes(fixture.home.resolve(".codex"), SESSION_ID);
+			SandboxProbes.recreate(probes);
+			JsonMapper json = JsonMapper.builder().build();
+			ObjectNode manifest = json.createObjectNode();
+			SandboxProbes.stamp(manifest, requests, "trial", true, json);
+			requireThat(SandboxProbes.value(manifest), "value").isEmpty();
+			requireThat(Files.exists(probes.resolve("trial")), "fileExists").isFalse();
+
+			Optional<CommandProbe> probe = SandboxProbes.take(probes, "trial", SandboxProbes.value(manifest));
+			requireThat(probe, "probe").isEmpty();
+			ChildBound bound = new ChildBound(fixture.source(Optional.of(CODEX_START)));
+			requireThat(bound.sandboxRefusal(Optional.empty(), probe), "refusal").isEmpty();
+			requireThat(bound.parentPolicy(Optional.empty(), probe).sandboxed(), "sandboxed").isTrue();
 		}
 	}
 
@@ -414,6 +545,25 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 			Files.createDirectories(project.resolve(".git"));
 			system = Files.createDirectories(root.resolve("etc-codex"));
 			slashTmp = Files.createDirectories(root.resolve("slash-tmp"));
+		}
+
+		/**
+		 * Creates the CAT session directory of the session in its project, whose marker names Codex and its home, and
+		 * returns the folder into which the session's commands publish their requests.
+		 *
+		 * @return the requests folder
+		 * @throws IOException if the files cannot be created
+		 */
+		Path sessionDirectory() throws IOException
+		{
+			Path directory = Files.createDirectories(project.resolve(SessionDirectory.ROOT).resolve(SESSION_ID));
+			JsonMapper json = JsonMapper.builder().build();
+			ObjectNode marker = json.createObjectNode().put("harness", "codex").
+				put("configuration_directory", home.resolve(".codex").toString()).
+				put("created_at", "2026-11-05T12:00:00Z");
+			marker.putArray("transcripts");
+			Files.write(directory.resolve("session.json"), json.writeValueAsBytes(marker));
+			return Files.createDirectories(directory.resolve("requests"));
 		}
 
 		/**

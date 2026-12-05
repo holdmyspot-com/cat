@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.RequestArchive.LaunchRequest;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -601,6 +602,8 @@ public final class SessionRequestBroker implements Closeable
 		try
 		{
 			LaunchRequest request = read(file, directory);
+			// Taken at once, so that the file goes whatever happens to the request
+			Optional<CommandProbe> probe = site.probe(id, request.sandboxProbe());
 			// A guarded resume has its own envelope, separate from the original launch's admission fence.
 			if (request.retainedTrialClaim().isPresent() && !StreamedRequest.senderRuns(site.requests(), id))
 			{
@@ -631,7 +634,7 @@ public final class SessionRequestBroker implements Closeable
 				// request-session makes, may outlive the program that made it.
 				held.put(id, directory);
 			}
-			submitLaunch(id, request, arguments, directory);
+			submitLaunch(id, request, probe, arguments, directory);
 		}
 		catch (RequestArchiveBusyException _)
 		{
@@ -640,6 +643,7 @@ public final class SessionRequestBroker implements Closeable
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
+			site.probe(id, Optional.empty());
 			respond(id, "", "refused", e.getMessage(), "", directory);
 		}
 		return true;
@@ -651,10 +655,12 @@ public final class SessionRequestBroker implements Closeable
 	 *
 	 * @param id        the accepted request ID
 	 * @param request   the captured launch
+	 * @param probe     the outcome of the sandbox probe that the requesting command ran, or empty if it ran none
 	 * @param arguments the child runner options
 	 * @param directory the request's response directory
 	 */
-	private void submitLaunch(String id, LaunchRequest request, List<String> arguments, Path directory)
+	private void submitLaunch(String id, LaunchRequest request, Optional<CommandProbe> probe, List<String> arguments,
+		Path directory)
 	{
 		String original = request.retainedTrialClaim().map(RetainedTrialClaim::requestId).map(UUID::toString).orElse(id);
 		activeLaunches.put(id, original);
@@ -662,7 +668,7 @@ public final class SessionRequestBroker implements Closeable
 		{
 			try
 			{
-				execute(id, request, arguments, directory);
+				execute(id, request, probe, arguments, directory);
 			}
 			finally
 			{
@@ -699,10 +705,12 @@ public final class SessionRequestBroker implements Closeable
 		}
 		Path inputs = directory.resolve(INPUTS);
 		HookComparisonRequest request;
+		Optional<CommandProbe> probe;
 		try
 		{
 			unpack(file, directory, inputs);
 			request = HookComparisonRequest.read(json, inputs);
+			probe = site.probe(id, probeValue(inputs));
 		}
 		catch (RequestArchiveBusyException _)
 		{
@@ -711,11 +719,12 @@ public final class SessionRequestBroker implements Closeable
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
+			site.probe(id, Optional.empty());
 			TemporaryDirectories.deleteRecursively(inputs);
 			WorktreeResponse.refused(String.valueOf(e.getMessage())).write(json, id, directory);
 			return true;
 		}
-		children.submit(() -> serveHookComparison(id, directory, inputs, request, service.orElseThrow()));
+		children.submit(() -> serveHookComparison(id, directory, inputs, request, probe, service.orElseThrow()));
 		return true;
 	}
 
@@ -726,17 +735,18 @@ public final class SessionRequestBroker implements Closeable
 	 * @param directory the broker-owned response directory
 	 * @param inputs the extracted request archive
 	 * @param request the validated workspace and plugins
+	 * @param probe the outcome of the sandbox probe that the requesting command ran, or empty if it ran none
 	 * @param service the broker's authenticated native runner service
 	 */
 	private void serveHookComparison(String id, Path directory, Path inputs, HookComparisonRequest request,
-		HookComparisonService service)
+		Optional<CommandProbe> probe, HookComparisonService service)
 	{
 		try
 		{
 			HookComparisonResult result;
 			try
 			{
-				result = service.compare(request, directory);
+				result = service.compare(request, probe, directory);
 			}
 			finally
 			{
@@ -925,10 +935,11 @@ public final class SessionRequestBroker implements Closeable
 			return true;
 		}
 		Path inputs = directory.resolve(INPUTS);
+		Optional<CommandProbe> probe;
 		try
 		{
 			unpack(file, directory, inputs);
-			SandboxCheckRequest.read(json, inputs);
+			probe = site.probe(id, SandboxCheckRequest.read(json, inputs));
 		}
 		catch (RequestArchiveBusyException _)
 		{
@@ -937,6 +948,7 @@ public final class SessionRequestBroker implements Closeable
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
+			site.probe(id, Optional.empty());
 			WorktreeResponse.refused(String.valueOf(e.getMessage())).write(json, id, directory);
 			return true;
 		}
@@ -945,7 +957,7 @@ public final class SessionRequestBroker implements Closeable
 			if (Files.exists(inputs, LinkOption.NOFOLLOW_LINKS))
 				TemporaryDirectories.deleteRecursively(inputs);
 		}
-		worktrees.submit(() -> serveSandboxCheck(id, directory));
+		worktrees.submit(() -> serveSandboxCheck(id, probe, directory));
 		return true;
 	}
 
@@ -954,16 +966,17 @@ public final class SessionRequestBroker implements Closeable
 	 * refused with the reason when it has none.
 	 *
 	 * @param id        the request ID
+	 * @param probe     the outcome of the sandbox probe that the requesting command ran, or empty if it ran none
 	 * @param directory the request's response directory
 	 */
-	private void serveSandboxCheck(String id, Path directory)
+	private void serveSandboxCheck(String id, Optional<CommandProbe> probe, Path directory)
 	{
 		try
 		{
 			WorktreeResponse response;
 			try
 			{
-				Optional<String> refusal = site.sandboxRefusal();
+				Optional<String> refusal = site.sandboxRefusal(probe);
 				if (refusal.isPresent())
 					response = WorktreeResponse.refused(refusal.get());
 				else
@@ -1006,10 +1019,11 @@ public final class SessionRequestBroker implements Closeable
 			return true;
 		}
 		Path inputs = directory.resolve(INPUTS);
+		Optional<CommandProbe> probe;
 		try
 		{
 			unpack(file, directory, inputs);
-			SandboxStatusRequest.read(json, inputs);
+			probe = site.probe(id, SandboxStatusRequest.read(json, inputs));
 		}
 		catch (RequestArchiveBusyException _)
 		{
@@ -1018,6 +1032,7 @@ public final class SessionRequestBroker implements Closeable
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
+			site.probe(id, Optional.empty());
 			WorktreeResponse.refused(String.valueOf(e.getMessage())).write(json, id, directory);
 			return true;
 		}
@@ -1026,7 +1041,7 @@ public final class SessionRequestBroker implements Closeable
 			if (Files.exists(inputs, LinkOption.NOFOLLOW_LINKS))
 				TemporaryDirectories.deleteRecursively(inputs);
 		}
-		children.submit(() -> serveSandboxStatus(id, directory));
+		children.submit(() -> serveSandboxStatus(id, probe, directory));
 		return true;
 	}
 
@@ -1035,16 +1050,17 @@ public final class SessionRequestBroker implements Closeable
 	 * report its session's sandbox, and failed with the cause when the report cannot be made.
 	 *
 	 * @param id        the request ID
+	 * @param probe     the outcome of the sandbox probe that the requesting command ran, or empty if it ran none
 	 * @param directory the request's response directory
 	 */
-	private void serveSandboxStatus(String id, Path directory)
+	private void serveSandboxStatus(String id, Optional<CommandProbe> probe, Path directory)
 	{
 		try
 		{
 			WorktreeResponse response;
 			try
 			{
-				response = new WorktreeResponse(WorktreeRequest.DONE, "", Optional.of(site.sandboxStatus()));
+				response = new WorktreeResponse(WorktreeRequest.DONE, "", Optional.of(site.sandboxStatus(probe)));
 			}
 			catch (SessionRefusedException e)
 			{
@@ -1321,6 +1337,19 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
+	 * Returns the sandbox probe value that an extracted request carries, once the request's own reader has checked its
+	 * manifest.
+	 *
+	 * @param inputs the private directory that holds the extracted request
+	 * @return the value, or empty if the request carries none
+	 * @throws IOException if the manifest cannot be read, or the value is malformed
+	 */
+	private Optional<String> probeValue(Path inputs) throws IOException
+	{
+		return SandboxProbes.value(json.readTree(Files.readAllBytes(inputs.resolve(RequestArchive.MANIFEST))));
+	}
+
+	/**
 	 * Requires that the requesting session may read each target that a link of its request's project leads to outside
 	 * the project. An archive may name any target, so the broker does not trust the sender's sandbox to have refused
 	 * one that the sender may not read.
@@ -1465,10 +1494,12 @@ public final class SessionRequestBroker implements Closeable
 	 *
 	 * @param id the request id
 	 * @param request the captured request
+	 * @param probe the outcome of the sandbox probe that the requesting command ran, or empty if it ran none
 	 * @param arguments the child runner options
 	 * @param directory the private response directory
 	 */
-	private void execute(String id, LaunchRequest request, List<String> arguments, Path directory)
+	private void execute(String id, LaunchRequest request, Optional<CommandProbe> probe, List<String> arguments,
+		Path directory)
 	{
 		Process process = null;
 		SessionSlots.Slot slot = null;
@@ -1508,7 +1539,7 @@ public final class SessionRequestBroker implements Closeable
 				slot.slotId()));
 			options.addAll(List.of(RunnerArguments.STARTUP_PERMIT_OPTION, startupGeneration));
 			options.addAll(arguments);
-			RequestedRunner.Start launch = site.prepare(request, slot.root());
+			RequestedRunner.Start launch = site.prepare(request, probe, slot.root());
 			synchronized (this)
 			{
 				if (stopped || cancelled.contains(id))
@@ -2387,6 +2418,38 @@ public final class SessionRequestBroker implements Closeable
 		RequestedRunner.Start prepare(LaunchRequest request, Path resultsFolder) throws IOException;
 
 		/**
+		 * Prepares a launch as {@link #prepare(LaunchRequest, Path)} does, given the outcome of the sandbox probe that
+		 * the requesting command ran. By default the site ignores the probe, as a nested session's runner does, which
+		 * set its session's sandbox itself.
+		 *
+		 * @param request       the request
+		 * @param probe         the outcome of the requesting command's sandbox probe, or empty if it ran none
+		 * @param resultsFolder the request's results folder
+		 * @return the prepared launch
+		 * @throws SessionRefusedException if the site refuses the request; the message says why
+		 * @throws IOException             if the options cannot be determined
+		 */
+		default RequestedRunner.Start prepare(LaunchRequest request, Optional<CommandProbe> probe, Path resultsFolder)
+			throws IOException
+		{
+			return prepare(request, resultsFolder);
+		}
+
+		/**
+		 * Takes the sandbox probe of the command that sent a request, which shows whether a sandbox confines that
+		 * command, and deletes the probe's file. The broker calls this once for each request that it reads, and with
+		 * an empty value for a request that it refuses before reading its probe. By default the site reads no probe.
+		 *
+		 * @param id    the request's name, which names its probe file
+		 * @param value the probe value that the request carries, or empty if it carries none
+		 * @return the outcome, or empty if the request carries no value or the site reads no probe
+		 */
+		default Optional<CommandProbe> probe(String id, Optional<String> value)
+		{
+			return Optional.empty();
+		}
+
+		/**
 		 * Returns the status of the requests that remain unanswered when the broker closes.
 		 *
 		 * @return the status
@@ -2452,6 +2515,22 @@ public final class SessionRequestBroker implements Closeable
 		}
 
 		/**
+		 * Returns why the session that the site serves cannot run what needs a sandbox, as {@link #sandboxRefusal()}
+		 * does, given the outcome of the sandbox probe that the requesting command ran. By default the site ignores
+		 * the probe.
+		 *
+		 * @param probe the outcome of the requesting command's sandbox probe, or empty if it ran none
+		 * @return the reason, which names the cause and the fix, or empty if the session's commands run in a sandbox
+		 * @throws SessionRefusedException if the session's policy cannot be read safely, or the site states none; the
+		 *                                 message says why
+		 * @throws IOException             if the policy cannot be read
+		 */
+		default Optional<String> sandboxRefusal(Optional<CommandProbe> probe) throws IOException
+		{
+			return sandboxRefusal();
+		}
+
+		/**
 		 * Returns what the sandbox of the session that the site serves lets its commands do with each folder on
 		 * {@code PATH}, as the harness reads the session outside its sandbox and settles each uncertain folder with a
 		 * write test. Only the request server of the session that the user runs reports it.
@@ -2463,6 +2542,21 @@ public final class SessionRequestBroker implements Closeable
 		default String sandboxStatus() throws IOException
 		{
 			throw new SessionRefusedException(NESTED_SANDBOX_STATUS);
+		}
+
+		/**
+		 * Returns what the sandbox of the session that the site serves lets its commands do with each folder on
+		 * {@code PATH}, as {@link #sandboxStatus()} does, given the outcome of the sandbox probe that the requesting
+		 * command ran. By default the site ignores the probe.
+		 *
+		 * @param probe the outcome of the requesting command's sandbox probe, or empty if it ran none
+		 * @return the report
+		 * @throws SessionRefusedException if the site does not report its session's sandbox; the message says why
+		 * @throws IOException             if the report cannot be made
+		 */
+		default String sandboxStatus(Optional<CommandProbe> probe) throws IOException
+		{
+			return sandboxStatus();
 		}
 
 		/**
@@ -2494,12 +2588,13 @@ public final class SessionRequestBroker implements Closeable
 		 * Performs the comparison and returns observations only.
 		 *
 		 * @param request the captured workspace copies and plugins
+		 * @param probe the outcome of the sandbox probe that the requesting command ran, or empty if it ran none
 		 * @param scratch the broker-owned response directory
 		 * @return the native comparison result
 		 * @throws IOException if the comparison cannot run under the owner's policy
 		 * @throws InterruptedException if the broker interrupts the comparison
 		 */
-		HookComparisonResult compare(HookComparisonRequest request, Path scratch)
+		HookComparisonResult compare(HookComparisonRequest request, Optional<CommandProbe> probe, Path scratch)
 			throws IOException, InterruptedException;
 	}
 

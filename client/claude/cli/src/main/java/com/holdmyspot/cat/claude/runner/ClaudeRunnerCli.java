@@ -410,8 +410,8 @@ public final class ClaudeRunnerCli
 	 * {@link #refusesOverride} refuses it, and any launch whose project is the user's home folder or contains it, as
 	 * {@link HarnessRunnerOptions#refusesHomeProject} decides. No launch is refused for its platform: the session takes
 	 * its parent's type of sandbox, which is none on native Windows, where Claude Code may run a sandbox that CAT cannot
-	 * read yet and a parent whose settings may turn it on is refused. Printing the usage and verifying an artifact
-	 * start no session, so they are never refused for the project.
+	 * reproduce and a request whose asking command that sandbox confines is refused. Printing the usage and verifying an
+	 * artifact start no session, so they are never refused for the project.
 	 *
 	 * @param args             the launch's options
 	 * @param workingDirectory the directory from which the launcher was started

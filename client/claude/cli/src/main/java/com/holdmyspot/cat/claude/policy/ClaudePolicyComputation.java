@@ -79,6 +79,10 @@ final class ClaudePolicyComputation
 	 * on every port, so such an entry gives them no host.
 	 */
 	private final Set<String> portLimitedDomains = new LinkedHashSet<>();
+	/**
+	 * {@code true} if a command of the session showed that the sandbox confines it.
+	 */
+	private final boolean confined;
 
 	/**
 	 * Creates a computation.
@@ -87,11 +91,14 @@ final class ClaudePolicyComputation
 	 * @param commandLine the command line
 	 * @param session     the session
 	 * @param platform    the platform that the session runs on
+	 * @param confined    {@code true} if a command of the session showed that the sandbox confines it, so that the
+	 *                    policy is the sandbox's whatever {@code sandbox.enabled} says
 	 */
 	private ClaudePolicyComputation(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
-		Platform platform)
+		Platform platform, boolean confined)
 	{
 		this.layers = layers;
+		this.confined = confined;
 		this.platform = platform;
 		this.commandLine = commandLine;
 		this.session = session;
@@ -105,17 +112,20 @@ final class ClaudePolicyComputation
 	 * @param commandLine the command line
 	 * @param session     the session
 	 * @param platform    the platform that the session runs on
-	 * @return the policy, and the allowed domains that it leaves out because they limit a host to one port
+	 * @param confined    {@code true} for the policy of the sandbox that confines a command of the session, which a
+	 *                    command shows by its probe, whatever {@code sandbox.enabled} says; {@code false} for the
+	 *                    policy that the settings give, with the sandbox on only where they turn it on
+	 * @return the policy, and the allowed domains that it leaves out because they limit a host to one port; a policy
+	 *   without a sandbox where the sandbox is off, or where the managed settings keep it from running on the platform
 	 * @throws IOException   if a folder cannot be listed while matching a denied pattern
-	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely, the settings may turn on Claude Code's
-	 *                       sandbox on native Windows, or a git file of a work tree that holds the project folder or a
-	 *                       folder that commands may write cannot be read
+	 * @throws PolicyRefusal if a setting has a value that CAT cannot read safely, or a git file of a work tree that
+	 *                       holds the project folder or a folder that commands may write cannot be read
 	 */
 	static Computed compute(List<SettingsLayer> layers, ClaudeCommandLine commandLine, ClaudeSession session,
-		Platform platform) throws IOException, PolicyRefusal
+		Platform platform, boolean confined) throws IOException, PolicyRefusal
 	{
 		ClaudePolicyComputation computation = new ClaudePolicyComputation(List.copyOf(layers), commandLine, session,
-			platform);
+			platform, confined);
 		ParentPolicy policy = computation.compute();
 		return new Computed(policy, Set.copyOf(computation.portLimitedDomains));
 	}
@@ -171,16 +181,11 @@ final class ClaudePolicyComputation
 		// The release ignores some project settings when a more trusted scope forbids unsandboxed commands
 		boolean projectRestricted = managedDomainsOnly ||
 			anyFalse(Set.of(MANAGED, FLAG), "sandbox", "allowUnsandboxedCommands");
-		if (!sandboxEnabled(projectRestricted) || !platformEnabled())
+		// A command that the sandbox confines shows that the sandbox runs, whatever the settings say about turning it on,
+		// as when a self-relaunch holds it on
+		boolean enabled = sandboxEnabled(projectRestricted);
+		if (!(enabled || confined) || !platformEnabled())
 			return ParentPolicy.UNSANDBOXED;
-		if (platform.isWindows())
-		{
-			// Whether Claude Code runs its Windows sandbox also depends on a switch that its servers set
-			throw new PolicyRefusal("the session's settings turn on Claude Code's sandbox, which Claude Code may run " +
-				"on native Windows, and CAT cannot read yet what Claude Code's Windows sandbox lets commands do",
-				"Start Claude Code in WSL2, whose sandbox CAT reads, or set sandbox.enabled to false and start a new " +
-					"session, which then runs without a sandbox");
-		}
 
 		List<Path> writeRoots = new ArrayList<>();
 		List<Path> writeDenials = new ArrayList<>();

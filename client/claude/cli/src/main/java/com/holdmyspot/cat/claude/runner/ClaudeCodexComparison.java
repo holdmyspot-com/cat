@@ -32,7 +32,7 @@ final class ClaudeCodexComparison
 	 */
 	static ComparisonHost host(Map<String, String> environment, Platform platform)
 	{
-		return (owner, bound, runners) -> (request, scratch) ->
+		return (owner, bound, runners) -> (request, probe, scratch) ->
 		{
 			Path nativeHome = CodexInstallation.resolveHome(environment);
 			Path executable = executable("codex", environment);
@@ -45,7 +45,7 @@ final class ClaudeCodexComparison
 			List<Path> sources = sources(request, new CodexInstallation(nativeHome), executable, sandbox);
 			sources.addAll(program(codex));
 			Selection selected = runners.select("codex");
-			ParentPolicy policy = bound.parentPolicy(owner.askingThread(), readings ->
+			ParentPolicy policy = bound.parentPolicy(owner.askingThread(), probe, readings ->
 			{
 				selected.requireTrusted(readings);
 				for (Path source : sources)

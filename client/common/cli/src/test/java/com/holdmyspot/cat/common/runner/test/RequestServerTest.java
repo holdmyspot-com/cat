@@ -6,6 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.test.SessionRecords;
@@ -1876,7 +1877,7 @@ public final class RequestServerTest
 		try (Fixture fixture = new Fixture())
 		{
 			AtomicInteger reports = new AtomicInteger();
-			fixture.sandboxStatus.set(() ->
+			fixture.sandboxStatus.set(_ ->
 			{
 				reports.incrementAndGet();
 				return "CAT: the folders on PATH, and what the sandbox lets its commands do there:";
@@ -1890,7 +1891,7 @@ public final class RequestServerTest
 					"CAT: the folders on PATH, and what the sandbox lets its commands do there:"));
 				requireThat(reports.get(), "reports").isEqualTo(1);
 
-				fixture.sandboxStatus.set(() ->
+				fixture.sandboxStatus.set(_ ->
 				{
 					throw new IOException("CAT could not find the session's Claude Code process");
 				});
@@ -1926,7 +1927,7 @@ public final class RequestServerTest
 		// Requirement: R-I60
 		try (Fixture fixture = new Fixture())
 		{
-			fixture.sandboxStatus.set(() -> "CAT: the folders on PATH, and what the sandbox lets its commands do there:");
+			fixture.sandboxStatus.set(_ -> "CAT: the folders on PATH, and what the sandbox lets its commands do there:");
 			try (Fixture.Running server = fixture.start())
 			{
 				StringWriter output = new StringWriter();
@@ -1941,7 +1942,7 @@ public final class RequestServerTest
 					"CAT: the folders on PATH, and what the sandbox lets its commands do there:" + System.lineSeparator());
 				requireThat(errors.toString(), "errors").isEmpty();
 
-				fixture.sandboxStatus.set(() ->
+				fixture.sandboxStatus.set(_ ->
 				{
 					throw new SessionRefusedException("The sandbox status is reported only for the session that the " +
 						"user runs");
@@ -2098,6 +2099,361 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Returns a requested runner that records the bound that the server gives each child, by the child's model, and
+	 * completes each child's session.
+	 *
+	 * @param fixture the session that runs the server
+	 * @param bounds  receives each child's bound, by the model that its launch names
+	 * @return the runner
+	 */
+	private static Child boundRecorder(Fixture fixture, Map<String, ChildPolicy> bounds)
+	{
+		return arguments ->
+		{
+			bounds.put(option(arguments, "--model"), PolicyBoundFile.read(fixture.json,
+				Path.of(option(arguments, PolicyBoundFile.OPTION))));
+			Files.writeString(Path.of(option(arguments, "--receipt")), "{}");
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child));
+			child.set(process);
+			return process;
+		};
+	}
+
+	/**
+	 * Sends a launch of the session's project through the server, as the session's runner launchers do.
+	 *
+	 * @param fixture the session that runs the server
+	 * @param server  the running server
+	 * @param extra   further options of the launch
+	 * @return the launch's exit status
+	 * @throws IOException if the launch cannot be sent
+	 */
+	private static int launch(Fixture fixture, Fixture.Running server, String... extra) throws IOException
+	{
+		List<String> arguments = new ArrayList<>(List.of("--project", fixture.project.toString(), "--model", "haiku",
+			"--effort", "low"));
+		arguments.addAll(List.of(extra));
+		StringWriter errors = new StringWriter();
+		int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "claude",
+			arguments.toArray(String[]::new),
+			new StringReader("{\"type\":\"turn\",\"prompt\":\"hello\"}\n{\"type\":\"complete\"}\n"),
+			server.requests(), Files.createDirectories(fixture.root.resolve("launch-results")), server.pause(),
+			new ByteArrayOutputStream(), new PrintWriter(errors, true));
+		fixture.launchErrors.append(errors);
+		return status;
+	}
+
+	/**
+	 * Lists the entries of a folder.
+	 *
+	 * @param folder the folder
+	 * @return the entries' names
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static List<String> entries(Path folder) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(folder))
+		{
+			return entries.map(entry -> entry.getFileName().toString()).toList();
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose command can create its probe file, in a folder that the session's sandbox denies,
+	 * gets a child without a sandbox, because no sandbox confines that command, and that the server deletes the file.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void childOfUnconfinedCommandHasNoSandbox() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114, R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			Map<String, ChildPolicy> bounds = new java.util.concurrent.ConcurrentHashMap<>();
+			fixture.child = boundRecorder(fixture, bounds);
+			fixture.configuration = fixture.commandConfiguration();
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(launch(fixture, server), "status").withContext(fixture.launchErrors, "errors").isEqualTo(0);
+				requireThat(bounds.get("haiku").sandboxed(), "sandboxed").isFalse();
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose probe file is missing, or holds another value than the request, gets the
+	 * parent's sandbox, bounded by the policy that would confine the parent's commands even when the parent's settings
+	 * turn the sandbox off, and that the server deletes a file that does not match.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void childOfConfinedCommandGetsSandbox() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114, R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			Map<String, ChildPolicy> bounds = new java.util.concurrent.ConcurrentHashMap<>();
+			fixture.child = boundRecorder(fixture, bounds);
+			// The settings turn the sandbox off, but the sandbox that would confine the commands still applies
+			fixture.policy.allow(ParentPolicy.UNSANDBOXED);
+			fixture.policy.confine(fixture.policy(List.of(fixture.project)));
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(launch(fixture, server), "status").withContext(fixture.launchErrors, "errors").isEqualTo(0);
+				ChildPolicy missing = bounds.get("haiku");
+				requireThat(missing.sandboxed(), "missingSandboxed").isTrue();
+				requireThat(missing.hosts(), "missingHosts").isEqualTo(Set.of(MODEL_HOST));
+
+				String id = UUID.randomUUID().toString();
+				Files.writeString(fixture.probes().resolve(id), "b".repeat(64));
+				JsonNode response = server.request(id, fixture.manifest().put("model", "sonnet").
+					put("sandbox_probe", "a".repeat(64)));
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(bounds.get("sonnet").sandboxed(), "mismatchedSandboxed").isTrue();
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that concurrent launches each read their own probe file, so that one whose command created its file and
+	 * one whose command could not are each served by their own outcome.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void concurrentLaunchesReadTheirOwnProbeFiles() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114, R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			Map<String, ChildPolicy> bounds = new java.util.concurrent.ConcurrentHashMap<>();
+			fixture.child = boundRecorder(fixture, bounds);
+			try (Fixture.Running server = fixture.start())
+			{
+				String created = UUID.randomUUID().toString();
+				String missing = UUID.randomUUID().toString();
+				String value = "c".repeat(64);
+				Files.writeString(fixture.probes().resolve(created), value);
+				server.publish(created, fixture.manifest().put("model", "haiku").put("sandbox_probe", value));
+				server.publish(missing, fixture.manifest().put("model", "sonnet").put("sandbox_probe", value));
+				for (String id : List.of(created, missing))
+				{
+					JsonNode response = server.await(id);
+					requireThat(response.path("status").asString(), "status").withContext(response, "response").
+						isEqualTo("completed");
+				}
+				requireThat(bounds.get("haiku").sandboxed(), "createdSandboxed").isFalse();
+				requireThat(bounds.get("sonnet").sandboxed(), "missingSandboxed").isTrue();
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a probe file proves nothing where the parent's policy lets its commands write the probe folder,
+	 * so that the policy's own answer decides the child's sandbox.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void probeFolderGrantLeavesSandboxToPolicy() throws IOException, InterruptedException
+	{
+		// Requirement: R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			Map<String, ChildPolicy> bounds = new java.util.concurrent.ConcurrentHashMap<>();
+			fixture.child = boundRecorder(fixture, bounds);
+			fixture.configuration = fixture.commandConfiguration();
+			fixture.policy.allow(fixture.policy(List.of(fixture.project, fixture.probes().getParent())));
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(launch(fixture, server), "status").withContext(fixture.launchErrors, "errors").isEqualTo(0);
+				requireThat(bounds.get("haiku").sandboxed(), "sandboxed").isTrue();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server deletes what its session's probe folder holds when it starts, and creates the folder
+	 * empty.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void serverRecreatesProbeFolder() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114, R-I115
+		try (Fixture fixture = new Fixture())
+		{
+			Files.createDirectories(fixture.probes().resolve("left"));
+			Files.writeString(fixture.probes().resolve(UUID.randomUUID().toString()), "d".repeat(64));
+			try (Fixture.Running server = fixture.start())
+			{
+				requireThat(Files.isDirectory(fixture.probes(), LinkOption.NOFOLLOW_LINKS), "folder").isTrue();
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server treats a probe file that is a link, or a folder, as missing, refuses a probe value that
+	 * is not one that a command creates, and never follows the link.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void probeFileMustBeRegularFile() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114
+		try (Fixture fixture = new Fixture())
+		{
+			Map<String, ChildPolicy> bounds = new java.util.concurrent.ConcurrentHashMap<>();
+			fixture.child = boundRecorder(fixture, bounds);
+			Path target = Files.writeString(fixture.root.resolve("target"), "e".repeat(64));
+			try (Fixture.Running server = fixture.start())
+			{
+				String linked = UUID.randomUUID().toString();
+				Path link = fixture.probes().resolve(linked);
+				boolean links;
+				try
+				{
+					Files.createSymbolicLink(link, target);
+					links = true;
+				}
+				catch (UnsupportedOperationException | IOException _)
+				{
+					// Windows lets only some accounts create links
+					links = false;
+				}
+				if (links)
+				{
+					JsonNode response = server.request(linked, fixture.manifest().put("sandbox_probe", "e".repeat(64)));
+					requireThat(response.path("status").asString(), "linkStatus").withContext(response, "response").
+						isEqualTo("completed");
+					requireThat(bounds.get("haiku").sandboxed(), "linkSandboxed").isTrue();
+					requireThat(Files.readString(target), "target").isEqualTo("e".repeat(64));
+				}
+
+				String folder = UUID.randomUUID().toString();
+				Files.createDirectory(fixture.probes().resolve(folder));
+				JsonNode response = server.request(folder, fixture.manifest().put("model", "sonnet").
+					put("sandbox_probe", "e".repeat(64)));
+				requireThat(response.path("status").asString(), "folderStatus").withContext(response, "response").
+					isEqualTo("completed");
+				requireThat(bounds.get("sonnet").sandboxed(), "folderSandboxed").isTrue();
+
+				String malformed = UUID.randomUUID().toString();
+				Files.writeString(fixture.probes().resolve(malformed), "../x");
+				response = server.request(malformed, fixture.manifest().put("model", "opus").put("sandbox_probe", "../x"));
+				requireThat(response.path("status").asString(), "malformedStatus").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "malformedReason").contains("sandbox_probe");
+				requireThat(bounds.containsKey("opus"), "malformedStarted").isFalse();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the prompt optimizer of a session whose asking command runs without a sandbox fails fast: the server
+	 * refuses its sandbox check and its trial launches when the command's probe file is present, and answers the check
+	 * when the file is missing, even when the session's settings turn the sandbox off.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void optimizerOfUnconfinedCommandIsRefused() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.policy.allow(ParentPolicy.UNSANDBOXED);
+			fixture.policy.confine(fixture.policy(List.of(fixture.project)));
+			try (Fixture.Running server = fixture.start())
+			{
+				SandboxCheckClient client = new SandboxCheckClient(
+					() -> Optional.of(new ServerChannel(server.requests(), server.exit())), fixture.json, Thread::yield);
+				requireThat(client.refusal(), "confinedCheck").isEmpty();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.configuration = fixture.commandConfiguration();
+			try (Fixture.Running server = fixture.start())
+			{
+				SandboxCheckClient client = new SandboxCheckClient(
+					() -> Optional.of(new ServerChannel(server.requests(), server.exit())), fixture.json, Thread::yield);
+				requireThat(client.refusal(), "unconfinedCheck").isEqualTo(Optional.of(fixture.policy.sandboxAbsence()));
+
+				int status = launch(fixture, server, RunnerArguments.OPTIMIZER_SESSION_OPTION);
+				requireThat(status, "status").isNotEqualTo(0);
+				requireThat(fixture.launchErrors.toString(), "errors").contains(fixture.policy.sandboxAbsence());
+				requireThat(entries(fixture.probes()), "probes").isEmpty();
+				fixture.processes.end(fixture.harness);
+				requireThat(server.end(), "exit").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the server gives the sandbox status report the outcome of the probe that the {@code sandbox-status}
+	 * command ran: written when no sandbox confines the command, and denied otherwise.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void sandboxStatusGetsCommandProbe() throws IOException, InterruptedException
+	{
+		// Requirement: R-I114
+		for (boolean unconfined : List.of(true, false))
+		{
+			try (Fixture fixture = new Fixture())
+			{
+				if (unconfined)
+					fixture.configuration = fixture.commandConfiguration();
+				fixture.sandboxStatus.set(probe -> "written: " + probe.written());
+				try (Fixture.Running server = fixture.start())
+				{
+					SandboxStatusClient client = new SandboxStatusClient(
+						() -> Optional.of(new ServerChannel(server.requests(), server.exit())), fixture.json,
+						Thread::yield);
+					requireThat(client.report(), "report").isEqualTo(Optional.of("written: " + unconfined));
+					requireThat(entries(fixture.probes()), "probes").isEmpty();
+					fixture.processes.end(fixture.harness);
+					requireThat(server.end(), "exit").isEqualTo(0);
+				}
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server carries out each worktree operation of a campaign of its session in the session's
 	 * project, outside the session's sandbox: add, recreate after sandboxed code deleted the worktree, repair after the
 	 * registration came to name another location of the project, and remove of an existing and of a missing worktree.
@@ -2171,7 +2527,7 @@ public final class RequestServerTest
 			HookComparisonResult expected = new HookComparisonResult(new HookReport(1,
 				List.of(new HookDifference("startup hook", List.of("trial"), List.of("session")))), List.of(),
 				List.of("docs@market PostToolUse `./log`"));
-			RequestServer.ComparisonHost comparison = (owner, _, _) -> (captured, scratch) ->
+			RequestServer.ComparisonHost comparison = (owner, _, _) -> (captured, _, scratch) ->
 			{
 				requireThat(owner.project(), "authenticatedOwner").isEqualTo(fixture.project);
 				requireThat(captured.production().startsWith(scratch), "privateCopy").isTrue();
@@ -2512,7 +2868,17 @@ public final class RequestServerTest
 		private Optional<String> askingThread = Optional.empty();
 		private Pause pause = Thread::yield;
 		private Optional<Path> peer = Optional.empty();
-		private final AtomicReference<RequestServer.SandboxStatus> sandboxStatus = new AtomicReference<>(() ->
+		/**
+		 * The configuration folder of the session's harness, whose plugin data folder holds the folder in which the server
+		 * reads the files of its session's sandbox probes. By default the session's commands cannot create files there,
+		 * as a sandbox that denies them the folder keeps them from doing.
+		 */
+		private Path configuration;
+		/**
+		 * The errors of the launches that the test sent.
+		 */
+		private final StringBuilder launchErrors = new StringBuilder();
+		private final AtomicReference<RequestServer.SandboxStatus> sandboxStatus = new AtomicReference<>(_ ->
 			"the sandbox status");
 		private final AtomicInteger needsCalls = new AtomicInteger();
 		/**
@@ -2558,6 +2924,29 @@ public final class RequestServerTest
 				resolve(SESSION_ID + ".jsonl"), "{}\n");
 			harness = processes.start(4242);
 			policy = new FakeParentPolicySource("Claude Code", policy(List.of(project)));
+			configuration = root.resolve("denied-configuration");
+		}
+
+		/**
+		 * Returns the configuration folder of the session's harness, in whose plugin data folder the session's commands
+		 * create the files of their sandbox probes. A server whose {@link #configuration} is this folder finds the files
+		 * that the commands of the test, which no sandbox confines, create there.
+		 *
+		 * @return the folder
+		 */
+		private Path commandConfiguration()
+		{
+			return home.resolve(".harness-a");
+		}
+
+		/**
+		 * Returns the folder in which the server reads the files of its session's sandbox probes.
+		 *
+		 * @return the folder
+		 */
+		private Path probes()
+		{
+			return SessionDirectory.sandboxProbes(configuration, SESSION_ID);
 		}
 
 		/**
@@ -2703,7 +3092,7 @@ public final class RequestServerTest
 			{
 				if (sessionRefusal.isPresent())
 					throw sessionRefusal.get();
-				return new RequestServer.Session(policy, transcript, project, askingThread, harness);
+				return new RequestServer.Session(policy, transcript, project, askingThread, harness, configuration);
 			}, () -> ToolScope.forSession(environment, List.of(HARNESS_A), Yielding.waiting(),
 				GitProjects.IGNORING), (parent, topLevel) ->
 			{
@@ -2723,7 +3112,7 @@ public final class RequestServerTest
 						artifact = peer.get();
 					}
 					return new RequestedRunner.Selection(artifact, artifact.resolve("bin/runner"), starter);
-				}, processes, pause, platform, () -> sandboxStatus.get().report());
+				}, processes, pause, platform, probe -> sandboxStatus.get().report(probe));
 		}
 
 		/**
@@ -2868,9 +3257,36 @@ public final class RequestServerTest
 			 */
 			private JsonNode request(ObjectNode manifest) throws IOException
 			{
+				return request("0b7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f", manifest);
+			}
+
+			/**
+			 * Writes a request archive under an identifier, as {@link #request(ObjectNode)} does, and waits for its
+			 * response.
+			 *
+			 * @param id       the request's identifier
+			 * @param manifest the manifest
+			 * @return the response
+			 * @throws IOException if the request cannot be written or the response does not arrive in time
+			 */
+			private JsonNode request(String id, ObjectNode manifest) throws IOException
+			{
+				publish(id, manifest);
+				return await(id);
+			}
+
+			/**
+			 * Writes a request archive that holds a manifest, a project and one prompt, without waiting for its
+			 * response.
+			 *
+			 * @param id       the request's identifier
+			 * @param manifest the manifest
+			 * @throws IOException if the request cannot be written
+			 */
+			private void publish(String id, ObjectNode manifest) throws IOException
+			{
 				JsonMapper json = JsonMapper.builder().build();
-				String id = "0b7c8f3e-1d2a-4c5b-9e6f-7a8b9c0d1e2f";
-				Path staging = requests.resolveSibling("staging.tar");
+				Path staging = requests.resolveSibling(id + "-staging.tar");
 				try (OutputStream bytes = Files.newOutputStream(staging);
 				     TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes))
 				{
@@ -2879,8 +3295,21 @@ public final class RequestServerTest
 					entry(archive, "project/marker", "original".getBytes(StandardCharsets.UTF_8));
 					entry(archive, "prompts/0", "hello".getBytes(StandardCharsets.UTF_8));
 				}
-				Path published = Files.move(staging, requests.resolve(id + ".tar"));
+				Files.move(staging, requests.resolve(id + ".tar"));
 				wake.run();
+			}
+
+			/**
+			 * Waits for the response to a request that {@link #publish(String, ObjectNode)} wrote.
+			 *
+			 * @param id the request's identifier
+			 * @return the response
+			 * @throws IOException if the response cannot be read or does not arrive in time
+			 */
+			private JsonNode await(String id) throws IOException
+			{
+				JsonMapper json = JsonMapper.builder().build();
+				Path published = requests.resolve(id + ".tar");
 				Path response = requests.resolveSibling("responses").resolve(id).resolve("response.json");
 				long deadline = System.nanoTime() + WAIT.toNanos();
 				while (!Files.isRegularFile(response))

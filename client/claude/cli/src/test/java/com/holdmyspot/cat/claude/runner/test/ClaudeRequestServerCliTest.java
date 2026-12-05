@@ -226,9 +226,9 @@ public final class ClaudeRequestServerCliTest
 		RequestServer.ComparisonHost host = ClaudeRequestServerCli.comparisonHost(Platform.MACOS_ARM64,
 			environment).orElseThrow();
 		return host.open(new RequestServer.Session(owner, transcript, project, Optional.empty(),
-				new ProcessIdentity(1, "start")), new ChildBound(owner), _ -> selection).
+				new ProcessIdentity(1, "start"), root.resolve("configuration")), new ChildBound(owner), _ -> selection).
 			compare(new HookComparisonRequest(Files.createDirectory(root.resolve("inputs")).resolve("workspace"),
-				List.of()), scratch);
+				List.of()), Optional.empty(), scratch);
 	}
 
 	/**

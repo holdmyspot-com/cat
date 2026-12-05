@@ -114,8 +114,9 @@ public final class CodexServedSession
 					"session that it serves");
 			}
 			ProcessIdentity harness = RequestServer.harnessIdentity(codex.get().processId(), chain);
+			Path codexHome = CodexInstallation.resolveHome(copy, accountHome, accountHome);
 			return new RequestServer.Session(policySource(reader, processes, harness, found.session(), plugin),
-				found.rollout(), found.project(), found.askingThread(), harness);
+				found.rollout(), found.project(), found.askingThread(), harness, codexHome);
 		};
 	}
 

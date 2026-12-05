@@ -4,13 +4,16 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.claude.policy.ClaudePolicyReader;
+import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxWrites;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritablePathEntries;
 import com.holdmyspot.cat.common.WritablePathEntries.Finding;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
+import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.IOException;
@@ -62,31 +65,53 @@ public final class ClaudePathCheck
 	}
 
 	/**
-	 * Returns the report of what the session's sandbox lets its commands do with each folder on {@code PATH}: it reads
-	 * the session's settings and command line, and settles each folder that the reading leaves uncertain with a write
-	 * test in the session's sandbox. It runs no test when no folder is uncertain, and none on native Windows, where
-	 * the session's commands have no sandbox unless its settings may turn on Claude Code's Windows sandbox, which CAT
-	 * cannot read yet. A folder whose test cannot start, because CAT cannot read the session's command line or program,
-	 * stays "may be writable" and names the cause.
+	 * Returns the report of what the session's sandbox lets its commands do with each folder on {@code PATH}. The probe
+	 * of the {@code sandbox-status} command decides whether a sandbox confines the session's commands: a command that
+	 * wrote its probe file runs without one, and one that could not runs in the sandbox, whatever {@code sandbox.enabled}
+	 * says. The probe proves nothing where the session's sandbox would let commands write the probe's folder; the
+	 * session's settings then decide, as they do where the policy of the sandbox cannot be read and the command wrote its
+	 * file. With a sandbox, the check reads the session's settings and command line, and settles each folder that the
+	 * reading leaves uncertain with a write test in the session's sandbox. It runs no test when no folder is uncertain,
+	 * and none on native Windows, where CAT cannot reproduce Claude Code's sandbox and reports only whether it is on. A
+	 * folder whose test cannot start, because CAT cannot read the session's command line or program, stays "may be
+	 * writable" and names the cause.
 	 *
 	 * @param environment the environment of the session's commands, whose {@code PATH} holds the folders
 	 * @param session     the session
 	 * @param processes   describes the session's Claude Code process
 	 * @param platform    the platform that runs the session
+	 * @param probe       the outcome of the probe that the {@code sandbox-status} command ran
 	 * @param tester      starts the write test
 	 * @return the report
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static String report(Map<String, String> environment, ClaudeSession session, HarnessProcesses processes,
-		Platform platform, Tester tester)
+		Platform platform, CommandProbe probe, Tester tester)
 	{
 		requireThat(environment, "environment").isNotNull();
 		requireThat(session, "session").isNotNull();
 		requireThat(processes, "processes").isNotNull();
 		requireThat(platform, "platform").isNotNull();
+		requireThat(probe, "probe").isNotNull();
 		requireThat(tester, "tester").isNotNull();
+		Optional<Boolean> confined = confinement(session, processes, platform, probe);
+		if (confined.isPresent() && !confined.get())
+		{
+			return "CAT: the sandbox-status command of this " + ClaudePolicyReader.HARNESS_NAME + " session ran " +
+				"without a sandbox, so a command that runs as it did may write any folder that the user can, and CAT " +
+				"checks no folder on PATH.\n" + WritablePathEntries.COVERAGE;
+		}
 		if (platform.isWindows())
+		{
+			if (confined.isPresent())
+			{
+				return "CAT: Claude Code's Windows sandbox confines the commands of this " +
+					ClaudePolicyReader.HARNESS_NAME + " session, and CAT cannot read which folders it lets commands " +
+					"write, so CAT checks no folder on PATH.\n" + WritablePathEntries.COVERAGE;
+			}
 			return windowsReport(environment, session, processes, platform);
+		}
+		boolean sandboxOn = confined.isPresent();
 		List<String> problems = new ArrayList<>();
 		List<Finding> findings = List.of();
 		try
@@ -111,20 +136,25 @@ public final class ClaudePathCheck
 				untested = "the operating system does not report the program of the session's Claude Code process " +
 					session.processId();
 			}
-			SandboxWrites writes = ClaudeWriteGrants.read(writeSession(environment, session, launch, platform));
+			ClaudeWriteGrants.Session reading = writeSession(environment, session, launch, platform);
+			SandboxWrites writes;
+			if (sandboxOn)
+				writes = ClaudeWriteGrants.readConfined(reading);
+			else
+				writes = ClaudeWriteGrants.read(reading);
 			problems.addAll(writes.problems());
-			WritabilityProbe probe;
+			WritabilityProbe writeTest;
 			if (untested.isEmpty())
 			{
 				Path program = claude.orElseThrow();
 				ClaudeWriteGrants.Launch options = launch.orElseThrow();
 				// The test starts only when a folder is uncertain
-				probe = folders -> tester.probe(program, options, session.projectDirectory()).test(folders);
+				writeTest = folders -> tester.probe(program, options, session.projectDirectory()).test(folders);
 			}
 			else
-				probe = untestable(untested);
+				writeTest = untestable(untested);
 			findings = WritablePathEntries.check(WritablePathEntries.searchPath(environment),
-				session.projectDirectory(), writes, probe);
+				session.projectDirectory(), writes, writeTest);
 		}
 		catch (IOException | IllegalArgumentException e)
 		{
@@ -134,8 +164,41 @@ public final class ClaudePathCheck
 	}
 
 	/**
-	 * Returns the report of a session on native Windows. Its commands have no sandbox unless its settings may turn on
-	 * Claude Code's Windows sandbox, whose folders CAT cannot read yet, so the report names no folder.
+	 * Returns what the probe of the {@code sandbox-status} command shows of the session's sandbox. The probe counts only
+	 * where the policy of the session's sandbox, once it runs, keeps commands from writing the probe's folder.
+	 *
+	 * @param session   the session
+	 * @param processes describes the session's Claude Code process
+	 * @param platform  the platform that runs the session
+	 * @param probe     the outcome of the probe
+	 * @return {@code true} if a sandbox confines the command, {@code false} if none does, or empty if the probe proves
+	 *   nothing, so that the session's settings decide
+	 */
+	private static Optional<Boolean> confinement(ClaudeSession session, HarnessProcesses processes, Platform platform,
+		CommandProbe probe)
+	{
+		try
+		{
+			ClaudePolicyReader reader = new ClaudePolicyReader(processes, platform);
+			ClaudePolicyReading snapshot = reader.read(session);
+			ParentPolicy policy = ParentPolicy.UNSANDBOXED.intersect(reader.confinedPolicy(session, snapshot));
+			// A policy without a sandbox, where the managed settings keep it from running, lets commands write every folder
+			if (policy.mayWrite(probe.folder()))
+				return Optional.empty();
+		}
+		catch (IOException | PolicyRefusal _)
+		{
+			// Without the sandbox's policy, a written file does not show that the command ran outside a sandbox
+			if (probe.written())
+				return Optional.empty();
+		}
+		return Optional.of(!probe.written());
+	}
+
+	/**
+	 * Returns the report of a session on native Windows whose sandbox the probe leaves undecided. Its commands have no
+	 * sandbox unless its settings may turn on Claude Code's Windows sandbox, whose folders CAT cannot read, so the report
+	 * names no folder.
 	 *
 	 * @param environment the environment of the session's commands
 	 * @param session     the session

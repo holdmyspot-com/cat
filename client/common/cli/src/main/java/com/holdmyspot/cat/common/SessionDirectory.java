@@ -10,6 +10,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -69,6 +70,12 @@ public final class SessionDirectory
 	 * The name of the directory, in a CAT session directory, that holds the session's prompt-optimizer campaigns.
 	 */
 	public static final String CAMPAIGNS = "optimizer";
+	/**
+	 * The folder, relative to a harness's configuration directory, that holds a folder for each of the harness's
+	 * sessions in which the session's commands create the files of their sandbox probes: the folder of CAT's plugin
+	 * data, which the harness's sandbox keeps its commands from writing.
+	 */
+	public static final Path SANDBOX_PROBES = Path.of("plugins", "data", "cat-cat", "sandbox-probes");
 	private static final Pattern AGENT_ID = Pattern.compile("[A-Za-z0-9-]+");
 	private final Path projectRoot;
 	private final Path directory;
@@ -505,6 +512,98 @@ public final class SessionDirectory
 	}
 
 	/**
+	 * Returns the folder in which a session's commands create the files of their sandbox probes.
+	 *
+	 * @param configurationDirectory the absolute configuration directory of the session's harness
+	 * @param sessionId              the harness's session ID, a UUID in canonical form
+	 * @return the folder
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code configurationDirectory} is not absolute, or {@code sessionId} is not
+	 *                                  a UUID in canonical form
+	 */
+	public static Path sandboxProbes(Path configurationDirectory, String sessionId)
+	{
+		requireThat(configurationDirectory, "configurationDirectory").isNotNull().isAbsolute();
+		requireThat(sessionId, "sessionId").isNotNull();
+		if (!isSessionId(sessionId))
+			throw new IllegalArgumentException("The session ID is not a UUID in canonical form: " + sessionId);
+		return configurationDirectory.normalize().resolve(SANDBOX_PROBES).resolve(sessionId);
+	}
+
+	/**
+	 * The harness session that owns a CAT session directory, as the directory's marker records it.
+	 *
+	 * @param harness                the identifier of the session's harness
+	 * @param configurationDirectory the absolute configuration directory of the session's harness
+	 * @param sandboxProbes          the folder in which the session's commands create the files of their sandbox
+	 *                               probes
+	 */
+	public record Owner(String harness, Path configurationDirectory, Path sandboxProbes)
+	{
+		/**
+		 * Creates an owner.
+		 *
+		 * @param harness                the identifier of the session's harness
+		 * @param configurationDirectory the absolute configuration directory of the session's harness
+		 * @param sandboxProbes          the folder in which the session's commands create the files of their sandbox
+		 *                               probes
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code harness} is blank, or {@code configurationDirectory} or
+		 *                                  {@code sandboxProbes} are not absolute
+		 */
+		public Owner
+		{
+			requireThat(harness, "harness").isNotBlank();
+			requireThat(configurationDirectory, "configurationDirectory").isNotNull().isAbsolute();
+			requireThat(sandboxProbes, "sandboxProbes").isNotNull().isAbsolute();
+		}
+	}
+
+	/**
+	 * Reads the harness session that owns a CAT session directory from the directory's marker.
+	 *
+	 * @param session the CAT session directory, named by the harness's session ID
+	 * @param json    the JSON mapper that reads the marker
+	 * @return the owner, or empty if the directory is not named by a session ID, or its marker is missing, unreadable,
+	 *   or does not name the harness and an absolute configuration directory
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Optional<Owner> owner(Path session, JsonMapper json)
+	{
+		requireThat(session, "session").isNotNull();
+		requireThat(json, "json").isNotNull();
+		Path name = session.toAbsolutePath().normalize().getFileName();
+		if (name == null || !isSessionId(name.toString()))
+			return Optional.empty();
+		JsonNode content;
+		try
+		{
+			content = json.readTree(Files.readAllBytes(session.resolve(MARKER)));
+		}
+		catch (IOException | JacksonException _)
+		{
+			return Optional.empty();
+		}
+		JsonNode harness = content.path("harness");
+		JsonNode configuration = content.path("configuration_directory");
+		if (!harness.isString() || harness.stringValue().isBlank() || !configuration.isString())
+			return Optional.empty();
+		Path configurationDirectory;
+		try
+		{
+			configurationDirectory = Path.of(configuration.stringValue());
+		}
+		catch (InvalidPathException _)
+		{
+			return Optional.empty();
+		}
+		if (!configurationDirectory.isAbsolute())
+			return Optional.empty();
+		return Optional.of(new Owner(harness.stringValue(), configurationDirectory,
+			sandboxProbes(configurationDirectory, name.toString())));
+	}
+
+	/**
 	 * Indicates whether a directory is the temporary directory of a CAT session directory.
 	 *
 	 * @param candidate the directory
@@ -533,7 +632,9 @@ public final class SessionDirectory
 	 * Removes the directory of every other session of the project whose marker is older than {@link #RETENTION} and
 	 * whose transcript the marker's configuration directory no longer holds. Before it removes a directory, it removes
 	 * the optimization worktree of each campaign in the directory's {@code optimizer/} through Git, which this process
-	 * runs itself, so the repository keeps no record of a worktree that is gone. A directory without a readable marker
+	 * runs itself, so the repository keeps no record of a worktree that is gone, and after it removes a directory, it
+	 * removes the session's sandbox probe folder from the configuration directory that the marker names. A directory
+	 * without a readable marker
 	 * is kept, and so is a directory whose campaign worktree cannot be removed. That failure, a directory that cannot
 	 * be removed, and a transcript location that cannot be read, are reported on {@code error}; the sweep then
 	 * continues with the next directory.
@@ -593,6 +694,7 @@ public final class SessionDirectory
 			}
 			if (!gone || !removeWorktrees(session, worktrees, error))
 				continue;
+			Optional<Owner> owner = owner(session, json);
 			try
 			{
 				removal.remove(session);
@@ -600,7 +702,38 @@ public final class SessionDirectory
 			catch (IOException e)
 			{
 				error.println("CAT could not remove the CAT session directory " + session + ": " + e.getMessage());
+				continue;
 			}
+			if (owner.isPresent())
+				removeProbes(owner.get(), removal, error);
+		}
+	}
+
+	/**
+	 * Removes the sandbox probe folder of a session whose directory the sweep removed. A folder that a link inside the
+	 * configuration directory leads to is kept, so the sweep removes nothing outside the configuration directory that
+	 * the session's marker names.
+	 *
+	 * @param owner   the session
+	 * @param removal removes the folder
+	 * @param error   receives the failure
+	 */
+	private static void removeProbes(Owner owner, Removal removal, PrintStream error)
+	{
+		Path probes = owner.sandboxProbes();
+		try
+		{
+			if (Files.notExists(probes, LinkOption.NOFOLLOW_LINKS))
+				return;
+			Path expected = owner.configurationDirectory().toRealPath().resolve(SANDBOX_PROBES).
+				resolve(probes.getFileName());
+			if (!probes.toRealPath().equals(expected))
+				return;
+			removal.remove(probes);
+		}
+		catch (IOException e)
+		{
+			error.println("CAT could not remove the sandbox probe folder " + probes + ": " + e.getMessage());
 		}
 	}
 

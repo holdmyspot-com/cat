@@ -68,6 +68,61 @@ public final class SessionSweepTest
 	}
 
 	/**
+	 * Verifies the sweep removes the sandbox probe folder of a session whose directory it removes, from the
+	 * configuration directory that the session's marker names, and keeps the probe folders of the sessions it keeps
+	 * and a probe folder that a link leads to.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void removesProbeFolderOfGoneSession() throws IOException
+	{
+		// Requirement: R-I114, R-I115
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-sweep-"));
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path configuration = root.resolve("configuration");
+			String linked = "44444444-4444-4444-8444-444444444444";
+			SessionDirectory gone = open(project, OTHER, HARNESS_A, configuration, OLD);
+			SessionDirectory goneLinked = open(project, linked, HARNESS_B, root.resolve("linked-configuration"), OLD);
+			SessionDirectory current = open(project, CURRENT, HARNESS_A, configuration, OLD);
+			Path goneProbes = Files.createDirectories(SessionDirectory.sandboxProbes(configuration, OTHER));
+			Files.writeString(goneProbes.resolve("left"), "probe", UTF_8);
+			Path currentProbes = Files.createDirectories(SessionDirectory.sandboxProbes(configuration, CURRENT));
+			Path target = Files.createDirectories(root.resolve("elsewhere"));
+			Files.writeString(target.resolve("kept"), "kept", UTF_8);
+			Path linkedProbes = SessionDirectory.sandboxProbes(root.resolve("linked-configuration"), linked);
+			Files.createDirectories(linkedProbes.getParent().getParent());
+			boolean links;
+			try
+			{
+				Files.createSymbolicLink(linkedProbes.getParent(), target);
+				links = true;
+			}
+			catch (UnsupportedOperationException | IOException _)
+			{
+				// Windows lets only some accounts create links
+				links = false;
+			}
+			if (links)
+				Files.createDirectories(target.resolve(linked));
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			current.sweep(NOW, new PrintStream(error, true, UTF_8));
+
+			requireThat(Files.exists(gone.directory()), "goneExists").isFalse();
+			requireThat(Files.exists(goneLinked.directory()), "goneLinkedExists").isFalse();
+			requireThat(Files.exists(goneProbes), "goneProbesExist").isFalse();
+			requireThat(currentProbes, "currentProbes").isDirectory();
+			if (links)
+				requireThat(target.resolve(linked), "linkedTarget").isDirectory();
+			requireThat(target.resolve("kept"), "kept").isRegularFile();
+			requireThat(error.toString(UTF_8), "error").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies the sweep, started by a session of one harness, removes a directory of the other harness's session whose
 	 * marker is older than 24 hours and whose transcript is gone.
 	 *

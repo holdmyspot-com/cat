@@ -66,6 +66,27 @@ public interface ParentPolicySource
 	}
 
 	/**
+	 * Reads the policy of the sandbox that confines the parent's commands when a command shows that a sandbox confines
+	 * it, whatever the settings say about turning the sandbox on: what its harness's sandbox lets the parent's commands
+	 * do once it runs. Each reading is checked as {@link #readings(Optional)} checks its own, and reads the settings
+	 * files that the parent's commands must not be able to write. By default it is {@link #readings(Optional)}, for a
+	 * harness whose settings decide alone whether the sandbox runs.
+	 *
+	 * @param askingThread the identifier that the parent's harness gives the thread that asks for the child, or empty
+	 *                     for the parent's main thread
+	 * @return the readings, before intersection; a reading without a sandbox says that the harness runs no sandbox on
+	 *   the parent's platform
+	 * @throws NullPointerException if {@code askingThread} is null
+	 * @throws IOException          if a file that holds the policy cannot be read
+	 * @throws PolicyRefusal        if the policy cannot be read safely, or lets the parent's commands write a file
+	 *                              that it is read from
+	 */
+	default List<ParentPolicy> confinedReadings(Optional<String> askingThread) throws IOException, PolicyRefusal
+	{
+		return readings(askingThread);
+	}
+
+	/**
 	 * Reads the session's settings that select which of its harness's sandbox implementations runs its commands, so
 	 * that a child in the same harness runs in the same one. A harness that has a single sandbox on the platform
 	 * selects none.

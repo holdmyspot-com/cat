@@ -265,6 +265,28 @@ public final class SessionRequestCli
 	}
 
 	/**
+	 * Runs the sandbox probe of a request that a harness session's command sends to the session's request server.
+	 * A request inside a nested session goes to the nested session's runner, which set the session's sandbox itself,
+	 * and runs none.
+	 *
+	 * @param request  the request's manifest
+	 * @param requests the directory into which the request is published
+	 * @param id       the request's name
+	 * @param limits   the bounds of the request's archive, which tell a request to a request server from one inside a
+	 *                 nested session
+	 * @param json     reads the session directory's marker
+	 */
+	private static void stampProbe(ObjectNode request, Path requests, String id, RequestLimits limits,
+		JsonMapper json)
+	{
+		if (!limits.equals(RequestLimits.IN_NESTED_SESSION))
+		{
+			SandboxProbes.stamp(request, requests, id, request.path(RequestArchive.OPTIMIZER_SESSION).asBoolean(false),
+				json);
+		}
+	}
+
+	/**
 	 * Writes a request atomically and waits, or waits again for an existing request. A response that exists but cannot
 	 * be read or parsed yet is checked again until the wait bound. On timeout prints the id and the exact follow-up
 	 * command, followed by the response path and the failure if the last check could not read it. Response paths are
@@ -493,6 +515,7 @@ public final class SessionRequestCli
 			HarnessRunnerOptions.requireProfile(request.path("harness").asString(), request.path("model").asString(""),
 				request.path("effort").asString(""));
 			id = UUID.randomUUID().toString();
+			stampProbe(request, requests, id, limits, json);
 			JsonNode result = SessionRequestForwarder.converse(json, request, requests, id, conversation, nullDevice,
 				limits, pause, OutputStream.nullOutputStream(), null, _ ->
 				{
@@ -507,6 +530,7 @@ public final class SessionRequestCli
 			HarnessRunnerOptions.requireProfile(request.path("harness").asString(), request.path("model").asString(""),
 				request.path("effort").asString(""));
 			id = UUID.randomUUID().toString();
+			stampProbe(request, requests, id, limits, json);
 			// The broker has the user's permissions while this sandboxed session keeps running. If it walked our
 			// directories, we could swap a link or junction into its path and make it read a file we may not read.
 			// Packing here makes the sandbox refuse that read; the broker opens only one file in requests, with no

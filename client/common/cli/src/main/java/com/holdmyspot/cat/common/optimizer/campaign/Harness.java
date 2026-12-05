@@ -104,6 +104,22 @@ public enum Harness
 	}
 
 	/**
+	 * Indicates whether the harness's sandbox may confine the command that starts its prompt optimizer, so that the
+	 * command's sandbox probe can show whether a sandbox confines the session. Codex runs the optimizer's launcher
+	 * outside its sandbox, where every probe writes its file and shows nothing.
+	 *
+	 * @return {@code true} for Claude Code, {@code false} for Codex
+	 */
+	public boolean optimizerInSandbox()
+	{
+		return switch (this)
+		{
+			case CLAUDE -> true;
+			case CODEX -> false;
+		};
+	}
+
+	/**
 	 * Returns where a plugin directory holds the harness's plugin manifest.
 	 *
 	 * @return the path relative to the plugin directory, such as {@code .codex-plugin/plugin.json}

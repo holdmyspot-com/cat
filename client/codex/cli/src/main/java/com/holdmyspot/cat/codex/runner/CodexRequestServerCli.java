@@ -145,7 +145,9 @@ public final class CodexRequestServerCli
 		Path writeProbe = WriteProbeCommand.program(plugin, platform);
 		String userName = System.getProperty("user.name", "");
 		Path accountHome = Path.of(System.getProperty("user.home"));
-		return () ->
+		// Codex's configuration decides whether its sandbox confines the session's commands, so the probe of the skill's
+		// command is not read
+		return _ ->
 		{
 			CodexCommandSession found;
 			try

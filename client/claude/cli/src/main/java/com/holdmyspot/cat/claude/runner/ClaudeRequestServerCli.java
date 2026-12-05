@@ -151,9 +151,10 @@ public final class ClaudeRequestServerCli
 
 	/**
 	 * Returns what reports the sandbox of the Claude Code session that runs the server, for the {@code sandbox-status}
-	 * skill: for each request it finds the session as the server found it, reads its settings and command line, and
-	 * settles each uncertain folder on the server's {@code PATH}, which is that of the session's commands, by running
-	 * {@code claude -p} in the session's sandbox with the plugin's write-probe command. The test's {@code claude}
+	 * skill: for each request it finds the session as the server found it, takes from the probe of the skill's command
+	 * whether a sandbox confines the session's commands, reads its settings and command line, and settles each uncertain
+	 * folder on the server's {@code PATH}, which is that of the session's commands, by running {@code claude -p} in the
+	 * session's sandbox with the plugin's write-probe command. The test's {@code claude}
 	 * gets the server's environment without the harness markers, so that it starts as a session of its own.
 	 *
 	 * @param scope       the borrowed process scope, which runs the program and paces the deletion of what it left
@@ -173,7 +174,7 @@ public final class ClaudeRequestServerCli
 		Platform platform = Platform.current();
 		Path writeProbe = WriteProbeCommand.program(plugin, platform);
 		String userName = System.getProperty("user.name", "");
-		return () ->
+		return probe ->
 		{
 			JsonMapper json = scope.json();
 			ClaudeCommandSession found;
@@ -187,7 +188,7 @@ public final class ClaudeRequestServerCli
 				return WritablePathEntries.report(ClaudePolicyReader.HARNESS_NAME, List.of(),
 					List.of("CAT could not find this session: " + e.messageFor(ClaudePolicyReader.HARNESS_NAME)));
 			}
-			return ClaudePathCheck.report(copy, found.session(), HarnessProcesses.system(), platform,
+			return ClaudePathCheck.report(copy, found.session(), HarnessProcesses.system(), platform, probe,
 				(claude, launch, projectDirectory) -> new ClaudeWriteProbe(claude, projectDirectory, testEnvironment,
 					launch, writeProbe, json, scope.executableFiles(), scope.waiting(), ClaudeWriteProbe.DEFAULT_TIMEOUT));
 		};
@@ -206,8 +207,8 @@ public final class ClaudeRequestServerCli
 	/**
 	 * Returns why the server must not run in a process: the process belongs to a nested session's harness session, which
 	 * no request server serves. The server runs on every platform. On native Windows, the sessions that it starts run
-	 * without a sandbox, as their parent does: CAT refuses to read the policy of a parent whose Claude Code sandbox may
-	 * be on there, since it cannot read yet what that sandbox lets commands do.
+	 * without a sandbox, as their parent's asking command does: CAT refuses a request whose asking command Claude Code's
+	 * sandbox confines there, since it cannot reproduce that sandbox.
 	 *
 	 * @param platform    the platform that runs the server
 	 * @param environment the server's environment
@@ -550,6 +551,44 @@ public final class ClaudeRequestServerCli
 				}
 				return List.of(snapshot.policy(), reader.currentPolicy(session, snapshot));
 			}
+		}
+
+		/**
+		 * {@inheritDoc}
+		 * <p>
+		 * The reading is the policy that the current settings give Claude Code's sandbox once it runs, whatever
+		 * {@code sandbox.enabled} says, since a self-relaunch can hold the sandbox on while the settings turn it off.
+		 */
+		@Override
+		public List<ParentPolicy> confinedReadings(Optional<String> askingThread) throws IOException, PolicyRefusal
+		{
+			requireThat(askingThread, "askingThread").isNotNull();
+			synchronized (this)
+			{
+				ClaudeSession session = sessions.session();
+				if (snapshot == null)
+					snapshot = reader.read(session);
+				return List.of(reader.confinedPolicy(session, snapshot));
+			}
+		}
+
+		/**
+		 * {@inheritDoc}
+		 * <p>
+		 * On native Windows Claude Code may run a sandbox of its own, which CAT cannot reproduce, so a session there
+		 * whose commands that sandbox confines gets no child.
+		 */
+		@Override
+		public Map<String, String> sandboxSelection(Optional<String> askingThread) throws PolicyRefusal
+		{
+			requireThat(askingThread, "askingThread").isNotNull();
+			if (reader.platform().isWindows())
+			{
+				throw new PolicyRefusal("Claude Code's sandbox confines the command that asked for the session, and CAT " +
+					"cannot reproduce Claude Code's native Windows sandbox", "Run Claude Code in WSL2, whose sandbox " +
+					"CAT reproduces, or run the command that asks for the session without a sandbox");
+			}
+			return Map.of();
 		}
 	}
 }

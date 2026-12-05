@@ -39,6 +39,11 @@ public final class FakeParentPolicySource implements ParentPolicySource
 	 * The harness's report that the parent's sandbox failed to start, or empty if it reported none.
 	 */
 	private Optional<String> sandboxFailure = Optional.empty();
+	/**
+	 * The policy of the sandbox that would confine the parent's commands whatever its settings say, or empty if it is
+	 * the policy that the source reads.
+	 */
+	private Optional<ParentPolicy> confined = Optional.empty();
 
 	/**
 	 * Creates a source.
@@ -101,6 +106,22 @@ public final class FakeParentPolicySource implements ParentPolicySource
 		synchronized (this)
 		{
 			this.selection = Map.copyOf(selection);
+		}
+	}
+
+	/**
+	 * Makes the source report the policy of the sandbox that would confine the parent's commands, which a sandbox that
+	 * the settings turn off still applies when a command shows that it confines it.
+	 *
+	 * @param policy the policy
+	 * @throws NullPointerException if {@code policy} is null
+	 */
+	public void confine(ParentPolicy policy)
+	{
+		requireThat(policy, "policy").isNotNull();
+		synchronized (this)
+		{
+			confined = Optional.of(policy);
 		}
 	}
 
@@ -197,6 +218,21 @@ public final class FakeParentPolicySource implements ParentPolicySource
 				throw e;
 			return askingThread.map(threads::get).orElse(session);
 		}
+	}
+
+	@Override
+	public List<ParentPolicy> confinedReadings(Optional<String> askingThread) throws IOException, PolicyRefusal
+	{
+		requireThat(askingThread, "askingThread").isNotNull();
+		synchronized (this)
+		{
+			if (confined.isPresent())
+			{
+				read(askingThread);
+				return List.of(confined.get());
+			}
+		}
+		return readings(askingThread);
 	}
 
 	@Override

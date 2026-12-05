@@ -73,7 +73,9 @@ public record HookComparisonRequest(Path workspace, List<TrialPluginInput> plugi
 	public String publish(JsonMapper json, Path requests) throws IOException
 	{
 		String id = PREFIX + UUID.randomUUID();
-		RequestArchive.packHookComparison(json, requests.resolve(id + RequestArchive.EXTENSION), this);
+		// The prompt optimizer asks for the comparison, so its sandbox probe shows whether a sandbox confines it
+		RequestArchive.packHookComparison(json, requests.resolve(id + RequestArchive.EXTENSION), this,
+			manifest -> SandboxProbes.stamp(manifest, requests, id, true, json));
 		return id;
 	}
 

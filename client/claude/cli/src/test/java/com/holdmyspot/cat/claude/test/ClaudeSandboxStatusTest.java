@@ -6,10 +6,12 @@ import com.holdmyspot.cat.claude.ClaudePathCheck;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WritablePathEntries;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import java.io.File;
@@ -32,6 +34,10 @@ public final class ClaudeSandboxStatusTest
 	 * The identifier of the session's Claude Code process.
 	 */
 	private static final long PROCESS_ID = 4242;
+	/**
+	 * The identifier of the session.
+	 */
+	private static final String SESSION_ID = "0b6f0a52-2d1c-4a8e-9b5a-7c3d2e1f4a6b";
 
 	/**
 	 * Creates the test.
@@ -166,6 +172,119 @@ public final class ClaudeSandboxStatusTest
 	}
 
 	/**
+	 * A sandbox-status command that could not write its probe file runs in Claude Code's sandbox, so the report checks
+	 * each folder against the sandbox's grants even where the settings turn the sandbox off, as a self-relaunch can hold
+	 * it on.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void deniedProbeChecksFoldersDespiteSettings() throws IOException
+	{
+		// Requirement: R-I114
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path granted = Files.createDirectories(fixture.root.resolve("granted"));
+			Path plain = Files.createDirectories(fixture.root.resolve("plain"));
+			fixture.settings("{\"sandbox\":{\"enabled\":false,\"filesystem\":{\"allowWrite\":[" +
+				json(granted.toString()) + "]}}}");
+			fixture.start = Optional.of("start");
+			fixture.written = false;
+
+			String report = fixture.report(Platform.LINUX_X64, granted, plain);
+
+			requireThat(report, "report").contains("- " + granted + ": writable, granted by").
+				contains("- " + plain + ": not writable: no sandbox setting").
+				doesNotContain("no sandbox in effect").contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * A sandbox-status command that wrote its probe file, in a folder that the session's sandbox would deny it, runs
+	 * without a sandbox, so the report names no folder even where the settings turn the sandbox on.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void writtenProbeReportsNoSandbox() throws IOException
+	{
+		// Requirement: R-I114
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path granted = Files.createDirectories(fixture.root.resolve("granted"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"allowWrite\":[" +
+				json(granted.toString()) + "]}}}");
+			fixture.start = Optional.of("start");
+
+			String report = fixture.report(Platform.LINUX_X64, granted);
+
+			requireThat(fixture.claudes, "claudes").isEmpty();
+			requireThat(report, "report").contains("ran without a sandbox").doesNotContain(granted.toString()).
+				contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * A written probe file proves nothing where the session's sandbox would let commands write the probe's folder, as
+	 * settings that lift the sandbox's file restrictions do, so the settings decide and the report checks the folders.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void probeFolderGrantLeavesStatusToSettings() throws IOException
+	{
+		// Requirement: R-I115
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path bin = Files.createDirectories(fixture.root.resolve("bin"));
+			fixture.settings("{\"sandbox\":{\"enabled\":true,\"filesystem\":{\"disabled\":true}}}");
+			fixture.start = Optional.of("start");
+
+			String report = fixture.report(Platform.LINUX_X64, bin);
+
+			requireThat(report, "report").doesNotContain("ran without a sandbox").contains(bin.toString()).
+				contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
+	 * On native Windows the probe alone decides: a denied write reports Claude Code's Windows sandbox on, whose folders
+	 * CAT cannot read, even where the settings turn it off, and a written file reports no sandbox even where they turn
+	 * it on. Neither names a folder or runs a test.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void nativeWindowsReportsProbe() throws IOException
+	{
+		// Requirement: R-I114
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path bin = Files.createDirectories(fixture.root.resolve("bin"));
+			fixture.start = Optional.of("start");
+			fixture.settings("{\"sandbox\":{\"enabled\":false}}");
+			fixture.written = false;
+
+			String on = fixture.report(Platform.WINDOWS_X64, bin);
+
+			fixture.settings("{\"sandbox\":{\"enabled\":true}}");
+			fixture.written = true;
+
+			String off = fixture.report(Platform.WINDOWS_X64, bin);
+
+			requireThat(fixture.claudes, "claudes").isEmpty();
+			requireThat(on, "on").contains("Windows sandbox confines").doesNotContain(bin.toString()).
+				contains(WritablePathEntries.COVERAGE);
+			requireThat(off, "off").contains("ran without a sandbox").doesNotContain(bin.toString()).
+				contains(WritablePathEntries.COVERAGE);
+		}
+	}
+
+	/**
 	 * A settings file that CAT cannot read is named in the report, which says that other folders may be writable or
 	 * that it could not check the folders.
 	 *
@@ -211,6 +330,15 @@ public final class ClaudeSandboxStatusTest
 		private final Path claude;
 		private List<String> arguments = List.of();
 		private boolean running = true;
+		/**
+		 * The start of the session's Claude Code process, or empty if the system does not report it, which keeps CAT
+		 * from reading the session's policy.
+		 */
+		private Optional<String> start = Optional.empty();
+		/**
+		 * {@code true} if the sandbox-status command wrote its probe file.
+		 */
+		private boolean written = true;
 		private Result answer = new Result.CouldNotRun("no answer was set");
 		private final List<List<Path>> tested = new ArrayList<>();
 		private final List<Path> claudes = new ArrayList<>();
@@ -261,16 +389,18 @@ public final class ClaudeSandboxStatusTest
 			{
 				if (!running || processId != PROCESS_ID)
 					return Optional.empty();
-				return Optional.of(new ProcessDescription(processId, Optional.empty(), Optional.of(claude.toString()),
+				return Optional.of(new ProcessDescription(processId, start, Optional.of(claude.toString()),
 					Optional.of("claude"), Optional.of(arguments)));
 			};
-			return ClaudePathCheck.report(environment, session, processes, platform, (program, launch, directory) ->
-			{
-				claudes.add(program);
-				launches.add(launch);
-				projects.add(directory);
-				return probe();
-			});
+			CommandProbe probe = new CommandProbe(SessionDirectory.sandboxProbes(configuration, SESSION_ID), written);
+			return ClaudePathCheck.report(environment, session, processes, platform, probe,
+				(program, launch, directory) ->
+				{
+					claudes.add(program);
+					launches.add(launch);
+					projects.add(directory);
+					return probe();
+				});
 		}
 
 		/**

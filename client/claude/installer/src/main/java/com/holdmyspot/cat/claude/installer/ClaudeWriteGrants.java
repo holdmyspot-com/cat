@@ -361,7 +361,23 @@ public final class ClaudeWriteGrants
 	public static SandboxWrites read(Session session)
 	{
 		requireThat(session, "session").isNotNull();
-		return new Reading(session).read();
+		return new Reading(session, false).read();
+	}
+
+	/**
+	 * Reads the writes of a session's sandbox for a command that showed that the sandbox confines it: as
+	 * {@link #read(Session)} does, but with the sandbox on whatever {@code sandbox.enabled} says, since a self-relaunch
+	 * can hold it on while the settings turn it off. The sandbox stays off on a platform that the managed
+	 * {@code sandbox.enabledPlatforms} leaves out.
+	 *
+	 * @param session what is known of the session
+	 * @return the grants, the certain denials and what could not be read
+	 * @throws NullPointerException if {@code session} is null
+	 */
+	public static SandboxWrites readConfined(Session session)
+	{
+		requireThat(session, "session").isNotNull();
+		return new Reading(session, true).read();
 	}
 
 	/**
@@ -376,7 +392,7 @@ public final class ClaudeWriteGrants
 	public static boolean mayEnableSandbox(Session session)
 	{
 		requireThat(session, "session").isNotNull();
-		return new Reading(session).mayEnableSandbox();
+		return new Reading(session, false).mayEnableSandbox();
 	}
 
 	/**
@@ -519,15 +535,22 @@ public final class ClaudeWriteGrants
 		private boolean uncertainEverything;
 		private boolean projectRestricted;
 		private boolean managedRulesOnly;
+		/**
+		 * {@code true} if a command showed that the sandbox confines it, so that it runs whatever the settings say.
+		 */
+		private final boolean confined;
 
 		/**
 		 * Creates a reading.
 		 *
-		 * @param session what is known of the session
+		 * @param session  what is known of the session
+		 * @param confined {@code true} if a command showed that the sandbox confines it, so that it runs whatever the
+		 *                 settings say about turning it on
 		 */
-		private Reading(Session session)
+		private Reading(Session session, boolean confined)
 		{
 			this.session = session;
+			this.confined = confined;
 			this.windows = session.userHome().getFileSystem().getSeparator().equals("\\");
 		}
 
@@ -551,6 +574,8 @@ public final class ClaudeWriteGrants
 				anyIgnoredTrue("allowManagedPermissionRulesOnly");
 			projectRestricted = mayForbidUnsandboxed();
 			Decision enabled = sandboxEnabled();
+			if (confined)
+				enabled = new Decision(true, false, enabled.source());
 			// The sandbox does not run on a platform that the managed settings leave out
 			if (!enabled.mayBeTrue() || !platformMayBeEnabled())
 				return new SandboxWrites(List.of(), List.of(), List.copyOf(problems));

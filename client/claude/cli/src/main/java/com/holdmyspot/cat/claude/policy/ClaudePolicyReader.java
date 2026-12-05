@@ -105,7 +105,7 @@ public final class ClaudePolicyReader
 	public ClaudePolicyReading read(ClaudeSession session) throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
-		return read(session, null);
+		return read(session, null, false);
 	}
 
 	/**
@@ -177,7 +177,28 @@ public final class ClaudePolicyReader
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(snapshot, "snapshot").isNotNull();
-		return read(session, snapshot).policy();
+		return read(session, snapshot, false).policy();
+	}
+
+	/**
+	 * Reads the current policy of the sandbox that confines a command of the same process, for a command that showed
+	 * by its probe that the sandbox confines it: the policy that the current settings give the sandbox once it runs,
+	 * whatever they say about turning it on.
+	 *
+	 * @param session  the session
+	 * @param snapshot the first authenticated reading
+	 * @return the policy, or one without a sandbox if the managed settings keep the sandbox from running on the
+	 *   session's platform
+	 * @throws NullPointerException if either argument is null
+	 * @throws IOException          if a file cannot be read
+	 * @throws PolicyRefusal        if CAT cannot authenticate the process or safely read its policy
+	 */
+	public ParentPolicy confinedPolicy(ClaudeSession session, ClaudePolicyReading snapshot)
+		throws IOException, PolicyRefusal
+	{
+		requireThat(session, "session").isNotNull();
+		requireThat(snapshot, "snapshot").isNotNull();
+		return read(session, snapshot, true).policy();
 	}
 
 	/**
@@ -185,11 +206,13 @@ public final class ClaudePolicyReader
 	 *
 	 * @param session  the session
 	 * @param snapshot the earlier reading, or null if there is none
+	 * @param confined {@code true} for the policy of the sandbox that confines a command of the session, whatever the
+	 *                 settings say about turning it on
 	 * @return the reading
 	 * @throws IOException   if a file cannot be read
 	 * @throws PolicyRefusal if CAT cannot read the policy safely
 	 */
-	private ClaudePolicyReading read(ClaudeSession session, ClaudePolicyReading snapshot)
+	private ClaudePolicyReading read(ClaudeSession session, ClaudePolicyReading snapshot, boolean confined)
 		throws IOException, PolicyRefusal
 	{
 		long processId = session.processId();
@@ -285,7 +308,7 @@ public final class ClaudePolicyReader
 			// A stable sort keeps the order of the layers within a scope
 			layers.sort(Comparator.comparing(SettingsLayer::scope));
 			ClaudePolicyComputation.Computed computed = ClaudePolicyComputation.compute(layers, commandLine, session,
-				platform);
+				platform, confined);
 			portLimitedDomains.addAll(computed.portLimitedDomains());
 			if (policy == null)
 				policy = computed.policy();

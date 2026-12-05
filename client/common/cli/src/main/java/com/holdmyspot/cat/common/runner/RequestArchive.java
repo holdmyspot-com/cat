@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -85,7 +86,7 @@ public final class RequestArchive
 	static final int VERSION = 3;
 	private static final int HOOK_COMPARISON_VERSION = 1;
 	private static final Set<String> HOOK_COMPARISON_FIELDS = Set.of("format_version", "project", "plugins",
-		TrialPluginInput.PROVENANCE_FIELD);
+		TrialPluginInput.PROVENANCE_FIELD, SandboxProbes.FIELD);
 	/**
 	 * The most bytes of a manifest at every level, which a receiver reads into memory.
 	 */
@@ -149,7 +150,7 @@ public final class RequestArchive
 	 * nested session's runner chooses them for the sessions that it starts.
 	 */
 	private static final Set<String> SERVED_FIELDS = Set.of("agent", "session_requests", "request_depth",
-		"capacity_wait", "max_concurrency", HOME, LOGIN_CLASS, HARNESS_HOME);
+		"capacity_wait", "max_concurrency", HOME, LOGIN_CLASS, HARNESS_HOME, SandboxProbes.FIELD);
 	private static final Set<PosixFilePermission> FILE_MODE = PosixFilePermissions.fromString("rw-r--r--");
 	private static final Set<PosixFilePermission> PROGRAM_MODE = PosixFilePermissions.fromString("rwxr-xr-x");
 	/**
@@ -278,10 +279,29 @@ public final class RequestArchive
 	 */
 	static void packHookComparison(JsonMapper json, Path destination, HookComparisonRequest request) throws IOException
 	{
+		packHookComparison(json, destination, request, _ ->
+		{
+		});
+	}
+
+	/**
+	 * Captures the comparison inputs as {@link #packHookComparison(JsonMapper, Path, HookComparisonRequest)} does,
+	 * letting the requester add to the manifest before the archive is published.
+	 *
+	 * @param json        the request mapper
+	 * @param destination the final request archive
+	 * @param request     the comparison inputs
+	 * @param stamp       adds the requester's fields to the manifest
+	 * @throws IOException if the workspace or any plugin cannot be packed
+	 */
+	static void packHookComparison(JsonMapper json, Path destination, HookComparisonRequest request,
+		Consumer<ObjectNode> stamp) throws IOException
+	{
 		if (request.plugins().size() > MAXIMUM_LAUNCH_INPUTS)
 			throw new IOException("Too many plugin inputs for a hook comparison request");
 		ObjectNode manifest = json.createObjectNode().put("format_version", HOOK_COMPARISON_VERSION).
 			put("project", HookComparisonRequest.PROJECT_DIRECTORY);
+		stamp.accept(manifest);
 		ArrayNode plugins = manifest.putArray("plugins");
 		TrialPluginInput.writeProvenance(request.plugins(), manifest);
 		Set<Path> skipped = RequestServer.ownEntries(destination.toAbsolutePath().getParent().toRealPath().
@@ -1208,7 +1228,8 @@ public final class RequestArchive
 			toolOutputTokenLimit, turnCopy, agent,
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
-			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome);
+			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
+			SandboxProbes.value(value));
 	}
 
 	/**
@@ -1558,6 +1579,8 @@ public final class RequestArchive
 	 *                           requester to have a sandbox
 	 * @param harnessHome        the absolute harness home that the session uses as its configuration folder, or empty
 	 *                           for an isolated one; only a request to a session's request server names one
+	 * @param sandboxProbe       the value of the sandbox probe that the requesting command ran, or empty if it ran
+	 *                           none; only a request to a session's request server carries one
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1567,7 +1590,8 @@ public final class RequestArchive
 		int requestDepth,
 		Optional<Integer> capacityWait, Optional<Integer> maximumConcurrency, boolean heldOut, Optional<String> resume,
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
-		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome)
+		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
+		Optional<String> sandboxProbe)
 	{
 	}
 

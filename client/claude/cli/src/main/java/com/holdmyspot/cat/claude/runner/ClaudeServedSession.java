@@ -104,7 +104,7 @@ public final class ClaudeServedSession
 				Platform.current()), found::session, found.transcript(),
 				ClaudeRequestServerCli.codexFolderDenials(copy, userHome, plugin, Platform.current()));
 			return new RequestServer.Session(policy, found.transcript(), found.session().projectDirectory(),
-				Optional.empty(), harness);
+				Optional.empty(), harness, found.session().configurationDirectory());
 		};
 	}
 

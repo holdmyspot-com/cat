@@ -185,6 +185,7 @@ public final class SessionRequestForwarder
 		Launch launch = parse(json, route, harness, args);
 		ObjectNode request = launch.request();
 		String id = UUID.randomUUID().toString();
+		stampProbe(route, request, requests, id, json);
 		JsonNode response;
 		AtomicReference<Optional<String>> incomplete = new AtomicReference<>(Optional.empty());
 		if (launch.conversation() == null)
@@ -233,6 +234,26 @@ public final class SessionRequestForwarder
 		if (status.equals("refused"))
 			return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 		return 1;
+	}
+
+	/**
+	 * Runs the sandbox probe of a launch that a harness session's command sends to the session's request server, which
+	 * shows the server whether a sandbox confines the command. A launch inside a nested session goes to the nested
+	 * session's runner, which set the session's sandbox itself, and runs none.
+	 *
+	 * @param route    the runner that serves the launch
+	 * @param request  the launch's manifest
+	 * @param requests the directory into which the launch is published
+	 * @param id       the launch's name
+	 * @param json     reads the session directory's marker
+	 */
+	private static void stampProbe(Route route, ObjectNode request, Path requests, String id, JsonMapper json)
+	{
+		if (route == Route.SERVER)
+		{
+			SandboxProbes.stamp(request, requests, id, request.path(RequestArchive.OPTIMIZER_SESSION).asBoolean(false),
+				json);
+		}
 	}
 
 	/**
@@ -422,6 +443,7 @@ public final class SessionRequestForwarder
 		String id = requestId.toString();
 		ObjectNode request = launch.request().put(StreamedRequest.INPUT_FIELD, StreamedRequest.STREAM).
 			put("turn_copy", true);
+		stampProbe(route, request, requests, id, json);
 		Optional<RetainedTrialClaim> claim = retained.map(RetainedLaunch::claim);
 		if (claim.isPresent())
 		{

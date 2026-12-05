@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.RequestArchive.LaunchRequest;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
+import com.holdmyspot.cat.common.runner.launcher.CommandProbe;
 import com.holdmyspot.cat.common.runner.launcher.ChildNeedsSource;
 import com.holdmyspot.cat.common.runner.launcher.ParentPolicySource;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
@@ -101,27 +102,33 @@ public final class RequestServer
 	/**
 	 * The harness session that runs the server, as sources that the session's commands cannot change identify it.
 	 *
-	 * @param policy       reads the session's sandbox policy
-	 * @param transcript   the absolute path of the session's transcript, by which the session was found
-	 * @param project      the session's absolute project folder, which the transcript names
-	 * @param askingThread the identifier that the session's harness gives the thread that runs the server, or empty
-	 *                     for the session's main thread
-	 * @param harness      the session's harness process, whose end ends the server
+	 * @param policy        reads the session's sandbox policy
+	 * @param transcript    the absolute path of the session's transcript, by which the session was found
+	 * @param project       the session's absolute project folder, which the transcript names
+	 * @param askingThread  the identifier that the session's harness gives the thread that runs the server, or empty
+	 *                      for the session's main thread
+	 * @param harness       the session's harness process, whose end ends the server
+	 * @param configurationDirectory the absolute configuration folder of the session's harness, which holds the folder
+	 *                               in which the session's commands create the files of their sandbox probes
 	 */
 	public record Session(ParentPolicySource policy, Path transcript, Path project, Optional<String> askingThread,
-		ProcessIdentity harness)
+		ProcessIdentity harness, Path configurationDirectory)
 	{
 		/**
 		 * Creates a session.
 		 *
-		 * @param policy       reads the session's sandbox policy
-		 * @param transcript   the absolute path of the session's transcript, by which the session was found
-		 * @param project      the session's absolute project folder, which the transcript names
-		 * @param askingThread the identifier that the session's harness gives the thread that runs the server, or
-		 *                     empty for the session's main thread
-		 * @param harness      the session's harness process, whose end ends the server
+		 * @param policy        reads the session's sandbox policy
+		 * @param transcript    the absolute path of the session's transcript, by which the session was found
+		 * @param project       the session's absolute project folder, which the transcript names
+		 * @param askingThread  the identifier that the session's harness gives the thread that runs the server, or
+		 *                      empty for the session's main thread
+		 * @param harness       the session's harness process, whose end ends the server
+		 * @param configurationDirectory the absolute configuration folder of the session's harness, which holds the
+		 *                               folder in which the session's commands create the files of their sandbox
+		 *                               probes
 		 * @throws NullPointerException     if any of the arguments are null
-		 * @throws IllegalArgumentException if {@code transcript} or {@code project} are not absolute
+		 * @throws IllegalArgumentException if {@code transcript}, {@code project} or {@code configurationDirectory} are
+		 *                                  not absolute
 		 */
 		public Session
 		{
@@ -130,6 +137,7 @@ public final class RequestServer
 			requireThat(project, "project").isNotNull().isAbsolute();
 			requireThat(askingThread, "askingThread").isNotNull();
 			requireThat(harness, "harness").isNotNull();
+			requireThat(configurationDirectory, "configurationDirectory").isNotNull().isAbsolute();
 		}
 	}
 
@@ -210,10 +218,13 @@ public final class RequestServer
 		/**
 		 * Returns the report.
 		 *
+		 * @param probe the outcome of the sandbox probe that the {@code sandbox-status} command ran, which shows whether a
+		 *              sandbox confines the session's commands
 		 * @return the report, which names what CAT could not read
-		 * @throws IOException if the report cannot be made
+		 * @throws NullPointerException if {@code probe} is null
+		 * @throws IOException          if the report cannot be made
 		 */
-		String report() throws IOException;
+		String report(CommandProbe probe) throws IOException;
 	}
 
 	/**
@@ -844,7 +855,10 @@ public final class RequestServer
 			}
 			try (ExclusiveFileLock _ = lock.get())
 			{
-				serve(session, directory, bound, host, errors, tools.fileLocks(), cleanup, comparison);
+				// Only one server serves the session, so no other server reads the files that this one deletes
+				Path probes = SessionDirectory.sandboxProbes(session.configurationDirectory(), directory.sessionId());
+				SandboxProbes.recreate(probes);
+				serve(session, directory, probes, bound, host, errors, tools.fileLocks(), cleanup, comparison);
 			}
 		}
 		return 0;
@@ -962,6 +976,7 @@ public final class RequestServer
 	 *
 	 * @param session   the session
 	 * @param directory the session's CAT session directory
+	 * @param probes    the folder in which the session's commands create the files of their sandbox probes
 	 * @param bound     bounds each requested session by the session's policy
 	 * @param host      what the plugin gives the server
 	 * @param errors    receives a line once the server serves the session
@@ -971,7 +986,7 @@ public final class RequestServer
 	 * @throws IOException if the request directories cannot be created, the login service cannot start or a request
 	 *                     cannot be answered
 	 */
-	private static void serve(Session session, SessionDirectory directory, ChildBound bound, Host host,
+	private static void serve(Session session, SessionDirectory directory, Path probes, ChildBound bound, Host host,
 		PrintWriter errors, FileLocks fileLocks, TemporaryDirectories cleanup, Optional<ComparisonHost> comparison)
 		throws IOException
 	{
@@ -988,7 +1003,7 @@ public final class RequestServer
 			RequestedRunner.Resolver runners = host.starter().apply(logins.runnerVariables());
 			ServerSite site = new ServerSite(requests, responses, slots, fileLocks, bound, session.askingThread(),
 				directory, new WorktreeService(new GitWorktreeRegistrar()), host.harness(), runners, cleanup,
-				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus());
+				comparison.map(service -> service.open(session, bound, runners)), host.sandboxStatus(), probes);
 			serve(session, site, host, errors);
 		}
 	}
@@ -1072,13 +1087,27 @@ public final class RequestServer
 	 * @param cleanup      removes temporary policy probe directories
 	 * @param hookComparison the authenticated hook comparison service, when available
 	 * @param status       reports what the session's sandbox lets its commands do with each folder on {@code PATH}
+	 * @param probes       the folder in which the session's commands create the files of their sandbox probes
 	 */
 	private record ServerSite(Path requests, Path responses, SessionSlots slots, FileLocks fileLocks, ChildBound bound,
 		Optional<String> askingThread, SessionDirectory session, WorktreeService worktrees,
 		String ownerHarness, RequestedRunner.Resolver runners, TemporaryDirectories cleanup,
-		Optional<SessionRequestBroker.HookComparisonService> hookComparison, SandboxStatus status)
+		Optional<SessionRequestBroker.HookComparisonService> hookComparison, SandboxStatus status, Path probes)
 		implements SessionRequestBroker.Site
 	{
+		/**
+		 * Takes the sandbox probe of the command that sent a request from the session's probe folder.
+		 *
+		 * @param id    the request's name
+		 * @param value the probe value that the request carries, or empty if it carries none
+		 * @return the outcome, or empty if the request carries no value
+		 */
+		@Override
+		public Optional<CommandProbe> probe(String id, Optional<String> value)
+		{
+			return SandboxProbes.take(probes, id, value);
+		}
+
 		/**
 		 * Carries out a worktree request on a campaign of the session's own {@code optimizer} directory, once the
 		 * session's policy shows that its commands cannot write the repository's configuration or hooks.
@@ -1169,9 +1198,30 @@ public final class RequestServer
 		@Override
 		public RequestedRunner.Start prepare(LaunchRequest request, Path resultsFolder) throws IOException
 		{
+			return prepare(request, Optional.empty(), resultsFolder);
+		}
+
+		/**
+		 * Prepares a launch as {@link #prepare(LaunchRequest, Path)} does, with the sandbox probe of the command that
+		 * asks for the session deciding whether a sandbox confines the session that runs the server where the probe
+		 * counts.
+		 *
+		 * @param request       the request
+		 * @param probe         the outcome of the asking command's sandbox probe, or empty if it ran none
+		 * @param resultsFolder the request's results folder
+		 * @return the prepared launch
+		 * @throws SessionRefusedException if the session's policy cannot be read safely or does not allow what the new
+		 *                                 session needs
+		 * @throws IOException             if what the new session needs cannot be determined, or the bound cannot be
+		 *                                 written
+		 */
+		@Override
+		public RequestedRunner.Start prepare(LaunchRequest request, Optional<CommandProbe> probe, Path resultsFolder)
+			throws IOException
+		{
 			if (request.optimizerSession())
 			{
-				Optional<String> refusal = sandboxRefusal();
+				Optional<String> refusal = sandboxRefusal(probe);
 				if (refusal.isPresent())
 					throw new SessionRefusedException(refusal.get());
 			}
@@ -1179,7 +1229,7 @@ public final class RequestServer
 			if (request.harnessHome().isPresent())
 			{
 				Optional<String> refusal = HarnessHomeAccess.refusal(request.harnessHome().get(),
-					bound.parentPolicy(askingThread));
+					bound.parentPolicy(askingThread, probe));
 				if (refusal.isPresent())
 					throw new SessionRefusedException(refusal.get());
 			}
@@ -1195,7 +1245,7 @@ public final class RequestServer
 				options.addAll(List.of("--request-depth", String.valueOf(request.requestDepth())));
 			options.addAll(request.authentication().arguments());
 			ChildPolicy child = bound.bound(request.harness(), resultsFolder, request.deniedReads(),
-				request.extraPermissions(), askingThread,
+				request.extraPermissions(), askingThread, probe,
 				runnerNeeds(selected.start(), request.authentication(), request.harnessHome(), cleanup),
 				policies ->
 				{
@@ -1221,20 +1271,42 @@ public final class RequestServer
 		@Override
 		public Optional<String> sandboxRefusal() throws SessionRefusedException
 		{
-			return bound.sandboxRefusal(askingThread);
+			return sandboxRefusal(Optional.empty());
+		}
+
+		/**
+		 * Returns why the session cannot run what needs a sandbox, with the sandbox probe of the asking command deciding
+		 * whether a sandbox confines the session where the probe counts.
+		 *
+		 * @param probe the outcome of the asking command's sandbox probe, or empty if it ran none
+		 * @return the reason, or empty if the session's commands run in a sandbox
+		 * @throws SessionRefusedException if the session's policy cannot be read safely
+		 */
+		@Override
+		public Optional<String> sandboxRefusal(Optional<CommandProbe> probe) throws SessionRefusedException
+		{
+			return bound.sandboxRefusal(askingThread, probe);
+		}
+
+		@Override
+		public String sandboxStatus() throws IOException
+		{
+			return sandboxStatus(Optional.empty());
 		}
 
 		/**
 		 * Reports what the session's sandbox lets its commands do with each folder on {@code PATH}, as the server's
-		 * harness reads the session outside its sandbox.
+		 * harness reads the session outside its sandbox. A request whose command ran no probe counts as one whose
+		 * write was denied.
 		 *
+		 * @param probe the outcome of the {@code sandbox-status} command's sandbox probe, or empty if it ran none
 		 * @return the report
 		 * @throws IOException if the report cannot be made
 		 */
 		@Override
-		public String sandboxStatus() throws IOException
+		public String sandboxStatus(Optional<CommandProbe> probe) throws IOException
 		{
-			return status.report();
+			return status.report(probe.orElseGet(() -> new CommandProbe(probes, false)));
 		}
 
 		@Override
