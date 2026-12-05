@@ -36,9 +36,9 @@ Proceed to request-server setup and `start` only after receiving the user's choi
 
 Prompt optimization needs a sandbox, in both harnesses and on every platform: each trial runs in the same type of
 sandbox as this session, so that it cannot read the held-out test cases or change files outside its workspace. When
-this session runs its commands without a sandbox, when its Claude Code sandbox failed to start, or when it is a Claude
-Code session on native Windows, where CAT cannot read yet what Claude Code's sandbox lets commands do, the launcher
-refuses `start` and every command that continues a campaign, and changes nothing. There, run step 1's `start` as usual,
+this session runs its commands without a sandbox, when Claude Code runs the launcher's command outside its sandbox,
+when its Claude Code sandbox failed to start, or when it is a Claude Code session on native Windows, where CAT cannot
+reproduce Claude Code's sandbox, the launcher refuses `start` and every command that continues a campaign, and changes nothing. There, run step 1's `start` as usual,
 show its `message` to the user, which names the cause and the fix, and stop. Do not start a campaign any other way.
 
 Trials also need CAT's request server, `bin/request-server` beside the launcher, which starts every trial's session

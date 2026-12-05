@@ -48,14 +48,14 @@ delegation rules.
 ### Supported environments
 
 Both runner launchers start sessions on Linux, macOS and native Windows. Each session that CAT starts gets the same
-type of sandbox as the session that starts it: the child of a session that runs its commands in a sandbox runs in one,
-and the child of a session without a sandbox runs without one. On native Windows, Claude Code may run its sandbox when
-its settings turn it on, but CAT cannot read yet what that sandbox lets commands do. There, a Claude Code session whose
-settings leave its sandbox off has children without one, a Claude Code session whose settings turn it on starts no
-session, and a Claude Code child of a Codex session that runs in a sandbox is refused, because CAT cannot keep its
-commands within its parent's reach. When a launcher refuses a session, it exits with
-status `2` and prints the reason. Report that reason and do not start the session any other way. A runner launch needs
-no sandbox: only prompt optimization does, and it refuses to run without one.
+type of sandbox as the command that asks for it: CAT tests whether your session's sandbox confines that command, so a
+launcher that runs in your sandbox starts a session in one, and a launcher that runs outside any sandbox starts a
+session without one. On native Windows CAT cannot reproduce Claude Code's sandbox. There, in a Claude Code session, a
+launcher that Claude Code's sandbox confines is refused and one that runs without that sandbox starts a session without
+one, and a Claude Code child of a Codex session that runs in a sandbox is refused, because CAT cannot keep its commands
+within its parent's reach. When a launcher refuses a session, it exits with status `2` and prints the reason. Report
+that reason and do not start the session any other way, such as by running the launcher again outside your sandbox. A
+runner launch needs no sandbox: only prompt optimization does, and it refuses to run without one.
 
 ### Launcher
 
