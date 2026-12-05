@@ -175,8 +175,20 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		timeout as `continue`, and repeat this step with its result. The launcher keeps the trials that lint and the pilot
 		decided and runs only the others. Do not run `continue` for it. Ask the user nothing while `status` is `running`:
 		the proposal is shown once lint and the pilot end.
+	- When the proposal has a "Blocked edits" section, show each blocked edit after the proposal with its requirements,
+		`path`, resolved target, limit and edit, and say that CAT cannot make the edit, that confirming does not make its
+		file editable, and that no answer of the user's makes a file outside the project editable. Do not make the edit
+		yourself. The user makes it outside CAT, and then `request-changes <campaign> <feedback>` makes the next
+		proposal read the file again. The bullets below decide whether confirmation is also offered. When it is, tell
+		the user that confirming accepts that the campaign cannot repair those requirements through that file, so the
+		user chooses among confirming, stopping the campaign with `stop <campaign>` and making the edit first.
 	- If the proposal lists conflicts, confirmation is refused until each is resolved. After the proposal, for each
 		conflict, present the resolutions, name the recommended one and its reason, and invite another resolution.
+		For a resolution that the proposal marks as an edit that CAT cannot make, say so, and when the user chooses it,
+		ask the user to make the edit outside CAT and to tell you when it is done; then run
+		`request-changes <campaign> <feedback>` with feedback that says the user made the edit, and repeat this step
+		with its result. Choosing that resolution does not resolve the conflict: the conflict stays until the next
+		proposal no longer lists it.
 		Do not offer confirmation, the certification scopes or the confirmation question. End the reply with the
 		feedback question when confirmation is unavailable, given below. Run `request-changes <campaign> <feedback>`
 		with the user's resolutions and repeat this step with its result.

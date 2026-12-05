@@ -193,6 +193,44 @@ public final class PromptOptimizerSkillTest
 	}
 
 	/**
+	 * Verifies that the skill tells an agent to show each blocked edit of the proposal with its requirements, path,
+	 * resolved target, limit and edit, to say that CAT cannot make it and that no answer makes its file editable, and
+	 * to ask the user to make an edit that resolves a conflict outside CAT before it runs {@code request-changes}.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void presentsBlockedEditsOfTheProposal() throws IOException
+	{
+		// Requirement: R-I117
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		String body;
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			body = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+		int start = body.indexOf("2. **Confirm the contract.**");
+		requireThat(start, "confirmStart").isGreaterThanOrEqualTo(0);
+		int end = body.indexOf("3. **Run.**", start);
+		requireThat(end, "confirmEnd").isGreaterThan(start);
+		String confirm = body.substring(start, end);
+		requireThat(confirm, "confirm").
+			contains("When the proposal has a \"Blocked edits\" section, show each blocked edit after the proposal").
+			contains("its requirements, `path`, resolved target, limit and edit").
+			contains("that CAT cannot make the edit, that confirming does not make its file editable").
+			contains("no answer of the user's makes a file outside the project editable").
+			contains("the user chooses among confirming, stopping the campaign with `stop <campaign>` and making " +
+				"the edit first").
+			contains("a resolution that the proposal marks as an edit that CAT cannot make").
+			contains("ask the user to make the edit outside CAT and to tell you when it is done").
+			contains("with feedback that says the user made the edit").
+			contains("Do not make the edit yourself").
+			contains("confirming accepts that the campaign cannot repair those requirements through that file");
+	}
+
+	/**
 	 * Verifies that the skill's run step says that a {@code running} result of a command that confirms the contract
 	 * is step 2's lint or guard pilot, which {@code start} continues.
 	 *

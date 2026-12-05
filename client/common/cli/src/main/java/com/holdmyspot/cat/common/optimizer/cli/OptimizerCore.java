@@ -114,6 +114,7 @@ import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
+import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditReport;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
@@ -5269,7 +5270,7 @@ public final class OptimizerCore implements Core
 			scope.calibrator(), schema, incumbent, pilots, plugin, controlRefusals(campaign, fork, derived, plugin),
 			trialFiles, new HookReportFile(campaignDirectory(campaign.header().id()), scope.json(),
 			scope.fileReplacer()).read(), ReferencedFiles.of(derived.contract().referencedFiles(), inventory,
-			editableFiles));
+			editableFiles), BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles));
 	}
 
 	/**

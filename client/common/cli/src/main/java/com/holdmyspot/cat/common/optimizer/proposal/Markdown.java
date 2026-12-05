@@ -106,6 +106,7 @@ public final class Markdown
 	private final List<String> trialFiles;
 	private final HookReport hooks;
 	private final ReferencedFiles referencedFiles;
+	private final BlockedEditReport blockedEdits;
 	private final String goal;
 	private final LintState lint;
 	private final StringBuilder text = new StringBuilder(INITIAL_CAPACITY);
@@ -130,6 +131,7 @@ public final class Markdown
 	 * @param trialFiles the files that every trial receives from the incumbent, relative to the project
 	 * @param hooks what running the hooks that run before the model acts showed
 	 * @param referencedFiles the files that the contract declares the target refers to
+	 * @param blockedEdits the blocked edits with what the inventory says about each file
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
 	 * @param lint how far lint got with the prompt tests, or {@code null} if the proposal shows no lint results
 	 */
@@ -137,7 +139,7 @@ public final class Markdown
 		HostLogin login, int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
 		CertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
 		PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles, HookReport hooks,
-		ReferencedFiles referencedFiles, String goal, LintState lint)
+		ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, String goal, LintState lint)
 	{
 		this.derived = derived;
 		this.contract = contract;
@@ -155,6 +157,7 @@ public final class Markdown
 		this.trialFiles = trialFiles;
 		this.hooks = hooks;
 		this.referencedFiles = referencedFiles;
+		this.blockedEdits = blockedEdits;
 		this.goal = goal;
 		this.lint = lint;
 	}
@@ -198,6 +201,7 @@ public final class Markdown
 		authentication();
 		certificationScope();
 		conflicts();
+		blockedEdits();
 		scope();
 		limitations();
 		return text.toString();
@@ -1523,8 +1527,10 @@ public final class Markdown
 		}
 		text.append("No reply can satisfy each group of requirements below together. Confirmation is refused " +
 			"until your feedback resolves each conflict, for example with one of the resolutions listed under it:\n\n");
-		for (Conflict conflict : derived.conflicts())
+		List<Conflict> conflicts = derived.conflicts();
+		for (int position = 1; position <= conflicts.size(); ++position)
 		{
+			Conflict conflict = conflicts.get(position - 1);
 			text.append("- `").append(String.join("`, `", conflict.requirementIds())).append("`: ").
 				append(conflict.evidence()).append('\n');
 			for (int i = 0; i < conflict.resolutions().size(); ++i)
@@ -1532,7 +1538,63 @@ public final class Markdown
 				text.append("  ").append(i + 1).append(". ").append(conflict.resolutions().get(i));
 				if (i + 1 == conflict.recommended())
 					text.append(" (recommended: ").append(conflict.reason()).append(')');
+				if (isBlockedEdit(position, i + 1))
+				{
+					text.append(" This resolution is an edit that CAT cannot make; you make it outside CAT, as the " +
+						"Blocked edits section says.");
+				}
 				text.append('\n');
+			}
+		}
+	}
+
+	/**
+	 * Indicates whether a conflict's resolution is an edit that CAT cannot make.
+	 *
+	 * @param conflict the 1-based position of the conflict
+	 * @param resolution the 1-based position of the resolution in the conflict's resolutions
+	 * @return {@code true} if a blocked edit that the inventory confirms is that resolution
+	 */
+	private boolean isBlockedEdit(int conflict, int resolution)
+	{
+		return blockedEdits.isResolution(conflict, resolution);
+	}
+
+	/**
+	 * Lists the edits that would meet requirements or resolve conflicts and that CAT cannot make. Writes nothing if
+	 * the contract author found none.
+	 */
+	private void blockedEdits()
+	{
+		if (blockedEdits.entries().isEmpty())
+			return;
+		heading("Blocked edits");
+		text.append("CAT cannot make these edits: each changes a file that the campaign may not edit. Confirming " +
+			"does not make a file editable, and no choice makes a file outside the project editable. You have " +
+			"three choices: confirm the proposal and continue with the editable files, which accepts that the " +
+			"campaign cannot repair a requirement whose fix needs one of these edits; stop the campaign with " +
+			"`stop <campaign>`; or make an edit outside CAT and run `request-changes` so that the next proposal " +
+			"reads the file again.\n\n");
+		for (BlockedEditReport.Entry entry : blockedEdits.entries())
+		{
+			BlockedEditFinding edit = entry.finding();
+			text.append("- `").append(PortablePaths.text(edit.path())).append('`');
+			if (!entry.target().equals(edit.path()))
+				text.append(" -> `").append(PortablePaths.text(entry.target())).append('`');
+			text.append(": ");
+			if (EditableFiles.isExternal(entry.target()))
+				text.append("outside the project; ");
+			else
+				text.append("inside the project; ");
+			text.append(EnumNames.lowerCase(entry.limit()).replace('_', ' ')).append("\n  Needed by: `").
+				append(String.join("`, `", edit.requirementIds())).append("`\n  Edit: ").append(edit.edit()).
+				append('\n');
+			if (edit.resolves() != null)
+			{
+				Conflict conflict = derived.conflicts().get(edit.resolves().conflict() - 1);
+				text.append("  Resolves: resolution ").append(edit.resolves().resolution()).
+					append(" of the conflict of `").append(String.join("`, `", conflict.requirementIds())).
+					append("`\n");
 			}
 		}
 	}

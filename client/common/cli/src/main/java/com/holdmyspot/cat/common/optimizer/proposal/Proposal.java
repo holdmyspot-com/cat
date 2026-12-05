@@ -97,6 +97,7 @@ public final class Proposal
 	private final List<String> trialFiles;
 	private final HookReport hooks;
 	private final ReferencedFiles referencedFiles;
+	private final BlockedEditReport blockedEdits;
 	private final String goal;
 	private final LintState lint;
 
@@ -121,13 +122,15 @@ public final class Proposal
 	 * @param trialFiles the files that every trial receives from the incumbent, relative to the project
 	 * @param hooks what running the hooks that run before the model acts showed
 	 * @param referencedFiles the files that the contract declares the target refers to
+	 * @param blockedEdits the proposal's blocked edits with what the inventory says about each file
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
 	 */
 	private Proposal(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
 		HostLogin login, ProposalSchema schema, int ceiling, Map<CertificationScope, Campaign> previews,
 		List<String> caps, CertificationStatus incumbent, Map<String, PilotResult> pilots,
 		Map<String, DeliveredTest> delivered, PluginCheck plugin, List<String> controlRefusals,
-		List<String> trialFiles, HookReport hooks, ReferencedFiles referencedFiles, String goal)
+		List<String> trialFiles, HookReport hooks, ReferencedFiles referencedFiles,
+		BlockedEditReport blockedEdits, String goal)
 	{
 		this.derived = derived;
 		this.contract = contract;
@@ -146,6 +149,7 @@ public final class Proposal
 		this.trialFiles = List.copyOf(trialFiles);
 		this.hooks = hooks;
 		this.referencedFiles = referencedFiles;
+		this.blockedEdits = blockedEdits;
 		this.goal = goal;
 		this.lint = null;
 	}
@@ -175,6 +179,7 @@ public final class Proposal
 		this.trialFiles = proposal.trialFiles;
 		this.hooks = proposal.hooks;
 		this.referencedFiles = proposal.referencedFiles;
+		this.blockedEdits = proposal.blockedEdits;
 		this.goal = proposal.goal;
 		this.lint = lint;
 	}
@@ -422,6 +427,43 @@ public final class Proposal
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles)
 	{
+		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots, plugin,
+			controlRefusals, trialFiles, hooks, referencedFiles, BlockedEditReport.NONE);
+	}
+
+	/**
+	 * Completes a contract author's proposal for presentation, showing everything that the shorter form shows and
+	 * refusing confirmation for a blocked edit that the fork's files contradict.
+	 *
+	 * @param derived the contract author's proposal
+	 * @param campaign the campaign that the proposal is for, which has no confirmed contract or has a revision
+	 *   requested
+	 * @param links the symbolic links of the prompt system
+	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
+	 * @param login how the host's harness account is billed
+	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param schema the proposal schema, which identifies the contract
+	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 *   proposes, or null if the target has none
+	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
+	 * @param plugin the check of the campaign's trial plugins
+	 * @param controlRefusals the reasons why the control source cannot remove the contract's dependents, which block
+	 *   confirmation; empty if it can
+	 * @param trialFiles the files that every trial receives from the incumbent besides its prompt test's workspace
+	 *   files, relative to the project, in the order to list them
+	 * @param hooks what running the hooks that run before the model acts showed
+	 * @param referencedFiles the files that the contract declares the target refers to
+	 * @param blockedEdits the proposal's blocked edits with what the inventory says about each file
+	 * @return the proposal
+	 * @throws NullPointerException if any argument other than {@code incumbent} is null
+	 * @throws IllegalStateException if the campaign cannot accept a confirmation
+	 */
+	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
+		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
+		HookReport hooks, ReferencedFiles referencedFiles, BlockedEditReport blockedEdits)
+	{
+		requireThat(blockedEdits, "blockedEdits").isNotNull();
 		requireThat(referencedFiles, "referencedFiles").isNotNull();
 		requireThat(plugin, "plugin").isNotNull();
 		requireThat(controlRefusals, "controlRefusals").isNotNull();
@@ -480,7 +522,7 @@ public final class Proposal
 			delivered.put(test.id(), test);
 		return new Proposal(derived, contract, links, controlFile, login, schema, campaign.ceiling(), previews,
 			caps, incumbent, pilots, delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles,
-			campaign.header().goal());
+			blockedEdits, campaign.header().goal());
 	}
 
 	/**
@@ -606,6 +648,7 @@ public final class Proposal
 			reasons.add(links);
 		reasons.addAll(controlRefusals);
 		reasons.addAll(referencedFiles.refusals());
+		reasons.addAll(blockedEdits.refusals());
 		reasons.addAll(splitRefusals());
 		for (Map.Entry<String, PilotResult> entry : pilots.entrySet())
 		{
@@ -691,10 +734,35 @@ public final class Proposal
 			groups.add(String.join(", ", ids.subList(0, ids.size() - 1)) + " and " + ids.getLast());
 		}
 		String conflictsMessage = "Confirmation is refused because the proposal lists conflicting requirements: " +
-			groups + ". Run `request-changes` with feedback that resolves each conflict.";
+			groups + ". Run `request-changes` with feedback that resolves each conflict." + blockedResolutions();
 		if (linksMessage.isEmpty())
 			return conflictsMessage;
 		return linksMessage + ". " + conflictsMessage;
+	}
+
+	/**
+	 * Returns the sentence that tells the user how to resolve a conflict by an edit that CAT cannot make.
+	 *
+	 * @return the sentence with a leading space, or an empty string if the inventory confirms no blocked edit that is
+	 *   a resolution
+	 */
+	private String blockedResolutions()
+	{
+		StringJoiner resolutions = new StringJoiner(", ");
+		for (BlockedEditReport.Entry entry : blockedEdits.entries())
+		{
+			BlockedEditFinding.ConflictResolution resolves = entry.finding().resolves();
+			if (resolves == null)
+				continue;
+			List<String> ids = derived.conflicts().get(resolves.conflict() - 1).requirementIds().stream().
+				map(id -> "`" + id + "`").toList();
+			resolutions.add("resolution " + resolves.resolution() + " of the conflict of " +
+				String.join(", ", ids.subList(0, ids.size() - 1)) + " and " + ids.getLast());
+		}
+		if (resolutions.length() == 0)
+			return "";
+		return " To resolve a conflict by an edit that CAT cannot make (" + resolutions + "), make the edit " +
+			"outside CAT and then run `request-changes`. Confirming does not make the file editable.";
 	}
 
 	/**
@@ -705,7 +773,7 @@ public final class Proposal
 	public String render()
 	{
 		return new Markdown(derived, contract, links, controlFile, login, ceiling, previews, caps, incumbent, pilots,
-			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, goal, lint).render();
+			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, goal, lint).render();
 	}
 
 	/**

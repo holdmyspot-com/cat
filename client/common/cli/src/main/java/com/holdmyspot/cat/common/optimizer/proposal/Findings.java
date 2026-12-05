@@ -5,7 +5,10 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditFinding.ConflictResolution;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -20,7 +23,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Validates {@link ContractAuthorProtocol}'s additional findings alongside the proposed contract:
  * {@code profile_restriction}, {@code capability_ranking}, {@code certification_profiles},
- * {@code scope_conditions} and {@code conflicts}, as {@code contract-author-findings.schema.json} describes them.
+ * {@code scope_conditions}, {@code conflicts} and {@code blocked_edits}, as
+ * {@code contract-author-findings.schema.json} describes them.
  * <p>
  * Each violation is reported at its location in the contract author's output, in the form that the proposal schema
  * uses.
@@ -55,6 +59,10 @@ final class Findings
 	 * The property that lists the conflicting requirements.
 	 */
 	static final String CONFLICTS = "conflicts";
+	/**
+	 * The property that lists the edits that CAT cannot make, which would meet requirements or resolve conflicts.
+	 */
+	static final String BLOCKED_EDITS = "blocked_edits";
 	/**
 	 * The outcome that each scope condition reports.
 	 */
@@ -242,7 +250,7 @@ final class Findings
 			String evidence = text(item, "evidence", itemLocation);
 			Optional<List<String>> resolutions = strings(item.get("resolutions"), itemLocation + ".resolutions",
 				2, true, "resolution");
-			Integer recommended = recommended(item.get("recommended"), itemLocation + ".recommended",
+			Integer recommended = position(item.get("recommended"), itemLocation + ".recommended",
 				item.path("resolutions").size());
 			String reason = text(item, "reason", itemLocation);
 			if (requirementIds.isPresent() && evidence != null && resolutions.isPresent() && recommended != null &&
@@ -255,14 +263,117 @@ final class Findings
 	}
 
 	/**
-	 * Reads the 1-based position of a recommended resolution.
+	 * Reads the edits that CAT cannot make.
 	 *
-	 * @param node the recommendation, or null if missing
+	 * @param node the {@code blocked_edits} value, or null if the output omits it
+	 * @param conflicts the conflicts that the output lists, which a blocked edit may resolve
+	 * @return the blocked edits that are valid
+	 */
+	List<BlockedEditFinding> blockedEdits(JsonNode node, List<Conflict> conflicts)
+	{
+		List<BlockedEditFinding> edits = new ArrayList<>();
+		if (node == null)
+			return edits;
+		String location = "$." + BLOCKED_EDITS;
+		if (!isArray(node, location))
+			return edits;
+		for (int i = 0; i < node.size(); ++i)
+		{
+			String itemLocation = location + "[" + i + "]";
+			JsonNode item = node.get(i);
+			if (!isObject(item, itemLocation, Set.of("requirement_ids", "conflict", "resolution", "path", "edit")))
+				continue;
+			Optional<List<String>> requirementIds = strings(item.get("requirement_ids"),
+				itemLocation + ".requirement_ids", 1, true, "requirement identifier");
+			Path path = inventoryPath(item, "path", itemLocation);
+			String edit = text(item, "edit", itemLocation);
+			ConflictResolution resolves = resolves(item, itemLocation, conflicts);
+			boolean referencesConflict = item.has("conflict") || item.has("resolution");
+			if ((resolves != null || !referencesConflict) && requirementIds.isPresent() && path != null &&
+				edit != null)
+			{
+				edits.add(new BlockedEditFinding(requirementIds.get(), resolves, path, edit));
+			}
+		}
+		return edits;
+	}
+
+	/**
+	 * Reads the conflict resolution that a blocked edit is.
+	 *
+	 * @param item the blocked edit
+	 * @param location the location of the blocked edit
+	 * @param conflicts the conflicts that the output lists
+	 * @return the resolution, or null if the edit resolves no conflict or the reference is invalid
+	 */
+	private ConflictResolution resolves(JsonNode item, String location, List<Conflict> conflicts)
+	{
+		JsonNode conflictNode = item.get("conflict");
+		JsonNode resolutionNode = item.get("resolution");
+		if (conflictNode == null && resolutionNode == null)
+			return null;
+		if (conflictNode == null)
+		{
+			problems.add(location + ".conflict: required with resolution");
+			return null;
+		}
+		if (resolutionNode == null)
+		{
+			problems.add(location + ".resolution: required with conflict");
+			return null;
+		}
+		Integer conflict = position(conflictNode, location + ".conflict", conflicts.size());
+		// A resolution is checked against its conflict's list, which is unknown while the conflict is invalid
+		int count = 0;
+		if (conflict != null)
+			count = conflicts.get(conflict - 1).resolutions().size();
+		Integer resolution = position(resolutionNode, location + ".resolution", count);
+		if (conflict == null || resolution == null)
+			return null;
+		return new ConflictResolution(conflict, resolution);
+	}
+
+	/**
+	 * Reads a required path that an inventory records.
+	 *
+	 * @param object the object
+	 * @param name the property name
+	 * @param location the location of the object
+	 * @return the path, or null if it is invalid
+	 */
+	private Path inventoryPath(JsonNode object, String name, String location)
+	{
+		String text = text(object, name, location);
+		if (text == null)
+			return null;
+		String valueLocation = location + "." + name;
+		Path path;
+		try
+		{
+			path = Path.of(text);
+		}
+		catch (InvalidPathException _)
+		{
+			problems.add(valueLocation + ": is not a valid path");
+			return null;
+		}
+		if (!path.equals(path.normalize()) || (!path.isAbsolute() && path.getName(0).toString().equals("..")))
+		{
+			problems.add(valueLocation + ": must be normalized and must not start with `..`");
+			return null;
+		}
+		return path;
+	}
+
+	/**
+	 * Reads a 1-based position in a list.
+	 *
+	 * @param node the position, or null if missing
 	 * @param location its JSON location
-	 * @param count the number of resolutions
+	 * @param count the number of items in the list
 	 * @return the position, or null if invalid
 	 */
-	private Integer recommended(JsonNode node, String location, int count)
+	private Integer position(JsonNode node, String location, int count)
 	{
 		if (node == null)
 		{

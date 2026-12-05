@@ -27,6 +27,7 @@ import java.util.Set;
  * @param derivedSources the prompt files that load although no harness event reports them
  * @param scopeConditions the conditions that make certification unavailable
  * @param conflicts the groups of requirements that no reply can satisfy together
+ * @param blockedEdits the edits that would meet requirements or resolve conflicts and that CAT cannot make
  * @param observedSources non-blank text listing the prompt sources reported loading by the contract author session's
  *   harness events, one per line, or {@code none}
  * @param derivation the contract author's non-blank output as JSON, which a revision sends back to the contract author
@@ -40,9 +41,9 @@ import java.util.Set;
  *   committed test cases, so that every later validation of the test keeps it in the development part
  */
 public record DerivedProposal(Contract contract, List<DerivedSource> derivedSources,
-	List<ScopeCondition> scopeConditions, List<Conflict> conflicts, String observedSources, String derivation,
-	Path draft, Map<String, DraftChange> changes, List<AssertionExampleCheck> exampleChecks,
-	Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
+	List<ScopeCondition> scopeConditions, List<Conflict> conflicts, List<BlockedEditFinding> blockedEdits,
+	String observedSources, String derivation, Path draft, Map<String, DraftChange> changes,
+	List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
 {
 	/**
 	 * Creates a derived proposal.
@@ -51,6 +52,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @param derivedSources the prompt files that load although no harness event reports them
 	 * @param scopeConditions the conditions that make certification unavailable
 	 * @param conflicts the groups of requirements that no reply can satisfy together
+	 * @param blockedEdits the edits that would meet requirements or resolve conflicts and that CAT cannot make
 	 * @param observedSources non-blank text listing the prompt sources reported loading by the contract author
 	 *   session's harness events
 	 * @param derivation the contract author's non-blank output as JSON
@@ -71,6 +73,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		derivedSources = List.copyOf(derivedSources);
 		scopeConditions = List.copyOf(scopeConditions);
 		conflicts = List.copyOf(conflicts);
+		blockedEdits = List.copyOf(blockedEdits);
 		requireThat(draft, "draft").isNotNull();
 		requireThat(changes, "changes").isNotNull();
 		changes = Collections.unmodifiableMap(new LinkedHashMap<>(changes));
@@ -104,8 +107,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		List<Conflict> conflicts, String observedSources, String derivation, Path draft, Map<String, DraftChange> changes,
 		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports)
 	{
-		this(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation, draft, changes,
-			exampleChecks, judgedReports, Map.of());
+		this(contract, derivedSources, scopeConditions, conflicts, List.of(), observedSources, derivation, draft,
+			changes, exampleChecks, judgedReports, Map.of());
 	}
 
 	/**
@@ -140,8 +143,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 */
 	public DerivedProposal withDerivedSources(List<DerivedSource> sources)
 	{
-		return new DerivedProposal(contract, sources, scopeConditions, conflicts, observedSources, derivation, draft,
-			changes, exampleChecks, judgedReports, replaced);
+		return new DerivedProposal(contract, sources, scopeConditions, conflicts, blockedEdits, observedSources,
+			derivation, draft, changes, exampleChecks, judgedReports, replaced);
 	}
 
 	/**
@@ -155,8 +158,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 */
 	public DerivedProposal withDraft(Path draft, Map<String, DraftChange> changes)
 	{
-		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, exampleChecks, judgedReports, replaced);
+		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
+			derivation, draft, changes, exampleChecks, judgedReports, replaced);
 	}
 
 	/**
@@ -168,8 +171,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 */
 	public DerivedProposal withExampleChecks(List<AssertionExampleCheck> checks)
 	{
-		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, checks, judgedReports, replaced);
+		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
+			derivation, draft, changes, checks, judgedReports, replaced);
 	}
 
 	/**
@@ -182,8 +185,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 */
 	public DerivedProposal withJudgedReports(Map<String, TestReport> reports)
 	{
-		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, exampleChecks, reports, replaced);
+		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
+			derivation, draft, changes, exampleChecks, reports, replaced);
 	}
 
 	/**
@@ -212,8 +215,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 */
 	public DerivedProposal withReplaced(Map<String, Replaced> replaced)
 	{
-		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, observedSources, derivation,
-			draft, changes, exampleChecks, judgedReports, replaced);
+		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
+			derivation, draft, changes, exampleChecks, judgedReports, replaced);
 	}
 
 	/**

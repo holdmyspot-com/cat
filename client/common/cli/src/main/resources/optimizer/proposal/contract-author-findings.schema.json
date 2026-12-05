@@ -59,6 +59,32 @@
 				}
 			}
 		},
+		"blocked_edits": {
+			"description": "Every edit that would meet a requirement or resolve a conflict and that CAT cannot make, because it changes a file that the campaign may not edit. Omit it or leave it empty if there is none.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["requirement_ids", "path", "edit"],
+				"properties": {
+					"requirement_ids": {
+						"description": "The requirements that the edit would meet, or whose conflict it resolves.",
+						"type": "array", "minItems": 1, "uniqueItems": true,
+						"items": {"type": "string", "pattern": "\\S"}
+					},
+					"conflict": {
+						"description": "The 1-based position in conflicts of the conflict that the edit resolves. Give it with resolution, and omit both when the edit resolves no conflict.",
+						"type": "integer", "minimum": 1
+					},
+					"resolution": {
+						"description": "The 1-based position in that conflict's resolutions of the resolution that is this edit.",
+						"type": "integer", "minimum": 1
+					},
+					"path": {"description": "The file where the edit is needed, as the project spells it: the path relative to the project root that you read, which may be a symbolic link. CAT finds the file that the path resolves to and the limit that forbids the edit.", "type": "string", "pattern": "\\S"},
+					"edit": {"description": "The change to make to the file.", "type": "string", "pattern": "\\S"}
+				}
+			}
+		},
 		"scope_conditions": {
 			"description": "Every condition that makes certification unavailable. Empty if none.",
 			"type": "array",

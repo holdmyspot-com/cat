@@ -547,6 +547,8 @@ public final class ProposalCheck
 		JsonNode scopeNode = proposalFile.remove(Findings.SCOPE_CONDITIONS);
 		JsonNode conflictsNode = proposalFile.remove(Findings.CONFLICTS);
 		List<Conflict> conflicts = findings.conflicts(conflictsNode);
+		JsonNode blockedNode = proposalFile.remove(Findings.BLOCKED_EDITS);
+		List<BlockedEditFinding> blockedEdits = findings.blockedEdits(blockedNode, conflicts);
 		List<ScopeCondition> scopeConditions = findings.scopeConditions(scopeNode);
 		List<TrialProfile> restriction = findings.profileRestriction(
 			proposalFile.remove(Findings.PROFILE_RESTRICTION));
@@ -611,10 +613,11 @@ public final class ProposalCheck
 			checked = assembled.checkExamples(contract.tests(), refused, false);
 		findings.checkRequirements(scopeNode, Findings.SCOPE_CONDITIONS, contract);
 		findings.checkRequirements(conflictsNode, Findings.CONFLICTS, contract);
+		findings.checkRequirements(blockedNode, Findings.BLOCKED_EDITS, contract);
 		List<AssertionExampleCheck> exampleChecks = checked.examples().stream().
 			map(AssertionChecks.PreparedExample::check).toList();
-		DerivedProposal proposal = new DerivedProposal(contract, List.of(), scopeConditions, conflicts, observedSources,
-			derivation, draft, Map.of(), exampleChecks);
+		DerivedProposal proposal = new DerivedProposal(contract, List.of(), scopeConditions, conflicts,
+			blockedEdits, observedSources, derivation, draft, Map.of(), exampleChecks, Map.of(), Map.of());
 		Optional<JudgeInputs> inputs = Optional.empty();
 		if (!checked.tests().isEmpty())
 		{

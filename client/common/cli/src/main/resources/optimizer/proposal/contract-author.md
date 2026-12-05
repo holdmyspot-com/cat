@@ -25,6 +25,8 @@
 	CAT can show it to the user before confirmation.
 - Report every set of requirements that no reply can satisfy together as a conflict, with its evidence, at least two
 	resolutions and a recommended one, leaving the choice to the user.
+- Report each edit that would meet a requirement or resolve a conflict and that changes a file the campaign may not
+	edit as a blocked edit, so that the user sees the fix that keeps every instruction and makes it outside CAT.
 - Give CAT what it needs to certify the contract: the judge's rubric and decision rule, a minimum pass rate (0.95
 	unless the prompt's purpose needs another), and a profile restriction, capability ranking and certification scope
 	only where the user's feedback sets them.
@@ -274,8 +276,35 @@ the `evidence`: the file and the text that show it.
 `evidence` (the file and the text that show the conflict), at least two `resolutions` and the `recommended` one with its
 `reason`. A resolution states how the requirements change, such as exempting one requirement from another or dropping
 one. Recommend the resolution that keeps the most of what the prompt evidently intends. Report the conflict; do not
-decide which requirement prevails, and do not narrow a requirement to remove it. On a revision, drop a conflict that the
+decide which requirement prevails, and do not narrow a requirement to remove it. When an edit to a file that the
+campaign may not edit would resolve the conflict, list that edit as one of the `resolutions` and in `blocked_edits`, as
+"Blocked edits" below says; do not leave it out because CAT cannot make it. On a revision, drop a conflict that the
 user's feedback resolves and apply the resolution to the requirements it affects.
+
+### Blocked edits
+
+`blocked_edits` lists each edit that would meet a requirement or resolve a conflict and that CAT cannot make, because it
+changes a file that the campaign may not edit: a file outside the project, which is read-only, a project file that the
+campaign does not optimize, or a file that decides which prompt files load. The user makes such an edit outside CAT and
+then runs `request-changes`. Nothing that you write makes the file editable. Leave the list out or empty when no
+requirement or conflict needs such an edit.
+
+- List the edit even when another resolution that stays inside the campaign exists, because the user chooses among
+	them. A conflict that an edit to such a file would resolve lists that edit as a resolution of the conflict, worded as
+	an edit that CAT cannot make. For example, the target tells the agent to quote a rule file word for word, and the
+	rule names a product that the user's goal renames; editing the rule file keeps both instructions, and a conflict that
+	lists only resolutions inside the campaign hides that fix.
+- Give each entry's `requirement_ids`, the requirements that the edit would meet or whose conflict it resolves, and
+	`edit`, the change to make: the text to change and what to change it to.
+- Give `conflict` and `resolution`, the 1-based positions of the conflict in `conflicts` and of the edit in that
+	conflict's `resolutions`, when the edit is a resolution of a conflict, and neither when it is not.
+- Give `path` as the project spells the file: the path relative to the project root that you read, possibly a symbolic
+	link, such as `docs/reply-rules.md`. Do not work out where a link leads or why the campaign may not edit the file:
+	CAT finds the file that `path` resolves to and the limit that forbids the edit from the files it recorded, and shows
+	both to the user.
+- CAT refuses confirmation when `path` is not a file it recorded or is a file that the campaign optimizes, which the
+	campaign can edit itself. On a revision, read the file again after the user says that the edit is made: drop the
+	entry, and the conflict, when the file now satisfies the requirements.
 
 ### Profile restriction
 

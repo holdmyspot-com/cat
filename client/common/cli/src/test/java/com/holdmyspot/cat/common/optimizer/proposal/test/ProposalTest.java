@@ -54,6 +54,7 @@ import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
+import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
@@ -71,6 +72,8 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.Conflict;
+import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditReport;
+import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditFinding;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
@@ -4522,6 +4525,414 @@ public final class ProposalTest
 			"minimumIds").isEqualTo(2);
 		requireThat(conflicts.get("items").get("properties").get("requirement_ids").get("uniqueItems").asBoolean(),
 			"distinctIds").isTrue();
+	}
+
+	/**
+	 * Returns the path of a file outside the project, in the form that the contract author writes it.
+	 *
+	 * @return the absolute path of the external reply rule
+	 */
+	private static String externalReplyRules()
+	{
+		return Path.of("/shared/reply-rules.md").toAbsolutePath().toString();
+	}
+
+	/**
+	 * Adds a conflict whose third resolution is an edit to an external file, and the blocked edit that lists that edit.
+	 *
+	 * @param root the contract author's output
+	 * @return the blocked edit
+	 */
+	private ObjectNode addBlockedEdit(ObjectNode root)
+	{
+		ObjectNode conflict = root.putArray("conflicts").addObject();
+		conflict.putArray("requirement_ids").add("r1").add("r2");
+		conflict.put("evidence", "AGENTS.md: quote docs/reply-rules.md word for word, and name products as the " +
+			"catalog does; the rule names ZEPHYR-7 and the catalog names ORION-3.");
+		conflict.putArray("resolutions").add("Exempt the quotation from the catalog names.").
+			add("Drop the instruction to quote the reply rule.").
+			add("Replace ZEPHYR-7 with ORION-3 in the external reply rule.");
+		conflict.put("recommended", 3);
+		conflict.put("reason", "Keeps every instruction.");
+		ObjectNode blocked = root.putArray("blocked_edits").addObject();
+		blocked.putArray("requirement_ids").add("r1").add("r2");
+		blocked.put("conflict", 1);
+		blocked.put("resolution", 3);
+		blocked.put("path", "docs/reply-rules.md");
+		blocked.put("edit", "Replace ZEPHYR-7 with ORION-3 in the reply rule.");
+		return blocked;
+	}
+
+	/**
+	 * Verifies that a blocked edit is accepted and rendered after the conflicts, and that the conflict marks the
+	 * resolution that needs the edit.
+	 *
+	 * @throws InvalidProposalException if the valid blocked edit is rejected
+	 */
+	@Test
+	public void rendersBlockedEdit() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		String text = renderedWithInventory(changedDerivation(this::addBlockedEdit));
+		requireThat(text, "text").contains("""
+			  3. Replace ZEPHYR-7 with ORION-3 in the external reply rule. (recommended: Keeps every instruction.) \
+			This resolution is an edit that CAT cannot make; you make it outside CAT, as the Blocked edits section says.
+
+			## Blocked edits
+
+			CAT cannot make these edits: each changes a file that the campaign may not edit. Confirming does not make a \
+			file editable, and no choice makes a file outside the project editable. You have three choices: confirm \
+			the proposal and continue with the editable files, which accepts that the campaign cannot repair a \
+			requirement whose fix needs one of these edits; stop the campaign with `stop <campaign>`; or make an edit \
+			outside CAT and run `request-changes` so that the next proposal reads the file again.
+
+			- `docs/reply-rules.md` -> `%s`: outside the project; external target read only
+			  Needed by: `r1`, `r2`
+			  Edit: Replace ZEPHYR-7 with ORION-3 in the reply rule.
+			  Resolves: resolution 3 of the conflict of `r1`, `r2`
+
+			## Certifiable scope
+			""".formatted(externalReplyRules()));
+	}
+
+	/**
+	 * Verifies that a proposal without blocked edits has no section for them.
+	 *
+	 * @throws InvalidProposalException if the valid fixture is rejected
+	 */
+	@Test
+	public void rendersNoBlockedEdits() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		requireThat(rendered(fixture("derivation.json")), "text").doesNotContain("Blocked edits");
+	}
+
+	/**
+	 * Supplies a blocked edit that the proposal validator rejects and the diagnostic for it.
+	 *
+	 * @return the property, its malformed JSON value or null to omit it, and the diagnostic after the edit's location
+	 */
+	@DataProvider
+	public Object[][] invalidBlockedEdits()
+	{
+		return new Object[][] {
+			{"requirement_ids", "[]", "requirement_ids: must list at least 1 item(s) but lists 0"},
+			{"requirement_ids", "[\"r9\"]", "requirement_ids[0]: r9 is not a requirement of the proposal"},
+			{"requirement_ids", "[\"r1\",\"r1\"]", "requirement_ids[1]: duplicate requirement identifier r1"},
+			{"requirement_ids", null, "requirement_ids: required property is missing"},
+			{"path", "\"  \"", "path: must not be blank"},
+			{"path", "\"../reply-rules.md\"", "path: must be normalized and must not start with `..`"},
+			{"path", "\"docs/./reply-rules.md\"", "path: must be normalized and must not start with `..`"},
+			{"path", null, "path: required property is missing"},
+			{"edit", "\"  \"", "edit: must not be blank"},
+			{"edit", null, "edit: required property is missing"},
+			{"conflict", "0", "conflict: must be between 1 and 1"},
+			{"conflict", "2", "conflict: must be between 1 and 1"},
+			{"conflict", "1.5", "conflict: expected integer but found number"},
+			{"conflict", null, "conflict: required with resolution"},
+			{"resolution", "4", "resolution: must be between 1 and 3"},
+			{"resolution", "0", "resolution: must be between 1 and 3"},
+			{"resolution", null, "resolution: required with conflict"},
+			{"target", "\"/shared/reply-rules.md\"", "target: unexpected property"},
+			{"limit", "\"external_target_read_only\"", "limit: unexpected property"},
+			{"unexpected", "true", "unexpected: unexpected property"}
+		};
+	}
+
+	/**
+	 * Verifies that a blocked edit that the validator cannot accept is rejected at its JSON location.
+	 *
+	 * @param property the blocked edit's property to change
+	 * @param value its malformed JSON value, or null to omit it
+	 * @param problem the expected diagnostic after the location of the blocked edit
+	 */
+	@Test(dataProvider = "invalidBlockedEdits")
+	public void rejectsInvalidBlockedEdits(String property, String value, String problem)
+	{
+		// Requirement: R-I117
+		String output = changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			if (value == null)
+				blocked.remove(property);
+			else
+				blocked.set(property, json.readTree(value));
+		});
+		try
+		{
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			requireThat(false, "rejected").isTrue();
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.problems(), "problems").contains("$.blocked_edits[0]." + problem);
+		}
+	}
+
+	/**
+	 * Verifies that a blocked edit may stand without a conflict, and that a blocked edit list of the wrong type is
+	 * rejected.
+	 *
+	 * @throws InvalidProposalException if the valid blocked edit is rejected
+	 */
+	@Test
+	public void acceptsBlockedEditWithoutConflict() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		String text = renderedWithInventory(changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			root.putArray("conflicts");
+			blocked.remove("conflict");
+			blocked.remove("resolution");
+		}));
+		requireThat(text, "text").contains("""
+			  Needed by: `r1`, `r2`
+			  Edit: Replace ZEPHYR-7 with ORION-3 in the reply rule.
+
+			## Certifiable scope
+			""");
+		try
+		{
+			contractAuthor.proposal(session(changedDerivation(root -> root.putObject("blocked_edits"))), PROMPT_SYSTEM,
+				PROFILES, SALT);
+			requireThat(false, "rejected").isTrue();
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.problems(), "problems").contains("$.blocked_edits: expected array but found object");
+		}
+	}
+
+	/**
+	 * Returns the proposal of a contract author output, with the blocked edits that the output lists checked against
+	 * {@link #referencedInventory()}.
+	 *
+	 * @param derivation the contract author's output
+	 * @return the rendered proposal
+	 * @throws InvalidProposalException if the output is rejected
+	 */
+	private String renderedWithInventory(String derivation) throws InvalidProposalException
+	{
+		DerivedProposal derived = contractAuthor.proposal(session(derivation), PROMPT_SYSTEM, PROFILES, SALT);
+		return blockedEditProposal(derived).render();
+	}
+
+	/**
+	 * Returns the proposal of a derived proposal whose blocked edits are checked against
+	 * {@link #referencedInventory()}, with the prompt sources below {@code prompts}.
+	 *
+	 * @param derived the derived proposal
+	 * @return the proposal
+	 */
+	private Proposal blockedEditProposal(DerivedProposal derived)
+	{
+		FileInventory inventory = referencedInventory();
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
+			List.of(), HookReport.NONE, ReferencedFiles.NONE,
+			BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles));
+	}
+
+	/**
+	 * Returns a blocked edit that resolves no conflict.
+	 *
+	 * @param path the path at which the edit is needed
+	 * @return the blocked edit
+	 */
+	private static BlockedEditFinding blockedEdit(String path)
+	{
+		return new BlockedEditFinding(List.of("r1"), null, Path.of(path), "Make the edit.");
+	}
+
+	/**
+	 * Verifies that an entry that names only a path renders the resolved target and the limit that the inventory
+	 * gives: the target of a link that leaves the project with its external limit, and a project file outside the
+	 * prompt sources.
+	 *
+	 * @throws InvalidProposalException if the valid blocked edits are rejected
+	 */
+	@Test
+	public void rendersInventoryTargetAndLimit() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		String text = renderedWithInventory(changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			ObjectNode local = ((ArrayNode) root.get("blocked_edits")).addObject();
+			local.setAll(blocked.deepCopy());
+			local.put("path", "docs/local.md");
+			local.remove("conflict");
+			local.remove("resolution");
+		}));
+
+		requireThat(text, "text").
+			contains("- `docs/reply-rules.md` -> `" + externalReplyRules() + "`: outside the project; " +
+				"external target read only\n").
+			contains("- `docs/local.md`: inside the project; outside prompt sources\n");
+	}
+
+	/**
+	 * Verifies that the report gives each blocked edit the target and the limit of the inventory.
+	 *
+	 * @throws InvalidProposalException if the valid blocked edit is rejected
+	 */
+	@Test
+	public void reportsInventoryTargetAndLimit() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		FileInventory inventory = referencedInventory();
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
+		DerivedProposal derived = contractAuthor.proposal(session(changedDerivation(this::addBlockedEdit)),
+			PROMPT_SYSTEM, PROFILES, SALT);
+
+		BlockedEditReport report = BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles);
+
+		requireThat(report.refusals(), "refusals").isEmpty();
+		requireThat(report.entries(), "entries").isEqualTo(List.of(new BlockedEditReport.Entry(
+			derived.blockedEdits().getFirst(), Path.of(externalReplyRules()), Limit.EXTERNAL_TARGET_READ_ONLY)));
+	}
+
+	/**
+	 * Verifies that a path that the project does not hold, one whose links form a cycle and one that the campaign
+	 * optimizes are refused, naming the path and the way to correct it.
+	 */
+	@Test
+	public void refusesUnusableBlockedEdits()
+	{
+		// Requirement: R-I117
+		FileInventory inventory = referencedInventory();
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
+		List<BlockedEditFinding> edits = List.of(blockedEdit("docs/gone.md"), blockedEdit("loop-a.md"),
+			blockedEdit("prompts/main.md"), blockedEdit("docs/local.md"));
+
+		BlockedEditReport report = BlockedEditReport.of(edits, inventory, editableFiles);
+
+		requireThat(report.refusals(), "refusals").size().isEqualTo(1);
+		requireThat(report.refusals().getFirst(), "refusal").
+			contains("The project no longer holds the file `docs/gone.md` of a blocked edit.").
+			contains("The symbolic links of `loop-a.md` form a cycle.").
+			contains("The blocked edit at `prompts/main.md` changes a prompt source that the campaign optimizes, " +
+				"so the campaign can make it.").
+			doesNotContain("docs/local.md").
+			endsWith("Run `request-changes` with feedback that corrects the blocked edits.");
+		requireThat(report.entries().stream().map(entry -> entry.finding().path()).toList(), "entries").
+			isEqualTo(List.of(Path.of("docs/local.md")));
+	}
+
+	/**
+	 * Verifies that a refusal of the inventory check blocks confirmation, and that a proposal whose blocked edits the
+	 * inventory confirms stays confirmable.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void blocksOnContradictedBlockedEdit() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		String missing = changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			root.putArray("conflicts");
+			blocked.remove("conflict");
+			blocked.remove("resolution");
+			blocked.put("path", "docs/gone.md");
+		});
+		DerivedProposal gone = contractAuthor.proposal(session(missing), PROMPT_SYSTEM, PROFILES, SALT);
+
+		Proposal refused = blockedEditProposal(gone);
+
+		requireThat(refused.isConfirmable(CertificationScope.LATEST_VERSIONS), "refusedConfirmable").isFalse();
+		requireThat(refused.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
+			contains("The project no longer holds the file `docs/gone.md` of a blocked edit.");
+		DerivedProposal held = contractAuthor.proposal(session(changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			root.putArray("conflicts");
+			blocked.remove("conflict");
+			blocked.remove("resolution");
+		})), PROMPT_SYSTEM, PROFILES, SALT);
+		requireThat(blockedEditProposal(held).isConfirmable(CertificationScope.LATEST_VERSIONS), "heldConfirmable").
+			isTrue();
+	}
+
+	/**
+	 * Verifies that a conflict whose resolution is an edit that CAT cannot make stays unconfirmable under every
+	 * certification scope, and that the refusal sends the user to edit outside CAT and run {@code request-changes}.
+	 *
+	 * @throws InvalidProposalException if the valid blocked edit is rejected
+	 */
+	@Test
+	public void refusesConflictWithBlockedEdit() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		DerivedProposal derived = contractAuthor.proposal(session(changedDerivation(this::addBlockedEdit)),
+			PROMPT_SYSTEM, PROFILES, SALT);
+
+		Proposal proposal = blockedEditProposal(derived);
+
+		for (CertificationScope scope : CertificationScope.values())
+		{
+			requireThat(proposal.isConfirmable(scope), scope.id()).isFalse();
+			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").
+				contains("the proposal lists conflicting requirements: `r1` and `r2`.").
+				contains("To resolve a conflict by an edit that CAT cannot make (resolution 3 of the conflict of " +
+					"`r1` and `r2`), make the edit outside CAT and then run `request-changes`. Confirming does " +
+					"not make the file editable.");
+		}
+	}
+
+	/**
+	 * Verifies that a conflict's resolution is marked as an edit that CAT cannot make, and that the confirmation
+	 * refusal tells the user to make it outside CAT, only when the inventory confirms the blocked edit: a blocked edit
+	 * of a prompt source that the campaign optimizes is one that the campaign can make.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void marksOnlyConfirmedBlockedEdits() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		String output = changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			blocked.put("path", "prompts/main.md");
+		});
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+
+		Proposal proposal = blockedEditProposal(derived);
+
+		requireThat(proposal.render(), "render").
+			doesNotContain("This resolution is an edit that CAT cannot make").
+			doesNotContain("## Blocked edits");
+		requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
+			contains("changes a prompt source that the campaign optimizes, so the campaign can make it.").
+			doesNotContain("make the edit outside CAT");
+	}
+
+	/**
+	 * Verifies that the contract author receives the blocked-edit instructions and an optional schema property for
+	 * them.
+	 */
+	@Test
+	public void requestAsksForBlockedEdits()
+	{
+		// Requirement: R-I117
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		requireThat(prompt.replace('\n', ' '), "prompt").contains("### Blocked edits  ").
+			contains("lists each edit that would meet a requirement or resolve a conflict and that CAT cannot make").
+			contains("lists that edit as a resolution of the conflict").
+			contains("The user makes such an edit outside CAT and then runs `request-changes`");
+		JsonNode outputSchema = readOutputSchema(prompt);
+		requireThat(outputSchema.get("required").valueStream().map(JsonNode::asString).toList(), "required").
+			doesNotContain("blocked_edits");
+		JsonNode item = outputSchema.get("properties").get("blocked_edits").get("items");
+		requireThat(item.get("required").valueStream().map(JsonNode::asString).toList(), "itemRequired").
+			isEqualTo(List.of("requirement_ids", "path", "edit"));
+		requireThat(item.get("properties").has("target"), "hasTarget").isFalse();
+		requireThat(item.get("properties").has("limit"), "hasLimit").isFalse();
+		requireThat(prompt, "prompt").doesNotContain("external_target_read_only");
 	}
 
 	/**
