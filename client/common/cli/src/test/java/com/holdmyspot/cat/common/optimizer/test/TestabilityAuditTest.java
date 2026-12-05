@@ -21,8 +21,8 @@ import java.util.stream.Stream;
  * Audits the Java sources for isolation and testability properties that a source scan can establish.
  * <p>
  * The test-suite checks and the sleep checks cover every production and test source of every Java module discovered
- * below {@code client}, including modules added later. The other checks cover
- * the production and test sources of {@code com.holdmyspot.cat.common.optimizer},
+ * below {@code client}, including modules added later, and the TestNG check covers each of those modules' POM. The
+ * other checks cover the production and test sources of {@code com.holdmyspot.cat.common.optimizer},
  * {@code com.holdmyspot.cat.claude.optimizer} and {@code com.holdmyspot.cat.codex.optimizer}, including their
  * subpackages, and the {@code HarnessCapacity*.java} files of {@code com.holdmyspot.cat.common.runner}. A scope that
  * does not exist yet contributes no files. The build passes the {@code client} directory in the
@@ -41,6 +41,9 @@ import java.util.stream.Stream;
  *   {@code user.home} or the process environment;</li>
  *   <li>the harness-neutral core references no Claude or Codex package;</li>
  *   <li>production sources reference no type from a test source tree;</li>
+ *   <li>a module whose POM declares {@code org.testng:testng} also declares {@code client-common-testng}, whose
+ *   listener makes {@code test.thread.count} mean threads per CPU core (the module that provides the listener is
+ *   exempt);</li>
  *   <li>no production source other than the fork adapter constructs {@code Git}.</li>
  * </ul>
  * This class does not check statistical thresholds, caps or probabilities.
@@ -63,6 +66,21 @@ public final class TestabilityAuditTest
 	 * The module of the harness-neutral core.
 	 */
 	private static final String CORE_MODULE = "common/cli";
+	/**
+	 * The module, relative to the {@code client} directory, that provides the listener which makes the test thread
+	 * count mean threads per CPU core. It cannot depend on itself.
+	 */
+	private static final String LISTENER_MODULE = "common/testng";
+	/**
+	 * Matches the parts of a POM that do not declare the module's own dependencies: comments, managed dependencies and
+	 * the build section, whose plugins may have dependencies of their own.
+	 */
+	private static final Pattern UNRELATED_POM_SECTIONS = Pattern.compile(
+		"<!--.*?-->|<dependencyManagement>.*?</dependencyManagement>|<build>.*?</build>", Pattern.DOTALL);
+	/**
+	 * Matches a dependency declaration.
+	 */
+	private static final Pattern DEPENDENCY = Pattern.compile("<dependency>.*?</dependency>", Pattern.DOTALL);
 	/**
 	 * Matches a call or reference to a {@code sleep} method, or its static import.
 	 */
@@ -723,6 +741,90 @@ public final class TestabilityAuditTest
 	}
 
 	/**
+	 * Verifies that every module that declares TestNG also declares the support module whose listener makes the test
+	 * thread count mean threads per CPU core, and that the scan reaches the modules with TestNG tests, so that a wrong
+	 * source root cannot pass vacuously.
+	 *
+	 * @throws IOException if a POM cannot be read
+	 */
+	@Test
+	public void testNgModulesDeclareThreadCountSupport() throws IOException
+	{
+		Path client = clientDirectory();
+		List<String> violations = new ArrayList<>();
+		List<Path> poms = new ArrayList<>();
+		for (Path module : Scan.MODULES)
+		{
+			Path pom = module.resolve("pom.xml");
+			if (!Files.isRegularFile(pom))
+				continue;
+			poms.add(pom);
+			if (!module.equals(client.resolve(LISTENER_MODULE)))
+				violations.addAll(findMissingThreadCountSupport(pom, Files.readString(pom)));
+		}
+		requireThat(poms, "poms").contains(client.resolve("common/cli/pom.xml"));
+		requireThat(poms, "poms").contains(client.resolve("common/lifecycle/pom.xml"));
+		requireThat(violations, "violations").isEmpty();
+	}
+
+	/**
+	 * Verifies that the TestNG check reports a POM that declares TestNG without the support module, and accepts one that
+	 * declares both, one whose TestNG is only managed or only mentioned in a comment, and one that declares neither.
+	 */
+	@Test
+	public void reportsTestNgWithoutThreadCountSupport()
+	{
+		String withoutSupport = """
+			<project>
+				<dependencies>
+					<dependency>
+						<groupId>org.testng</groupId>
+						<artifactId>testng</artifactId>
+					</dependency>
+				</dependencies>
+			</project>""";
+		requireThat(findMissingThreadCountSupport(Path.of("pom.xml"), withoutSupport), "violations").isEqualTo(List.of(
+			"pom.xml: declares org.testng:testng without com.holdmyspot.cat:client-common-testng, so its test thread " +
+				"count is a total instead of threads per CPU core"));
+
+		String withSupport = withoutSupport.replace("</dependencies>", """
+				<dependency>
+					<groupId>com.holdmyspot.cat</groupId>
+					<artifactId>client-common-testng</artifactId>
+				</dependency>
+			</dependencies>""");
+		requireThat(findMissingThreadCountSupport(Path.of("pom.xml"), withSupport), "withSupport").isEmpty();
+
+		String managedOnly = """
+			<project>
+				<dependencyManagement>
+					<dependencies>
+						<dependency>
+							<groupId>org.testng</groupId>
+							<artifactId>testng</artifactId>
+						</dependency>
+					</dependencies>
+				</dependencyManagement>
+			</project>""";
+		requireThat(findMissingThreadCountSupport(Path.of("pom.xml"), managedOnly), "managedOnly").isEmpty();
+
+		String commentedOut = """
+			<project>
+				<dependencies>
+					<!--
+					<dependency>
+						<groupId>org.testng</groupId>
+						<artifactId>testng</artifactId>
+					</dependency>
+					-->
+				</dependencies>
+			</project>""";
+		requireThat(findMissingThreadCountSupport(Path.of("pom.xml"), commentedOut), "commentedOut").isEmpty();
+
+		requireThat(findMissingThreadCountSupport(Path.of("pom.xml"), "<project></project>"), "noTestNg").isEmpty();
+	}
+
+	/**
 	 * Returns a sample source file named {@code Sample.java}.
 	 *
 	 * @param isProduction {@code true} if the sample is a production source
@@ -757,6 +859,38 @@ public final class TestabilityAuditTest
 	{
 		return client.resolve("common/cli/src/test/java/com/holdmyspot/cat/common/optimizer/test/" +
 			"TestabilityAuditTest.java");
+	}
+
+	/**
+	 * Finds a POM that declares TestNG without the support module.
+	 *
+	 * @param pom  the POM's path
+	 * @param text the POM's contents
+	 * @return the violations, which are empty if the POM is acceptable
+	 */
+	private static List<String> findMissingThreadCountSupport(Path pom, String text)
+	{
+		String declared = UNRELATED_POM_SECTIONS.matcher(text).replaceAll("");
+		boolean declaresTestNg = false;
+		boolean declaresSupport = false;
+		Matcher dependencies = DEPENDENCY.matcher(declared);
+		while (dependencies.find())
+		{
+			String dependency = dependencies.group();
+			if (dependency.contains("<groupId>org.testng</groupId>") &&
+				dependency.contains("<artifactId>testng</artifactId>"))
+			{
+				declaresTestNg = true;
+			}
+			if (dependency.contains("<artifactId>client-common-testng</artifactId>"))
+				declaresSupport = true;
+		}
+		if (declaresTestNg && !declaresSupport)
+		{
+			return List.of(pom + ": declares org.testng:testng without com.holdmyspot.cat:client-common-testng, so its " +
+				"test thread count is a total instead of threads per CPU core");
+		}
+		return List.of();
 	}
 
 	/**
@@ -1310,6 +1444,10 @@ public final class TestabilityAuditTest
 	private static final class Scan
 	{
 		/**
+		 * The directories of the Java modules.
+		 */
+		static final List<Path> MODULES;
+		/**
 		 * Every source file of the Java modules.
 		 */
 		static final List<SourceFile> MODULE_FILES;
@@ -1328,6 +1466,7 @@ public final class TestabilityAuditTest
 			try
 			{
 				List<Path> modules = findModules(client);
+				MODULES = modules;
 				MODULE_FILES = scanModules(client, modules);
 				FILES = selectAudited(modules, MODULE_FILES);
 				TEST_TYPES = Set.copyOf(findTestTypes(modules));

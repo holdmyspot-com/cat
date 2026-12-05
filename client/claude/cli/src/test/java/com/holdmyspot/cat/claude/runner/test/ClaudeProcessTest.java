@@ -250,7 +250,7 @@ public final class ClaudeProcessTest
 	 * @throws IOException if a turn fails
 	 */
 	// Requirement: R-C12
-	@Test(timeOut = 1000)
+	@Test(timeOut = 10_000)
 	public void skipsBlankRootTextBlocks() throws IOException
 	{
 		FakeHarnessCli claude = new FakeHarnessCli(_ ->

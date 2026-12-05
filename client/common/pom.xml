@@ -20,6 +20,7 @@
 		<module>plugin</module>
 		<module>skills</module>
 		<module>rules</module>
+		<module>testng</module>
 		<module>lifecycle</module>
 		<module>distribution</module>
 	</modules>

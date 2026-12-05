@@ -48,6 +48,10 @@
 		</dependency>
 		<dependency>
 			<groupId>com.holdmyspot.cat</groupId>
+			<artifactId>client-common-testng</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.holdmyspot.cat</groupId>
 			<artifactId>client-common-installer</artifactId>
 			<type>test-jar</type>
 			<scope>test</scope>

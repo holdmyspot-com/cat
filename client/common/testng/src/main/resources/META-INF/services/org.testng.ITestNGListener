@@ -1,0 +1,4 @@
+# A module without a test descriptor runs its tests on the class path, where this jar is a plain jar and TestNG reads
+# this entry. A module with a test descriptor, and this module's own tests, run on the module path, which ignores this
+# entry and uses the module descriptor's provides declaration.
+com.holdmyspot.cat.common.testng.PerCoreThreadCount

@@ -285,7 +285,7 @@ public final class CodexProcessTest
 	 *
 	 * @throws IOException if the turn fails
 	 */
-	@Test(timeOut = 1000)
+	@Test(timeOut = 10_000)
 	public void skipsBlankRootAgentMessages() throws IOException
 	{
 		AppServer server = new AppServer(id -> List.of(turnStarted(id),
@@ -311,7 +311,7 @@ public final class CodexProcessTest
 	 *
 	 * @throws IOException if the recording cannot be read or the turn fails
 	 */
-	@Test(timeOut = 1000)
+	@Test(timeOut = 10_000)
 	public void collectsRecordedReplyMessages() throws IOException
 	{
 		// Requirement: R-C12

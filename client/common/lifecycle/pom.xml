@@ -37,6 +37,10 @@
 			<groupId>org.testng</groupId>
 			<artifactId>testng</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>com.holdmyspot.cat</groupId>
+			<artifactId>client-common-testng</artifactId>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -48,6 +52,21 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-pmd-plugin</artifactId>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!--
+						TestThreadCountTest asserts the thread count that the class-path registration of client-common-testng gives
+						this module's suite. The 3 cores that the JVM reports let it assert a literal count on any machine. The
+						options that every module's Surefire JVM gets stay first, as client/pom.xml requires.
+					-->
+					<argLine>${cat.test.jvm.options} -XX:ActiveProcessorCount=3 ${argLine}</argLine>
+					<systemPropertyVariables>
+						<test.thread.count>${test.thread.count}</test.thread.count>
+					</systemPropertyVariables>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>

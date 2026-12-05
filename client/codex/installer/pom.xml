@@ -43,6 +43,10 @@
 		</dependency>
 		<dependency>
 			<groupId>com.holdmyspot.cat</groupId>
+			<artifactId>client-common-testng</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.holdmyspot.cat</groupId>
 			<artifactId>client-common-cli</artifactId>
 		</dependency>
 		<dependency>

@@ -44,6 +44,10 @@
 			<groupId>org.testng</groupId>
 			<artifactId>testng</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>com.holdmyspot.cat</groupId>
+			<artifactId>client-common-testng</artifactId>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -60,7 +64,14 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
+					<!--
+						TestThreadCountTest asserts the thread count that the dependency on client-common-testng gives this module's
+						suite. The 3 cores that the JVM reports let it assert a literal count on any machine. The options that every
+						module's Surefire JVM gets stay first, as client/pom.xml requires.
+					-->
+					<argLine>${cat.test.jvm.options} -XX:ActiveProcessorCount=3 ${argLine}</argLine>
 					<systemPropertyVariables>
+						<test.thread.count>${test.thread.count}</test.thread.count>
 						<!-- The tests create their policy, home and data directories below this build directory, never in
 						the user's real installer or harness locations. -->
 						<cat.installer.test.directory>${project.build.directory}/test-files</cat.installer.test.directory>
