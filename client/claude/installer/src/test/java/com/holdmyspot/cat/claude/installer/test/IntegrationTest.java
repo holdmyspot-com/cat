@@ -2,6 +2,7 @@ package com.holdmyspot.cat.claude.installer.test;
 
 import static com.holdmyspot.cat.common.installer.contract.test.HarnessIntegrationContract.permissionEnvironment;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.claude.installer.Integration;
 import com.holdmyspot.cat.claude.installer.PluginCommand;
@@ -60,6 +61,11 @@ public final class IntegrationTest
 	 */
 	private static final String PLUGIN_NOT_FOUND = "✘ Failed to uninstall plugin \"cat@cat\": Plugin \"cat@cat\" not " +
 		"found in installed plugins\n";
+	/**
+	 * The message that Claude Code 2.1.337 builds, and its answer with exit status 1 holds, when
+	 * {@code plugin uninstall cat@cat} finds no installed CAT.
+	 */
+	private static final String PLUGIN_NOT_INSTALLED = "Plugin \"cat@cat\" not found in installed plugins\n";
 	/**
 	 * The answer that Claude Code 2.1.318 printed, with exit status 1, to {@code plugin marketplace remove cat} when
 	 * the marketplace was not added.
@@ -594,6 +600,31 @@ public final class IntegrationTest
 			List.of("plugin", "uninstall", "cat@cat"), List.of("plugin", "marketplace", "remove", "cat")));
 		commands.get(0).requireAccepted(new CommandResult(1, PLUGIN_NOT_FOUND));
 		commands.get(1).requireAccepted(new CommandResult(1, MARKETPLACE_NOT_FOUND));
+	}
+
+	/**
+	 * Unregistration counts as absence only Claude Code 2.1.337's answer that no CAT is installed. The answers that
+	 * name a plugin that its settings do not list come from {@code plugin enable} and {@code plugin disable} for a
+	 * name without a marketplace, and the answer that CAT is installed in no scope but listed in the settings leaves
+	 * the listing behind, so none of them is absence.
+	 *
+	 * @throws IOException if the answer of an absent CAT is refused
+	 */
+	@Test
+	public void uninstallAbsenceIsNotInstalledOnly() throws IOException
+	{
+		// Requirement: R-I112
+		PluginCommand uninstall = PluginCommand.unregistration(false).getFirst();
+		uninstall.requireAccepted(new CommandResult(1, PLUGIN_NOT_INSTALLED));
+		for (String answer : List.of(
+			"Plugin \"cat@cat\" not found in settings. Use plugin@marketplace format.\n",
+			"Plugin \"cat@cat\" not found in any editable settings scope. Use plugin@marketplace format.\n",
+			"Plugin \"cat@cat\" is not installed in user scope. Use --scope to specify the correct scope.\n"))
+		{
+			IOException refusal = expectThrows(IOException.class,
+				() -> uninstall.requireAccepted(new CommandResult(1, answer)));
+			requireThat(refusal.getMessage(), "message").contains(answer.strip());
+		}
 	}
 
 	/**

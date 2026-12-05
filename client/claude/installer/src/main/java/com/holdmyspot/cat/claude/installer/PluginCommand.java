@@ -21,10 +21,11 @@ public record PluginCommand(List<String> arguments, String absence)
 {
 	/**
 	 * Claude Code 2.1.337's answer, with exit status 1, to {@code plugin uninstall cat@cat} when CAT is not installed.
+	 * Its other answers that name CAT without finding it do not say that CAT is absent.
 	 */
-	private static final String PLUGIN_NOT_FOUND = "Plugin \"cat@cat\" not found";
+	private static final String PLUGIN_NOT_FOUND = "Plugin \"cat@cat\" not found in installed plugins";
 	/**
-	 * Claude Code 2.1.318's answer, with exit status 1, to {@code plugin marketplace remove cat} when the marketplace
+	 * Claude Code 2.1.337's answer, with exit status 1, to {@code plugin marketplace remove cat} when the marketplace
 	 * is not added.
 	 */
 	private static final String MARKETPLACE_NOT_FOUND = "Marketplace 'cat' not found";
