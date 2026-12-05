@@ -2603,7 +2603,8 @@ Aggregate counts never stand in for the items themselves. The proposal that CAT 
 	ways to resolve it and the recommended one with its reason;
 - every blocked edit that the contract author finds: a requirement or a conflict that an edit to an external file would
 	meet or resolve, as the blocked-edit warning ([§4.3](#43-candidates-and-editable-files)) names it, with the requirement or conflict,
-	the path, the resolved target and the limit;
+	the path, the resolved target and the limit; the contract author names the path, and CAT takes the resolved target and
+	the limit from the inventory, refusing a path that the inventory does not hold or that the campaign can edit;
 - the symbolic-link report ([§4.5](#45-symbolic-link-warning)), the authentication and volume warning
 	([§3.5](#35-volume-safeguards)), the minimum session count, and known limitations.
 
