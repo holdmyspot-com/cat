@@ -185,7 +185,7 @@ public interface WorkspacePort
 	 * Deletes every authoring copy, together, with the directories that hold each copy's linked effects. A copy stays
 	 * until this method deletes it, because a running session may have the copies of other sessions among the folders
 	 * that its settings deny, and a folder that disappears after the session's harness checks it fails the harness's
-	 * commands. Call it once no session that uses a copy runs. Deleting when no copy exists does nothing.
+	 * commands. Call it once no session of the campaign runs. Deleting when no copy exists does nothing.
 	 *
 	 * @throws IOException if a copy cannot be deleted
 	 */

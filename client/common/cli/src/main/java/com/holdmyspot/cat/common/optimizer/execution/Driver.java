@@ -146,9 +146,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -202,6 +208,10 @@ public final class Driver implements AutoCloseable
 	 */
 	private final Map<Harness, AuthenticationEvidence> evaluatorAuthentications;
 	private final SessionEvents events = new SessionEvents();
+	/**
+	 * One future per session that the driver started, which completes when the session ends, whatever its outcome.
+	 */
+	private final Queue<CompletableFuture<Void>> sessionEnds = new ConcurrentLinkedQueue<>();
 	private final Map<Long, InFlight> inFlight = new LinkedHashMap<>();
 	private final Map<TrialKey, TrialRecovery> trialRequests;
 	private final Map<TrialKey, FailedContinuation> failedContinuations = new HashMap<>();
@@ -641,8 +651,11 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Cancels the sessions that still run, so that their trials rerun later as the same logical trials, persists the
-	 * campaign, deletes the slice's authoring copies together, and releases its lock. The copies are deleted even if
-	 * cancelling a session fails; a failure of both keeps the cancellation's failure and suppresses the deletion's.
+	 * campaign, deletes the slice's authoring copies together once every session that the driver started has ended, and
+	 * releases its lock. A cancelled session only has been asked to stop, and may still use a copy, so the driver waits
+	 * for the sessions to end for at most the slice's grace period. The copies stay if a session has not ended by then,
+	 * or if a session could not be interrupted; the next slice's open deletes them after it has ended the sessions that
+	 * the earlier slice left.
 	 *
 	 * @throws IOException if a session cannot be interrupted, the authoring copies cannot be deleted, or the store or the
 	 *   lock cannot be written
@@ -658,24 +671,37 @@ public final class Driver implements AutoCloseable
 		}
 		try (lock; nearMissDirectories)
 		{
-			try
-			{
-				if (!isDrained())
-					cancel("The driver closed before the session ended", context.clock().instant());
-			}
-			catch (IOException | RuntimeException e)
-			{
-				try
-				{
-					context.workspace().deleteAuthoringCopies();
-				}
-				catch (IOException suppressed)
-				{
-					e.addSuppressed(suppressed);
-				}
-				throw e;
-			}
-			context.workspace().deleteAuthoringCopies();
+			if (!isDrained())
+				cancel("The driver closed before the session ended", context.clock().instant());
+			if (sessionsEnded())
+				context.workspace().deleteAuthoringCopies();
+		}
+	}
+
+	/**
+	 * Waits, for at most the slice's grace period, until every session that the driver started has ended.
+	 *
+	 * @return {@code true} if no session of the driver runs
+	 */
+	private boolean sessionsEnded()
+	{
+		sessionEnds.removeIf(CompletableFuture::isDone);
+		if (sessionEnds.isEmpty())
+			return true;
+		CompletableFuture<Void> all = CompletableFuture.allOf(sessionEnds.toArray(CompletableFuture[]::new));
+		try
+		{
+			all.get(context.settings().grace().toNanos(), TimeUnit.NANOSECONDS);
+			return true;
+		}
+		catch (TimeoutException | ExecutionException _)
+		{
+			return false;
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+			return false;
 		}
 	}
 
@@ -3483,8 +3509,13 @@ public final class Driver implements AutoCloseable
 		long token = nextToken;
 		++nextToken;
 		inFlight.put(token, session);
+		CompletableFuture<Void> ended = new CompletableFuture<>();
+		sessionEnds.add(ended);
 		session.handle().completion().whenComplete((result, failure) ->
-			events.post(new Event(token, result, failure)));
+		{
+			events.post(new Event(token, result, failure));
+			ended.complete(null);
+		});
 	}
 
 	/**

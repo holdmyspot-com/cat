@@ -198,6 +198,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -211,9 +212,14 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -7344,8 +7350,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that opening a slice deletes the authoring copies that an earlier slice left behind, as an earlier driver
-	 * that a crash ended does, and that the slice's own copies are made after that.
+	 * Verifies that opening a slice deletes the authoring copy that an earlier slice left behind, as an earlier driver
+	 * that a crash ended does, before the slice's first prompt author session gets its own copy, so that the leftover
+	 * is gone while the new copy exists.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -7356,14 +7363,116 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
-				developing().development("safety", 50, 1).failure(Builder.testCase("safety", "logs")).
-					round(new Round(Map.of("safety", 0))).build());
+				authoring().baseline("formatting", 49, 0).build());
 			Path leftover = harness.workspace().prepareAuthoringCopy(harness.candidate("fork"));
 			requireThat(harness.workspace().authoringCopies(), "before").containsExactly(List.of(leftover));
 
-			try (Driver _ = harness.open())
+			try (Driver driver = harness.open())
 			{
 				requireThat(harness.workspace().authoringCopies(), "afterOpen").isEmpty();
+				harness.settle(driver);
+				requireThat(harness.promptAuthor().briefs().size(), "promptAuthors").isEqualTo(1);
+				Set<Path> copies = harness.workspace().authoringCopies();
+				requireThat(copies.size(), "copies").isEqualTo(1);
+				requireThat(copies, "copies").doesNotContain(leftover);
+				requireThat(Files.notExists(leftover), "leftoverGone").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing the driver deletes the authoring copies only after every session that it interrupted has
+	 * ended, because a session that has only been asked to stop may still use a copy.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException   if the driver cannot be closed
+	 * @throws TimeoutException     if the driver does not close once its sessions end
+	 */
+	@Test
+	public void keepsCopiesUntilInterruptedSessionsEnd()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I116
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				authoring().baseline("formatting", 49, 0).build());
+			List<SessionRole> interrupts = new CopyOnWriteArrayList<>();
+			CountDownLatch settled = new CountDownLatch(1);
+			// The thread that runs the driver also closes it
+			CompletableFuture<Void> closing = CompletableFuture.runAsync(() ->
+			{
+				try (Driver driver = Driver.open(harness.context(delayInterrupts(harness.sessions(), interrupts)),
+					DriverHarness.CAMPAIGN).orElseThrow())
+				{
+					harness.settle(driver);
+					settled.countDown();
+				}
+				catch (IOException e)
+				{
+					throw new UncheckedIOException(e);
+				}
+			});
+			if (!settled.await(10, TimeUnit.SECONDS))
+				throw new AssertionError("The driver did not settle");
+			requireThat(harness.workspace().authoringCopies().size(), "copies").isEqualTo(1);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (!interrupts.contains(SessionRole.PROMPT_AUTHOR))
+			{
+				if (System.nanoTime() > deadline)
+					throw new AssertionError("The driver did not interrupt the prompt author session");
+				Thread.yield();
+			}
+			try
+			{
+				closing.get(300, TimeUnit.MILLISECONDS);
+				throw new AssertionError("The driver closed while its sessions had not ended");
+			}
+			catch (TimeoutException _)
+			{
+				// close() waits for the sessions that it interrupted
+			}
+			requireThat(harness.workspace().authoringCopies().size(), "copiesWhileSessionsStop").isEqualTo(1);
+
+			for (FakeSession session : harness.sessions().sessions())
+				session.end(new SessionResult.Interrupted(List.of()));
+			closing.get(10, TimeUnit.SECONDS);
+			requireThat(harness.workspace().authoringCopies(), "copiesAfterSessionsEnd").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a driver whose interrupted sessions have not ended by the end of the grace period closes without
+	 * deleting the authoring copies, which a later slice's open deletes once its reconciliation has ended the sessions.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void keepsCopiesWhenSessionOutlastsGrace() throws IOException
+	{
+		// Requirement: R-I116
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				authoring().baseline("formatting", 49, 0).build());
+			harness.settings(new SliceSettings(Duration.ofMinutes(8), Duration.ofMillis(200), Duration.ofSeconds(1)));
+			List<SessionRole> interrupts = new CopyOnWriteArrayList<>();
+			try (Driver driver = Driver.open(harness.context(delayInterrupts(harness.sessions(), interrupts)),
+				DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				harness.settle(driver);
+				requireThat(harness.workspace().authoringCopies().size(), "copies").isEqualTo(1);
+			}
+			requireThat(interrupts, "interrupts").contains(SessionRole.PROMPT_AUTHOR);
+			requireThat(harness.workspace().authoringCopies().size(), "copiesAfterGrace").isEqualTo(1);
+
+			for (FakeSession session : harness.sessions().sessions())
+				session.end(new SessionResult.Interrupted(List.of()));
+			harness.settings(SliceSettings.DEFAULT);
+			try (Driver _ = harness.open())
+			{
+				requireThat(harness.workspace().authoringCopies(), "copiesAfterOpen").isEmpty();
 			}
 		}
 	}
@@ -7602,16 +7711,16 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a failed prompt author interrupt still lets the driver delete the slice's copies when it closes,
-	 * attempts every remaining interrupt, preserves each interrupt failure, and queues the interrupted trials for another
-	 * run.
+	 * Verifies that a failed prompt author interrupt keeps the slice's copies, because the session may still run,
+	 * attempts every remaining interrupt, preserves each interrupt failure, and queues the interrupted trials for
+	 * another run.
 	 *
 	 * @param rejectTrials whether trial interrupts fail as well
 	 * @throws IOException the simulated interrupt failure
 	 */
 	@Test(dataProvider = "interruptFailures", expectedExceptions = IOException.class,
 		expectedExceptionsMessageRegExp = "The interrupt request failed")
-	public void cleansCopyAfterInterruptFailure(boolean rejectTrials) throws IOException
+	public void keepsCopiesAfterInterruptFailure(boolean rejectTrials) throws IOException
 	{
 		// Requirement: R-E9
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -7647,7 +7756,7 @@ public final class DriverTest
 				requireThat(interrupts, "interrupts").contains(SessionRole.PROMPT_AUTHOR).contains(SessionRole.TRIAL);
 				requireThat((long) interrupts.size(), "interrupts").isEqualTo(harness.sessions().sessions().stream().
 					filter(session -> session.request().role() != SessionRole.APPROACH_RANKER).count());
-				requireThat(harness.workspace().authoringCopies(), "authoringCopies").isEmpty();
+				requireThat(harness.workspace().authoringCopies().size(), "authoringCopies").isEqualTo(1);
 				requireThat(trials(harness.campaign(), TrialState.RUNNING), "running").isEmpty();
 				requireThat(trials(harness.campaign(), TrialState.ASSIGNED), "queued").isNotEmpty();
 			}
@@ -8020,6 +8129,53 @@ public final class DriverTest
 	private static SessionPort rejectInterrupts(SessionPort delegate, boolean rejectTrials,
 		List<SessionRole> interrupts)
 	{
+		return interceptInterrupts(delegate, (request, handle) ->
+		{
+			interrupts.add(request.role());
+			if (request.role() == SessionRole.PROMPT_AUTHOR || rejectTrials)
+				throw new IOException("The interrupt request failed");
+			handle.interrupt();
+		});
+	}
+
+	/**
+	 * Wraps session handles to simulate sessions that take time to stop: an interrupt request is recorded and
+	 * delivered to no session, so a session ends only when the test ends it.
+	 *
+	 * @param delegate starts the test's sessions
+	 * @param interrupts receives the role of every session whose interrupt is requested
+	 * @return the session port whose sessions ignore interrupt requests
+	 */
+	private static SessionPort delayInterrupts(SessionPort delegate, Collection<SessionRole> interrupts)
+	{
+		return interceptInterrupts(delegate, (request, _) -> interrupts.add(request.role()));
+	}
+
+	/**
+	 * Decides what a session's interrupt request does.
+	 */
+	@FunctionalInterface
+	private interface InterruptHandler
+	{
+		/**
+		 * Handles an interrupt request.
+		 *
+		 * @param request the request that started the session
+		 * @param handle the session
+		 * @throws IOException if the request cannot be delivered
+		 */
+		void interrupt(SessionRequest request, SessionHandle handle) throws IOException;
+	}
+
+	/**
+	 * Wraps session handles so that a handler decides what each interrupt request does.
+	 *
+	 * @param delegate starts the test's sessions
+	 * @param handler handles the interrupt requests
+	 * @return the session port
+	 */
+	private static SessionPort interceptInterrupts(SessionPort delegate, InterruptHandler handler)
+	{
 		return new SessionPort()
 		{
 			@Override
@@ -8067,10 +8223,7 @@ public final class DriverTest
 					@Override
 					public void interrupt() throws IOException
 					{
-						interrupts.add(request.role());
-						if (request.role() == SessionRole.PROMPT_AUTHOR || rejectTrials)
-							throw new IOException("The interrupt request failed");
-						handle.interrupt();
+						handler.interrupt(request, handle);
 					}
 				};
 			}

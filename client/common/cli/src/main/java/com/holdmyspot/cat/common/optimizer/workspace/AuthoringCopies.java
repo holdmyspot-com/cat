@@ -217,7 +217,7 @@ public final class AuthoringCopies
 	 * Deletes every authoring copy, with the read-only copies and the linked effects beside each, together. No other
 	 * method deletes a copy: a prompt author session that runs while other sessions run may have the copies of finished
 	 * sessions among the folders that its settings deny, and a folder that disappears after the session's harness checks
-	 * it fails the commands that the harness then starts. Call this once no session that uses a copy runs. Deleting when
+	 * it fails the commands that the harness then starts. Call this once no session of the campaign runs. Deleting when
 	 * no copy exists does nothing.
 	 *
 	 * @throws IOException if a copy cannot be deleted
