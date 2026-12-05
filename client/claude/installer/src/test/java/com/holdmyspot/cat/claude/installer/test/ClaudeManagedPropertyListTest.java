@@ -467,6 +467,22 @@ public final class ClaudeManagedPropertyListTest
 	}
 
 	/**
+	 * Claude Code reads the device-level list alone when the user's name cannot name a folder of its own: when it is
+	 * {@code .} or {@code ..}, or holds a slash or a control character.
+	 */
+	@Test
+	public void oddUserNameReadsDeviceListOnly()
+	{
+		// Requirement: R-I112
+		List<Path> deviceOnly = List.of(Path.of("/Library/Managed Preferences/com.anthropic.claudecode.plist"));
+		for (String userName : List.of(".", "..", "a/b", "a\tb", "a\u007Fb"))
+		{
+			requireThat(ClaudeWriteGrants.managedPropertyLists(Platform.MACOS_ARM64, userName), "lists").
+				withContext(userName, "userName").isEqualTo(deviceOnly);
+		}
+	}
+
+	/**
 	 * A managed property list stays in effect when it holds a value of the wrong type, and Claude Code reads the value
 	 * as a managed setting: a {@code sandbox.enabled} that is not a Boolean is true, so the sandbox is in effect, and a
 	 * {@code denyWrite} that is not a list withholds the {@code allowWrite} of its block.

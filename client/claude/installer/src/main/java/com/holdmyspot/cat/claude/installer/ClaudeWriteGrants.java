@@ -125,6 +125,10 @@ public final class ClaudeWriteGrants
 	private static final String GLOB_CHARACTERS = "*?[]";
 	private static final Pattern WINDOWS_ABSOLUTE = Pattern.compile("^(?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])");
 	private static final Pattern RULE_DRIVE = Pattern.compile("^/([A-Za-z])(/.*)?$");
+	/**
+	 * The characters that keep a user's name from naming a folder of its own: a slash or a control character.
+	 */
+	private static final Pattern NOT_A_FOLDER_NAME = Pattern.compile("[/\\x00-\\x1f\\x7f]");
 
 	/**
 	 * Prevents instantiation.
@@ -252,7 +256,8 @@ public final class ClaudeWriteGrants
 	 * @param platform the platform that Claude Code runs on
 	 * @param userName the user's login name, which is blank if it is not known
 	 * @return the lists in the order that Claude Code reads them: on macOS the list of the user, unless the user's
-	 *         name is blank, and then the list of the device, and no list on any other platform
+	 *         name is blank, {@code .} or {@code ..} or holds a slash or a control character, and then the list of the
+	 *         device, and no list on any other platform
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static List<Path> managedPropertyLists(Platform platform, String userName)
@@ -266,13 +271,25 @@ public final class ClaudeWriteGrants
 		{
 			if (preference.contains("%s"))
 			{
-				if (!userName.isBlank())
+				if (isFolderName(userName))
 					lists.add(Path.of(preference.formatted(userName)));
 			}
 			else
 				lists.add(Path.of(preference));
 		}
 		return lists;
+	}
+
+	/**
+	 * Returns whether a user's name names a folder of its own below the managed preferences.
+	 *
+	 * @param userName the user's login name
+	 * @return {@code false} if the name is blank, {@code .} or {@code ..}, or holds a slash or a control character
+	 */
+	private static boolean isFolderName(String userName)
+	{
+		return !userName.isBlank() && !userName.equals(".") && !userName.equals("..") &&
+			!NOT_A_FOLDER_NAME.matcher(userName).find();
 	}
 
 	/**
