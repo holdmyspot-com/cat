@@ -53,8 +53,9 @@ public interface HarnessProcesses
 	 *
 	 * @param processId the process ID
 	 * @param names     the names of the variables
-	 * @return the value of each named variable that the environment sets, or empty if the operating system does not
-	 * 	report the process's environment
+	 * @return the value of each named variable that the environment sets, which leaves out a variable that the
+	 * 	environment does not set, or empty if the operating system does not report the process's environment, so that
+	 * 	whether it sets a named variable is unknown
 	 * @throws NullPointerException if {@code names} is null
 	 */
 	default Optional<Map<String, String>> startingEnvironment(long processId, Set<String> names)

@@ -142,24 +142,30 @@ public final class ClaudePolicyReader
 			sources = Optional.of(names);
 		}
 		return new ClaudeWriteGrants.Launch(commandLine.addDirectories(), commandLine.settings(), sources,
-			commandLine.deniedTools(), commandLine.restricted(), sandboxHeld(processId));
+			commandLine.deniedTools(), commandLine.restricted(), relaunchHold(processId) != RelaunchHold.NONE);
 	}
 
 	/**
-	 * Indicates whether a process started with a relaunch hold that may keep Claude Code's sandbox on: a value of
+	 * Returns whether a process started with a relaunch hold that may keep Claude Code's sandbox on: a value of
 	 * {@value ClaudeRelease#RELAUNCH_SANDBOX_HOLD} that is not empty and that does not leave the sandbox to the
 	 * settings. Only that variable is read out of the process's environment.
 	 *
 	 * @param processId the process ID
-	 * @return {@code false} if the process started without such a hold, or the operating system does not report its
-	 * 	environment
+	 * @return the hold
 	 */
-	private boolean sandboxHeld(long processId)
+	private RelaunchHold relaunchHold(long processId)
 	{
-		Optional<String> hold = processes.startingEnvironment(processId, Set.of(ClaudeRelease.RELAUNCH_SANDBOX_HOLD)).
-			map(variables -> variables.get(ClaudeRelease.RELAUNCH_SANDBOX_HOLD));
-		return hold.isPresent() && !hold.get().isEmpty() &&
-			!List.of(hold.get().split(",", -1)).contains(ClaudeRelease.HOLD_LEFT_TO_SETTINGS);
+		Optional<Map<String, String>> variables = processes.startingEnvironment(processId,
+			Set.of(ClaudeRelease.RELAUNCH_SANDBOX_HOLD));
+		if (variables.isEmpty())
+			return RelaunchHold.UNKNOWN;
+		String hold = variables.get().get(ClaudeRelease.RELAUNCH_SANDBOX_HOLD);
+		if (hold == null || hold.isEmpty() ||
+			List.of(hold.split(",", -1)).contains(ClaudeRelease.HOLD_LEFT_TO_SETTINGS))
+		{
+			return RelaunchHold.NONE;
+		}
+		return RelaunchHold.HELD;
 	}
 
 	/**
@@ -226,7 +232,7 @@ public final class ClaudePolicyReader
 				"process " + processId, PROCESS_FIX);
 		}
 		ClaudeCommandLine commandLine = ClaudeCommandLine.parse(process.arguments().get());
-		boolean sandboxHeld = sandboxHeld(processId);
+		RelaunchHold relaunchHold = relaunchHold(processId);
 		// The environment that CAT read must be that of the process whose start it checked
 		if (!processes.find(processId).flatMap(ProcessDescription::start).equals(Optional.of(start)))
 		{
@@ -309,7 +315,7 @@ public final class ClaudePolicyReader
 			// A stable sort keeps the order of the layers within a scope
 			layers.sort(Comparator.comparing(SettingsLayer::scope));
 			ClaudePolicyComputation.Computed computed = ClaudePolicyComputation.compute(layers, commandLine, session,
-				platform, sandboxHeld);
+				platform, relaunchHold);
 			portLimitedDomains.addAll(computed.portLimitedDomains());
 			if (policy == null)
 				policy = computed.policy();

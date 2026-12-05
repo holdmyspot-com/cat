@@ -193,29 +193,31 @@ public final class ClaudeWriteGrants
 	 * The options of the command line that start a session and that decide which settings apply to it, and what the
 	 * environment that the session started with does to its sandbox.
 	 *
-	 * @param addDirectories the values of {@code --add-dir}, in order
-	 * @param settings       the value of {@code --settings}, which is JSON or the path of a settings file, or empty if
-	 *                       the option is absent
-	 * @param settingSources the names of the scopes that {@code --setting-sources} lists ({@code user},
-	 *                       {@code project} and {@code local}), or empty if the option is absent
-	 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
-	 * @param restricted     {@code true} if {@code --restricted} is present, which loads no user, project or local
-	 *                       settings
-	 * @param sandboxHeld    {@code true} if the session started as a restart of Claude Code that may keep its sandbox
-	 *                       on whatever the user, project and local settings say
+	 * @param addDirectories   the values of {@code --add-dir}, in order
+	 * @param settings         the value of {@code --settings}, which is JSON or the path of a settings file, or empty if
+	 *                         the option is absent
+	 * @param settingSources   the names of the scopes that {@code --setting-sources} lists ({@code user},
+	 *                         {@code project} and {@code local}), or empty if the option is absent
+	 * @param deniedTools      the permission rules that {@code --disallowedTools} lists, in order
+	 * @param restricted       {@code true} if {@code --restricted} is present, which loads no user, project or local
+	 *                         settings
+	 * @param sandboxMayBeHeld {@code true} if the session started as a restart of Claude Code that may keep its
+	 *                         sandbox on whatever the user, project and local settings say, or the operating system
+	 *                         does not report whether it did
 	 */
 	public record Launch(List<String> addDirectories, Optional<String> settings, Optional<Set<String>> settingSources,
-		List<String> deniedTools, boolean restricted, boolean sandboxHeld)
+		List<String> deniedTools, boolean restricted, boolean sandboxMayBeHeld)
 	{
 		/**
 		 * Creates the options.
 		 *
-		 * @param addDirectories the values of {@code --add-dir}, in order
-		 * @param settings       the value of {@code --settings}, or empty if the option is absent
-		 * @param settingSources the scopes that {@code --setting-sources} lists, or empty if the option is absent
-		 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
-		 * @param restricted     {@code true} if {@code --restricted} is present
-		 * @param sandboxHeld    {@code true} if the session started as a restart that may keep its sandbox on
+		 * @param addDirectories   the values of {@code --add-dir}, in order
+		 * @param settings         the value of {@code --settings}, or empty if the option is absent
+		 * @param settingSources   the scopes that {@code --setting-sources} lists, or empty if the option is absent
+		 * @param deniedTools      the permission rules that {@code --disallowedTools} lists, in order
+		 * @param restricted       {@code true} if {@code --restricted} is present
+		 * @param sandboxMayBeHeld {@code true} if the session started as a restart that may keep its sandbox on, or
+		 *                         the operating system does not report whether it did
 		 * @throws NullPointerException if any argument is null
 		 */
 		public Launch
@@ -230,11 +232,11 @@ public final class ClaudeWriteGrants
 		/**
 		 * Creates the options of a session that did not start as a restart that may keep its sandbox on.
 		 *
-		 * @param addDirectories the values of {@code --add-dir}, in order
-		 * @param settings       the value of {@code --settings}, or empty if the option is absent
-		 * @param settingSources the scopes that {@code --setting-sources} lists, or empty if the option is absent
-		 * @param deniedTools    the permission rules that {@code --disallowedTools} lists, in order
-		 * @param restricted     {@code true} if {@code --restricted} is present
+		 * @param addDirectories   the values of {@code --add-dir}, in order
+		 * @param settings         the value of {@code --settings}, or empty if the option is absent
+		 * @param settingSources   the scopes that {@code --setting-sources} lists, or empty if the option is absent
+		 * @param deniedTools      the permission rules that {@code --disallowedTools} lists, in order
+		 * @param restricted       {@code true} if {@code --restricted} is present
 		 * @throws NullPointerException if any argument is null
 		 */
 		public Launch(List<String> addDirectories, Optional<String> settings, Optional<Set<String>> settingSources,
@@ -687,7 +689,7 @@ public final class ClaudeWriteGrants
 					mayBeFalse = false;
 			}
 			// Whether a relaunch hold keeps the sandbox on also depends on a switch that Claude Code's servers set
-			if (session.launch().map(Launch::sandboxHeld).orElse(false) && !trustedSurelySets)
+			if (session.launch().map(Launch::sandboxMayBeHeld).orElse(false) && !trustedSurelySets)
 				mayBeTrue = true;
 			return new Decision(mayBeTrue, mayBeFalse, source);
 		}

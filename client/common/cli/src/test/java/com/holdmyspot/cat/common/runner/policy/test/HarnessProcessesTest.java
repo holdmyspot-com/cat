@@ -6,7 +6,9 @@ import com.holdmyspot.cat.common.fakes.test.ProcessFolder;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.secrets.HarnessProcessesSecrets;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -242,6 +244,78 @@ public final class HarnessProcessesTest
 			HarnessProcesses processes = HarnessProcessesSecrets.getHarnessProcessesAccess().system(processFolder);
 
 			requireThat(processes.startingEnvironment(processId, Set.of("FIRST")), "variables").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a Linux process whose environment the system hides, so that reading its {@code environ} fails,
+	 * has no starting variables, rather than an environment without the named variables.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void noStartingVariablesFromUnreadableEnviron() throws IOException
+	{
+		// Requirement: R-I112
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path processFolder = cleanup.add(Files.createTempDirectory("cat-proc-"));
+			long processId = ProcessHandle.current().pid();
+			// Reading a folder fails as reading the environ of a process that the kernel hides does
+			Files.createDirectories(processFolder.resolve(String.valueOf(processId)).resolve("environ"));
+			HarnessProcesses processes = HarnessProcessesSecrets.getHarnessProcessesAccess().system(processFolder);
+
+			requireThat(processes.startingEnvironment(processId, Set.of("FIRST")), "variables").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that this computer's operating system reports a variable of the environment that a child started with
+	 * on Linux and macOS, and reports no starting variables on Windows, where a process's environment does not show
+	 * whether the process removed a variable that it started with.
+	 *
+	 * @throws IOException if the child cannot be started or its output cannot be read
+	 */
+	@Test
+	// destroyForcibly ends the child, which closes its streams
+	@SuppressWarnings("PMD.CloseResource")
+	public void reportsChildStartingVariable() throws IOException
+	{
+		// Requirement: R-I112
+		String name = "CAT_TEST_STARTING_VARIABLE";
+		Set<String> names = Set.of(name, "CAT_TEST_ABSENT_VARIABLE");
+		HarnessProcesses processes = HarnessProcesses.system();
+		if (Platform.current().isWindows())
+		{
+			ProcessBuilder builder = new ProcessBuilder("findstr.exe", "x");
+			builder.environment().put(name, "on,isStrict");
+			Process child = builder.start();
+			try
+			{
+				requireThat(processes.startingEnvironment(child.pid(), names), "variables").isEmpty();
+			}
+			finally
+			{
+				child.destroyForcibly();
+			}
+			return;
+		}
+		ProcessBuilder builder = new ProcessBuilder("sh", "-c", "echo ready && exec sleep 30");
+		builder.environment().put(name, "on,isStrict");
+		Process child = builder.start();
+		try
+		{
+			// Once the child prints, it runs the program that it started with the environment that the test gave it
+			BufferedReader output = new BufferedReader(new InputStreamReader(child.getInputStream(),
+				StandardCharsets.UTF_8));
+			requireThat(output.readLine(), "output").isEqualTo("ready");
+
+			requireThat(processes.startingEnvironment(child.pid(), names), "variables").
+				isEqualTo(Optional.of(Map.of(name, "on,isStrict")));
+		}
+		finally
+		{
+			child.destroyForcibly();
 		}
 	}
 

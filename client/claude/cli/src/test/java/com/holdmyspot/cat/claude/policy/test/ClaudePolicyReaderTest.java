@@ -273,8 +273,6 @@ public final class ClaudePolicyReaderTest
 			requireThat(fixture.policy(), "emptyHold").isEqualTo(ParentPolicy.UNSANDBOXED);
 			fixture.environment = Map.of("OTHER", "on");
 			requireThat(fixture.policy(), "noHold").isEqualTo(ParentPolicy.UNSANDBOXED);
-			fixture.environment = null;
-			requireThat(fixture.policy(), "unreported").isEqualTo(ParentPolicy.UNSANDBOXED);
 
 			fixture.environment = Map.of(HOLD, "on");
 			fixture.userSettings(ENABLED);
@@ -294,6 +292,44 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a session whose process's starting environment the operating system does not report is refused
+	 * while its settings turn the sandbox off on a platform where the sandbox may run, because CAT cannot tell whether
+	 * the process started with a relaunch hold that keeps the sandbox on, and that managed settings, {@code --settings}
+	 * or a platform that the managed settings leave out still decide such a session.
+	 *
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test
+	public void unreportedEnvironmentIsRefused() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I112
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			fixture.userSettings(OFF);
+			fixture.environment = null;
+			requireThat(fixture.refusal(), "refusal").startsWith(REFUSAL).contains(HOLD).
+				contains("Start a new Claude Code session");
+			requireThat(expectThrows(PolicyRefusal.class,
+				() -> fixture.reader(Platform.WINDOWS_X64).read(fixture.session())).messageFor(
+				ClaudePolicyReader.HARNESS_NAME), "windows").contains(HOLD);
+
+			Path managedFile = write(fixture.managed.resolve("managed-settings.json"), """
+				{"sandbox": {"enabled": false}}""");
+			requireThat(fixture.policy(), "managedTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
+			write(managedFile, """
+				{"sandbox": {"enabledPlatforms": ["macos"]}}""");
+			requireThat(fixture.policy(), "platformLeftOut").isEqualTo(ParentPolicy.UNSANDBOXED);
+			Files.delete(managedFile);
+			fixture.arguments.addAll(List.of("--settings", OFF));
+			requireThat(fixture.policy(), "flagTurnsOff").isEqualTo(ParentPolicy.UNSANDBOXED);
+			fixture.arguments.clear();
+			fixture.userSettings(ENABLED);
+			requireThat(fixture.policy().sandboxed(), "settingsTurnOn").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that the options that the reading of where a session's sandbox lets commands write takes from the
 	 * session's process say whether the process started with a relaunch hold that may keep the sandbox on.
 	 *
@@ -307,11 +343,13 @@ public final class ClaudePolicyReaderTest
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
 			ClaudePolicyReader reader = fixture.reader();
-			requireThat(reader.readLaunch(fixture.session()).sandboxHeld(), "unreported").isFalse();
+			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "noHold").isFalse();
+			fixture.environment = null;
+			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "unreported").isTrue();
 			fixture.environment = Map.of(HOLD, "on,isAutoAllowOff");
-			requireThat(reader.readLaunch(fixture.session()).sandboxHeld(), "held").isTrue();
+			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "held").isTrue();
 			fixture.environment = Map.of(HOLD, "on,isOnLeftToSettings");
-			requireThat(reader.readLaunch(fixture.session()).sandboxHeld(), "leftToSettings").isFalse();
+			requireThat(reader.readLaunch(fixture.session()).sandboxMayBeHeld(), "leftToSettings").isFalse();
 		}
 	}
 

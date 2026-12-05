@@ -82,7 +82,7 @@ final class ClaudeSessionFixture implements AutoCloseable
 	/**
 	 * The environment that the fake process started with, or {@code null} if the system does not report it.
 	 */
-	Map<String, String> environment;
+	Map<String, String> environment = Map.of();
 	/**
 	 * The names of the variables that readers asked the fake process's environment for.
 	 */

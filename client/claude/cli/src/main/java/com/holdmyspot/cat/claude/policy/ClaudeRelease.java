@@ -44,9 +44,12 @@ import static com.holdmyspot.cat.claude.policy.ClaudeOption.Effect.UNSUPPORTED;
  *   <li>Whether a relaunch hold keeps the sandbox on. A process that starts with {@link #RELAUNCH_SANDBOX_HOLD} set
  *   to a hold that does not leave the sandbox to the settings keeps it on only while a switch that Claude Code's
  *   servers set is on, so the policy refuses a session whose settings turn the sandbox off and whose process started
- *   with such a hold, and the reading of where commands may write takes the sandbox to be possibly on. CAT reads the
- *   variable only from the environment that Linux reports for the process; macOS and native Windows report none to
- *   CAT, so there a hold goes unseen.</li>
+ *   with such a hold, and the reading of where commands may write takes the sandbox to be possibly on. Because the
+ *   program removes the variable after reading it, CAT reads it from the environment that the process started with,
+ *   which Linux and macOS report. Native Windows reports only the environment that the process has now, and Linux
+ *   and macOS may hide another process's environment; the policy then refuses a session whose settings turn the sandbox
+ *   off unless the managed settings or {@code --settings} set {@code sandbox.enabled} or leave the platform out, and
+ *   the reading of where commands may write takes the sandbox to be possibly on.</li>
  *   <li>Whether Claude Code's servers set the sandbox switches {@code disableNoSandbox},
  *   {@code forbidUnsandboxedCommands} and {@code requireSandboxedAttempt}. The program's reader of them is stubbed in
  *   2.1.337 and returns no switch, so CAT models none of them; a later release may fill it in.</li>
