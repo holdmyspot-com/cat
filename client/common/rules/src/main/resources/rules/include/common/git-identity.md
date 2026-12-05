@@ -6,9 +6,9 @@
 	different identity, so that reviewers, hosting services and signature checks attribute the work to the right person.
 - A commit that cannot be made because Git has no configured identity ends with a report that names the missing setting
 	and the command that supplies it, not with a commit under an identity that the agent chose.
-- A throwaway repository that a workflow creates holds commits under the identity of the repository it was copied from,
-	or under a documented fixture identity, so that its commits neither wait on the user nor carry a value that the
-	agent made up.
+- A throwaway repository that a workflow or a test fixture creates holds commits under the identity of the repository it
+	was copied from, a documented fixture identity, or, in test code, a clearly synthetic placeholder, so that its
+	commits neither wait on the user nor carry a value that could be mistaken for a person's.
 
 ## Guidance
 
@@ -25,7 +25,14 @@ host name or earlier commits. Make the commit after the user has configured the 
 use.
 
 Exception: a throwaway repository that the workflow itself creates, such as a test fixture or a delegate's clone, may
-carry an identity in its own configuration when the workflow either copies the identity that Git resolves in the source
-repository into it or uses a documented fixture identity. Apply it only to that repository's commits, never to the
-source repository or the user's global configuration. When the source repository resolves no identity and the workflow
-documents no fixture identity, treat the identity as missing and follow the paragraph above.
+carry an identity in its own configuration. Set or supply it only for that repository's commits, never in the source
+repository or the user's global configuration. The value is either the identity that Git resolves in the source
+repository, which the workflow copies into it, or a documented fixture identity, which the project documents for its
+test fixtures and the workflow documents for the repositories it creates.
+
+Test or fixture code that you write, which runs `git init` and sets an identity, follows the same limit: it sets the
+identity only in that throwaway repository's own configuration, using a fixture value that the project already documents
+or, when it documents none, a clearly synthetic placeholder such as `Test User <test@example.invalid>`.
+
+When a clone that carries the user's work has a source repository that resolves no identity, and the workflow documents
+no fixture identity, treat the identity as missing and follow the paragraph above.

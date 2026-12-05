@@ -380,8 +380,14 @@ public final class AdoptedRulesTest
 			contains("and the command the user can run to supply it").
 			contains("Do not invent a value").
 			contains("a throwaway repository that the workflow itself creates").
-			contains("copies the identity that Git resolves in the source repository").
+			contains("the identity that Git resolves in the source repository, which the workflow copies into it").
 			contains("documented fixture identity").
+			contains("which the project documents for its test fixtures and the workflow documents for the " +
+				"repositories it creates").
+			contains("Test or fixture code that you write, which runs `git init` and sets an identity").
+			contains("only in that throwaway repository's own configuration").
+			contains("a clearly synthetic placeholder such as `Test User <test@example.invalid>`").
+			contains("a clone that carries the user's work").
 			doesNotContain("/home/gili").
 			doesNotContain(".cat/rules").
 			doesNotContain("CAT");
@@ -399,7 +405,9 @@ public final class AdoptedRulesTest
 			contains("commits use `CAT fixture <cat-fixture@example.invalid>` for both values");
 		String delegation = "rules/include/common/delegation.md";
 		requireThat(bundled(delegation), delegation).
-			contains("Set a clone's `user.name` and `user.email` to the source repository's before the delegate commits");
+			contains("Set a clone's `user.name` and `user.email` to the source repository's before the delegate commits").
+			contains("When the source repository resolves no identity, follow the missing-identity handling in " +
+				"`git-identity.md`");
 	}
 
 	/**

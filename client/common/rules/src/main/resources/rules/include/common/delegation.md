@@ -334,7 +334,8 @@ period or the delegate cannot read the source's object store. For example, in Gi
 repository shares its references, configuration, hooks, and stash, so it is not isolated; `git clone --shared <source>
 <worktree root>` followed by a checkout of the snapshot commit is, and a clone without `--shared` is an independent
 copy. Set a clone's `user.name` and `user.email` to the source repository's before the delegate commits, so that its
-commits carry the repository's identity. The isolated worktree changes only where the delegate works: its result
+commits carry the repository's identity. When the source repository resolves no identity, follow the missing-identity
+handling in `git-identity.md`. The isolated worktree changes only where the delegate works: its result
 still reaches the parent through the integration described below.
 
 A build or test run writes to its working tree too, for example when a clean step deletes compiled output and
