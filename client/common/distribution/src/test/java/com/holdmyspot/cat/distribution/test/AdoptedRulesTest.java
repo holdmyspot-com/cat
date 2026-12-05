@@ -358,6 +358,51 @@ public final class AdoptedRulesTest
 	}
 
 	/**
+	 * Verifies that an agent leaves Git's author and committer identity to the user, reports a missing identity instead
+	 * of inventing one, may copy the source repository's identity into a throwaway repository that a workflow creates,
+	 * and that the Git routing index and the routing index's Git trigger load the rule when an identity is about to
+	 * change or a commit fails for lack of one.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void gitIdentityStaysWithUser() throws IOException
+	{
+		String name = "rules/include/common/git-identity.md";
+		requireThat(bundled(name), name).
+			contains("Do not set, unset or override Git's `user.name` or `user.email` at any config level").
+			contains("pass `--author`").
+			contains("`GIT_AUTHOR_NAME`").
+			contains("`GIT_COMMITTER_EMAIL`").
+			contains("unless the user explicitly asks for that identity change").
+			contains("misattributes the work").
+			contains("When a commit fails because Git has no configured identity, stop").
+			contains("and the command the user can run to supply it").
+			contains("Do not invent a value").
+			contains("a throwaway repository that the workflow itself creates").
+			contains("copies the identity that Git resolves in the source repository").
+			contains("documented fixture identity").
+			doesNotContain("/home/gili").
+			doesNotContain(".cat/rules").
+			doesNotContain("CAT");
+		String git = "rules/include/common/rule-routing/git.md";
+		requireThat(bundled(git), git).
+			contains("Before running a command that sets, unsets or overrides Git's author or committer identity, or " +
+				"after a commit fails because Git has no configured identity, lazy load `../git-identity.md`.").
+			contains("commit-identity decision");
+		requireThat(bundled(ROUTING), ROUTING).
+			contains("or setting, unsetting or overriding Git's author or committer identity, lazy load " +
+				"`../include/common/rule-routing/git.md`");
+		String harnessRunners = "rules/include/common/harness-runners.md";
+		requireThat(bundled(harnessRunners), harnessRunners).
+			contains("as Git resolves `user.name` and `user.email` in the source project").
+			contains("commits use `CAT fixture <cat-fixture@example.invalid>` for both values");
+		String delegation = "rules/include/common/delegation.md";
+		requireThat(bundled(delegation), delegation).
+			contains("Set a clone's `user.name` and `user.email` to the source repository's before the delegate commits");
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path
