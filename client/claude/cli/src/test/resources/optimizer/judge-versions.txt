@@ -19,3 +19,5 @@
 # Judged assertions of the response scope are judged from the replies alone, with the response prompt.
 15 515d1d6b7edb3fb482dd998a8f418d1b73bfcc8db810c84f9ec99cf0ad09cb3b
 16 9796574181484c11a59f81167a95e8ff47582b07b956a16aea570c82e2311fe8
+# The optimizer role profile is the binding of executor-xhigh: fable at high effort.
+17 4ec058f329a027f134117ffe887b6321506d9e9abc42e8f246f8df1627021440

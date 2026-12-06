@@ -220,14 +220,15 @@ After the decisive checks of an `executor-*` agent's commits pass, and before yo
 and content, as an `executor-low` task's does. Save the commits' combined diff to a file, because a reviewer may have no
 shell to run the version-control tool, and give the reviewer that file, that agent's worktree root, and a reading list
 of the task contract and of the work item, requirements, decisions and design sections that it cites. Do not give it
-that agent's report, so that its review does not start from its account of the change. Ask it whether the commits
-implement each of those, whether their tests check what each one requires, and whether they change behavior that none of
-them asks for. Decide each finding yourself, from the evidence it cites. Send each finding that you accept to the same
-executor agent, which still holds the work's context, as a fix within its contract and allowlist; when that agent can no
-longer receive a message, launch a new one of the same tier with the same contract, its commits and the finding. When a
-finding shows that the task needed a decision that its contract did not settle, settle that decision first, then send
-the fix to the same executor agent unless the completed contract selects another tier; in that case launch that tier
-with the completed contract, the commits and the finding. Rerun the decisive checks on the fix before you integrate it.
+that agent's report, so that its review does not start from its account of the change. Give it three criteria to check,
+and list them in its brief: that each of those is implemented, that their tests check what each one requires, and that
+no behavior changes that none of them asks for. Decide each finding yourself, from the evidence it cites. Send each
+finding that you accept to the same executor agent, which still holds the work's context, as a fix within its contract
+and allowlist; when that agent can no longer receive a message, launch a new one of the same tier with the same
+contract, its commits and the finding. When a finding shows that the task needed a decision that its contract did not
+settle, settle that decision first, then send the fix to the same executor agent unless the completed contract selects
+another tier; in that case launch that tier with the completed contract, the commits and the finding. Rerun the decisive
+checks on the fix before you integrate it.
 A finding that disputes the design itself, rather than how the commits follow it, is a design question: put it to the
 user, or, when another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss
 a finding that the governing passages do not support, and state why when you report the result.

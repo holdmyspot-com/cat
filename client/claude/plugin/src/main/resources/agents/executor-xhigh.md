@@ -1,7 +1,7 @@
 ---
 name: executor-xhigh
 description: "Xhigh-tier CAT work-item implementer."
-model: opus
+model: fable
 effort: high
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---

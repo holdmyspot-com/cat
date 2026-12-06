@@ -68,7 +68,7 @@ public final class ClaudeProfileInventoryTest
 	 */
 	private static ProfileInventoryContract contract(Path artifact) throws IOException
 	{
-		writeAgent(artifact, "model: opus\neffort: high\n");
+		writeAgent(artifact, "model: fable\neffort: high\n");
 		writeAgent(artifact, "executor-low", "model: haiku\neffort: low\n");
 		writeAgent(artifact, "executor-medium", "model: sonnet\neffort: medium\n");
 		writeAgent(artifact, "executor-high", "model: sonnet\neffort: high\n");
@@ -445,6 +445,22 @@ public final class ClaudeProfileInventoryTest
 			requireThat(new ClaudeProfileInventory(artifact).roleProfile(), "roleProfile").
 				isEqualTo(new TrialProfile("sonnet", "xhigh"));
 		}
+	}
+
+	/**
+	 * Verifies that the role profile of the shipped plugin is the strongest model at high effort, the profile that the
+	 * plugin's {@code executor-xhigh} definition binds.
+	 *
+	 * @throws IOException if the plugin's resources cannot be read
+	 */
+	@Test
+	public void shippedRoleProfileIsFableAtHighEffort() throws IOException
+	{
+		// Requirement: R-I120
+		Path plugin = Path.of("../plugin/src/main/resources");
+
+		requireThat(new ClaudeProfileInventory(plugin.toAbsolutePath().normalize()).roleProfile(), "roleProfile").
+			isEqualTo(new TrialProfile("fable", "high"));
 	}
 
 	/**

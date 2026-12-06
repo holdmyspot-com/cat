@@ -70,6 +70,19 @@ public final class AgentBindingsTest
 	}
 
 	/**
+	 * Verifies that Claude's {@code executor-xhigh} agent runs its strongest model, {@code fable}, at high effort,
+	 * as Codex's {@code executor-xhigh} agent runs its strongest model.
+	 *
+	 * @throws IOException if the agent definition cannot be read
+	 */
+	@Test
+	public void claudeExecutorXhighRunsFableAtHighEffort() throws IOException
+	{
+		// Requirement: R-I120
+		requireBinding("executor-xhigh.md", List.of("fable", "high"));
+	}
+
+	/**
 	 * Requires that an agent definition binds a model and an effort.
 	 *
 	 * @param fileName the definition's file name in the plugin's {@code agents} folder

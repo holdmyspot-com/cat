@@ -1,0 +1,55 @@
+# Delegation: Tier Questions for `executor-*` Agents
+
+## Design Goals
+
+- When a parent chooses which tier of CAT's `executor-*` agents runs a delegated task that edits files or runs
+	commands, choose it from what the task contract states, so that a task whose content the contract already fixes does
+	not run on a higher tier, and a task whose behavior no named check decides does not run on a lower one.
+<!-- A coordinator, after its context was compacted, launched each of about ten tasks on one of the two highest tiers
+     from a tier that its own notes recorded, and did not load this rule, although three tasks only applied another
+     agent's proposed text and one was a small fix at a known location. -->
+- Choose the tier at each launch from that launch's task contract, so that a tier used for an earlier task, or recorded
+	in notes or a handoff, neither raises nor lowers the cost of this task.
+- Reach exactly one tier for every contract, by questions that are answered in order, so that two parents who read the
+	same contract choose the same tier, and neither the subject, the importance nor the estimated difficulty of a task
+	selects it.
+- Leave a choice that a user or a documented interface can observe to the parent or a planner, so that an `executor-*`
+	agent of any tier implements a decided work item.
+- When a delegated result fails its acceptance check because the task needed a decision its contract did not settle,
+	settle that decision and choose the tier again from the completed contract, so that a contract gap is not hidden by
+	moving the task to a higher tier, and a failed attempt alone does not choose another tier.
+
+## Guidance
+
+CAT ships four executor agents in each harness's plugin. Their names end in `executor-low`, `executor-medium`,
+`executor-high` and `executor-xhigh`, in order of increasing cost and capability; each harness's agent definitions set
+the model and reasoning effort behind each name, so launch each with no model or effort setting of your own, as the
+agent-type rule directs for every CAT agent. A tier used for an earlier task, or recorded in your notes or a handoff,
+selects nothing: choose again for every task, however similar it looks to the last.
+
+Before each launch, check that the contract states every behavior that a user or a documented interface can observe. An
+`executor-xhigh` agent still implements a decided work item. When the contract leaves such a choice open, settle it
+yourself or have a planner draft it before you launch any executor agent.
+
+Then answer these questions about the whole task contract, in order. A document that the contract refers the agent to
+counts as content that the contract gives. Each answer is a fact about what the contract states. The subject of the
+task, its importance, an estimate of how hard it is, the tier of a previous attempt and the tier of another agent
+select nothing. The first question that you answer with yes selects its tier, and the last tier is selected when every
+question is answered with no, so every contract reaches exactly one tier:
+
+1. Does the contract give every edit as exact text at an exact place, or every command to run as written? Yes selects
+	`executor-low`.
+2. Does the contract give the content of every change, so that the agent writes no new function, type or test body?
+	Yes selects `executor-medium`.
+3. Does the contract name, for every behavior that it states, a check that fails when that behavior is wrong: a test
+	that it lists or tells the agent to write with the cases named, a build or another gate, or a comparison of the
+	diff with text or a pattern that it gives? Before you answer no, add to the contract every such check that you can
+	name. Yes selects `executor-high`.
+4. Otherwise, `executor-xhigh` is selected: the agent writes new function, type or test bodies, and the contract states
+	a behavior that no named check shows. A security-sensitive or important subject does not select this tier when every
+	behavior that the contract states has a named check.
+
+When a result fails its acceptance check because the task needed a decision that its contract did not settle, settle
+that decision and resend the task to the tier that the completed contract selects; when that is the tier of the agent
+that did the work and it can still receive a message, send it to that agent, which still holds the work's context. A
+failed attempt alone selects no other tier: clarify the contract and answer the questions again.

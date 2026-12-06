@@ -2,28 +2,17 @@
 
 ## Design Goals
 
-- When a parent chooses the tier of a CAT `planner-*` agent, choose it by the decisions that the brief leaves to the
-	planner, so that recording text that the brief gives does not run on the tier that an open design choice needs.
-- Put more of the delegated planning work on lower tiers without raising the total tokens spent, by moving whole
-	self-contained tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each
-	handoff costs or to retries of a task that a tier too low guessed wrong.
-- When a planner reports that it cannot decide something and the parent cannot settle the choice from what it found,
-	re-brief the task one tier up with its findings attached, so that the work is not started over.
+- When a parent has chosen the tier of a CAT `planner-*` agent by the shared tier questions, give it the model and
+	reasoning effort that Claude Code binds to each tier, and one example task of each, so that it sees what the tier
+	that its answers select costs, and can check the answers against a task that it recognizes.
 
 ## Guidance
 
-Choose the tier of each `planner-*` agent by asking the questions below about its brief in order, from the low tier
-upward. Choose the first tier whose question the brief answers with yes. Move a whole self-contained task to a lower
-tier and not a piece of one: each handoff costs a brief and the new agent's re-reading, and a low tier that guesses
-wrong costs more in retries than it saves.
+When you choose the tier of a `planner-*` agent, lazy load `./planner-tier-questions.md`, then use this table. The
+questions select the tier; the table names what Claude Code runs for it.
 
-- Low: does the brief give the words to record, such as a ruling or a decision as the user stated it, so that the
-	planner only finds where the text goes and writes it in the document's form?
-- Medium: does the brief state every decision that the text depends on, so that the planner writes the requirements,
-	work items, gates or plan steps that follow from those decisions and decides nothing itself?
-- High: does the brief leave a design choice to the planner, or ask it to find what a design or plan lacks? Examples
-	are setting out the alternatives of an open approach and recommending one, and ordering work whose dependencies
-	the brief does not give.
-
-When a planner reports that it cannot decide something, and you cannot settle the choice from what it found, re-brief
-the task one tier up with its findings attached, and do not start over.
+| Tier | Path | Model | Effort | Example task |
+|---|---|---|---|---|
+| `low` | Question 1 yes | `haiku` | `low` | Record a ruling as the user stated it |
+| `medium` | Question 1 no, question 2 yes | `sonnet` | `medium` | Write work items and gates from decisions that the brief states |
+| `high` | Questions 1 and 2 no | `opus` | `high` | Compare two designs and recommend one |

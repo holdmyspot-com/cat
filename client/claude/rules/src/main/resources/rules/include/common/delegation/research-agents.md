@@ -2,38 +2,24 @@
 
 ## Design Goals
 
-- When a parent chooses the tier of a CAT `research-*` agent, choose the lowest tier whose answer the parent can
-	accept, judging by the kind of answer the question needs and how the parent can check it, so that an answer that
-	the parent confirms by opening what it cites does not run on the tier that weighing conflicting evidence needs.
-- Put more of the delegated research on lower tiers without raising the total tokens spent, by moving whole
-	self-contained tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each
-	handoff costs or to retries of a task that a tier too low guessed wrong.
+- When a parent has chosen the tier of a CAT `research-*` agent by the shared tier questions, give it the model and
+	reasoning effort that Claude Code binds to each tier, and one example task of each, so that it sees what the tier
+	that its answers select costs, and can check the answers against a task that it recognizes.
 - Give a research agent that needs a repository's source a shallow local clone of each repository that the question
 	names, or the project's directory when the question is about the project's own code, and keep it from running or
 	building anything, so that it answers source questions from local files while the untrusted content that it reads
 	cannot run commands.
-- When a research agent reports that it cannot decide something and the parent cannot settle the choice from what it
-	found, re-brief the task one tier up with its findings attached, so that the work is not started over.
 
 ## Guidance
 
-Choose the tier of each `research-*` agent, in the lowest tier whose answer you can accept, by asking the questions
-below in order, from the low tier upward. Choose the first tier whose question you answer with yes. The questions apply
-alike to a question about the web and to a lookup in a local codebase. Move a whole self-contained task to a lower tier
-and not a piece of one: each handoff costs a brief and the new agent's re-reading, and a low tier that guesses wrong
-costs more in retries than it saves.
+When you choose the tier of a `research-*` agent, lazy load `./research-tier-questions.md`, then use this table. The
+questions select the tier; the table names what Claude Code runs for it.
 
-- Low: is the answer a location, a quotation or a yes or no that you can confirm by opening what it cites, one page or
-	the cited lines of a local codebase? Examples are where a name is defined, what a documented default is, and
-	whether a file sets a given option.
-- Medium: is the answer a list or a trace that must be complete, so that a miss would not show? Examples are every
-	caller of a method, which tests cover a behavior, and which versions support a feature.
-- High: is the answer an explanation of a behavior, or a conclusion from evidence that conflicts or that no single
-	source states? Examples are why a failure occurs on one platform only, and which of two documented behaviors a
-	version has.
-
-When a research agent reports that it cannot decide something, and you cannot settle the choice from what it found,
-re-brief the task one tier up with its findings attached, and do not start over.
+| Tier | Path | Model | Effort | Example task |
+|---|---|---|---|---|
+| `low` | Question 1 yes | `haiku` | `low` | Where a variable is set, with file and line |
+| `medium` | Question 1 no, question 2 yes | `sonnet` | `medium` | Every caller of a method |
+| `high` | Questions 1 and 2 no | `opus` | `high` | Why a suite hangs on one platform only |
 
 Research agents read untrusted content and must not run commands, so they have no shell. Before delegating research
 that needs a repository's source, shallow-clone each repository that the question names, with `git clone --depth 1

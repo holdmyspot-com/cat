@@ -1,0 +1,40 @@
+# Delegation: Tier Questions for Research Agents
+
+## Design Goals
+
+- When a parent chooses the tier of a CAT `research-*` agent, choose the lowest tier whose answer the parent can
+	accept, judging by what the brief asks and how the parent can check the answer, so that an answer that the parent
+	confirms by opening what it cites does not run on the tier that weighing conflicting evidence needs, and neither the
+	subject nor the importance of the question chooses the tier.
+- Reach exactly one tier for every brief, by questions that are answered in order, so that two parents who read the
+	same brief choose the same tier.
+- Put more of the delegated research on lower tiers without raising the total tokens spent, by moving whole
+	self-contained tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each
+	handoff costs or to retries of a task that a tier too low guessed wrong.
+- When a research agent reports that it cannot decide something and the parent cannot settle the choice from what it
+	found, clarify the brief with its findings and choose the tier again, so that the work is not started over and a
+	report alone does not move the task to a higher tier.
+
+## Guidance
+
+Choose the tier of each `research-*` agent, in the lowest tier whose answer you can accept, by answering these
+questions about its whole brief, in order. A document that the brief refers the agent to counts as content that the
+brief gives. Each answer is a fact about what the brief asks. The subject of the question, its importance, an estimate
+of how hard it is, the tier of a previous attempt and the tier of another agent select nothing. The questions apply
+alike to a question about the web and to a lookup in a local codebase. The first question that you answer with yes
+selects its tier, and the last tier is selected when every question is answered with no, so every brief reaches exactly
+one tier:
+
+1. Does the brief ask only for what a page or a file that it names states, such as where, what, which or whether? Yes
+	selects the low tier.
+2. Does the brief ask only for facts, but over files or pages that it does not list, so that the agent finds the
+	sources or must be complete, and does it have the agent report conflicts between sources rather than resolve them?
+	Yes selects the medium tier.
+3. Otherwise, the high tier is selected: the answer is an explanation of a behavior, or a conclusion from evidence that
+	conflicts or that no single source states.
+
+Move a whole self-contained task to a lower tier and not a piece of one: each handoff costs a brief and the new agent's
+re-reading, and a low tier that guesses wrong costs more in retries than it saves.
+
+When a research agent reports that it cannot decide something, and you cannot settle the choice from what it found,
+clarify the brief with its findings and answer the questions again, and do not start over.
