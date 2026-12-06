@@ -6641,9 +6641,11 @@ public final class OptimizerCore implements Core
 	 * write will be checked against: the editable files of the campaign's target, the files that load in trials and
 	 * the loader files, over the fork's inventory. The stored proposal does not hold the evaluators' evidence yet, so
 	 * the loader files come from the evaluators that this derivation observed, which the proposal stores. The fork
-	 * does not hold a Git-ignored derived source yet, so each file that loads in trials is judged as the inventory's
-	 * paths are, at the file that confirmation will resolve it to: a symbolic link on disk is followed, so a link to a
-	 * file outside the project stays read-only and a link to an editable file inside the project is editable.
+	 * does not hold a Git-ignored derived source yet, so each file that loads in trials is judged as confirmation will
+	 * judge it, at the file that it resolves to: a symbolic link on disk is followed. A link to a file outside the
+	 * project stays read-only. A link to a file inside the project is editable, as is its target, unless the target
+	 * is loader configuration, because confirmation makes the target of a link that is a prompt source a prompt file.
+	 * A link that cannot be resolved, such as a dangling link or a link cycle, stays read-only.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
@@ -6651,38 +6653,39 @@ public final class OptimizerCore implements Core
 	 * @param loaded the files that load in trials
 	 * @param evaluators the evidence of each selected evaluator that is not the owner
 	 * @return the paths relative to the project
-	 * @throws IOException if the project's files cannot be resolved
 	 */
 	private Set<Path> editablePaths(Path root, Campaign campaign, FileInventory inventory, List<DerivedSource> loaded,
-		Map<Harness, EvaluatorMetadata> evaluators) throws IOException
+		Map<Harness, EvaluatorMetadata> evaluators)
 	{
-		EditableFiles editableFiles = new EditableFiles(promptSources(root, campaign, loaded), loaderFiles(evaluators),
-			inventory);
-		Path realRoot = root.toRealPath();
+		Path realRoot;
+		try
+		{
+			realRoot = root.toRealPath();
+		}
+		catch (IOException _)
+		{
+			realRoot = root.toAbsolutePath().normalize();
+		}
 		Set<Path> extra = new HashSet<>();
 		Map<Path, Path> targets = new HashMap<>();
 		for (Path path : derivedPaths(root, loaded))
 		{
 			if (path.isAbsolute())
 				continue;
-			Path onDisk = realRoot.resolve(path);
-			Path resolved = path;
-			if (Files.exists(onDisk))
-			{
-				Path real = onDisk.toRealPath();
-				if (real.startsWith(realRoot))
-					resolved = realRoot.relativize(real);
-				else
-					resolved = real;
-			}
-			if (resolved.equals(path))
+			Optional<Path> resolved = resolvedOnDisk(realRoot, path);
+			if (resolved.isEmpty())
+				continue;
+			if (resolved.get().equals(path))
 				extra.add(path);
-			else if (!resolved.isAbsolute())
+			else if (!resolved.get().isAbsolute())
 			{
-				extra.add(resolved);
-				targets.put(path, resolved);
+				extra.add(resolved.get());
+				targets.put(path, resolved.get());
 			}
 		}
+		Set<Path> promptSources = new HashSet<>(promptSources(root, campaign, loaded));
+		promptSources.addAll(targets.values());
+		EditableFiles editableFiles = new EditableFiles(promptSources, loaderFiles(evaluators), inventory);
 		Set<Path> editable = new LinkedHashSet<>(editableFiles.editablePaths(inventory, extra));
 		targets.forEach((path, target) ->
 		{
@@ -6690,6 +6693,45 @@ public final class OptimizerCore implements Core
 				editable.add(path);
 		});
 		return editable;
+	}
+
+	/**
+	 * Returns the file that a path inside the project resolves to on disk.
+	 *
+	 * @param realRoot the project root with its links resolved
+	 * @param path the path relative to the project
+	 * @return the path itself if no link lies on it, or it does not exist; otherwise the file that it resolves to,
+	 *   relative to the project if the file lies inside it and absolute if outside; empty if a link on the path does
+	 *   not resolve, such as a dangling link or a link cycle
+	 */
+	private static Optional<Path> resolvedOnDisk(Path realRoot, Path path)
+	{
+		Path onDisk = realRoot.resolve(path);
+		boolean linked = false;
+		for (Path prefix = path; prefix != null; prefix = prefix.getParent())
+		{
+			if (Files.isSymbolicLink(realRoot.resolve(prefix)))
+			{
+				linked = true;
+				break;
+			}
+		}
+		if (!linked)
+			return Optional.of(path);
+		try
+		{
+			Path real = onDisk.toRealPath();
+			if (!real.startsWith(realRoot))
+				return Optional.of(real);
+			Path relative = realRoot.relativize(real);
+			if (relative.toString().isEmpty())
+				return Optional.empty();
+			return Optional.of(relative);
+		}
+		catch (IOException _)
+		{
+			return Optional.empty();
+		}
 	}
 
 	/**

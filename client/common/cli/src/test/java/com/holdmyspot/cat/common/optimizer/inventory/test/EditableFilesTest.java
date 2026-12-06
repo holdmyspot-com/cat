@@ -511,46 +511,79 @@ public final class EditableFilesTest
 	}
 
 	/**
-	 * Verifies that the editable paths judge each extra path as the inventory that holds it will: an unheld file in a
-	 * prompt source is editable, and a path below a link directory that leads out of the project, a path below a
-	 * link cycle and an absolute path are not, in agreement with the report of a blocked edit at that path.
+	 * Verifies that an extra path that is a regular file in a prompt source and that the inventory does not hold is
+	 * editable, as it is once the inventory holds it.
 	 */
 	@Test
-	public void extraPathsAgreeWithBlockedEdits()
+	public void extraFileInPromptSourceIsEditable()
 	{
 		// Requirement: R-I117
-		Path ignored = Path.of("prompts/ignored.md");
-		Path belowLink = Path.of("linkdir/rules.md");
-		Path belowCycle = Path.of("prompts/c1/x.md");
-		Path external = Path.of("/external/other.md");
+		requireExtraAgrees(Path.of("prompts/ignored.md"), true);
+	}
+
+	/**
+	 * Verifies that an extra path below a link directory in a prompt source that leads out of the project is not
+	 * editable, as it is not once the inventory holds it.
+	 */
+	@Test
+	public void extraBelowLinkOutIsReadOnly()
+	{
+		// Requirement: R-I117
+		requireExtraAgrees(Path.of("prompts/linkdir/rules.md"), false);
+	}
+
+	/**
+	 * Verifies that an extra path below a link cycle in a prompt source is not editable, as it is not once the
+	 * inventory holds it.
+	 */
+	@Test
+	public void extraBelowCycleIsReadOnly()
+	{
+		// Requirement: R-I117
+		requireExtraAgrees(Path.of("prompts/c1/x.md"), false);
+	}
+
+	/**
+	 * Verifies that an absolute extra path is not editable, as it is not once the inventory holds it.
+	 */
+	@Test
+	public void extraAbsolutePathIsReadOnly()
+	{
+		// Requirement: R-I117
+		requireExtraAgrees(Path.of("/external/other.md"), false);
+	}
+
+	/**
+	 * Requires that the editable paths of an inventory and an extra path agree with the report of a blocked edit at
+	 * the path in an inventory that holds it, and with the expected decision.
+	 *
+	 * @param extra the path that the inventory does not hold
+	 * @param expected {@code true} if the campaign can edit the path
+	 */
+	private static void requireExtraAgrees(Path extra, boolean expected)
+	{
 		FileInventory before = inventory(Map.of(
 			"prompts/a.md", file("a"),
-			"linkdir", link("/external/dir"),
+			"prompts/linkdir", link("/external/dir"),
 			"prompts/c1", link("c2"),
 			"prompts/c2", link("c1")));
 		FileInventory after = inventory(Map.of(
 			"prompts/a.md", file("a"),
-			"linkdir", link("/external/dir"),
+			"prompts/linkdir", link("/external/dir"),
 			"prompts/c1", link("c2"),
 			"prompts/c2", link("c1"),
 			"prompts/ignored.md", file("ignored"),
-			"linkdir/rules.md", file("rules"),
+			"prompts/linkdir/rules.md", file("rules"),
 			"prompts/c1/x.md", file("x"),
 			"/external/other.md", file("other")));
-		Set<Path> extra = Set.of(ignored, belowLink, belowCycle, external);
 
-		SortedSet<Path> editable = promptEditableFiles(before).editablePaths(before, extra);
+		SortedSet<Path> editable = promptEditableFiles(before).editablePaths(before, Set.of(extra));
 
-		requireThat(editable, "editable").contains(ignored).doesNotContain(belowLink).doesNotContain(belowCycle).
-			doesNotContain(external);
-		EditableFiles editableFiles = promptEditableFiles(after);
-		for (Path path : extra)
-		{
-			BlockedEditReport report = BlockedEditReport.of(
-				List.of(new BlockedEditFinding(List.of("r1"), null, path, "Make the edit.")), after, editableFiles);
-			boolean refused = report.refusals().stream().
-				anyMatch(reason -> reason.contains("the campaign can make it"));
-			requireThat(editable.contains(path), "editable").withContext(path, "path").isEqualTo(refused);
-		}
+		BlockedEditReport report = BlockedEditReport.of(
+			List.of(new BlockedEditFinding(List.of("r1"), null, extra, "Make the edit.")), after,
+			promptEditableFiles(after));
+		boolean refused = report.refusals().stream().anyMatch(reason -> reason.contains("the campaign can make it"));
+		requireThat(refused, "refused").withContext(extra, "extra").isEqualTo(expected);
+		requireThat(editable.contains(extra), "editable").withContext(extra, "extra").isEqualTo(expected);
 	}
 }

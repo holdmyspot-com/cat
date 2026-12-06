@@ -115,6 +115,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkView;
+import com.holdmyspot.cat.common.optimizer.workspace.WorkspaceException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.runner.HarnessCapacity.Hold;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -1026,6 +1027,144 @@ public final class OptimizerCoreTest
 			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
 			requireThat(prompt, "prompt").
 				contains("- `ignored-link.md` (editable): CLAUDE.md imports the read rule again.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link to a
+	 * project file outside the prompt sources as editable, because confirmation makes the target of a link that is a
+	 * prompt source a prompt file.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void ignoredLinkToProjectFileIsEditable() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md"), Path.of("docs/shared.md")));
+			Files.createDirectories(repository.root().resolve("docs"));
+			Files.writeString(repository.root().resolve("docs/shared.md"), "Shared notes.\n");
+			Files.createSymbolicLink(repository.root().resolve("ignored-link.md"), Path.of("docs/shared.md"));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("ignored-link.md", "CLAUDE.md imports the shared notes.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").
+				contains("- `ignored-link.md` (editable): CLAUDE.md imports the shared notes.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link to loader
+	 * configuration as read-only, because nothing at or below loader configuration may change.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void ignoredLinkToLoaderIsReadOnly() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md"), Path.of(".claude/settings.json")));
+			Files.createDirectories(repository.root().resolve(".claude"));
+			Files.writeString(repository.root().resolve(".claude/settings.json"), "{}\n");
+			Files.createSymbolicLink(repository.root().resolve("ignored-link.md"), Path.of(".claude/settings.json"));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("ignored-link.md", "CLAUDE.md imports the settings.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").
+				contains("- `ignored-link.md` (read-only): CLAUDE.md imports the settings.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link to a file
+	 * that does not exist as read-only, and that building the request does not fail.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void ignoredDanglingLinkIsReadOnly() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			Files.createSymbolicLink(repository.root().resolve("ignored-link.md"), Path.of("missing.md"));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("ignored-link.md", "CLAUDE.md imports a missing file.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			try
+			{
+				repository.core().start(Path.of("read-file.md"));
+			}
+			catch (WorkspaceException e)
+			{
+				// Staging refuses the link after the contract author's request was built
+				requireThat(e.getMessage(), "message").contains("cannot be staged");
+			}
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").
+				contains("- `ignored-link.md` (read-only): CLAUDE.md imports a missing file.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link in a
+	 * cycle of links as read-only, and that building the request does not fail.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void ignoredCyclicLinkIsReadOnly() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			Files.createSymbolicLink(repository.root().resolve("ignored-link.md"), Path.of("cycle.md"));
+			Files.createSymbolicLink(repository.root().resolve("cycle.md"), Path.of("ignored-link.md"));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("ignored-link.md", "CLAUDE.md imports a cycle.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			try
+			{
+				repository.core().start(Path.of("read-file.md"));
+			}
+			catch (WorkspaceException e)
+			{
+				// Staging refuses the link after the contract author's request was built
+				requireThat(e.getMessage(), "message").contains("cannot be staged");
+			}
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").
+				contains("- `ignored-link.md` (read-only): CLAUDE.md imports a cycle.");
 		}
 	}
 
