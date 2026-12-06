@@ -22,6 +22,7 @@ import java.io.InputStreamReader;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -229,10 +230,13 @@ public final class LoginFolderSweepTest
 			Path absent = oldFolder(parent, "login-1");
 			Path refusing = oldFolder(parent, "login-2");
 			Path accepting = oldFolder(parent, "login-3");
-			// A socket file stays behind when its server ends, and refuses connections
-			try (ServerSocketChannel closed = ServerSocketChannel.open(StandardProtocolFamily.UNIX))
+			// A socket file stays behind when its server ends, and refuses connections. A socket that never listened
+			// stands for it: a listener that this test closed could still accept connections, because a process that
+			// another test of this JVM starts at the same moment inherits the listener and holds it until the new
+			// process closes the descriptors that it inherited.
+			try (SocketChannel neverListened = SocketChannel.open(StandardProtocolFamily.UNIX))
 			{
-				closed.bind(UnixDomainSocketAddress.of(refusing.resolve("s")));
+				neverListened.bind(UnixDomainSocketAddress.of(refusing.resolve("s")));
 			}
 			try (ServerSocketChannel listening = ServerSocketChannel.open(StandardProtocolFamily.UNIX))
 			{
