@@ -7,7 +7,6 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -146,12 +145,6 @@ public final class PeerTrialSessions implements SessionPort
 	public Optional<AuthenticationEvidence> authentication()
 	{
 		return Optional.empty();
-	}
-
-	@Override
-	public HostLogin hostLogin()
-	{
-		return metadata.runtime().login();
 	}
 
 	@Override

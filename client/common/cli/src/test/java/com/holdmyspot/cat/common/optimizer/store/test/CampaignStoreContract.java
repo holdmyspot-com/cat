@@ -84,7 +84,6 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -921,7 +920,7 @@ public abstract class CampaignStoreContract
 			LogicalTrial assigned = trial(1, TrialState.ASSIGNED);
 			store.writeAssignment("campaign-1", assigned);
 			TrialSession session = new TrialSession(Instant.parse("2026-10-05T12:00:05Z"),
-				Instant.parse("2026-10-05T12:00:00Z"), 1, Throttle.NONE, List.of(), HostLogin.API_KEY, null,
+				Instant.parse("2026-10-05T12:00:00Z"), 1, Throttle.NONE, List.of(), null,
 				CommandSummary.UNKNOWN, null);
 			store.writeTrialSession("campaign-1", assigned.key(), session);
 			store.writeOutcome("campaign-1", complete(assigned.key(), Verdict.PASS));
@@ -953,10 +952,10 @@ public abstract class CampaignStoreContract
 				new TrialSession(Instant.parse("2026-10-01T10:00:00Z"), Instant.parse("2026-10-01T10:04:30.125Z"), 3,
 					new Throttle(resetsAt, 1, 2, 1),
 					List.of(new RateLimitWindow(0.97, resetsAt), new RateLimitWindow(0.25, null)),
-					HostLogin.SUBSCRIPTION, new TokenUsage(100, 20, 30, 10),
+					new TokenUsage(100, 20, 30, 10),
 					new CommandSummary(Duration.ofMillis(17_181), 2), null),
 				new TrialSession(Instant.parse("2026-10-01T10:05:00Z"), Instant.parse("2026-10-01T10:05:00Z"), 1,
-					Throttle.NONE, List.of(), HostLogin.API_KEY, null, CommandSummary.UNKNOWN, null));
+					Throttle.NONE, List.of(), null, CommandSummary.UNKNOWN, null));
 			store.writeTrialSession("campaign-1", assigned.key(), sessions.getFirst());
 			store.writeAssignment("campaign-1", assigned);
 			store.writeTrialSession("campaign-1", assigned.key(), sessions.getLast());

@@ -97,7 +97,6 @@ import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -198,10 +197,6 @@ public final class Driver implements AutoCloseable
 	private final Instant deadline;
 	private final Instant graceEnd;
 	/**
-	 * How each evaluation harness authenticates, classified when the driver opened.
-	 */
-	private final Map<Harness, HostLogin> evaluatorLogins;
-	/**
 	 * The authentication that each evaluation harness's sessions take from the command's source home, read when the
 	 * driver opened, for each harness whose port reports one. A resumed campaign may name another source home, so each
 	 * trial session's record holds the authentication of the driver that ended it.
@@ -259,11 +254,10 @@ public final class Driver implements AutoCloseable
 	 * @param lock the campaign's write lock
 	 * @param recovery the reconciled campaign and the launches that the broker still owns
 	 * @param sliceStart when the slice started
-	 * @param evaluatorLogins how each trial evaluator authenticates
 	 * @param evaluatorAuthentications the authentication of each trial evaluator whose port reports one
 	 */
 	private Driver(DriverContext context, CampaignLock lock, Reconciler.Recovery recovery, Instant sliceStart,
-		Map<Harness, HostLogin> evaluatorLogins, Map<Harness, AuthenticationEvidence> evaluatorAuthentications)
+		Map<Harness, AuthenticationEvidence> evaluatorAuthentications)
 	{
 		this.context = context;
 		this.lock = lock;
@@ -273,7 +267,6 @@ public final class Driver implements AutoCloseable
 		this.sliceStart = sliceStart;
 		this.deadline = context.settings().deadline(sliceStart);
 		this.graceEnd = context.settings().graceEnd(sliceStart);
-		this.evaluatorLogins = Map.copyOf(evaluatorLogins);
 		this.evaluatorAuthentications = Map.copyOf(evaluatorAuthentications);
 	}
 
@@ -339,7 +332,7 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Reconciles the campaign and applies user events without starting a slice or resolving evaluator logins.
+	 * Reconciles the campaign and applies user events without starting a slice or resolving evaluator authentications.
 	 * Takes ownership of the lock and releases it when done or on failure.
 	 *
 	 * @param context the driver's context with the campaign's stored measurement conditions
@@ -367,9 +360,9 @@ public final class Driver implements AutoCloseable
 	 * @param campaignId the campaign's identifier
 	 * @param lock the campaign's write lock, released if opening fails
 	 * @param sliceStart when the slice began, or {@code null} if it begins now
-	 * @param runningSlice whether to resolve the selected evaluator logins for trial launches
+	 * @param runningSlice whether to resolve the selected evaluators' authentication for trial launches
 	 * @return the reconciled driver
-	 * @throws IOException if the campaign cannot be reconciled or a required evaluator login cannot be read
+	 * @throws IOException if the campaign cannot be reconciled or a required evaluator's source home cannot be read
 	 */
 	private static Driver open(DriverContext context, String campaignId, CampaignLock lock, Instant sliceStart,
 		boolean runningSlice) throws IOException
@@ -378,12 +371,10 @@ public final class Driver implements AutoCloseable
 		{
 			Instant now = context.clock().instant();
 			Campaign campaign = load(context, campaignId);
-			Map<Harness, HostLogin> logins = Map.of();
 			Map<Harness, AuthenticationEvidence> authentications = Map.of();
 			if (runningSlice)
 			{
 				Map<Harness, SessionPort> ports = evaluatorPorts(context, campaign.header());
-				logins = evaluatorLogins(ports);
 				authentications = evaluatorAuthentications(ports);
 			}
 			Reconciler.Recovery recovery = Reconciler.reconcile(context, campaign, now);
@@ -396,7 +387,7 @@ public final class Driver implements AutoCloseable
 			Instant began = now;
 			if (sliceStart != null)
 				began = sliceStart;
-			return new Driver(context, lock, recovery, began, logins, authentications);
+			return new Driver(context, lock, recovery, began, authentications);
 		}
 		catch (IOException | RuntimeException e)
 		{
@@ -423,21 +414,6 @@ public final class Driver implements AutoCloseable
 		if (!header.evaluationHarnesses().equals(ports.keySet()))
 			throw new IOException("Evaluator session ports do not match the campaign's evaluation harnesses");
 		return ports;
-	}
-
-	/**
-	 * Looks up the login types of trial evaluators.
-	 *
-	 * @param ports the port of each evaluator
-	 * @return the login type for each evaluator
-	 * @throws IOException if a required login file cannot be read
-	 */
-	private static Map<Harness, HostLogin> evaluatorLogins(Map<Harness, SessionPort> ports) throws IOException
-	{
-		Map<Harness, HostLogin> logins = new EnumMap<>(Harness.class);
-		for (Map.Entry<Harness, SessionPort> port : ports.entrySet())
-			logins.put(port.getKey(), port.getValue().hostLogin());
-		return logins;
 	}
 
 	/**
@@ -1022,10 +998,9 @@ public final class Driver implements AutoCloseable
 			commands = trialPort(trial.key().cell()).readEvidence(completed.transcript()).commands();
 		}
 		Harness evaluator = evaluatorOf(trial.key().cell());
-		HostLogin login = evaluatorLogins.get(evaluator);
 		AuthenticationEvidence authentication = evaluatorAuthentications.get(evaluator);
 		context.store().writeTrialSession(campaignId, trial.key(), new TrialSession(trial.startedAt(), now,
-			trial.concurrency(), campaign.throttle(), windows, login, usage, commands, authentication));
+			trial.concurrency(), campaign.throttle(), windows, usage, commands, authentication));
 		if (result instanceof SessionResult.Completed)
 			record(new CampaignEvent.ObserveCommands(trial.key(), commands));
 	}

@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.adapter.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.JvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -28,7 +29,6 @@ import com.holdmyspot.cat.common.optimizer.lint.HeldOutSecrecy;
 import com.holdmyspot.cat.common.optimizer.lint.LaunchDenials;
 import com.holdmyspot.cat.common.optimizer.lint.SecrecyBreach;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -660,7 +660,7 @@ public final class RunnerSessionsTest
 				List<List<String>> arguments = new CopyOnWriteArrayList<>();
 				RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, results, results, List::of, false,
 					Map.of(), results, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer(),
-					Optional.empty(), null, new AuthenticationOptions(Optional.of(home), Optional.of(HostLogin.API_KEY),
+					Optional.empty(), null, new AuthenticationOptions(Optional.of(home),
 					false));
 				TestSessions sessions = new TestSessions(settings, (options, input, output) ->
 				{
@@ -674,8 +674,7 @@ public final class RunnerSessionsTest
 				requireThat(arguments.size(), "arguments.size()").isEqualTo(1);
 				requireThat(ScriptedHarness.optionValue(arguments.getFirst(), "--home"), "home").
 					isEqualTo(home.toString());
-				requireThat(ScriptedHarness.optionValue(arguments.getFirst(), "--gateway-login-class"), "loginClass").
-					isEqualTo("api_key");
+				requireThat(arguments.getFirst(), "arguments").doesNotContain(RetiredNames.OPTION);
 			}
 		}
 	}
@@ -1455,29 +1454,29 @@ public final class RunnerSessionsTest
 	 */
 	private static final class AuthorBridge implements Bridge
 	{
-		private static final String RESUMED_USAGE = "{\"type\":\"usage\",\"input\":13,\"output\":8}";
-		private final Path root;
-		private final String acknowledgement;
-		private final String id = UUID.randomUUID().toString();
-		private final RetainedTrialClaim claim = new RetainedTrialClaim(UUID.randomUUID(),
+	private static final String RESUMED_USAGE = "{\"type\":\"usage\",\"input\":13,\"output\":8}";
+	private final Path root;
+	private final String acknowledgement;
+	private final String id = UUID.randomUUID().toString();
+	private final RetainedTrialClaim claim = new RetainedTrialClaim(UUID.randomUUID(),
 			new RetainedTrialResponse.Identity(UUID.randomUUID(),
 				Optional.of(new RetainedTrialResponse.HarnessSession(TestSessions.HARNESS, id))), 1);
-		private final List<JsonNode> commands = new CopyOnWriteArrayList<>();
-		private final List<Optional<RetainedTrialClaim>> claims = new CopyOnWriteArrayList<>();
+	private final List<JsonNode> commands = new CopyOnWriteArrayList<>();
+	private final List<Optional<RetainedTrialClaim>> claims = new CopyOnWriteArrayList<>();
 
-		/**
+	/**
 		 * Creates a bridge for one tracked conversation.
 		 *
 		 * @param root the fixture directory
 		 * @param acknowledgement the record to send in reply to a suspension request
 		 */
-		private AuthorBridge(Path root, String acknowledgement)
+	private AuthorBridge(Path root, String acknowledgement)
 		{
 			this.root = root;
 			this.acknowledgement = acknowledgement;
 		}
 
-		/**
+	/**
 		 * Creates a port served by this fixture bridge.
 		 *
 		 * @param jvm the JVM scope
@@ -1485,7 +1484,7 @@ public final class RunnerSessionsTest
 		 * @return the port
 		 * @throws IOException if the role rules cannot be written
 		 */
-		private TestSessions sessions(TestJvmScope jvm, HarnessCapacity capacity) throws IOException
+	private TestSessions sessions(TestJvmScope jvm, HarnessCapacity capacity) throws IOException
 		{
 			Path artifact = root.resolve("artifact");
 			RoleRuleFixtures.write(artifact);
@@ -1511,7 +1510,7 @@ public final class RunnerSessionsTest
 			phase(retained.isPresent(), input, output);
 		}
 
-		/**
+	/**
 		 * Streams one original or resumed phase, exposing its draft after the stream ends.
 		 *
 		 * @param resumed whether to replay the retained first turn
@@ -1519,7 +1518,7 @@ public final class RunnerSessionsTest
 		 * @param output the broker's response
 		 * @throws IOException if a record or the project cannot be read or written
 		 */
-		private void phase(boolean resumed, Reader input, Writer output) throws IOException
+	private void phase(boolean resumed, Reader input, Writer output) throws IOException
 		{
 			JsonMapper json = JsonMapper.builder().build();
 			String reply = "first";
@@ -1560,7 +1559,7 @@ public final class RunnerSessionsTest
 			Files.writeString(project.resolve("draft.md"), reply);
 		}
 
-		/**
+	/**
 		 * Writes a usage sample and the assistant's completed turn.
 		 *
 		 * @param json the record mapper
@@ -1569,7 +1568,7 @@ public final class RunnerSessionsTest
 		 * @param usage the harness's cumulative usage
 		 * @throws IOException if the records cannot be written
 		 */
-		private static void writeTurn(JsonMapper json, Writer output, String reply, String usage) throws IOException
+	private static void writeTurn(JsonMapper json, Writer output, String reply, String usage) throws IOException
 		{
 			output.write(json.createObjectNode().put("type", "harness_event").put("event", usage).toString() + "\n");
 			output.write("{\"type\":\"turn_completed\",\"assistant_messages\":[\"" + reply + "\"]}\n");

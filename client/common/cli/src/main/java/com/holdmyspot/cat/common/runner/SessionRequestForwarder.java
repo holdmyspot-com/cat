@@ -44,9 +44,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * as the request's next record while the session runs. When the parent's nested session may request no further session,
  * the parent refuses the request and the launch exits with status 2 and the reason. Inside a nested session, the parent
  * chooses the results folder, the artifact, its own denied reads, the limits of the sessions it requests and the source
- * home and gateway login class of their credential, so a launch may not choose them: the parent runner, which runs with
+ * home of their credential, so a launch may not choose them: the parent runner, which runs with
  * the user's permissions, would otherwise read files that the session chose. Outside a nested session, a launch chooses
- * the limits, the source home and the gateway login class of the session it requests. The
+ * the limits and the source home of the session it requests. The
  * copy of the session's nested session that its runner returns is copied into the launch's results folder, which inside
  * a nested session only a launch that names one has; otherwise the copy stays in the response that the nested session's
  * runner keeps. A launch may name the options that only narrow the requested session or describe its own inputs:
@@ -70,8 +70,8 @@ public final class SessionRequestForwarder
 	 */
 	private static final Map<String, String> PARENT_OPTIONS = Map.of("--session-requests", "session_requests",
 		"--request-depth", "request_depth", "--max-concurrency", "max_concurrency", "--capacity-wait", "capacity_wait",
-		"--agent", "agent", AuthenticationOptions.HOME_OPTION, "home", AuthenticationOptions.LOGIN_CLASS_OPTION,
-		"gateway_login_class", RunnerArguments.HARNESS_HOME_OPTION, RequestArchive.HARNESS_HOME);
+		"--agent", "agent", AuthenticationOptions.HOME_OPTION, "home",
+		RunnerArguments.HARNESS_HOME_OPTION, RequestArchive.HARNESS_HOME);
 
 	/**
 	 * The runner that serves a launch's request.
@@ -628,8 +628,6 @@ public final class SessionRequestForwarder
 						}
 						request.put(field, args[index]);
 					}
-					case AuthenticationOptions.LOGIN_CLASS_OPTION -> request.put(field,
-						AuthenticationOptions.classValue(AuthenticationOptions.parseLoginClass(args[index])));
 					default -> request.put(field, count(option, args[index]));
 				}
 				continue;

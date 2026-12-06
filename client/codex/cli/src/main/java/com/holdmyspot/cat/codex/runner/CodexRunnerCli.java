@@ -129,7 +129,7 @@ public final class CodexRunnerCli
 	 * status {@value HarnessRunnerOptions#FAILED_LAUNCH_STATUS}.
 	 * <p>
 	 * With {@code serve}, {@value ChildNeedsReport#OPTION} and a file, optionally followed by the launch's
-	 * {@value AuthenticationOptions#HOME_OPTION} and {@value AuthenticationOptions#LOGIN_CLASS_OPTION}, it writes what a
+	 * {@value AuthenticationOptions#HOME_OPTION}, it writes what a
 	 * Codex child session with the launch's source home needs to that file, as
 	 * {@link #reportChildNeeds(Map, Path, AuthenticationOptions, PrintWriter)} reports it, for the request server that
 	 * asks before it starts the child, and starts nothing.
@@ -251,7 +251,7 @@ public final class CodexRunnerCli
 	 *
 	 * @param environment    the caller's environment
 	 * @param file           the file to write
-	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param authentication the launch's choice of source home
 	 * @param errors         receives the reason, as one line, when the needs cannot be determined
 	 * @return {@code 0} if the needs were written, or {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if they
 	 *   cannot be determined or the source home refuses the launch, in which case no file is written
@@ -271,7 +271,7 @@ public final class CodexRunnerCli
 	 *
 	 * @param environment    the caller's environment
 	 * @param file           the file to write
-	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param authentication the launch's choice of source home
 	 * @param errors         receives the reason, as one line, when the needs cannot be determined
 	 * @param harnessHome    the child's harness home, or {@code null}
 	 * @return {@code 0} if the needs were written, or {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if they

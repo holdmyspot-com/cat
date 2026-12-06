@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.HookScope;
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.fakes.test.TestHookScope;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
@@ -250,6 +251,20 @@ public final class HookScopeTest
 	{
 		HookScope.fromEnvironment(Map.of("ROOT", "plugin", "USER_HOME", "home", "CAT_INSTALL_DIR", "other"), "Harness",
 			"ROOT", "USER_HOME", HARNESS_A, Yielding.waiting());
+	}
+
+	/**
+	 * Verifies a hook environment that still sets the retired variable of an earlier runner is accepted, because the
+	 * variable carries nothing that a hook reads.
+	 *
+	 * @throws IOException if the environment is rejected
+	 */
+	@Test
+	public void toleratesRetiredHostVariable() throws IOException
+	{
+		// Requirement: R-I118
+		HookScope.fromEnvironment(Map.of("ROOT", "plugin", "USER_HOME", "home", RetiredNames.HOST_VARIABLE,
+			"subscription"), "Harness", "ROOT", "USER_HOME", HARNESS_A, Yielding.waiting());
 	}
 
 	/**

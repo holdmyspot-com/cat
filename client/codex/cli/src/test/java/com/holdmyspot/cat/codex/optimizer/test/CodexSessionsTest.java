@@ -9,10 +9,7 @@ import static java.nio.file.FileVisitResult.SKIP_SUBTREE;
 import com.holdmyspot.cat.codex.CodexSessionHarness;
 import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.codex.optimizer.CodexSessions;
-import com.holdmyspot.cat.codex.runner.CodexAuthentication;
 import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
-import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
-import com.holdmyspot.cat.codex.runner.test.CodexLoginServices;
 import com.holdmyspot.cat.codex.runner.test.CodexSourceHomes;
 import com.holdmyspot.cat.codex.secrets.CodexSessionsSecrets;
 import com.holdmyspot.cat.codex.test.CodexRollouts;
@@ -54,7 +51,6 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
@@ -84,7 +80,6 @@ import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
-import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1057,12 +1052,12 @@ public final class CodexSessionsTest
 	}
 
 	/**
-	 * Creates a port whose runner must never be started, for a command that names a source home and a class.
+	 * Creates a port whose runner must never be started, for a command that names a source home.
 	 *
 	 * @param jvm the borrowed process scope
 	 * @param root the directory for session folders and the host configuration
 	 * @param environment the host environment
-	 * @param authentication the command's choice of source home and gateway login class
+	 * @param authentication the command's choice of source home
 	 * @return the port
 	 */
 	private static CodexSessions loginPort(JvmScope jvm, Path root, Map<String, String> environment,
@@ -1073,77 +1068,13 @@ public final class CodexSessionsTest
 			null, authentication);
 		return CodexSessionsSecrets.getCodexSessionsAccess().newCodexSessions(settings, (options, input, output) ->
 		{
-			throw new AssertionError("A login classification must not start a session");
+			throw new AssertionError("A source home's evidence must not start a session");
 		});
 	}
 
 	/**
-	 * Verifies that the port classifies a source home whose provider names a base URL as the class that the command
-	 * declares, without starting a session, while the runner's own Codex folder holds an API-key login.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesASubscriptionLogin() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I15
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-")).
-					toRealPath();
-				CodexSourceHomes.apiKeyLogin(root);
-				Path home = CodexSourceHomes.create(root, "home");
-				CodexSourceHomes.secret(home.resolve("key"));
-				CodexSourceHomes.configuration(home.resolve(".codex"), """
-					model_provider = "gateway"
-					[model_providers.gateway]
-					base_url = "https://gateway.example/v1"
-					[model_providers.gateway.auth]
-					command = "sh"
-					args = ["-c", "cat ~/key"]
-					""");
-
-				HostLogin login = loginPort(jvm, root, Map.of(Platform.current().homeVariable(), home.toString()),
-					new AuthenticationOptions(Optional.empty(), Optional.of(HostLogin.SUBSCRIPTION), false)).hostLogin();
-
-				requireThat(login, "login").isEqualTo(HostLogin.SUBSCRIPTION);
-			}
-		}
-	}
-
-	/**
-	 * Verifies that the port classifies a source home whose {@code auth.json} holds an API key as an API-key login,
-	 * while the runner's own Codex folder holds a ChatGPT sign-in.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesAnApiKeyLogin() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I15
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-")).
-					toRealPath();
-				CodexSourceHomes.signInLogin(root);
-				Path home = CodexSourceHomes.create(root, "home");
-				CodexSourceHomes.apiKeyLogin(home.resolve(".codex"));
-
-				HostLogin login = loginPort(jvm, root, Map.of(Platform.current().homeVariable(), home.toString())).
-					hostLogin();
-
-				requireThat(login, "login").isEqualTo(HostLogin.API_KEY);
-			}
-		}
-	}
-
-	/**
 	 * Verifies that the port records the source home that a command names, the names of the parts that its sessions
-	 * take and their class as its evidence, with no secret, and records none inside a nested session, whose runner
+	 * take as its evidence, with no secret, and records none inside a nested session, whose runner
 	 * already recorded its own.
 	 *
 	 * @throws IOException if a credential fixture cannot be created
@@ -1164,107 +1095,16 @@ public final class CodexSessionsTest
 					root.resolve("runner").toString());
 
 				AuthenticationEvidence evidence = loginPort(jvm, root, environment,
-					new AuthenticationOptions(Optional.of(home), Optional.empty(), false)).authentication().orElseThrow();
+					new AuthenticationOptions(Optional.of(home), false)).authentication().orElseThrow();
 
 				requireThat(evidence.home(), "home").isEqualTo(home);
 				requireThat(evidence.parts(), "parts").isEqualTo(List.of(".codex/auth.json"));
-				requireThat(evidence.loginClass(), "loginClass").isEqualTo(HostLogin.API_KEY);
 				requireThat(evidence.toJson(JsonMapper.builder().build()).toString(), "json").
 					doesNotContain(CodexSourceHomes.SECRET);
 
 				Map<String, String> nested = Map.of(HarnessEnvironment.NESTED_SESSION_VARIABLE,
 					HarnessEnvironment.NESTED_SESSION_VALUE);
 				requireThat(loginPort(jvm, root, nested).authentication().isPresent(), "nestedEvidence").isFalse();
-			}
-		}
-	}
-
-	/**
-	 * Verifies that the port records a login that the keyring may hold, under the {@code keyring} or {@code auto}
-	 * store, as unknown, because only the request server's login service reads the keyring and it has not read it
-	 * yet, and that once the service has read an API key from the keyring, the runner records an API-key login.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void recordsKeyringLoginAsItsServiceReadsIt() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I15
-			String keyringKey = "{\"auth_mode\": \"apikey\", \"OPENAI_API_KEY\": \"" + CodexSourceHomes.SECRET + "\"}";
-			try (TemporaryDirectories cleanup = new TemporaryDirectories();
-				CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(keyringKey)))
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-")).
-					toRealPath();
-				Map<String, String> runner = Map.of(Platform.current().homeVariable(), root.resolve("runner").toString());
-				for (String store : List.of("keyring", "auto"))
-				{
-					Path home = CodexSourceHomes.create(root, store);
-					CodexSourceHomes.configuration(home.resolve(".codex"), "cli_auth_credentials_store = \"" + store +
-						"\"\n");
-					AuthenticationOptions options = new AuthenticationOptions(Optional.of(home), Optional.empty(), false);
-					CodexSessions port = loginPort(jvm, root, runner, options);
-
-					requireThat(port.authentication().orElseThrow().loginClass(), store + "Recorded").
-						isEqualTo(HostLogin.UNKNOWN);
-					requireThat(port.hostLogin(), store + "HostLogin").isEqualTo(HostLogin.UNKNOWN);
-
-					Map<String, String> environment = CodexLoginServices.runnerEnvironment(service, runner);
-					try (CodexSessionLogin login = CodexAuthentication.read(options, environment, Platform.current()).
-						open(environment))
-					{
-						requireThat(login.evidence().loginClass(), store + "Opened").isEqualTo(HostLogin.API_KEY);
-					}
-				}
-			}
-		}
-	}
-
-	/**
-	 * Verifies that inside a nested session the port classifies the host as the class that the nested session's
-	 * runner states in {@code CAT_HOST_LOGIN}, because the nested session's commands may not read its source home.
-	 *
-	 * @throws IOException if a fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesTheLoginThatTheRunnerStates() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-I15
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				CodexSourceHomes.apiKeyLogin(root);
-				HostLogin login = loginPort(jvm, root, Map.of(HarnessEnvironment.NESTED_SESSION_VARIABLE,
-					HarnessEnvironment.NESTED_SESSION_VALUE, "CAT_HOST_LOGIN", "subscription")).hostLogin();
-				requireThat(login, "login").isEqualTo(HostLogin.SUBSCRIPTION);
-			}
-		}
-	}
-
-	/**
-	 * Verifies that inside a nested session whose runner states no class and whose home holds no login, the port
-	 * reports an unknown login.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesAMissingLoginAsUnknown() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-
-				HostLogin login = loginPort(jvm, root, Map.of(HarnessEnvironment.NESTED_SESSION_VARIABLE,
-					HarnessEnvironment.NESTED_SESSION_VALUE)).hostLogin();
-
-				requireThat(login, "login").isEqualTo(HostLogin.UNKNOWN);
 			}
 		}
 	}

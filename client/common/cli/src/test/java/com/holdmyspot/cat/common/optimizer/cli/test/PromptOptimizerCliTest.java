@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.cli.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Admission;
@@ -25,7 +26,6 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
@@ -51,11 +51,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -259,8 +259,8 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
-	 * Verifies that the metadata command takes the source home and gateway login class of the command that runs it,
-	 * so that it classifies the login of the same source home as the sessions that the command starts.
+	 * Verifies that the metadata command takes the source home of the command that runs it, so that it reads the same
+	 * source home as the sessions that the command starts.
 	 *
 	 * @throws IOException if the fixture or report cannot be read
 	 */
@@ -278,8 +278,7 @@ public final class PromptOptimizerCliTest
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
 				int exit = PromptOptimizerCli.run(new String[]{"evaluator-info", project.toString(), project.toString(),
-					target, AuthenticationOptions.HOME_OPTION, sourceHome.toString(),
-					AuthenticationOptions.LOGIN_CLASS_OPTION, "api_key"}, authentication ->
+					target, AuthenticationOptions.HOME_OPTION, sourceHome.toString()}, authentication ->
 				{
 					received.set(authentication);
 					return TestOptimizerCommandScope.of(Harness.CODEX, project);
@@ -288,7 +287,7 @@ public final class PromptOptimizerCliTest
 				requireThat(exit, "exit").isEqualTo(0);
 			}
 			requireThat(received.get(), "authentication").isEqualTo(new AuthenticationOptions(Optional.of(sourceHome),
-				Optional.of(HostLogin.API_KEY), false));
+				false));
 			EvaluatorMetadata report = EvaluatorMetadata.read(JsonMapper.builder().build(),
 				new ByteArrayInputStream(bytes.toByteArray()));
 			requireThat(report.harness(), "harness").isEqualTo(Harness.CODEX);
@@ -296,8 +295,8 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
-	 * Verifies that a peer evaluator whose source home sends requests to a gateway reports its login when the owner
-	 * states the gateway's login class, and that the peer receives the owner's source home and class.
+	 * Verifies that a peer evaluator whose source home sends requests to a gateway reports its metadata when the owner
+	 * names no class of login, and that the peer receives the owner's source home.
 	 *
 	 * @throws IOException if the fixture or report cannot be read
 	 * @throws InterruptedException if waiting for the peer is interrupted
@@ -311,8 +310,7 @@ public final class PromptOptimizerCliTest
 			Path sourceHome = Files.createDirectory(project.resolve("source-home"));
 			Path target = Path.of("rules.md");
 			Files.writeString(project.resolve(target), "Fixture instructions");
-			AuthenticationOptions choice = new AuthenticationOptions(Optional.of(sourceHome),
-				Optional.of(HostLogin.API_KEY), false);
+			AuthenticationOptions choice = new AuthenticationOptions(Optional.of(sourceHome), false);
 			AtomicReference<AuthenticationOptions> received = new AtomicReference<>();
 			try (TestOptimizerCommandScope<?> owner = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
 			{
@@ -328,20 +326,7 @@ public final class PromptOptimizerCliTest
 						int exit = PromptOptimizerCli.run(args, authentication ->
 						{
 							received.set(authentication);
-							// A gateway source home whose login class the command line does not name is refused
-							FakeSessionPort gateway = new FakeSessionPort()
-							{
-								@Override
-								public HostLogin hostLogin()
-								{
-									if (authentication.gatewayLoginClass().isEmpty())
-									{
-										throw new UncheckedIOException(new IOException("The source home sends requests to " +
-											"a gateway. Name its login class with " + AuthenticationOptions.LOGIN_CLASS_OPTION));
-									}
-									return authentication.gatewayLoginClass().orElseThrow();
-								}
-							};
+							FakeSessionPort gateway = new FakeSessionPort();
 							return new TestOptimizerCommandScope<>(Harness.CODEX, project, Set.of(), _ -> gateway);
 						}, ZoneOffset.UTC, out);
 						return new ExitedProcess(builder, exit, bytes.toString(StandardCharsets.UTF_8), "");
@@ -350,7 +335,7 @@ public final class PromptOptimizerCliTest
 
 				EvaluatorMetadata report = owner.peerEvaluatorMetadata(Harness.CODEX, project, project, target);
 
-				requireThat(report.runtime().login(), "peerLogin").isEqualTo(HostLogin.API_KEY);
+				requireThat(report.harness(), "peerHarness").isEqualTo(Harness.CODEX);
 				requireThat(received.get(), "peerAuthentication").isEqualTo(choice);
 			}
 		}
@@ -621,7 +606,7 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
-	 * Verifies that a command that starts sessions passes its source home and gateway login class to the scope that
+	 * Verifies that a command that starts sessions passes its source home to the scope that
 	 * starts the sessions, so that every session that the command starts takes its credential from that source home,
 	 * while a command that starts no session refuses them with the invalid-input status, naming the option, before it
 	 * opens a scope.
@@ -642,15 +627,14 @@ public final class PromptOptimizerCliTest
 			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CODEX, project);
 				PrintStream out = new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8))
 			{
-				PromptOptimizerCli.run(new String[]{"start", "AGENTS.md", "--home", home.toString(),
-					"--gateway-login-class", "api_key"}, authentication ->
+				PromptOptimizerCli.run(new String[]{"start", "AGENTS.md", "--home", home.toString()}, authentication ->
 				{
 					received.set(authentication);
 					return scope;
 				}, ZoneOffset.UTC, out);
 			}
 			requireThat(received.get(), "received").isEqualTo(new AuthenticationOptions(Optional.of(home),
-				Optional.of(HostLogin.API_KEY), false));
+				false));
 
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
@@ -663,6 +647,42 @@ public final class PromptOptimizerCliTest
 				requireThat(exit, "exit").isEqualTo(2);
 			}
 			requireThat(bytes.toString(StandardCharsets.UTF_8), "output").contains("--home");
+		}
+	}
+
+	/**
+	 * Verifies that the option that earlier releases used to declare a gateway's class of login is an unknown option of
+	 * a command that starts sessions and of the metadata command, which refuse it with status 2 before they open a
+	 * scope that starts a session.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesGatewayLoginClassAsUnknownOption() throws IOException
+	{
+		// Requirement: R-I118
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-cli-"));
+			Files.createDirectory(project.resolve(".git"));
+			Files.writeString(project.resolve("AGENTS.md"), "Be brief.\n");
+			List<List<String>> commands = List.of(List.of("start", "AGENTS.md"),
+				List.of("evaluator-info", project.toString(), project.toString(), "AGENTS.md"));
+			for (List<String> command : commands)
+			{
+				List<String> arguments = new ArrayList<>(command);
+				arguments.addAll(List.of(RetiredNames.OPTION, "subscription"));
+				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+				try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+				{
+					int exit = PromptOptimizerCli.run(arguments.toArray(String[]::new),
+						_ -> TestOptimizerCommandScope.of(Harness.CODEX, project), ZoneOffset.UTC, out);
+
+					requireThat(exit, "exit").withContext(command, "command").isEqualTo(2);
+				}
+				requireThat(bytes.toString(StandardCharsets.UTF_8), "output").withContext(command, "command").
+					contains(RetiredNames.OPTION);
+			}
 		}
 	}
 

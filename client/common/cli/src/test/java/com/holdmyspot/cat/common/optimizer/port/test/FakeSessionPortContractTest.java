@@ -3,7 +3,6 @@ package com.holdmyspot.cat.common.optimizer.port.test;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
@@ -20,7 +19,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
@@ -130,18 +128,6 @@ public final class FakeSessionPortContractTest
 	}
 
 	/**
-	 * Verifies that the fake classifies the host login without a session.
-	 *
-	 * @throws IOException if the fixtures cannot be created or read
-	 */
-	@Test
-	public void reportsTheHostLoginWithoutASession() throws IOException
-	{
-		// Requirement: R-E7
-		contract().reportsTheHostLoginWithoutASession();
-	}
-
-	/**
 	 * Verifies that the fake reports the exit status answer that the test chose.
 	 *
 	 * @throws IOException if the fixtures cannot be created or read
@@ -231,7 +217,7 @@ public final class FakeSessionPortContractTest
 	{
 		private final TemporaryDirectories cleanup;
 		private final Path workspace;
-		private final FakeSessionPort port = new FakeSessionPort(HostLogin.SUBSCRIPTION);
+		private final FakeSessionPort port = new FakeSessionPort();
 		private final boolean reportsExitStatus;
 
 		/**
@@ -253,12 +239,6 @@ public final class FakeSessionPortContractTest
 		public SessionPort port()
 		{
 			return port;
-		}
-
-		@Override
-		public Set<HostLogin> acceptableLogins()
-		{
-			return Set.of(HostLogin.SUBSCRIPTION);
 		}
 
 		@Override

@@ -11,9 +11,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.codex.optimizer.CodexSessions;
-import com.holdmyspot.cat.codex.runner.test.CodexSourceHomes;
 import com.holdmyspot.cat.codex.secrets.CodexSessionsSecrets;
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
@@ -29,7 +27,6 @@ import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.Judgment;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -39,7 +36,6 @@ import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.SessionPortContract.Subject;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.SessionPortContract;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
-import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 
@@ -139,17 +135,6 @@ public final class CodexSessionsContractTest
 			newCodexSessions(new RunnerSessions.Settings(jvm, root, root.resolve("results"),
 			List::of, false, environment, root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer()),
 			bridge);
-	}
-
-	/**
-	 * Returns the environment of a port inside a nested session, whose runner states no login class, so that the port
-	 * classifies the login of its own Codex folder.
-	 *
-	 * @return the environment
-	 */
-	private static Map<String, String> nestedSession()
-	{
-		return Map.of(HarnessEnvironment.NESTED_SESSION_VARIABLE, HarnessEnvironment.NESTED_SESSION_VALUE);
 	}
 
 	/**
@@ -424,33 +409,6 @@ public final class CodexSessionsContractTest
 	}
 
 	/**
-	 * Verifies the shared contract check that the port classifies the host's login without starting a session.
-	 *
-	 * @throws Exception if the contract check fails
-	 */
-	@Test
-	public void hostLoginIsReportedContract() throws Exception
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7
-			new SessionPortContract(() ->
-			{
-				Path root = Files.createTempDirectory(jvm.temporaryDirectory(), "codex-contract-");
-				TemporaryDirectories cleanup = new TemporaryDirectories();
-				cleanup.add(root);
-				Path home = CodexSourceHomes.create(root, "home");
-				CodexSourceHomes.apiKeyLogin(home.resolve(".codex"));
-				return new RecordedSubject(cleanup, port(jvm, root, Map.of(Platform.current().homeVariable(),
-					home.toString()), (_, _, _) ->
-				{
-					throw new AssertionError("Login classification must not start a session");
-				}), root, new RecordedAppServer(List.of()));
-			}).reportsTheHostLoginWithoutASession();
-		}
-	}
-
-	/**
 	 * Verifies the shared contract check that the port reports that Codex reports exit statuses.
 	 *
 	 * @throws Exception if the contract check fails
@@ -708,61 +666,6 @@ public final class CodexSessionsContractTest
 	}
 
 	/**
-	 * Verifies subscription classification, inside a nested session whose runner states no class, from a configuration
-	 * fixture rather than host credentials.
-	 *
-	 * @throws IOException if a fixture cannot be created or read
-	 */
-	@Test
-	public void classifiesTheHostLogin() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-contract-"));
-				Files.writeString(root.resolve("auth.json"), "{\"tokens\":{}}", UTF_8);
-				CodexSessions sessions = port(jvm, root, nestedSession(), (_, _, _) ->
-				{
-					throw new AssertionError("Login classification must not start a session");
-				});
-
-				requireThat(sessions.hostLogin(), "login").isEqualTo(HostLogin.SUBSCRIPTION);
-			}
-		}
-	}
-
-	/**
-	 * Verifies API-key classification, inside a nested session whose runner states no class, without starting a
-	 * session, then rejects an unsupported credential-key type. Fixture values are placeholders, never real
-	 * credentials.
-	 *
-	 * @throws IOException if a fixture cannot be created or read
-	 */
-	@Test
-	public void reportsTheHostLoginWithoutASession() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-contract-"));
-				CodexSessions sessions = port(jvm, root, nestedSession(), (_, _, _) ->
-				{
-					throw new AssertionError("Login classification must not start a session");
-				});
-				Files.writeString(root.resolve("auth.json"), "{\"OPENAI_API_KEY\":\"placeholder\"}", UTF_8);
-
-				requireThat(sessions.hostLogin(), "apiKeyLogin").isEqualTo(HostLogin.API_KEY);
-				Files.writeString(root.resolve("auth.json"), "{\"OPENAI_API_KEY\":{}}", UTF_8);
-				requireThat(sessions.hostLogin(), "unsupportedKeyType").isEqualTo(HostLogin.UNKNOWN);
-			}
-		}
-	}
-
-	/**
 	 * Verifies that each role starts an independent session, with its own transcript and effects directory.
 	 * Every role needs a separate replay and persisted transcript to prove isolation across all roles; creating and
 	 * validating those session resources can exceed one second in the parallel build. No process starts.
@@ -919,13 +822,6 @@ public final class CodexSessionsContractTest
 			requireThat(port, "port").isNotNull();
 			requireThat(workspace, "workspace").isNotNull();
 			requireThat(server, "server").isNotNull();
-		}
-
-		@Override
-		public Set<HostLogin> acceptableLogins()
-		{
-			// The only check that asks for the login gives the port a source home whose only credential is an API-key login
-			return Set.of(HostLogin.API_KEY);
 		}
 
 		@Override

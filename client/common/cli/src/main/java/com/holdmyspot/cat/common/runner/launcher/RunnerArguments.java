@@ -62,8 +62,8 @@ public final class RunnerArguments
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";
 	/**
 	 * The runner option that a nested session's runner passes to the runner of each session that its session requests,
-	 * beside its own launch's source home and gateway login class. The requested session's runner then takes them from
-	 * its parent runner rather than from a requester, so it does not check them against its bound: that bound is the
+	 * beside its own launch's source home. The requested session's runner then takes the source home from
+	 * its parent runner rather than from a requester, so it does not check it against its bound: that bound is the
 	 * nested session's policy, which denies the nested session's commands the source home's secret files by design.
 	 */
 	public static final String INHERITED_SOURCE_HOME_OPTION = "--inherited-source-home";

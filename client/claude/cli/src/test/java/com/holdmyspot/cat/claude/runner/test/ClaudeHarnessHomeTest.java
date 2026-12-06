@@ -9,7 +9,6 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -79,8 +78,8 @@ public final class ClaudeHarnessHomeTest
 
 	/**
 	 * Verifies that the authentication of a harness home holds no credential for the runner to write: it writes no key
-	 * file, adds no helper to the session's settings, records the folder with an unknown login class, and takes the model
-	 * host from the folder's own settings.
+	 * file, adds no helper to the session's settings, records the folder, and takes the model host
+	 * from the folder's own settings.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -103,7 +102,6 @@ public final class ClaudeHarnessHomeTest
 
 			requireThat(authentication.isHarnessHome(), "isHarnessHome").isTrue();
 			requireThat(sessionSettings.isEmpty(), "sessionSettingsEmpty").isTrue();
-			requireThat(authentication.loginClass(), "loginClass").isEqualTo(HostLogin.UNKNOWN);
 			requireThat(authentication.modelHost(), "modelHost").isEqualTo("gateway.example");
 			requireThat(snapshot(home), "afterWrites").isEqualTo(before);
 		}

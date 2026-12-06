@@ -1,6 +1,5 @@
 package com.holdmyspot.cat.claude.optimizer.test;
 
-import com.holdmyspot.cat.claude.runner.test.SourceHomes;
 import com.holdmyspot.cat.common.JvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
@@ -33,7 +32,6 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
@@ -47,12 +45,9 @@ import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
 import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeLinks;
-import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
-import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
-import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness.Turn;
@@ -796,211 +791,6 @@ public final class ClaudeSessionsTest
 				List<String> sources = completed.promptSources().lines().toList();
 				requireThat(sources, "promptSources").contains("skill:cat:git-squash");
 				requireThat(sources, "promptSources").contains("agent:cat:claude:optimize-medium");
-			}
-		}
-	}
-
-	/**
-	 * Creates a port whose runner must never be started.
-	 *
-	 * @param jvm the borrowed process scope
-	 * @param root the directory for session folders and the host configuration
-	 * @param environment the host environment
-	 * @return the port
-	 */
-	private static ClaudeSessions loginPort(JvmScope jvm, Path root, Map<String, String> environment)
-	{
-		return loginPort(jvm, root, environment, AuthenticationOptions.DEFAULT);
-	}
-
-	/**
-	 * Creates a port whose runner must never be started, for a command that chose its source home and gateway login
-	 * class.
-	 *
-	 * @param jvm the borrowed process scope
-	 * @param root the directory for session folders and the host configuration
-	 * @param environment the host environment
-	 * @param authentication the command's choice of the source home and gateway login class
-	 * @return the port
-	 */
-	private static ClaudeSessions loginPort(JvmScope jvm, Path root, Map<String, String> environment,
-		AuthenticationOptions authentication)
-	{
-		RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of, false,
-			environment, root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer(), Optional.empty(),
-			null, authentication);
-		return ClaudeSessionsSecrets.getClaudeSessionsAccess().newClaudeSessions(settings, (options, input, output) ->
-		{
-			throw new AssertionError("A login classification must not start a session");
-		});
-	}
-
-	/**
-	 * Verifies that the port classifies a source home whose only credential is a {@code claude setup-token} token in
-	 * CAT's credential file as a subscription, without starting a session.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesASubscriptionLogin() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I14
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				Path home = SourceHomes.create(root, "home");
-				SourceHomes.catCredential(home, SourceHomes.SETUP_TOKEN);
-				HostLogin login = loginPort(jvm, root, Map.of(Platform.current().homeVariable(), home.toString())).
-					hostLogin();
-				requireThat(login, "login").isEqualTo(HostLogin.SUBSCRIPTION);
-			}
-		}
-	}
-
-	/**
-	 * Verifies that the port classifies a source home whose settings hold an API key as an API-key login, even when it
-	 * also holds a stored subscription login, as Claude Code ranks the key first.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesAnApiKeyLogin() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I14
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				Path home = SourceHomes.create(root, "home");
-				SourceHomes.storedLogin(home);
-				SourceHomes.settings(home, """
-					{"env": {"ANTHROPIC_API_KEY": "%s"}}
-					""".formatted(SourceHomes.SECRET));
-				HostLogin login = loginPort(jvm, root, Map.of(Platform.current().homeVariable(), home.toString())).
-					hostLogin();
-				requireThat(login, "login").isEqualTo(HostLogin.API_KEY);
-			}
-		}
-	}
-
-	/**
-	 * Verifies that the port reports the class that the command declares for a source home whose settings send requests
-	 * to a gateway, since no file records which kind of login the gateway bills.
-	 *
-	 * @param declared the class that the command declares
-	 * @throws IOException if a credential fixture cannot be created or the port refuses the source home
-	 */
-	@Test(dataProvider = "gatewayLoginClasses", timeOut = 120_000)
-	public void classifiesAGatewayAsDeclared(HostLogin declared) throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I14
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				Path home = SourceHomes.create(root, "home");
-				SourceHomes.settings(home, """
-					{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example", "ANTHROPIC_AUTH_TOKEN": "%s"}}
-					""".formatted(SourceHomes.SECRET));
-				HostLogin login = loginPort(jvm, root, Map.of(), new AuthenticationOptions(Optional.of(home),
-					Optional.of(declared), false)).hostLogin();
-				requireThat(login, "login").isEqualTo(declared);
-			}
-		}
-	}
-
-	/**
-	 * Returns the classes that a command may declare for a gateway.
-	 *
-	 * @return the classes
-	 */
-	@DataProvider(name = "gatewayLoginClasses")
-	public Object[][] gatewayLoginClasses()
-	{
-		return new Object[][]
-			{
-				{HostLogin.SUBSCRIPTION},
-				{HostLogin.API_KEY}
-			};
-	}
-
-	/**
-	 * Verifies that the port refuses a source home whose settings send requests to a gateway when the command
-	 * declares no login class, naming the option that declares it and never the credential.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void refusesAnUndeclaredGatewayClass() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7, R-I14
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				Path home = SourceHomes.create(root, "home");
-				SourceHomes.settings(home, """
-					{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example", "ANTHROPIC_AUTH_TOKEN": "%s"}}
-					""".formatted(SourceHomes.SECRET));
-				ClaudeSessions port = loginPort(jvm, root, Map.of(), new AuthenticationOptions(Optional.of(home),
-					Optional.empty(), false));
-				try
-				{
-					port.hostLogin();
-					throw new AssertionError("A gateway login without a declared class must be refused");
-				}
-				catch (SessionRefusedException e)
-				{
-					requireThat(e.getMessage(), "message").contains(AuthenticationOptions.LOGIN_CLASS_OPTION).
-						doesNotContain(SourceHomes.SECRET);
-				}
-			}
-		}
-	}
-
-	/**
-	 * Verifies that inside a nested session the port classifies the host as the class that the nested session's
-	 * runner states in {@code CAT_HOST_LOGIN}, because the nested session's commands may not read its source home.
-	 *
-	 * @throws IOException if a fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesTheLoginThatTheRunnerStates() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				HostLogin login = loginPort(jvm, root, Map.of(HarnessEnvironment.NESTED_SESSION_VARIABLE,
-					HarnessEnvironment.NESTED_SESSION_VALUE, "CAT_HOST_LOGIN", "subscription")).hostLogin();
-				requireThat(login, "login").isEqualTo(HostLogin.SUBSCRIPTION);
-			}
-		}
-	}
-
-	/**
-	 * Verifies that inside a nested session whose runner states no class, the port reports an unknown login.
-	 *
-	 * @throws IOException if a credential fixture cannot be created
-	 */
-	@Test(timeOut = 120_000)
-	public void classifiesAMissingLoginAsUnknown() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
-			{
-				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
-				HostLogin login = loginPort(jvm, root, Map.of(HarnessEnvironment.NESTED_SESSION_VARIABLE,
-					HarnessEnvironment.NESTED_SESSION_VALUE)).hostLogin();
-				requireThat(login, "login").isEqualTo(HostLogin.UNKNOWN);
 			}
 		}
 	}

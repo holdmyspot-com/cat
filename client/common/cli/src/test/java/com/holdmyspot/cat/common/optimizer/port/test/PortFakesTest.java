@@ -9,7 +9,6 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -128,16 +127,6 @@ public final class PortFakesTest
 			workspace.materialize(edited);
 			requireThat(workspace.scanWorktree(), "worktree").isEqualTo(edited.snapshot());
 		}
-	}
-
-	/**
-	 * Verifies that the fake reports the login it was given, and that a fake without a login reports none.
-	 */
-	@Test
-	public void reportsTheConfiguredHostLogin()
-	{
-		requireThat(new FakeSessionPort(HostLogin.API_KEY).hostLogin(), "configured").isEqualTo(HostLogin.API_KEY);
-		requireThat(new FakeSessionPort().hostLogin(), "default").isEqualTo(HostLogin.UNKNOWN);
 	}
 
 	/**

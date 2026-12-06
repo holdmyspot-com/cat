@@ -7,7 +7,6 @@ import com.holdmyspot.cat.common.optimizer.adapter.PluginFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
@@ -143,12 +142,6 @@ final class TestSessions extends RunnerSessions
 	public boolean reportsExitStatus()
 	{
 		return true;
-	}
-
-	@Override
-	public HostLogin hostLogin()
-	{
-		return HostLogin.UNKNOWN;
 	}
 
 	@Override

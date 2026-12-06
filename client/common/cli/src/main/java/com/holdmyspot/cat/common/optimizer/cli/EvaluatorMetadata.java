@@ -135,7 +135,7 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	EvaluatorMetadata withJudgeVersion(int version)
 	{
 		EvaluatorRuntime updated = new EvaluatorRuntime(runtime.harnessVersion(), runtime.environmentVersion(),
-			runtime.environmentRelease(), version, runtime.reportsExitStatus(), runtime.login());
+			runtime.environmentRelease(), version, runtime.reportsExitStatus());
 		return new EvaluatorMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
 			updated, refusal, observations, loaderPaths);
 	}

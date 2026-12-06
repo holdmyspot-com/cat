@@ -9,7 +9,6 @@ import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import java.io.Console;
@@ -23,7 +22,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
@@ -121,8 +119,8 @@ public final class ClaudeCredentialCli
 	 * <ul>
 	 *   <li>{@code set} reads one token, from {@code terminal} without echoing it or else from {@code input} to its end,
 	 *   at most {@value ClaudeCredentialFile#MAXIMUM_BYTES} bytes, removes surrounding whitespace, line ends included,
-	 *   and saves it, reporting its class, the file's path and whether it replaced an earlier token.</li>
-	 *   <li>{@code status} reports {@code usable} with the token's class, {@code absent}, or {@code unusable} with the
+	 *   and saves it, reporting the file's path and whether it replaced an earlier token.</li>
+	 *   <li>{@code status} reports {@code usable}, {@code absent}, or {@code unusable} with the
 	 *   reason that a launch's refusal would give.</li>
 	 *   <li>{@code remove} deletes the file, and {@code .cat/claude} when that leaves it empty, reporting
 	 *   {@code removed} or {@code absent}.</li>
@@ -130,7 +128,7 @@ public final class ClaudeCredentialCli
 	 * The source home is the absolute folder that {@code --home <dir>} names, or else the home folder that the
 	 * environment names; {@code CLAUDE_CONFIG_DIR} never changes it. With {@code --json} as the last argument, every
 	 * outcome is one JSON line on {@code stdout} with {@code result}, {@code path} and, as the outcome gives them,
-	 * {@code login_class}, {@code replaced} or {@code reason}; otherwise a success's report goes to {@code stdout} and
+	 * {@code replaced} or {@code reason}; otherwise a success's report goes to {@code stdout} and
 	 * a refusal's or failure's reason to {@code stderr}. No output holds the token, and a refusal never repeats an
 	 * argument.
 	 *
@@ -270,10 +268,8 @@ public final class ClaudeCredentialCli
 		if (saved.replaced())
 			replacing = ", replacing the earlier token";
 		ObjectNode line = report.line("saved", saved.file());
-		line.put("login_class", loginClass(saved.loginClass()));
 		line.put("replaced", saved.replaced());
-		return report.success(line, "Saved " + kind(saved.loginClass()) + ", class " + loginClass(saved.loginClass()) +
-			", to " + saved.file() + replacing + ".");
+		return report.success(line, "Saved the token to " + saved.file() + replacing + ".");
 	}
 
 	/**
@@ -307,11 +303,9 @@ public final class ClaudeCredentialCli
 			return report.outcome(REFUSED, report.line("absent", file), "No CAT Claude credential file is at " +
 				file + ". Save a token with " + COMMAND + " set " + HOME_OPTION + " " + home + ".");
 		}
-		HostLogin loginClass = credential.get().loginClass();
 		ObjectNode line = report.line("usable", file);
-		line.put("login_class", loginClass(loginClass));
-		return report.success(line, file + " holds " + kind(loginClass) + ", class " + loginClass(loginClass) +
-			", which a launch from " + home + " uses when that home's Claude settings name no other credential.");
+		return report.success(line, file + " holds a token, which a launch from " + home + " uses when that home's " +
+			"Claude settings name no other credential.");
 	}
 
 	/**
@@ -340,30 +334,6 @@ public final class ClaudeCredentialCli
 		if (removed)
 			return report.success(report.line("removed", file), "Removed CAT's Claude credential file " + file + ".");
 		return report.success(report.line("absent", file), "No CAT Claude credential file was at " + file + ".");
-	}
-
-	/**
-	 * Returns how a report names a token of a class.
-	 *
-	 * @param loginClass the token's class
-	 * @return the token's kind, with its article
-	 */
-	private static String kind(HostLogin loginClass)
-	{
-		if (loginClass == HostLogin.SUBSCRIPTION)
-			return "a claude setup-token token";
-		return "an Anthropic API key";
-	}
-
-	/**
-	 * Returns the name of a class as {@code CAT_HOST_LOGIN} and the JSON line spell it.
-	 *
-	 * @param loginClass the class
-	 * @return {@code api_key} or {@code subscription}
-	 */
-	private static String loginClass(HostLogin loginClass)
-	{
-		return loginClass.name().toLowerCase(Locale.ROOT);
 	}
 
 	/**

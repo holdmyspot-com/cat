@@ -130,12 +130,6 @@ public final class ExtraPermissionSessions implements SessionPort
 	}
 
 	@Override
-	public HostLogin hostLogin() throws IOException
-	{
-		return delegate.hostLogin();
-	}
-
-	@Override
 	public List<String> unapprovedHooks(Path plugin) throws IOException
 	{
 		return delegate.unapprovedHooks(plugin);

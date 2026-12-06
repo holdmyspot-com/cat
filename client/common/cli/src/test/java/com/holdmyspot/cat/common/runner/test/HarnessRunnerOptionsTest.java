@@ -393,7 +393,7 @@ public final class HarnessRunnerOptionsTest
 		{
 			Path home = cleanup.add(Files.createTempDirectory("harness-home-"));
 			for (List<String> other : List.of(List.of("--install-cat"), List.of("--plugin", absolute("plugin")),
-				List.of("--home", absolute("source")), List.of("--gateway-login-class", "api_key")))
+				List.of("--home", absolute("source"))))
 			{
 				List<String> options = new ArrayList<>(List.of("--harness-home", home.toString()));
 				options.addAll(other);
@@ -403,6 +403,21 @@ public final class HarnessRunnerOptionsTest
 				requireThat(refused.getMessage(), other.getFirst()).contains("--harness-home").contains(other.getFirst());
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a launch that names the retired option for a gateway's class of login is refused as an unsupported
+	 * option.
+	 */
+	@Test
+	public void refusesRetiredLoginClassOption()
+	{
+		// Requirement: R-I118
+		String retired = "--" + "gateway-" + "login-class";
+		InvalidArgumentsException refused = expectThrows(InvalidArgumentsException.class, () ->
+			HarnessRunnerOptions.parse(launch(retired, "api_key"), "harness", SESSION));
+
+		requireThat(refused.getMessage(), "message").contains("Unsupported option").contains(retired);
 	}
 
 	/**

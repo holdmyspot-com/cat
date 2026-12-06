@@ -17,7 +17,6 @@ import com.holdmyspot.cat.common.optimizer.adapter.PluginFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
@@ -78,7 +77,7 @@ public final class ClaudeSessions extends RunnerSessions
 	 * session's model receives or how its actions take effect, and register the new version with the hash of the
 	 * settings that the runner generates.
 	 */
-	private static final int SESSION_ENVIRONMENT_VERSION = 32;
+	private static final int SESSION_ENVIRONMENT_VERSION = 33;
 	/**
 	 * The CAT release that introduced {@link #SESSION_ENVIRONMENT_VERSION}. Set it to the release that ships a new
 	 * version whenever the version changes.
@@ -307,22 +306,6 @@ public final class ClaudeSessions extends RunnerSessions
 			return Optional.empty();
 		return Optional.of(ClaudeAuthentication.read(JsonMapper.builder().build(), settings().authentication(),
 			environment, Platform.current(), settings().artifact()).evidence());
-	}
-
-	/**
-	 * {@inheritDoc}
-	 * <p>
-	 * Outside a nested session, the class is that of the credential that the command's source home selects. Inside a
-	 * nested session, it is the class that the nested session's runner states in {@code CAT_HOST_LOGIN}.
-	 */
-	@Override
-	public HostLogin hostLogin() throws IOException
-	{
-		Optional<AuthenticationEvidence> authentication = authentication();
-		if (authentication.isPresent())
-			return authentication.get().loginClass();
-		return Credentials.classify(settings().configurationDirectory(), settings().environment(),
-			JsonMapper.builder().build());
 	}
 
 	@Override

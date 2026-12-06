@@ -108,7 +108,6 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -1230,7 +1229,6 @@ final class CampaignJson
 			else
 				element.put("resets_at", window.resetsAt().toString());
 		}
-		putConstant(node, "login", session.login());
 		if (session.usage() == null)
 			node.putNull(TOKEN_USAGE);
 		else
@@ -1281,7 +1279,7 @@ final class CampaignJson
 			}
 		}
 		return new TrialSession(instant(node, "started_at"), instant(node, "ended_at"), integer(node, "concurrency"),
-			readThrottle(field(node, "throttle")), windows, constant(node, "login", HostLogin.class), usage,
+			readThrottle(field(node, "throttle")), windows, usage,
 			readCommands(node), authentication);
 	}
 

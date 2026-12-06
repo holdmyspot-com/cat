@@ -24,7 +24,6 @@ import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.execution.EarlyTrialEnd;
 import com.holdmyspot.cat.common.optimizer.execution.TrialEvidence;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
@@ -46,7 +45,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -429,20 +427,6 @@ public final class TestSessionsContractTest
 	}
 
 	/**
-	 * Runs the contract check that the host login is reported without a session.
-	 *
-	 * @throws IOException if the trial evidence cannot be prepared or read
-	 */
-	@Test(timeOut = 60_000)
-	public void reportsTheHostLoginWithoutASession() throws IOException
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			contractWithoutSessions(jvm).reportsTheHostLoginWithoutASession();
-		}
-	}
-
-	/**
 	 * Runs the contract check that the port reports exit status as its harness does.
 	 *
 	 * @throws IOException if the trial evidence cannot be prepared or read
@@ -566,12 +550,6 @@ public final class TestSessionsContractTest
 				false, Map.of(), Files.createDirectories(root.resolve("configuration")), HarnessCapacity.unlimited(),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			return new ScriptedSubject(cleanup, new TestSessions(settings, bridge), workspace, entered);
-		}
-
-		@Override
-		public Set<HostLogin> acceptableLogins()
-		{
-			return Set.of(HostLogin.UNKNOWN);
 		}
 
 		@Override

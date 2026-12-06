@@ -88,14 +88,14 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 	 * from the source home of the user whose session runs the request server: the runner of each receives the user's
 	 * home folder, never a nested session's own, so a launch that names no source home reads CAT's credential file
 	 * there, writes its token into the session's key file, gives the session no {@code CLAUDE_SECURESTORAGE_CONFIG_DIR},
-	 * and states the token's class in {@code CAT_HOST_LOGIN}, whatever the runner's own values of those variables say.
+	 * and states no class of login in a variable, whatever the runner's own values of the other variables say.
 	 *
 	 * @throws IOException if the starter or an environment fails
 	 */
 	@Test
 	public void requestedSessionsUseUserSourceHome() throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope();
 			HarnessRunnerScope runner = new TestHarnessRunnerScope())
@@ -111,7 +111,7 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 			Path directory = Files.createDirectory(root.resolve("requested"));
 			Map<String, String> userEnvironment = new HashMap<>(Map.of("PATH", "", Platform.current().homeVariable(),
 				userHome.toString(), "CLAUDE_CONFIG_DIR", userConfiguration.toString(), "CLAUDECODE", "1",
-				"CLAUDE_SECURESTORAGE_CONFIG_DIR", root.resolve("other-store").toString(), "CAT_HOST_LOGIN", "api_key"));
+				"CLAUDE_SECURESTORAGE_CONFIG_DIR", root.resolve("other-store").toString()));
 			try (LauncherStarts starts = new LauncherStarts(userEnvironment);
 				Process requested = starts.starter().start(HARNESS_ID, List.of("--model", "model-a"), directory))
 			{
@@ -134,7 +134,8 @@ public final class ClaudeRequestedSessionStarterTest extends RequestedSessionSta
 							authentication);
 						authentication.writeKeyFile(claudeFolder);
 						requireThat(session.keySet(), "variables").doesNotContain("CLAUDE_SECURESTORAGE_CONFIG_DIR");
-						requireThat(session.get("CAT_HOST_LOGIN"), "hostLogin").isEqualTo("subscription");
+						requireThat(session.keySet().stream().filter(name -> name.endsWith("_LOGIN")).toList(),
+							"loginVariables").isEmpty();
 						requireThat(Files.readString(ClaudeAuthentication.keyFile(claudeFolder)), "keyFile").
 							isEqualTo(SourceHomes.SETUP_TOKEN);
 					}

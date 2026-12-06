@@ -6,7 +6,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -86,15 +85,6 @@ public final class SessionPortContract
 		 * @return the port
 		 */
 		SessionPort port();
-
-		/**
-		 * Returns the logins that the port may report for the host that runs the test. A real host reports the kind
-		 * of account that it has, so its subject lists every kind that a developer machine may have, but not
-		 * {@link HostLogin#UNKNOWN}.
-		 *
-		 * @return the acceptable logins
-		 */
-		Set<HostLogin> acceptableLogins();
 
 		/**
 		 * Returns a directory that exists for the subject's lifetime, and that sessions may read as their source.
@@ -305,22 +295,6 @@ public final class SessionPortContract
 			session.interrupt();
 
 			requireThat(await(session), "resultAfterInterrupt").isEqualTo(result);
-		}
-	}
-
-	/**
-	 * Checks that the port classifies the host's login without a session, so that the confirmation step can warn
-	 * before it starts one.
-	 *
-	 * @throws IOException if the subject cannot be set up or read
-	 */
-	public void reportsTheHostLoginWithoutASession() throws IOException
-	{
-		try (Subject subject = opener.open())
-		{
-			HostLogin login = subject.port().hostLogin();
-
-			requireThat(subject.acceptableLogins(), "acceptableLogins").contains(login);
 		}
 	}
 

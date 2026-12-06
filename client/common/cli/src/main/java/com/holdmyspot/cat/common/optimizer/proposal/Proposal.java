@@ -21,7 +21,6 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
@@ -85,7 +84,6 @@ public final class Proposal
 	private final ProposalSchema schema;
 	private final LinkReport links;
 	private final Path controlFile;
-	private final HostLogin login;
 	private final int ceiling;
 	private final Map<CertificationScope, Campaign> previews;
 	private final List<String> caps;
@@ -108,7 +106,6 @@ public final class Proposal
 	 * @param contract the contract that confirmation freezes once the user chooses its certification scope
 	 * @param links the symbolic links
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param ceiling the campaign's concurrency ceiling
 	 * @param previews the campaign as it would be after confirmation with each certification scope that the user
@@ -126,7 +123,7 @@ public final class Proposal
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
 	 */
 	private Proposal(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
-		HostLogin login, ProposalSchema schema, int ceiling, Map<CertificationScope, Campaign> previews,
+		ProposalSchema schema, int ceiling, Map<CertificationScope, Campaign> previews,
 		List<String> caps, CertificationStatus incumbent, Map<String, PilotResult> pilots,
 		Map<String, DeliveredTest> delivered, PluginCheck plugin, List<String> controlRefusals,
 		List<String> trialFiles, HookReport hooks, ReferencedFiles referencedFiles,
@@ -137,7 +134,6 @@ public final class Proposal
 		this.schema = schema;
 		this.links = links;
 		this.controlFile = controlFile;
-		this.login = login;
 		this.ceiling = ceiling;
 		this.previews = previews;
 		this.caps = List.copyOf(caps);
@@ -167,7 +163,6 @@ public final class Proposal
 		this.schema = proposal.schema;
 		this.links = proposal.links;
 		this.controlFile = proposal.controlFile;
-		this.login = proposal.login;
 		this.ceiling = proposal.ceiling;
 		this.previews = proposal.previews;
 		this.caps = proposal.caps;
@@ -205,7 +200,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @return the proposal
@@ -213,9 +207,9 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema)
+		CapCalibrator calibrator, ProposalSchema schema)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, null);
+		return of(derived, campaign, links, controlFile, calibrator, schema, null);
 	}
 
 	/**
@@ -226,7 +220,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -236,9 +229,9 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent)
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, Map.of());
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, Map.of());
 	}
 
 	/**
@@ -250,7 +243,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -261,10 +253,10 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots,
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots,
 			PluginCheck.NONE);
 	}
 
@@ -277,7 +269,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -289,10 +280,10 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots, plugin,
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
 			List.of());
 	}
 
@@ -305,7 +296,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -319,10 +309,10 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots, plugin,
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
 			controlRefusals, List.of());
 	}
 
@@ -336,7 +326,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -352,10 +341,10 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots, plugin,
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
 			controlRefusals, trialFiles, HookReport.NONE);
 	}
 
@@ -369,7 +358,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -386,11 +374,11 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots, plugin,
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
 			controlRefusals, trialFiles, hooks, ReferencedFiles.NONE);
 	}
 
@@ -405,7 +393,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -423,11 +410,11 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles)
 	{
-		return of(derived, campaign, links, controlFile, login, calibrator, schema, incumbent, pilots, plugin,
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
 			controlRefusals, trialFiles, hooks, referencedFiles, BlockedEditReport.NONE);
 	}
 
@@ -440,7 +427,6 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param calibrator calibrates the caps of the first certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
@@ -459,7 +445,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		HostLogin login, CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles, BlockedEditReport blockedEdits)
 	{
@@ -474,7 +460,6 @@ public final class Proposal
 		requireThat(campaign, "campaign").isNotNull();
 		requireThat(links, "links").isNotNull();
 		requireThat(controlFile, "controlFile").isNotNull();
-		requireThat(login, "login").isNotNull();
 		requireThat(calibrator, "calibrator").isNotNull();
 		requireThat(schema, "schema").isNotNull();
 
@@ -520,7 +505,7 @@ public final class Proposal
 		Map<String, DeliveredTest> delivered = new LinkedHashMap<>();
 		for (DeliveredTest test : DeliveredTest.of(contract, AddedTestCases.NONE, target))
 			delivered.put(test.id(), test);
-		return new Proposal(derived, contract, links, controlFile, login, schema, campaign.ceiling(), previews,
+		return new Proposal(derived, contract, links, controlFile, schema, campaign.ceiling(), previews,
 			caps, incumbent, pilots, delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles,
 			blockedEdits, campaign.header().goal());
 	}
@@ -772,7 +757,7 @@ public final class Proposal
 	 */
 	public String render()
 	{
-		return new Markdown(derived, contract, links, controlFile, login, ceiling, previews, caps, incumbent, pilots,
+		return new Markdown(derived, contract, links, controlFile, ceiling, previews, caps, incumbent, pilots,
 			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, goal, lint).render();
 	}
 

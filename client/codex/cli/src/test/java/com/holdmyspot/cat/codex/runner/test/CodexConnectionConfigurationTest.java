@@ -13,7 +13,6 @@ import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
@@ -1001,7 +1000,7 @@ public final class CodexConnectionConfigurationTest
 				""");
 			Map<String, String> environment = Map.of("GATEWAY_KEY", CodexSourceHomes.SECRET);
 			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(Optional.of(source),
-				Optional.of(HostLogin.API_KEY), false), environment, Platform.current());
+				false), environment, Platform.current());
 			Path home = Files.createDirectories(root.resolve("session/home"));
 			Path destination = home.resolve(".codex/config.toml");
 			Files.createDirectories(destination.getParent());
@@ -1919,8 +1918,8 @@ public final class CodexConnectionConfigurationTest
 			Path source = CodexSourceHomes.create(root, "source");
 			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
 			CodexSourceHomes.configuration(source.resolve(".codex"), line + "\n");
-			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(Optional.of(source),
-				Optional.empty(), false), Map.of(), Platform.current());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), Map.of(), Platform.current());
 			Path home = Files.createDirectories(root.resolve("session/home"));
 			Path destination = home.resolve(".codex/config.toml");
 			Files.createDirectories(destination.getParent());

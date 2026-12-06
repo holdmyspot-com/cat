@@ -149,7 +149,7 @@ public final class ClaudeAuthenticationTest
 	 */
 	private static AuthenticationOptions named(Path source)
 	{
-		return new AuthenticationOptions(Optional.of(source), Optional.empty(), false);
+		return new AuthenticationOptions(Optional.of(source), false);
 	}
 
 	/**

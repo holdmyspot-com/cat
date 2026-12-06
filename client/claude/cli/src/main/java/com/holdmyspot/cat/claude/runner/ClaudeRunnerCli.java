@@ -105,7 +105,7 @@ public final class ClaudeRunnerCli
 	 * status {@value HarnessRunnerOptions#FAILED_LAUNCH_STATUS}.
 	 * <p>
 	 * With {@value ChildNeedsReport#OPTION} and a file, optionally followed by the launch's
-	 * {@value AuthenticationOptions#HOME_OPTION} and {@value AuthenticationOptions#LOGIN_CLASS_OPTION}, it writes what a
+	 * {@value AuthenticationOptions#HOME_OPTION}, it writes what a
 	 * Claude child session with that source home needs to that file, as {@link #reportChildNeeds} reports it, for the
 	 * request server that asks before it starts the child, and starts nothing. When it cannot determine them, it prints
 	 * the reason and exits with status {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS}.
@@ -165,7 +165,7 @@ public final class ClaudeRunnerCli
 	 * @param scope          the process scope
 	 * @param environment    the caller's environment
 	 * @param file           the file to write
-	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param authentication the launch's choice of source home
 	 * @param plugin         the folder of the Claude Code plugin that holds the runner
 	 * @param errors         receives the reason, as one line, when the needs cannot be determined
 	 * @return {@code 0} if the needs were written, or {@value HarnessRunnerOptions#REFUSED_LAUNCH_STATUS} if they
@@ -187,7 +187,7 @@ public final class ClaudeRunnerCli
 	 * @param scope          the process scope
 	 * @param environment    the caller's environment
 	 * @param file           the file to write
-	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param authentication the launch's choice of source home
 	 * @param plugin         the folder of the Claude Code plugin that holds the runner
 	 * @param errors         receives the reason, as one line, when the needs cannot be determined
 	 * @param harnessHome    the child's harness home, or {@code null}

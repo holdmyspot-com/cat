@@ -140,7 +140,6 @@ import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -429,7 +428,9 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("shared-hold")), initial);
 			Instant resetsAt = DriverHarness.START.plusSeconds(60);
 			AtomicBoolean limited = new AtomicBoolean();
-			SessionPort peer = new FakeSessionPort(HostLogin.API_KEY)
+			AuthenticationEvidence peerHome = new AuthenticationEvidence(Path.of("/homes/peer").toAbsolutePath(),
+				List.of("apiKeyHelper"));
+			FakeSessionPort peer = new FakeSessionPort()
 			{
 				@Override
 				public SessionHandle start(SessionRequest request) throws IOException
@@ -451,6 +452,7 @@ public final class DriverTest
 					return Optional.empty();
 				}
 			};
+			peer.supplyAuthentication(peerHome);
 			DriverContext context = harness.context(harness.sessions(),
 				Map.of(Harness.CLAUDE, peer, Harness.CODEX, harness.sessions()), Map.of());
 			try (Driver driver = Driver.open(context, header.id()).orElseThrow())
@@ -467,7 +469,7 @@ public final class DriverTest
 				requireThat(queued.infrastructureFailures(), "infrastructureFailures").isEqualTo(0);
 				requireThat(held.windows(), "windows").isEqualTo(initial.windows());
 				TrialSession peerSession = harness.crashingStore().trialSessions(peerKey).getFirst();
-				requireThat(peerSession.login(), "peerLogin").isEqualTo(HostLogin.API_KEY);
+				requireThat(peerSession.authentication(), "peerAuthentication").isEqualTo(peerHome);
 				List<LogicalTrial> running = trials(held, TrialState.RUNNING);
 				requireThat(running.size(), "running").isEqualTo(1);
 				Cell other = contract.findCell(running.getFirst().key().cell()).orElseThrow();
@@ -476,7 +478,7 @@ public final class DriverTest
 				harness.settle(driver);
 				requireThat(harness.campaign().development().count(other.id()).outcomes(), "outcomes").isPositive();
 				TrialSession ownerSession = harness.crashingStore().trialSessions(running.getFirst().key()).getFirst();
-				requireThat(ownerSession.login(), "ownerLogin").isEqualTo(HostLogin.UNKNOWN);
+				requireThat(ownerSession.authentication(), "ownerAuthentication").isNull();
 
 				harness.clock().set(resetsAt);
 				harness.runningTrials().forEach(trial -> trial.end(harness.passed()));
@@ -4090,7 +4092,7 @@ public final class DriverTest
 	/**
 	 * A completed trial session appends a session record to its trial's record: when the session started and ended,
 	 * how many trial sessions were running when it started, the throttle state after its reported rate-limit windows,
-	 * those windows, the harness's login, the session's token usage and how its shell commands ran, which the campaign
+	 * those windows, the session's token usage and how its shell commands ran, which the campaign
 	 * also counts for the trial's purpose.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -4102,7 +4104,7 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("trial-session")),
-				developing().window(2).build(), HostLogin.SUBSCRIPTION);
+				developing().window(2).build());
 			List<RateLimitWindow> windows = List.of(
 				new RateLimitWindow(0.85, DriverHarness.START.plus(Duration.ofHours(5))),
 				new RateLimitWindow(0.10, null));
@@ -4126,7 +4128,7 @@ public final class DriverTest
 				Throttle frozen = new Throttle(Instant.EPOCH, 2, 0, 2);
 				requireThat(recordedSessions(harness), "sessions").isEqualTo(List.of(new TrialSession(
 					DriverHarness.START, DriverHarness.START.plus(Duration.ofMinutes(3)), 2, frozen, windows,
-					HostLogin.SUBSCRIPTION, usage, commands, null)));
+					usage, commands, null)));
 				requireThat(harness.campaign().optimization().commands(), "commands").isEqualTo(Map.of(
 					Purpose.DEVELOPMENT, Map.of(0, new CommandCounts(1, 1, 1, 1, 1))));
 			}
@@ -4146,7 +4148,7 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("limited-session")),
-				developing().window(2).build(), HostLogin.API_KEY);
+				developing().window(2).build());
 			Instant resetsAt = DriverHarness.START.plus(Duration.ofMinutes(30));
 			List<RateLimitWindow> windows = List.of(new RateLimitWindow(1.0, resetsAt));
 			try (Driver driver = harness.open())
@@ -4160,7 +4162,7 @@ public final class DriverTest
 
 				requireThat(recordedSessions(harness), "sessions").isEqualTo(List.of(new TrialSession(
 					DriverHarness.START, DriverHarness.START.plus(Duration.ofMinutes(1)), 1,
-					new Throttle(resetsAt, 1, 0, 1), windows, HostLogin.API_KEY, null, CommandSummary.UNKNOWN, null)));
+					new Throttle(resetsAt, 1, 0, 1), windows, null, CommandSummary.UNKNOWN, null)));
 				requireThat(harness.campaign().optimization().commands(), "commands").isEmpty();
 			}
 		}
@@ -4168,7 +4170,7 @@ public final class DriverTest
 
 	/**
 	 * Verifies that each trial session's record holds the authentication that its harness's sessions use, the source
-	 * home, the copied parts and the class of login, and that a campaign resumed by a command that names another source
+	 * home and the copied parts, and that a campaign resumed by a command that names another source
 	 * home proceeds: its later sessions record the new source home, while its earlier trial keeps its session record and
 	 * every trial keeps the campaign's measurement identity, which the source home is not part of.
 	 *
@@ -4181,11 +4183,11 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("trial-authentication")),
-				developing().window(2).build(), HostLogin.API_KEY);
+				developing().window(2).build());
 			AuthenticationEvidence first = new AuthenticationEvidence(Path.of("/homes/first").toAbsolutePath(),
-				List.of("apiKeyHelper"), HostLogin.API_KEY);
+				List.of("apiKeyHelper"));
 			AuthenticationEvidence second = new AuthenticationEvidence(Path.of("/homes/second").toAbsolutePath(),
-				List.of("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"), HostLogin.SUBSCRIPTION);
+				List.of("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"));
 			harness.sessions().supplyAuthentication(first);
 			try (Driver driver = harness.open())
 			{
@@ -7920,12 +7922,6 @@ public final class DriverTest
 		}
 
 		@Override
-		public HostLogin hostLogin() throws IOException
-		{
-			return delegate.hostLogin();
-		}
-
-		@Override
 		public List<String> unapprovedHooks(Path plugin) throws IOException
 		{
 			return delegate.unapprovedHooks(plugin);
@@ -8053,12 +8049,6 @@ public final class DriverTest
 			public Optional<AuthenticationEvidence> authentication() throws IOException
 			{
 				return delegate.authentication();
-			}
-
-			@Override
-			public HostLogin hostLogin() throws IOException
-			{
-				return delegate.hostLogin();
 			}
 
 			@Override
@@ -8266,12 +8256,6 @@ public final class DriverTest
 			public Optional<AuthenticationEvidence> authentication() throws IOException
 			{
 				return delegate.authentication();
-			}
-
-			@Override
-			public HostLogin hostLogin() throws IOException
-			{
-				return delegate.hostLogin();
 			}
 
 			@Override

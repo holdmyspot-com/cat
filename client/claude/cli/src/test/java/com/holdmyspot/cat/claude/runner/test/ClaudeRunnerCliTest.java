@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.claude.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -15,7 +16,6 @@ import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessCapacityWaitExpiredException;
@@ -68,7 +68,6 @@ public final class ClaudeRunnerCliTest
 	 * The identifier of the Claude Code session that runs the launcher.
 	 */
 	private static final String SESSION_ID = "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f";
-
 	/**
 	 * Creates the test.
 	 */
@@ -784,7 +783,7 @@ public final class ClaudeRunnerCliTest
 				""");
 
 			status = ClaudeRunnerCli.reportChildNeeds(scope, environment, refused, new AuthenticationOptions(
-				Optional.of(noHost), Optional.of(HostLogin.API_KEY), false), SourceHomes.PLUGIN, new PrintWriter(errors, true));
+				Optional.of(noHost), false), SourceHomes.PLUGIN, new PrintWriter(errors, true));
 
 			requireThat(status, "refusedStatus").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(Files.exists(refused), "refusedWritten").isFalse();
@@ -1155,8 +1154,8 @@ public final class ClaudeRunnerCliTest
 				}
 				case "prefix" -> SourceHomes.catCredential(source, "sk-proj-fixture");
 				case "field" -> SourceHomes.catCredentialFile(source, """
-					{"format_version": 1, "token": "%s", "login_class": "api_key"}
-					""".formatted(SourceHomes.SECRET));
+					{"format_version": 1, "token": "%s", "%s": "api_key"}
+					""".formatted(SourceHomes.SECRET, RetiredNames.RECORD_FIELD));
 				case "version" -> SourceHomes.catCredentialFile(source, """
 					{"format_version": 2, "token": "%s"}
 					""".formatted(SourceHomes.SECRET));
@@ -1198,7 +1197,7 @@ public final class ClaudeRunnerCliTest
 			// The token is neither an Anthropic API key nor a setup token
 			{"prefix", List.of("sk-ant-api", "sk-ant-oat", "claude setup-token")},
 			// The file holds a field beyond the format's
-			{"field", List.of("login_class")},
+			{"field", List.of(RetiredNames.RECORD_FIELD)},
 			// The file is in a later format
 			{"version", List.of("format_version")},
 			// The file holds no JSON object
@@ -1308,50 +1307,43 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
-	 * Verifies that a launch whose source settings send requests to {@code ANTHROPIC_BASE_URL} and that declares no
-	 * class of login is refused with the refusal status, naming {@code --gateway-login-class} and the settings file,
-	 * and that the message holds none of the source's secrets.
+	 * Verifies that a launch whose source settings send requests to {@code ANTHROPIC_BASE_URL} and that names no class
+	 * of login goes on to start its session, because the runner asks for no declaration of what a gateway bills.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void refusesBaseUrlWithoutLoginClass() throws IOException
+	public void startsBaseUrlLaunchWithoutLoginClass() throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
 			Path source = SourceHomes.create(root, "source");
-			Path settings = SourceHomes.settings(source, """
+			SourceHomes.settings(source, """
 				{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example", "ANTHROPIC_AUTH_TOKEN": "%s"}}
 				""".formatted(SourceHomes.SECRET));
-			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
-				SourceHomes.create(root, "runner").toString(), "ANTHROPIC_API_KEY", SourceHomes.SECRET);
+			String path = SandboxPrograms.path(root);
+			Map<String, String> environment = Map.of("PATH", path, Platform.current().homeVariable(),
+				SourceHomes.create(root, "runner").toString());
 			StringWriter errors = new StringWriter();
 
-			int status = launchWithAuthentication(root, List.of("--home", source.toString()), environment, errors);
-
-			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
-			requireThat(errors.toString(), "errors").contains("--gateway-login-class").contains(settings.toString()).
-				doesNotContain(SourceHomes.SECRET);
-			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
+			requireLaunchStarts(() -> launchWithAuthentication(root, List.of("--home", source.toString()), environment,
+				errors), errors);
 		}
 	}
 
 	/**
-	 * Verifies that a launch that declares a class of login other than {@code subscription} and {@code api_key} is
-	 * refused with the refusal status, naming {@code --gateway-login-class}.
-	 * <p>
-	 * The test calls the launch entry point with the policy-bound option that selects in-process validation and
-	 * checks the public refusal status and diagnostic before any results directory is created.
+	 * Verifies that a launch that names the retired option that declared a gateway's class of login is refused as an
+	 * unknown option with the refusal status, whatever its value, before any results folder is created.
 	 *
-	 * @param loginClass the declared class
+	 * @param value the option's value
 	 * @throws IOException if the test filesystem cannot be used
 	 */
-	@Test(dataProvider = "invalidLoginClasses")
-	public void refusesInvalidLoginClass(String loginClass) throws IOException
+	@Test(dataProvider = "formerLoginClassValues")
+	public void refusesGatewayLoginClassAsUnknownOption(String value) throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
@@ -1363,24 +1355,24 @@ public final class ClaudeRunnerCliTest
 				SourceHomes.create(root, "runner").toString(), "ANTHROPIC_API_KEY", SourceHomes.SECRET);
 			StringWriter errors = new StringWriter();
 
-			int status = launchWithAuthentication(root, List.of("--home", source.toString(), "--gateway-login-class",
-				loginClass), environment, errors);
+			int status = launchWithAuthentication(root, List.of("--home", source.toString(), RetiredNames.OPTION,
+				value), environment, errors);
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
-			requireThat(errors.toString(), "errors").contains("--gateway-login-class").contains(loginClass);
+			requireThat(errors.toString(), "errors").contains("Unsupported option: " + RetiredNames.OPTION);
 			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
 		}
 	}
 
 	/**
-	 * Returns values of {@code --gateway-login-class} that name no class that a gateway bills.
+	 * Returns values that the retired option once took and values that it never took.
 	 *
 	 * @return the values
 	 */
 	@DataProvider
-	public static Object[][] invalidLoginClasses()
+	public static Object[][] formerLoginClassValues()
 	{
-		return new Object[][]{{"unknown"}, {"API_KEY"}, {"oauth"}};
+		return new Object[][]{{"subscription"}, {"api_key"}, {"oauth"}};
 	}
 
 	/**
@@ -1474,7 +1466,7 @@ public final class ClaudeRunnerCliTest
 			StringWriter errors = new StringWriter();
 
 			int status = ClaudeRunnerCli.reportChildNeeds(scope, environment, report, new AuthenticationOptions(
-				Optional.of(source), Optional.empty(), false), SourceHomes.PLUGIN, new PrintWriter(errors, true));
+				Optional.of(source), false), SourceHomes.PLUGIN, new PrintWriter(errors, true));
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(source.resolve(".claude/settings.json").toString());
@@ -1597,7 +1589,7 @@ public final class ClaudeRunnerCliTest
 	@FunctionalInterface
 	private interface Launch
 	{
-		/**
+	/**
 		 * Runs the launch.
 		 *
 		 * @return the launch's exit status

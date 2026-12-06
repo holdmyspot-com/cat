@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,19 +14,18 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Records which credential a nested session's harness uses: the source home, the name of each setting or file that the
- * runner copied from it into the session or shared with the session, and the class of the login that the harness
- * selects among them. It never holds a value of a setting or file. {@code control/session.json}, the receipt and the
- * response to a session request write it as the JSON object of the field {@value #FIELD}:
- * {@code {"home": "<source home>", "parts": ["<name>", ...], "login_class": "<subscription|api_key|unknown>"}}.
+ * runner copied from it into the session or shared with the session. It never holds a value of a setting or file.
+ * {@code control/session.json}, the receipt and the response to a session request write it as the JSON object of the
+ * field {@value #FIELD}: {@code {"home": "<source home>", "parts": ["<name>", ...]}}. A record written by an earlier
+ * release may also hold a retired field that names a class of login; reading ignores it.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param home       the absolute source home
- * @param parts      the names of the settings and files that the session receives, each a setting's name or a file's
- *                   path in the source home
- * @param loginClass the class of the login that the harness selects
+ * @param home  the absolute source home
+ * @param parts the names of the settings and files that the session receives, each a setting's name or a file's path
+ *              in the source home
  */
-public record AuthenticationEvidence(Path home, List<String> parts, HostLogin loginClass)
+public record AuthenticationEvidence(Path home, List<String> parts)
 {
 	/**
 	 * The field that holds the evidence in a record.
@@ -36,14 +34,18 @@ public record AuthenticationEvidence(Path home, List<String> parts, HostLogin lo
 	/**
 	 * The fields of the evidence's JSON object.
 	 */
-	private static final Set<String> FIELDS = Set.of("home", "parts", "login_class");
+	private static final Set<String> FIELDS = Set.of("home", "parts");
+	/**
+	 * The retired name of the field that an earlier release wrote with the class of login, which reading ignores so
+	 * that a stored record still loads.
+	 */
+	private static final String RETIRED_FIELD = "login_class";
 
 	/**
 	 * Creates evidence.
 	 *
-	 * @param home       the absolute source home
-	 * @param parts      the names of the copied or shared settings and files
-	 * @param loginClass the class of the login that the harness selects
+	 * @param home  the absolute source home
+	 * @param parts the names of the copied or shared settings and files
 	 * @throws NullPointerException     if any of the arguments are null, or {@code parts} contains null
 	 * @throws IllegalArgumentException if {@code home} is not absolute, or a part is blank
 	 */
@@ -56,7 +58,6 @@ public record AuthenticationEvidence(Path home, List<String> parts, HostLogin lo
 		for (String part : parts)
 			requireThat(part, "part").isNotBlank();
 		parts = List.copyOf(parts);
-		requireThat(loginClass, "loginClass").isNotNull();
 	}
 
 	/**
@@ -74,7 +75,6 @@ public record AuthenticationEvidence(Path home, List<String> parts, HostLogin lo
 		ArrayNode names = node.putArray("parts");
 		for (String part : parts)
 			names.add(part);
-		node.put("login_class", AuthenticationOptions.classValue(loginClass));
 		return node;
 	}
 
@@ -84,8 +84,8 @@ public record AuthenticationEvidence(Path home, List<String> parts, HostLogin lo
 	 * @param node the object
 	 * @return the evidence
 	 * @throws NullPointerException if {@code node} is null
-	 * @throws IOException          if {@code node} is not an object with exactly the evidence's fields, each of its
-	 *                              type, or names an unknown class
+	 * @throws IOException          if {@code node} is not an object whose fields are the evidence's fields, each of
+	 *                              its type, apart from the retired class field that it ignores
 	 */
 	public static AuthenticationEvidence fromJson(JsonNode node) throws IOException
 	{
@@ -94,14 +94,13 @@ public record AuthenticationEvidence(Path home, List<String> parts, HostLogin lo
 			throw new IOException("The authentication record is not a JSON object");
 		for (String field : node.propertyNames())
 		{
-			if (!FIELDS.contains(field))
+			if (!FIELDS.contains(field) && !field.equals(RETIRED_FIELD))
 				throw new IOException("The authentication record has an unknown field: " + field);
 		}
 		JsonNode home = node.path("home");
 		JsonNode names = node.path("parts");
-		JsonNode loginClass = node.path("login_class");
-		if (!home.isString() || !names.isArray() || !loginClass.isString())
-			throw new IOException("The authentication record lacks a text home, an array of parts or a text login_class");
+		if (!home.isString() || !names.isArray())
+			throw new IOException("The authentication record lacks a text home or an array of parts");
 		List<String> parts = new ArrayList<>();
 		for (JsonNode name : names)
 		{
@@ -109,20 +108,13 @@ public record AuthenticationEvidence(Path home, List<String> parts, HostLogin lo
 				throw new IOException("The authentication record has a part that is not text");
 			parts.add(name.stringValue());
 		}
-		for (HostLogin login : HostLogin.values())
+		try
 		{
-			if (AuthenticationOptions.classValue(login).equals(loginClass.stringValue()))
-			{
-				try
-				{
-					return new AuthenticationEvidence(Path.of(home.stringValue()), parts, login);
-				}
-				catch (IllegalArgumentException e)
-				{
-					throw new IOException("The authentication record is not valid: " + e.getMessage(), e);
-				}
-			}
+			return new AuthenticationEvidence(Path.of(home.stringValue()), parts);
 		}
-		throw new IOException("The authentication record names an unknown login_class: " + loginClass.stringValue());
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException("The authentication record is not valid: " + e.getMessage(), e);
+		}
 	}
 }

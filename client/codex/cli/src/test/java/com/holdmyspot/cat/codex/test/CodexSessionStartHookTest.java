@@ -185,8 +185,8 @@ public final class CodexSessionStartHookTest
 			Map<String, String> environment = new HashMap<>();
 			Path source = CodexSourceHomes.create(sessionFolder, "source");
 			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
-			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(Optional.of(source),
-				Optional.empty(), false), Map.of(), Platform.current());
+			CodexAuthentication authentication = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), Map.of(), Platform.current());
 			try (CodexSessionLogin login = authentication.open(Map.of()))
 			{
 				CodexRunner.processEnvironment(Map.of("PATH", "/usr/bin"), HarnessDependencyCaches.NONE, sessionFolder,

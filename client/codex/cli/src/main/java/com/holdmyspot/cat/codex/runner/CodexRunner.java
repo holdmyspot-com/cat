@@ -823,13 +823,13 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Returns the environment of a nested session's app-server. It holds the caller's generic operating-system variables
-	 * and the shared dependency caches, names the {@code .codex} folder of the nested session's home as the Codex home,
-	 * states the class of the session's login in {@code CAT_HOST_LOGIN}, and stops Git from finding a repository above
-	 * the session folder. It holds none of the caller's Codex keys: the session takes its credential from its source
-	 * home alone, and Codex gives the app-server's whole environment to every hook of the session. On Linux, it also
-	 * names the nested session's temporary directory as {@code TMPDIR}, the directory that the nested session's
-	 * configuration gives the session's shell commands.
+	 * Returns the environment of a nested session's app-server. It holds the caller's generic operating-system
+	 * variables and the shared dependency caches, names the {@code .codex} folder of the nested session's home as
+	 * the Codex home, and stops Git from finding a repository above the session folder. It holds none of the
+	 * caller's Codex keys: the session takes its credential from its source home alone, and Codex gives the
+	 * app-server's whole environment to every hook of the session. On Linux, it also names the nested session's
+	 * temporary directory as {@code TMPDIR}, the directory that the nested session's configuration gives the
+	 * session's shell commands.
 	 *
 	 * @param environment        the caller's environment
 	 * @param caches             the shared dependency caches
@@ -884,7 +884,6 @@ public final class CodexRunner
 		// so independent trials do not redownload the same immutable registry artifacts.
 		isolatedEnvironment.putAll(caches.environment());
 		isolatedEnvironment.put(CODEX_HOME, codexHome.toString());
-		isolatedEnvironment.putAll(login.environment());
 		HarnessEnvironment.preventGitDiscoveryAbove(isolatedEnvironment, sessionFolder);
 		// The session's commands send their sessions to this nested session's runner
 		isolatedEnvironment.put(HarnessEnvironment.NESTED_SESSION_VARIABLE, HarnessEnvironment.NESTED_SESSION_VALUE);

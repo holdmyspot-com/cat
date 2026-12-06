@@ -83,7 +83,7 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	 *
 	 * @param waiting how the process waits between the attempts of a retried operation; the launcher supplies
 	 *   {@code Pause::sleeping}
-	 * @param authentication the command's choice of the source home and gateway login class
+	 * @param authentication the command's choice of the source home
 	 * @throws IOException if the environment does not set the platform's home variable
 	 */
 	ClaudeOptimizerCommandScope(Waiting waiting, AuthenticationOptions authentication) throws IOException
@@ -101,7 +101,7 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	 * @param directory   the working directory
 	 * @param artifact    the complete Claude artifact that nested sessions install
 	 * @param waiting     how the process waits between the attempts of a retried operation
-	 * @param authentication the command's choice of the source home and gateway login class
+	 * @param authentication the command's choice of the source home
 	 * @throws NullPointerException if any argument is null
 	 */
 	ClaudeOptimizerCommandScope(Map<String, String> environment, Path home, Path directory, Path artifact,

@@ -35,9 +35,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Observes one installed evaluator's metadata against an existing staged source.
  * <p>
- * The report classifies the login of the evaluator's source home, which the scope takes from the command's
- * {@value com.holdmyspot.cat.common.runner.AuthenticationOptions#HOME_OPTION} and
- * {@value com.holdmyspot.cat.common.runner.AuthenticationOptions#LOGIN_CLASS_OPTION}, which the owner that runs the
+ * The evaluator's source home, which the scope takes from the command's
+ * {@value com.holdmyspot.cat.common.runner.AuthenticationOptions#HOME_OPTION}, which the owner that runs the
  * command passes on from its own command line.
  */
 final class EvaluatorInfo
@@ -54,6 +53,10 @@ final class EvaluatorInfo
 	 */
 	private static final Pattern PLUGIN_NAME = Pattern.compile("[^@]+@[^@]+");
 	private static final int MAXIMUM_PATH_LENGTH = 16_384;
+	/**
+	 * The longest argument that the command names as an unsupported option, so that it never echoes a long value.
+	 */
+	private static final int MAXIMUM_OPTION_LENGTH = 64;
 	private static final int MAXIMUM_BINDING_BYTES = 1_048_576;
 	private static final int MAXIMUM_BINDINGS = 4_096;
 
@@ -63,10 +66,20 @@ final class EvaluatorInfo
 	 * @param scope the evaluator's scope
 	 * @param args  the command and its inspection arguments
 	 * @param out   receives the report or the command error
-	 * @return 0 for a report, 1 for an observation failure, or 2 for invalid arguments
+	 * @return 0 for a report, 1 for an observation failure, or 2 for invalid arguments, which include an option, that
+	 *   the command does not take
 	 */
 	static int run(AbstractOptimizerCommandScope scope, List<String> args, PrintStream out)
 	{
+		Optional<String> option = args.stream().skip(1).
+			filter(value -> value.startsWith("--") && value.length() <= MAXIMUM_OPTION_LENGTH).findFirst();
+		if (option.isPresent())
+		{
+			// The command takes no options, so an argument in the form of one names an option that it does not support
+			out.println(Commands.statusMessage(scope.json(), "invalid_input", "Unsupported option: " + option.get() +
+				". Expected " + USAGE));
+			return 2;
+		}
 		if (args.size() < 4 || args.size() > 6 || args.subList(1, args.size()).stream().
 			anyMatch(value -> value.isBlank() || value.length() > MAXIMUM_PATH_LENGTH))
 		{

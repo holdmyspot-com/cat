@@ -25,7 +25,6 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
@@ -560,7 +559,7 @@ public final class CodexRunnerTest
 			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(), home.toString(),
 				"CODEX_HOME", codexHome.toString());
 			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
-				Optional.of(source), Optional.of(HostLogin.API_KEY), false), environment, Platform.current());
+				Optional.of(source), false), environment, Platform.current());
 
 			ChildNeedsReport needs = CodexRunner.childNeeds(environment, authentication);
 
@@ -594,15 +593,15 @@ public final class CodexRunnerTest
 
 	/**
 	 * Verifies that the app-server receives neither of the runner's {@code CODEX_API_KEY} and {@code OPENAI_API_KEY},
-	 * nor any fixture secret as a variable's value, and that it states the class of the source's login in
-	 * {@code CAT_HOST_LOGIN} and names the session home's {@code .codex} folder as its {@code CODEX_HOME}.
+	 * nor any fixture secret as a variable's value, and that it states no class of the source's login and names the
+	 * session home's {@code .codex} folder as its {@code CODEX_HOME}.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
 	public void appServerGetsNoRunnerKeys() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-keys-")).toRealPath();
@@ -614,7 +613,8 @@ public final class CodexRunnerTest
 
 			requireThat(appServer.keySet(), "variables").doesNotContain("CODEX_API_KEY").doesNotContain("OPENAI_API_KEY");
 			requireThat(appServer.values(), "values").doesNotContain(CodexSourceHomes.SECRET);
-			requireThat(appServer.get(HarnessEnvironment.HOST_LOGIN_VARIABLE), "hostLogin").isEqualTo("api_key");
+			requireThat(appServer.keySet().stream().filter(name -> name.endsWith("_LOGIN")).toList(), "loginVariables").
+				isEmpty();
 			requireThat(appServer.get("CODEX_HOME"), "codexHome").isEqualTo(home.resolve(".codex").toString());
 		}
 	}
@@ -679,7 +679,7 @@ public final class CodexRunnerTest
 			CodexSourceHomes.ownerOnly(Files.writeString(source.resolve(".codex/auth.json"),
 				CodexLoginServices.signIn()));
 			Map<String, String> environment = CodexLoginServices.runnerEnvironment(service, Map.of());
-			CodexAuthentication authentication = CodexAuthentication.read(named(source, null), environment,
+			CodexAuthentication authentication = CodexAuthentication.read(named(source), environment,
 				Platform.current());
 			CodexSessionLogin login = authentication.open(environment);
 			login.writeKeyFile(codexFolder);
@@ -802,16 +802,16 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Verifies that the evidence of a source home names the home, the settings and files that the session takes and
-	 * the class, that the nested session's {@code session.json} records it, and that neither it, the session's
-	 * settings nor the descriptions of the authentication and the session's login hold a fixture secret.
+	 * Verifies that the evidence of a source home names the home and the settings and files that the session takes,
+	 * with no class of login, that the nested session's {@code session.json} records it, and that neither it, the
+	 * session's settings nor the descriptions of the authentication and the session's login hold a fixture secret.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
 	@Test
 	public void recordsSourceEvidenceWithoutSecrets() throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I118
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories();
 			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
@@ -831,7 +831,7 @@ public final class CodexRunnerTest
 				command = "sh"
 				args = ["-c", "cat ~/key"]
 				""");
-			CodexAuthentication authentication = CodexAuthentication.read(named(source, HostLogin.API_KEY), Map.of(),
+			CodexAuthentication authentication = CodexAuthentication.read(named(source), Map.of(),
 				Platform.current());
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -843,8 +843,9 @@ public final class CodexRunnerTest
 			requireThat(authentication.evidence().home(), "home").isEqualTo(source);
 			requireThat(authentication.evidence().parts(), "parts").isEqualTo(List.of("model_provider",
 				"openai_base_url", "forced_login_method", "model_providers.gateway", "model_providers.gateway.auth"));
-			requireThat(authentication.evidence().loginClass(), "loginClass").isEqualTo(HostLogin.API_KEY);
 			String recorded = Files.readString(nestedSession.directory().resolve("control/session.json"));
+			requireThat(JSON.readTree(recorded).path("authentication").propertyNames(), "recordedFields").
+				containsExactly(List.of("home", "parts"));
 			requireThat(recorded, "recorded").contains("model_providers.gateway").
 				doesNotContain(CodexSourceHomes.SECRET);
 			requireThat(authentication.toString(), "description").doesNotContain(CodexSourceHomes.SECRET);
@@ -922,7 +923,7 @@ public final class CodexRunnerTest
 			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
 			environment.putAll(service.runnerVariables());
 			Path socketFolder = service.socket().getParent();
-			CodexAuthentication authentication = CodexAuthentication.read(named(source, HostLogin.API_KEY), environment,
+			CodexAuthentication authentication = CodexAuthentication.read(named(source), environment,
 				Platform.current());
 			HarnessRunnerOptions options = authentication.withDeniedReads(CodexRunnerCli.options(new String[]{"serve",
 				"--artifact", root.resolve("artifact").toString(), "--results", root.resolve("results").toString(),
@@ -2320,15 +2321,14 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Returns the launch options that name a source home and a gateway login class.
+	 * Returns the launch options that name a source home.
 	 *
-	 * @param source     the source home
-	 * @param loginClass the declared class, or {@code null} to declare none
+	 * @param source the source home
 	 * @return the options
 	 */
-	private static AuthenticationOptions named(Path source, HostLogin loginClass)
+	private static AuthenticationOptions named(Path source)
 	{
-		return new AuthenticationOptions(Optional.of(source), Optional.ofNullable(loginClass), false);
+		return new AuthenticationOptions(Optional.of(source), false);
 	}
 
 	/**
@@ -2345,7 +2345,7 @@ public final class CodexRunnerTest
 		Path source = CodexSourceHomes.create(root, name);
 		if (!Files.exists(source.resolve(".codex/auth.json")))
 			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
-		return CodexAuthentication.read(named(source, null), Map.of(), Platform.current());
+		return CodexAuthentication.read(named(source), Map.of(), Platform.current());
 	}
 
 	/**

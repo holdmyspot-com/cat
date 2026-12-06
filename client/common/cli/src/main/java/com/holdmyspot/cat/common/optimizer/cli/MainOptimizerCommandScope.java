@@ -76,7 +76,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	private final Path directory;
 	private final List<Path> loaderConfiguration;
 	/**
-	 * The command's choice of the source home and gateway login class, which every session that the scope's ports
+	 * The command's choice of the source home, which every session that the scope's ports
 	 * start receives.
 	 */
 	private final AuthenticationOptions authentication;
@@ -101,7 +101,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 * @param loaderConfiguration    the files, relative to the project, that decide which prompt files the harness
 	 *                               loads
 	 * @param waiting                how the process waits between the attempts of a retried operation
-	 * @param authentication         the command's choice of the source home and gateway login class, which every
+	 * @param authentication         the command's choice of the source home, which every
 	 *                               session that the scope's ports start receives
 	 * @throws NullPointerException     if any argument is null
 	 */
@@ -132,7 +132,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	}
 
 	/**
-	 * Returns the command's choice of the source home and gateway login class, which every session that the scope's
+	 * Returns the command's choice of the source home, which every session that the scope's
 	 * ports start receives.
 	 *
 	 * @return the choice

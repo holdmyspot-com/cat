@@ -4641,7 +4641,7 @@ public final class OptimizerCore implements Core
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result, which presents no proposal and is {@code running} if the command's slice ended before its
 	 *   pilot did
-	 * @throws IOException if the host's login, the stored pilot or the workspace cannot be read, or the pilot or the
+	 * @throws IOException if the stored pilot or the workspace cannot be read, or the pilot or the
 	 *   campaign cannot be stored
 	 * @throws InterruptedException if the thread is interrupted while it waits for a pilot session
 	 */
@@ -5246,7 +5246,7 @@ public final class OptimizerCore implements Core
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
 	 * @return the proposal
-	 * @throws IOException if the host's login or the target's certification record cannot be read
+	 * @throws IOException if the target's certification record cannot be read
 	 */
 	private Proposal proposal(Path root, Campaign campaign, ForkView fork, DerivedProposal derived,
 		Map<String, PilotResult> pilots, PluginCheck plugin) throws IOException
@@ -5269,7 +5269,7 @@ public final class OptimizerCore implements Core
 			if (!PortablePaths.isRooted(file) && selection.selects(file))
 				trialFiles.add(PortablePaths.text(file));
 		}
-		return Proposal.of(derived, campaign, links, relativeTarget(campaign), scope.sessions().hostLogin(),
+		return Proposal.of(derived, campaign, links, relativeTarget(campaign),
 			scope.calibrator(), schema, incumbent, pilots, plugin, controlRefusals(campaign, fork, derived, plugin),
 			trialFiles, new HookReportFile(campaignDirectory(campaign.header().id()), scope.json(),
 			scope.fileReplacer()).read(), ReferencedFiles.of(derived.contract().referencedFiles(), inventory,

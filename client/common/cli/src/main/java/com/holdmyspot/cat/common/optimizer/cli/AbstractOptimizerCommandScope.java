@@ -117,9 +117,8 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	public abstract SessionPort sessions() throws IOException;
 
 	/**
-	 * Returns the command's choice of the source home and gateway login class, which every session that the scope's
-	 * ports start receives, and which the metadata command of a peer evaluator receives, so that its report classifies
-	 * the login of the same source home.
+	 * Returns the command's choice of the source home, which every session that the scope's ports start
+	 * receives, and which the metadata command of a peer evaluator receives, so that it reads the same source home.
 	 *
 	 * @return the choice, which is {@link AuthenticationOptions#DEFAULT} unless the scope was opened with another
 	 */

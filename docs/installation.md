@@ -281,12 +281,10 @@ credential:
   which you save with `claude-credential set`. Sessions do not use your `/login` login. With a subscription and no
   gateway, run `claude setup-token` and save the token that it prints with `claude-credential set`. To bill another
   credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
-  `.claude/settings.json` holds, for example, only an `apiKeyHelper`. When the credential sends its requests to a
-  gateway through `ANTHROPIC_BASE_URL`, tell the agent the kind of login that the gateway bills, which it passes as
-  `--gateway-login-class subscription` or `--gateway-login-class api_key`. Each file that holds the credential must be
-  readable by you alone, such as after `chmod go= <file>`, and the session's commands cannot read it. The runner
-  refuses to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives
-  the details.
+  `.claude/settings.json` holds, for example, only an `apiKeyHelper`. Each file that holds the credential must be
+  readable by you alone, such as after `chmod go= <file>`, and the session's commands cannot read it. The runner refuses
+  to start a session without such a credential. "Login" in the [security model](security-model.md#login) gives the
+  details.
 - A Codex session uses the Codex login of your home folder, as your own Codex chooses it from your Codex folder, the
   one that `CODEX_HOME` names when it is set, or else `.codex` in your home folder: a ChatGPT sign-in or an API key in
   its `auth.json` or in the operating system's keyring, or the credential of the model provider that its

@@ -76,7 +76,8 @@ public abstract class AbstractHookScope extends AbstractJvmScope implements Hook
 	 * @throws IOException if either variable is unset or blank, or if the environment sets a {@code CAT_} variable
 	 *   other than a {@code CAT_INSTALL_DIR} that names the plugin root, a variable in which the hook's launcher
 	 *   saved the caller's locale or run-part output file, or a variable that a CAT runner sets in a session that it
-	 *   starts ({@link HarnessEnvironment#RUNNER_VARIABLES})
+	 *   starts ({@link HarnessEnvironment#RUNNER_VARIABLES}); the retired
+	 *   {@link HarnessEnvironment#RETIRED_HOST_VARIABLE} of an earlier runner is ignored
 	 */
 	public static HookScope fromEnvironment(Map<String, String> environment, String harness, String pluginRootVariable,
 		String homeVariable, SessionHarness sessionHarness, Waiting waiting) throws IOException
@@ -127,8 +128,11 @@ public abstract class AbstractHookScope extends AbstractJvmScope implements Hook
 		{
 			String name = entry.getKey();
 			if (!name.startsWith("CAT_") || LAUNCHER_VARIABLES.contains(name) ||
-				HarnessEnvironment.RUNNER_VARIABLES.contains(name))
+				HarnessEnvironment.RUNNER_VARIABLES.contains(name) ||
+				name.equals(HarnessEnvironment.RETIRED_HOST_VARIABLE))
+			{
 				continue;
+			}
 			if (name.equals("CAT_INSTALL_DIR") &&
 				Path.of(entry.getValue().strip()).toAbsolutePath().normalize().equals(resolvedPluginRoot))
 			{

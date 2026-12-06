@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.claude.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
@@ -19,7 +20,6 @@ import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
@@ -1430,7 +1430,7 @@ public final class ClaudeRunnerTest
 			}
 			Path runnerSettings = Files.writeString(runnerHome.resolve(".claude/settings.json"),
 				JSON.writeValueAsString(JSON.createObjectNode().set("env", settingsEnv)));
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, null), environment,
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
 
 			Map<String, String> result = ClaudeRunner.processEnvironment(scope, environment,
@@ -1450,16 +1450,15 @@ public final class ClaudeRunnerTest
 	/**
 	 * Verifies that a token in the source's settings never reaches the session's Claude process, which therefore holds
 	 * no token variable, no request to scrub its commands' environment and no fixture token as any variable's value,
-	 * and that the process states the token's class of login.
+	 * and that the process states no class of login.
 	 *
 	 * @param variable the token's variable
-	 * @param expected the class that {@code CAT_HOST_LOGIN} states
 	 * @throws IOException if the fixture or the environment cannot be built
 	 */
 	@Test(dataProvider = "sourceTokens")
-	public void keepsSourceTokenOutOfEnvironment(String variable, String expected) throws IOException
+	public void keepsSourceTokenOutOfEnvironment(String variable) throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1469,39 +1468,38 @@ public final class ClaudeRunnerTest
 				{"env": {"%s": "%s"}}
 				""".formatted(variable, SourceHomes.SECRET));
 
-			Map<String, String> result = sessionEnvironment(scope, root, source, null);
+			Map<String, String> result = sessionEnvironment(scope, root, source);
 
 			requireNoToken(result);
-			requireThat(result.get("CAT_HOST_LOGIN"), "hostLogin").isEqualTo(expected);
 		}
 	}
 
 	/**
-	 * Returns the token variables that select a credential directly, with the class of login that each selects.
+	 * Returns the token variables that select a credential directly.
 	 *
-	 * @return the variables and classes
+	 * @return the variables
 	 */
 	@DataProvider
 	public static Object[][] sourceTokens()
 	{
 		return new Object[][]
 		{
-			{"ANTHROPIC_API_KEY", "api_key"},
-			{"CLAUDE_CODE_OAUTH_TOKEN", "subscription"}
+			{"ANTHROPIC_API_KEY"},
+			{"CLAUDE_CODE_OAUTH_TOKEN"}
 		};
 	}
 
 	/**
-	 * Verifies that a source whose selected credential is a {@code claude setup-token} token keeps the class
-	 * {@code subscription} when a stored login lies beside it, and takes the declared class when the source also names
-	 * a base URL, while the token stays out of the session's Claude process.
+	 * Verifies that a source whose selected credential is a {@code claude setup-token} token, with a stored login
+	 * beside it, starts a session without a declared class, whether or not the source also names a base URL, and that
+	 * the token stays out of the session's Claude process.
 	 *
 	 * @throws IOException if the fixture or the environment cannot be built
 	 */
 	@Test
-	public void setupTokenKeepsSubscription() throws IOException
+	public void setupTokenWithStoredLoginNeedsNoClass() throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1516,27 +1514,24 @@ public final class ClaudeRunnerTest
 				{"env": {"CLAUDE_CODE_OAUTH_TOKEN": "%s", "ANTHROPIC_BASE_URL": "https://gateway.example"}}
 				""".formatted(SourceHomes.SETUP_TOKEN));
 
-			Map<String, String> alone = sessionEnvironment(scope, root, source, null);
-			Map<String, String> behindGateway = sessionEnvironment(scope, root, gateway, "api_key");
+			Map<String, String> alone = sessionEnvironment(scope, root, source);
+			Map<String, String> behindGateway = sessionEnvironment(scope, root, gateway);
 
 			requireNoToken(alone);
-			requireThat(alone.get("CAT_HOST_LOGIN"), "aloneHostLogin").isEqualTo("subscription");
 			requireNoToken(behindGateway);
-			requireThat(behindGateway.get("CAT_HOST_LOGIN"), "gatewayHostLogin").isEqualTo("api_key");
 		}
 	}
 
 	/**
 	 * Verifies that a gateway's base URL in the source's settings reaches the session's Claude process while its token
-	 * does not, and that the process states the class of login that the launch declares.
+	 * does not, for a launch that declares no class of login.
 	 *
-	 * @param declared the declared class
 	 * @throws IOException if the fixture or the environment cannot be built
 	 */
-	@Test(dataProvider = "loginClasses")
-	public void passesGatewayWithDeclaredClass(String declared) throws IOException
+	@Test
+	public void passesGatewayWithoutDeclaredClass() throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1546,23 +1541,11 @@ public final class ClaudeRunnerTest
 				{"env": {"ANTHROPIC_AUTH_TOKEN": "%s", "ANTHROPIC_BASE_URL": "https://gateway.example"}}
 				""".formatted(SourceHomes.SECRET));
 
-			Map<String, String> result = sessionEnvironment(scope, root, source, declared);
+			Map<String, String> result = sessionEnvironment(scope, root, source);
 
 			requireNoToken(result);
 			requireThat(result.get("ANTHROPIC_BASE_URL"), "baseUrl").isEqualTo("https://gateway.example");
-			requireThat(result.get("CAT_HOST_LOGIN"), "hostLogin").isEqualTo(declared);
 		}
-	}
-
-	/**
-	 * Returns the classes of login that a launch may declare for a gateway.
-	 *
-	 * @return the classes
-	 */
-	@DataProvider
-	public static Object[][] loginClasses()
-	{
-		return new Object[][]{{"subscription"}, {"api_key"}};
 	}
 
 	/**
@@ -1574,7 +1557,8 @@ public final class ClaudeRunnerTest
 	private static void requireNoToken(Map<String, String> environment)
 	{
 		requireThat(environment.keySet(), "variables").doesNotContainAny(List.of("ANTHROPIC_API_KEY",
-			"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"));
+			"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+			RetiredNames.HOST_VARIABLE));
 		for (Map.Entry<String, String> entry : environment.entrySet())
 		{
 			requireThat(entry.getValue(), entry.getKey()).doesNotContain(SourceHomes.SECRET).
@@ -1584,14 +1568,14 @@ public final class ClaudeRunnerTest
 
 	/**
 	 * Verifies that a source whose only credential is an {@code apiKeyHelper} gives the session's Claude process no
-	 * token and no scrub, and the class {@code api_key}.
+	 * token, no scrub and no class of login.
 	 *
 	 * @throws IOException if the fixture or the environment cannot be built
 	 */
 	@Test
 	public void keyHelperGivesNoToken() throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1601,34 +1585,31 @@ public final class ClaudeRunnerTest
 				{"apiKeyHelper": "printf key"}
 				""");
 
-			Map<String, String> result = sessionEnvironment(scope, root, source, null);
+			Map<String, String> result = sessionEnvironment(scope, root, source);
 
 			for (String variable : List.of("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 				"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"))
 			{
 				requireThat(result.keySet(), "variables").doesNotContain(variable);
 			}
-			requireThat(result.get("CAT_HOST_LOGIN"), "hostLogin").isEqualTo("api_key");
-			requireThat(result.keySet(), "variables").doesNotContain("CLAUDE_SECURESTORAGE_CONFIG_DIR");
+			requireThat(result.keySet(), "variables").doesNotContain(RetiredNames.HOST_VARIABLE).
+				doesNotContain("CLAUDE_SECURESTORAGE_CONFIG_DIR");
 		}
 	}
 
 	/**
 	 * Verifies that a source whose settings name no credential delivers the token of CAT's credential file through the
-	 * session's key file, with the class that the token's prefix gives, or the declared class when the source names a
-	 * base URL, and that the evidence names the file by its path in the source home.
+	 * session's key file, whether or not the source names a base URL, and that the evidence names the file by its path
+	 * in the source home.
 	 *
-	 * @param token      the file's token
-	 * @param gateway    {@code true} if the source's settings name a base URL
-	 * @param declared   the class that the launch declares, or {@code null} for none
-	 * @param loginClass the class that {@code CAT_HOST_LOGIN} states
+	 * @param token   the file's token
+	 * @param gateway {@code true} if the source's settings name a base URL
 	 * @throws IOException if the fixture or the environment cannot be built
 	 */
 	@Test(dataProvider = "catCredentials")
-	public void deliversCatCredentialFile(String token, boolean gateway, String declared, String loginClass)
-		throws IOException
+	public void deliversCatCredentialFile(String token, boolean gateway) throws IOException
 	{
-		// Requirement: R-I14
+		// Requirement: R-I118
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1644,25 +1625,21 @@ public final class ClaudeRunnerTest
 				parts.add("ANTHROPIC_BASE_URL");
 			}
 			parts.add(".cat/claude/.credentials.json");
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, declared), Map.of(),
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), Map.of(),
 				Platform.current(), SourceHomes.PLUGIN);
 			Path claudeFolder = Files.createDirectories(root.resolve("session-home/.claude"));
 
-			Map<String, String> result = sessionEnvironment(scope, root, source, declared);
+			Map<String, String> result = sessionEnvironment(scope, root, source);
 			authentication.writeKeyFile(claudeFolder);
 
 			requireNoToken(result);
-			requireThat(result.get("CAT_HOST_LOGIN"), "hostLogin").isEqualTo(loginClass);
 			requireThat(Files.readString(ClaudeAuthentication.keyFile(claudeFolder)), "keyFile").isEqualTo(token);
 			requireThat(authentication.evidence().parts(), "parts").isEqualTo(parts);
-			requireThat(AuthenticationOptions.classValue(authentication.evidence().loginClass()), "loginClass").
-				isEqualTo(loginClass);
 		}
 	}
 
 	/**
-	 * Returns the tokens of CAT's credential file, each with whether the source names a base URL, the class that the
-	 * launch declares and the class that the session states.
+	 * Returns the tokens of CAT's credential file, each with whether the source names a base URL.
 	 *
 	 * @return the cases
 	 */
@@ -1671,9 +1648,9 @@ public final class ClaudeRunnerTest
 	{
 		return new Object[][]
 		{
-			{SourceHomes.SECRET, false, null, "api_key"},
-			{SourceHomes.SETUP_TOKEN, false, null, "subscription"},
-			{SourceHomes.SETUP_TOKEN, true, "api_key", "api_key"}
+			{SourceHomes.SECRET, false},
+			{SourceHomes.SETUP_TOKEN, false},
+			{SourceHomes.SETUP_TOKEN, true}
 		};
 	}
 
@@ -1698,7 +1675,7 @@ public final class ClaudeRunnerTest
 			SourceHomes.secret(source.resolve("key"));
 			SourceHomes.catCredential(source, FILE_TOKEN);
 			SourceHomes.settings(source, settings);
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, "subscription"), Map.of(),
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), Map.of(),
 				Platform.current(), SourceHomes.PLUGIN);
 			Path claudeFolder = Files.createDirectories(root.resolve("session-home/.claude"));
 
@@ -1808,7 +1785,7 @@ public final class ClaudeRunnerTest
 			Path project = Files.createDirectories(nestedSession.directory().resolve("project/.git")).getParent();
 			Path home = nestedSession.directory().resolve("home");
 			Path claudeFolder = home.resolve(".claude");
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, null), environment,
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
 
 			Map<String, String> result = ClaudeRunner.processEnvironment(scope, environment, HarnessDependencyCaches.NONE,
@@ -1826,7 +1803,7 @@ public final class ClaudeRunnerTest
 
 			requireThat(Files.readAllBytes(sourceLogin), "sourceLogin").isEqualTo(loginBytes);
 			requireThat(Files.getLastModifiedTime(sourceLogin), "sourceLoginTime").isEqualTo(loginTime);
-			writeSettings(scope, root, nestedSession, project, ClaudeAuthentication.read(JSON, named(source, null),
+			writeSettings(scope, root, nestedSession, project, ClaudeAuthentication.read(JSON, named(source),
 				environment, Platform.current(), SourceHomes.PLUGIN));
 			String helper = JSON.readTree(Files.readString(claudeFolder.resolve("settings.json"))).path("apiKeyHelper").
 				asString("");
@@ -1890,7 +1867,7 @@ public final class ClaudeRunnerTest
 				{"env": {"ANTHROPIC_AUTH_TOKEN": "%s", "ANTHROPIC_BASE_URL": "https://Gateway.Example:8443/v1"}}
 				""".formatted(SourceHomes.SECRET));
 			ChildNeedsReport gatewayNeeds = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(JSON,
-				named(gateway, "api_key"), environment, Platform.current(), SourceHomes.PLUGIN));
+				named(gateway), environment, Platform.current(), SourceHomes.PLUGIN));
 			requireThat(gatewayNeeds.hosts(), "gatewayHosts").isEqualTo(Set.of("gateway.example"));
 			requireThat(gatewayNeeds.logins(), "gatewayLogins").contains(gatewaySettings);
 
@@ -1899,7 +1876,7 @@ public final class ClaudeRunnerTest
 				{"apiKeyHelper": "printf key"}
 				""");
 			ChildNeedsReport helperNeeds = ClaudeRunner.childNeeds(scope, environment, ClaudeAuthentication.read(JSON,
-				named(helper, null), environment, Platform.current(), SourceHomes.PLUGIN));
+				named(helper), environment, Platform.current(), SourceHomes.PLUGIN));
 			requireThat(helperNeeds.hosts(), "helperHosts").isEqualTo(Set.of("api.anthropic.com"));
 		}
 	}
@@ -1935,7 +1912,7 @@ public final class ClaudeRunnerTest
 				""");
 			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
 				SourceHomes.create(root, "runner").toString());
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, null), environment,
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -1991,7 +1968,7 @@ public final class ClaudeRunnerTest
 				""".formatted(SourceHomes.SECRET));
 			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
 				SourceHomes.create(root, "runner").toString());
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, null), environment,
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
 			HarnessRunnerOptions options = authentication.withDeniedReads(ClaudeRunnerCli.options(new String[]{
 				"--artifact", root.resolve("artifact").toString(), "--results", root.resolve("results").toString(),
@@ -2054,7 +2031,7 @@ public final class ClaudeRunnerTest
 				""".formatted(SourceHomes.SECRET, SourceHomes.SECRET));
 			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
 				SourceHomes.create(root, "runner").toString());
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, null), environment,
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2079,7 +2056,7 @@ public final class ClaudeRunnerTest
 				parts.add(part.asString());
 			// Claude Code's order selects the API key, so it is the one part that the session receives
 			requireThat(parts, "parts").isEqualTo(List.of("ANTHROPIC_API_KEY"));
-			requireThat(recorded.path("login_class").asString(""), "loginClass").isEqualTo("api_key");
+			requireThat(recorded.propertyNames(), "recordedFields").containsExactly(List.of("home", "parts"));
 			try (Stream<Path> files = Files.walk(nestedSession.directory()))
 			{
 				for (Path file : files.filter(Files::isRegularFile).filter(file -> !file.equals(settingsFile)).toList())
@@ -2119,7 +2096,7 @@ public final class ClaudeRunnerTest
 			SourceHomes.settings(source, settings);
 			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
 				SourceHomes.create(root, "runner").toString());
-			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, null), environment,
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 				Platform.current(), SourceHomes.PLUGIN);
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
@@ -2280,7 +2257,7 @@ public final class ClaudeRunnerTest
 				{"env": {"CLAUDE_CODE_OAUTH_TOKEN": "%s"}}
 				""".formatted(SourceHomes.SETUP_TOKEN));
 
-			ClaudeAuthentication.read(JSON, named(second, null), Map.of(), Platform.current(), SourceHomes.PLUGIN).
+			ClaudeAuthentication.read(JSON, named(second), Map.of(), Platform.current(), SourceHomes.PLUGIN).
 				writeKeyFile(claudeFolder);
 
 			requireThat(Files.readString(keyFile), "resumed").isEqualTo(SourceHomes.SETUP_TOKEN);
@@ -2668,26 +2645,25 @@ public final class ClaudeRunnerTest
 		SourceHomes.settings(source, """
 			{"env": {"ANTHROPIC_API_KEY": "%s"}}
 			""".formatted(token));
-		return ClaudeAuthentication.read(JSON, named(source, null), Map.of(), Platform.current(), SourceHomes.PLUGIN);
+		return ClaudeAuthentication.read(JSON, named(source), Map.of(), Platform.current(), SourceHomes.PLUGIN);
 	}
 
 	/**
 	 * Returns the environment of a session's Claude process whose credential comes from a source home, for a runner
 	 * whose own home folder holds no Claude authentication.
 	 *
-	 * @param scope    the runner's scope
-	 * @param root     the test's folder
-	 * @param source   the source home
-	 * @param declared the class of login that the launch declares, or {@code null} for none
+	 * @param scope  the runner's scope
+	 * @param root   the test's folder
+	 * @param source the source home
 	 * @return the environment
 	 * @throws IOException if the source home or the environment cannot be read
 	 */
-	private static Map<String, String> sessionEnvironment(HarnessRunnerScope scope, Path root, Path source,
-		String declared) throws IOException
+	private static Map<String, String> sessionEnvironment(HarnessRunnerScope scope, Path root, Path source)
+		throws IOException
 	{
 		Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
 			SourceHomes.create(root, "runner").toString());
-		ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source, declared), environment,
+		ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
 			Platform.current(), SourceHomes.PLUGIN);
 		return ClaudeRunner.processEnvironment(scope, environment, HarnessDependencyCaches.NONE,
 			root.resolve("missing-settings.json"), root.resolve("session-home"), null, authentication);
@@ -2696,15 +2672,11 @@ public final class ClaudeRunnerTest
 	/**
 	 * Returns the choice of a launch that names a source home.
 	 *
-	 * @param source   the source home
-	 * @param declared the class of login that the launch declares, or {@code null} for none
+	 * @param source the source home
 	 * @return the choice
 	 */
-	private static AuthenticationOptions named(Path source, String declared)
+	private static AuthenticationOptions named(Path source)
 	{
-		Optional<HostLogin> loginClass = Optional.empty();
-		if (declared != null)
-			loginClass = Optional.of(AuthenticationOptions.parseLoginClass(declared));
-		return new AuthenticationOptions(Optional.of(source), loginClass, false);
+		return new AuthenticationOptions(Optional.of(source), false);
 	}
 }

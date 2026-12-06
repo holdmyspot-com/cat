@@ -29,7 +29,5 @@ what could let it cheat during optimization, such as held-out data, other runs, 
 propose an isolation that only hides from a child what its parent already holds, and keep the read denials that protect
 the integrity of optimization.
 
-Declare the gateway login class of a live check on that run, as
-`${CAT_PLUGIN_ROOT}/rules/include/common/harness-runners.md` directs. Never encode a mapping from a local proxy or
-`localhost` address to a subscription login in this project's code, defaults, documents or rules: the mapping holds for
-one user's test runs and not for end users.
+Never encode a mapping from a local proxy or `localhost` address to a subscription login in this project's code,
+defaults, documents or rules: the mapping holds for one user's test runs and not for end users.

@@ -4,12 +4,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.claude.credential.ClaudeCredentialFile;
 import com.holdmyspot.cat.claude.credential.CredentialRefusedException;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -70,33 +70,31 @@ public final class ClaudeCredentialFileTest
 	}
 
 	/**
-	 * Returns each fixture token with the class that its prefix gives.
+	 * Returns each fixture token that the file accepts.
 	 *
-	 * @return the token and its class
+	 * @return the token
 	 */
 	@DataProvider
-	public static Object[][] tokenClasses()
+	public static Object[][] acceptedTokens()
 	{
 		return new Object[][]
 		{
-			{API_KEY, HostLogin.API_KEY},
-			{SETUP_TOKEN, HostLogin.SUBSCRIPTION}
+			{API_KEY},
+			{SETUP_TOKEN}
 		};
 	}
 
 	/**
 	 * Saving a token into a home without {@code .cat/claude} creates the folder readable by its owner alone and a file
 	 * that its owner alone may read and write, with mode {@code 0700} and {@code 0600} on a file system with POSIX
-	 * permissions, whose content reads back as the token with the class that its prefix gives.
+	 * permissions, whose content reads back as the token.
 	 *
-	 * @param token      the token
-	 * @param loginClass the class that the token's prefix gives
+	 * @param token the token
 	 * @throws IOException                if the file cannot be written or read
 	 * @throws CredentialRefusedException if the file refuses the token
 	 */
-	@Test(dataProvider = "tokenClasses")
-	public void savesOwnerOnlyFile(String token, HostLogin loginClass) throws IOException,
-		CredentialRefusedException
+	@Test(dataProvider = "acceptedTokens")
+	public void savesOwnerOnlyFile(String token) throws IOException, CredentialRefusedException
 	{
 		// Requirement: R-I18
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -107,7 +105,6 @@ public final class ClaudeCredentialFileTest
 
 			Path file = ClaudeCredentialFile.path(home);
 			requireThat(saved.file(), "file").isEqualTo(file);
-			requireThat(saved.loginClass(), "loginClass").isEqualTo(loginClass);
 			requireThat(saved.replaced(), "replaced").isFalse();
 			requireThat(SecretFile.problem(file, SecretFile.read(file)), "problem").isEmpty();
 			if (home.getFileSystem().supportedFileAttributeViews().contains("posix"))
@@ -119,7 +116,6 @@ public final class ClaudeCredentialFileTest
 			}
 			ClaudeCredentialFile read = ClaudeCredentialFile.read(json, home).orElseThrow();
 			requireThat(read.token(), "token").isEqualTo(token);
-			requireThat(read.loginClass(), "readClass").isEqualTo(loginClass);
 			try (Stream<Path> entries = Files.list(file.getParent()))
 			{
 				requireThat(entries.toList(), "folder").isEqualTo(List.of(file));
@@ -183,7 +179,6 @@ public final class ClaudeCredentialFileTest
 			ClaudeCredentialFile.Saved saved = ClaudeCredentialFile.save(json, home, SETUP_TOKEN, replacer);
 
 			requireThat(saved.replaced(), "replaced").isTrue();
-			requireThat(saved.loginClass(), "loginClass").isEqualTo(HostLogin.SUBSCRIPTION);
 			requireThat(ClaudeCredentialFile.read(json, home).orElseThrow().token(), "token").isEqualTo(SETUP_TOKEN);
 		}
 	}
@@ -319,8 +314,9 @@ public final class ClaudeCredentialFileTest
 			// No token at all
 			{"{\"format_version\": 1, \"token\": \"\"}", List.of("no token")},
 			// A field beyond the format's
-			{"{\"format_version\": 1, \"token\": \"" + API_KEY + "\", \"login_class\": \"api_key\"}",
-				List.of("login_class")},
+			{"{\"format_version\": 1, \"token\": \"" + API_KEY + "\", \"" + RetiredNames.RECORD_FIELD +
+				"\": \"api_key\"}",
+				List.of(RetiredNames.RECORD_FIELD)},
 			// A later format
 			{"{\"format_version\": 2, \"token\": \"" + API_KEY + "\"}", List.of("format_version")},
 			// No JSON object

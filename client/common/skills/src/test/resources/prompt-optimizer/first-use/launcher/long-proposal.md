@@ -278,9 +278,7 @@ Cells:
 
 No symbolic link was found in the prompt system.
 
-## Authentication and volume
-
-The harness signs in with an API key.
+## Volume
 
 At most 8 nested sessions run at once, including judges and prompt authors, within the harness capacity that every CAT process shares. Concurrency starts at 1 and grows gradually.
 

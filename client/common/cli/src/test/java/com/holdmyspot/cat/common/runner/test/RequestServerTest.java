@@ -1367,7 +1367,7 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Verifies that the server passes the source home and the gateway login class of a launch's request to the runner
+	 * Verifies that the server passes the source home of a launch's request to the runner
 	 * that it asks for the child's needs and to the runner that starts the session, as the launch's own choice, which the
 	 * runner checks against its bound.
 	 *
@@ -1393,17 +1393,14 @@ public final class RequestServerTest
 			};
 			try (Fixture.Running server = fixture.start())
 			{
-				JsonNode response = server.request(fixture.manifest().put("home", source.toString()).
-					put("gateway_login_class", "api_key"));
+				JsonNode response = server.request(fixture.manifest().put("home", source.toString()));
 
 				requireThat(response.path("status").asString(), "status").withContext(response, "response").
 					isEqualTo("completed");
 				requireThat(option(started.get(), "--home"), "home").isEqualTo(source.toString());
-				requireThat(option(started.get(), "--gateway-login-class"), "loginClass").isEqualTo("api_key");
 				requireThat(started.get(), "arguments").doesNotContain("--inherited-source-home");
 				List<String> needs = fixture.needsArguments.getLast();
 				requireThat(option(needs, "--home"), "needsHome").isEqualTo(source.toString());
-				requireThat(option(needs, "--gateway-login-class"), "needsLoginClass").isEqualTo("api_key");
 			}
 		}
 	}

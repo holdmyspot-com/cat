@@ -176,21 +176,9 @@ public interface SessionPort
 	boolean reportsExitStatus();
 
 	/**
-	 * Classifies the host's login for this harness, so that the confirmation step can warn about a subscription before
-	 * any session starts.
-	 * <p>
-	 * The classification uses the names and types of credential fields only, and never reads or returns a secret
-	 * value.
-	 *
-	 * @return the login, or {@link HostLogin#UNKNOWN} if the credentials do not identify one
-	 * @throws IOException if the credential file exists but cannot be read
-	 */
-	HostLogin hostLogin() throws IOException;
-
-	/**
 	 * Returns the authentication that this harness's sessions use, as each session's runner records it: the source home,
-	 * the names of the settings and files that the runner copies from it or shares with the session, and the class of
-	 * the login that the harness selects. It names no secret value.
+	 * the names of the settings and files that the runner copies from it or shares with the session. It names no
+	 * secret value.
 	 *
 	 * @return the authentication, or empty if the sessions' runner chooses it without this port, as inside a nested
 	 *   session, whose runner passes on its own launch's source home

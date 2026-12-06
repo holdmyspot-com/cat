@@ -49,10 +49,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * with that method's status, so that it also serves as the check of a wait for the turn to end.
  * <p>
  * Inside a nested session, the command writes its requests for the nested session's runner, which chooses the source
- * home and gateway login class of the requested session, so a request that names {@code --home} or
- * {@code --gateway-login-class} is refused with status 2 before it is written. Outside a nested session, a harness
- * session's command writes them for the session's {@link RequestServer}, and is refused when no request server serves
- * the session.
+ * home of the requested session, so a request that names {@code --home} is refused with status 2 before it is written.
+ * Outside a nested session, a harness session's command writes them for the session's {@link RequestServer}, and is
+ * refused when no request server serves the session.
  */
 public final class SessionRequestCli
 {
@@ -124,7 +123,7 @@ public final class SessionRequestCli
 				"(--prompt <file> [--prompt <file>]... [--wait <seconds>] | --conversation <folder>) " +
 				"[--plugin <dir>]... --model <name> --effort <level> " +
 				"[--install-cat] [--session-transcripts] [--extra-permissions <file>] " +
-				"[--home <dir>] [--gateway-login-class <subscription|api_key>] | " +
+				"[--home <dir>] | " +
 				"--await <id> [--wait <seconds>] | --reply <folder> --turn <n> [--status-only]");
 			return 0;
 		}
@@ -476,7 +475,7 @@ public final class SessionRequestCli
 					}
 					request.put(RequestArchive.HARNESS_HOME, value);
 				}
-				case AuthenticationOptions.HOME_OPTION, AuthenticationOptions.LOGIN_CLASS_OPTION ->
+				case AuthenticationOptions.HOME_OPTION ->
 				{
 					// Inside a nested session, the nested session's runner, which runs with the user's permissions, would
 					// otherwise read files that the session chose
@@ -485,13 +484,7 @@ public final class SessionRequestCli
 						throw new InvalidArgumentsException("Inside a nested session, the parent runner chooses " + option +
 							" for the sessions it starts. Run the request again without " + option + ".");
 					}
-					if (option.equals(AuthenticationOptions.HOME_OPTION))
-						request.put("home", AuthenticationOptions.parseHome(value).toString());
-					else
-					{
-						request.put("gateway_login_class",
-							AuthenticationOptions.classValue(AuthenticationOptions.parseLoginClass(value)));
-					}
+					request.put("home", AuthenticationOptions.parseHome(value).toString());
 				}
 				case Conversation.OPTION -> conversation = Path.of(value).toAbsolutePath();
 				case ExtraPermissions.OPTION ->

@@ -60,7 +60,7 @@ public final class ClaudeCredentialCliTest
 
 	/**
 	 * {@code set} saves the token that standard input holds, without its trailing CR LF, exits with status 0 and
-	 * reports the token's class and the file's path, and no output stream holds the token.
+	 * reports the file's path and no class of login, and no output stream holds the token.
 	 *
 	 * @throws IOException                if the fixture cannot be created or read
 	 * @throws CredentialRefusedException if the saved file is refused
@@ -68,7 +68,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void setSavesTokenFromInput() throws IOException, CredentialRefusedException
 	{
-		// Requirement: R-I18
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -76,15 +76,15 @@ public final class ClaudeCredentialCliTest
 			Result result = run(Map.of(), SETUP_TOKEN + "\r\n", "set", "--home", home.toString());
 
 			requireThat(result.status(), "status").withContext(result.stderr(), "stderr").isEqualTo(0);
-			requireThat(result.stdout(), "stdout").contains("subscription").
-				contains(ClaudeCredentialFile.path(home).toString());
+			requireThat(result.stdout(), "stdout").contains(ClaudeCredentialFile.path(home).toString()).
+				doesNotContain("subscription").doesNotContain("api_key").doesNotContain("class");
 			result.requireNoToken(SETUP_TOKEN);
 			requireThat(ClaudeCredentialFile.read(json, home).orElseThrow().token(), "token").isEqualTo(SETUP_TOKEN);
 		}
 	}
 
 	/**
-	 * {@code set --json} prints one JSON line whose result is {@code saved}, with the class, the path and whether an
+	 * {@code set --json} prints one JSON line whose result is {@code saved}, with the path and whether an
 	 * earlier token was replaced, and a second {@code set} reports the replacement.
 	 *
 	 * @throws IOException if the fixture cannot be created
@@ -92,7 +92,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void setPrintsJsonLine() throws IOException
 	{
-		// Requirement: R-I18
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -103,7 +103,7 @@ public final class ClaudeCredentialCliTest
 			requireThat(first.status(), "firstStatus").withContext(first.stderr(), "stderr").isEqualTo(0);
 			JsonNode saved = first.jsonLine(json);
 			requireThat(saved.path("result").asString(), "result").isEqualTo("saved");
-			requireThat(saved.path("login_class").asString(), "login_class").isEqualTo("api_key");
+			requireThat(saved.propertyNames(), "savedFields").containsExactly(List.of("result", "path", "replaced"));
 			requireThat(saved.path("path").asString(), "path").isEqualTo(ClaudeCredentialFile.path(home).toString());
 			requireThat(saved.path("replaced").asBoolean(true), "replaced").isFalse();
 			requireThat(second.status(), "secondStatus").isEqualTo(0);
@@ -182,7 +182,7 @@ public final class ClaudeCredentialCliTest
 	}
 
 	/**
-	 * {@code status} reports {@code usable} with the class for a usable file and exits with status 0, and reports
+	 * {@code status} reports {@code usable} with the path for a usable file and exits with status 0, and reports
 	 * {@code absent} with status 2 when there is no file.
 	 *
 	 * @throws IOException if the fixture cannot be created
@@ -190,7 +190,7 @@ public final class ClaudeCredentialCliTest
 	@Test
 	public void statusReportsUsableAndAbsent() throws IOException
 	{
-		// Requirement: R-I18
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -204,7 +204,7 @@ public final class ClaudeCredentialCliTest
 			requireThat(usable.status(), "usableStatus").withContext(usable.stderr(), "stderr").isEqualTo(0);
 			JsonNode line = usable.jsonLine(json);
 			requireThat(line.path("result").asString(), "usable").isEqualTo("usable");
-			requireThat(line.path("login_class").asString(), "login_class").isEqualTo("api_key");
+			requireThat(line.propertyNames(), "usableFields").containsExactly(List.of("result", "path"));
 			requireThat(line.path("path").asString(), "path").isEqualTo(ClaudeCredentialFile.path(home).toString());
 			usable.requireNoToken(API_KEY);
 		}
@@ -382,14 +382,14 @@ public final class ClaudeCredentialCliTest
 
 	/**
 	 * Every form, without {@code --json}, prints a report that names the file's path and, for {@code set} and
-	 * {@code status}, the token's class, and no report holds the token.
+	 * {@code status}, no class of login, and no report holds the token.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void reportsNameClassAndPath() throws IOException
+	public void reportsPathAndNoClass() throws IOException
 	{
-		// Requirement: R-I18
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path home = home(cleanup);
@@ -402,9 +402,10 @@ public final class ClaudeCredentialCliTest
 
 			requireThat(absent.status(), "absentStatus").isEqualTo(2);
 			requireThat(absent.stdout() + absent.stderr(), "absent").contains(path);
-			requireThat(saved.stdout(), "saved").contains(path).contains("subscription");
+			requireThat(saved.stdout(), "saved").contains(path).doesNotContain("subscription");
 			requireThat(usable.status(), "usableStatus").isEqualTo(0);
-			requireThat(usable.stdout(), "usable").contains(path).contains("subscription");
+			requireThat(usable.stdout(), "usable").contains(path).doesNotContain("subscription").
+				doesNotContain("api_key");
 			requireThat(removed.status(), "removedStatus").isEqualTo(0);
 			requireThat(removed.stdout(), "removed").contains(path);
 			for (Result result : List.of(absent, saved, usable, removed))

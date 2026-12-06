@@ -880,7 +880,7 @@ public final class ClaudeRunner
 	 * <p>
 	 * The session's credential comes only from the source home: the environment holds none of the caller's values of
 	 * {@link ClaudeAuthentication#CREDENTIAL_VARIABLES}, from its environment or its Claude settings, and none of its
-	 * {@code CLAUDE_CODE_SUBPROCESS_ENV_SCRUB} or {@code CAT_HOST_LOGIN}. It names no login store, so the session's
+	 * {@code CLAUDE_CODE_SUBPROCESS_ENV_SCRUB}. It names no login store, so the session's
 	 * Claude Code keeps any login that {@code /login} stores in the session's own {@code .claude} folder and never reads,
 	 * refreshes or replaces the user's. The environment holds no token: a token that the source home selects reaches
 	 * Claude Code only through the session's key file, so the commands and hooks that Claude Code starts inherit no

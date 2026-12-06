@@ -142,15 +142,11 @@ public final class RequestArchive
 	 */
 	private static final String HOME = "home";
 	/**
-	 * The manifest field that declares the class of login that the source home's gateway bills.
-	 */
-	private static final String LOGIN_CLASS = "gateway_login_class";
-	/**
 	 * The manifest fields that a session's request server reads and the nested session's runner refuses, because the
 	 * nested session's runner chooses them for the sessions that it starts.
 	 */
 	private static final Set<String> SERVED_FIELDS = Set.of("agent", "session_requests", "request_depth",
-		"capacity_wait", "max_concurrency", HOME, LOGIN_CLASS, HARNESS_HOME, SandboxProbes.FIELD);
+		"capacity_wait", "max_concurrency", HOME, HARNESS_HOME, SandboxProbes.FIELD);
 	private static final Set<PosixFilePermission> FILE_MODE = PosixFilePermissions.fromString("rw-r--r--");
 	private static final Set<PosixFilePermission> PROGRAM_MODE = PosixFilePermissions.fromString("rwxr-xr-x");
 	/**
@@ -1217,8 +1213,7 @@ public final class RequestArchive
 		if (resultProjectLinks.isPresent() && !ResultProjectLinks.isDirectoryName(resultProjectLinks.get()))
 			throw new IOException(ResultProjectLinks.FIELD + " must name one project directory");
 		AuthenticationOptions authentication = new AuthenticationOptions(
-			optionalText(value, HOME).map(AuthenticationOptions::parseHome),
-			optionalText(value, LOGIN_CLASS).map(AuthenticationOptions::parseLoginClass), false);
+			optionalText(value, HOME).map(AuthenticationOptions::parseHome), false);
 		Optional<Path> harnessHome = optionalText(value, HARNESS_HOME).map(Path::of);
 		if (harnessHome.isPresent() && !harnessHome.get().isAbsolute())
 			throw new IOException(HARNESS_HOME + " must name an absolute folder: " + harnessHome.get());
@@ -1571,7 +1566,7 @@ public final class RequestArchive
 	 *                           request that starts a session; a request that resumes one has no {@code project}
 	 * @param retainedTrialClaim the required checkpoint of a guarded trial resume, or empty for another launch
 	 * @param resultProjectLinks the name of a project directory whose link declarations are needed in the result
-	 * @param authentication     the requester's choice of the source home and gateway login class; only a request to a
+	 * @param authentication     the requester's choice of the source home; only a request to a
 	 *                           session's request server makes one, and a request that makes none chooses the
 	 *                           runner's own home folder
 	 * @param optimizerSession   indicates whether a prompt optimizer requests the session, which requires the

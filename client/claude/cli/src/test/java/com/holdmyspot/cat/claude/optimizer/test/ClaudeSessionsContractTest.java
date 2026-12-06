@@ -1,9 +1,7 @@
 package com.holdmyspot.cat.claude.optimizer.test;
 
-import com.holdmyspot.cat.claude.runner.test.SourceHomes;
 import com.holdmyspot.cat.common.JvmScope;
 
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
@@ -28,7 +26,6 @@ import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -391,37 +388,6 @@ public final class ClaudeSessionsContractTest
 
 				requireThat(claude.controlRequests().isEmpty(), "controlRequests.isEmpty").isTrue();
 			}
-		}
-	}
-
-	/**
-	 * Verifies the shared contract check that the port classifies the host's login without starting a session.
-	 *
-	 * @throws Exception if the contract check fails
-	 */
-	@Test(timeOut = 60_000)
-	public void reportsTheHostLoginWithoutASession() throws Exception
-	{
-		try (TestJvmScope jvm = new TestJvmScope())
-		{
-			// Requirement: R-E7
-			new SessionPortContract(() ->
-			{
-				Path root = Files.createTempDirectory(jvm.temporaryDirectory(), "claude-contract-");
-				TemporaryDirectories cleanup = new TemporaryDirectories();
-				cleanup.add(root);
-				RecordedClaude claude = new RecordedClaude(List.of());
-				Path home = SourceHomes.create(root, "home");
-				SourceHomes.catCredential(home, SourceHomes.SETUP_TOKEN);
-				ClaudeSessions port = ClaudeSessionsSecrets.getClaudeSessionsAccess().newClaudeSessions(
-					new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of, false,
-						Map.of(Platform.current().homeVariable(), home.toString()), root, HarnessCapacity.unlimited(),
-						Clock.systemUTC(), Yielding.fileReplacer()), (_, _, _) ->
-					{
-						throw new AssertionError("Login classification must not start a session");
-					}, List.of());
-				return new RecordedSubject(cleanup, port, root, claude);
-			}).reportsTheHostLoginWithoutASession();
 		}
 	}
 
@@ -1016,14 +982,6 @@ public final class ClaudeSessionsContractTest
 			requireThat(port, "port").isNotNull();
 			requireThat(workspace, "workspace").isNotNull();
 			requireThat(claude, "claude").isNotNull();
-		}
-
-		@Override
-		public Set<HostLogin> acceptableLogins()
-		{
-			// The only check that asks for the login gives the port a source home whose only credential is a setup token in
-			// CAT's credential file
-			return Set.of(HostLogin.SUBSCRIPTION);
 		}
 
 		@Override

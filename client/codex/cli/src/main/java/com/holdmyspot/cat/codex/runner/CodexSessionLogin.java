@@ -3,16 +3,12 @@ package com.holdmyspot.cat.codex.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
-import com.holdmyspot.cat.common.runner.AuthenticationOptions;
-import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import tools.jackson.databind.node.ArrayNode;
@@ -50,7 +46,6 @@ public final class CodexSessionLogin implements AutoCloseable
 	private final long commandTimeout;
 	private final String modelHost;
 	private final Set<String> modelHosts;
-	private final HostLogin loginClass;
 	private final AuthenticationEvidence evidence;
 	private final AtomicBoolean closed = new AtomicBoolean();
 
@@ -65,12 +60,11 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param credential     the session's credential for the login service, or {@code null} for a key
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
 	 * @param modelHosts     the hosts of the session's model requests, which are not empty
-	 * @param loginClass     the class of the session's login
 	 * @param evidence       the record of the session's authentication
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexSessionLogin(String providerId, ObjectNode provider, String webSearch, String key, Path socket,
-		String credential, long commandTimeout, Set<String> modelHosts, HostLogin loginClass,
+		String credential, long commandTimeout, Set<String> modelHosts,
 		AuthenticationEvidence evidence)
 	{
 		this.providerId = providerId;
@@ -82,7 +76,6 @@ public final class CodexSessionLogin implements AutoCloseable
 		this.commandTimeout = commandTimeout;
 		this.modelHosts = Set.copyOf(modelHosts);
 		this.modelHost = this.modelHosts.stream().sorted().findFirst().orElseThrow();
-		this.loginClass = loginClass;
 		this.evidence = evidence;
 	}
 
@@ -94,15 +87,14 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param webSearch  the session's {@code web_search} value
 	 * @param key        the key
 	 * @param modelHost  the host of the session's model requests
-	 * @param loginClass the class of the session's login
 	 * @param evidence   the record of the session's authentication
 	 * @return the login
 	 */
 	static CodexSessionLogin ofKey(String providerId, ObjectNode provider, String webSearch, String key,
-		String modelHost, HostLogin loginClass, AuthenticationEvidence evidence)
+		String modelHost, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, key, null, null, TOKEN_COMMAND_TIMEOUT_MS,
-			Set.of(modelHost), loginClass, evidence);
+			Set.of(modelHost), evidence);
 	}
 
 	/**
@@ -115,16 +107,15 @@ public final class CodexSessionLogin implements AutoCloseable
 	 * @param credential     the session's credential for the service
 	 * @param commandTimeout how long Codex waits for the token command, in milliseconds
 	 * @param modelHost      the host of the session's model requests
-	 * @param loginClass     the class of the session's login
 	 * @param evidence       the record of the session's authentication
 	 * @return the login
 	 */
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	static CodexSessionLogin ofService(String providerId, ObjectNode provider, String webSearch, Path socket,
-		String credential, long commandTimeout, String modelHost, HostLogin loginClass, AuthenticationEvidence evidence)
+		String credential, long commandTimeout, String modelHost, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(providerId, provider, webSearch, null, socket, credential, commandTimeout,
-			Set.of(modelHost), loginClass, evidence);
+			Set.of(modelHost), evidence);
 	}
 
 	/**
@@ -140,7 +131,7 @@ public final class CodexSessionLogin implements AutoCloseable
 	static CodexSessionLogin ofHarnessHome(Set<String> modelHosts, AuthenticationEvidence evidence)
 	{
 		return new CodexSessionLogin(null, null, null, null, null, null, TOKEN_COMMAND_TIMEOUT_MS, modelHosts,
-			evidence.loginClass(), evidence);
+			evidence);
 	}
 
 	/**
@@ -151,17 +142,6 @@ public final class CodexSessionLogin implements AutoCloseable
 	public boolean isHarnessHome()
 	{
 		return providerId == null;
-	}
-
-	/**
-	 * Returns the variables that the runner adds to the app-server's environment for the session's authentication:
-	 * {@code CAT_HOST_LOGIN}, which states the class of the session's login to the session's commands.
-	 *
-	 * @return the variables
-	 */
-	public Map<String, String> environment()
-	{
-		return Map.of(HarnessEnvironment.HOST_LOGIN_VARIABLE, AuthenticationOptions.classValue(loginClass));
 	}
 
 	/**
@@ -186,18 +166,8 @@ public final class CodexSessionLogin implements AutoCloseable
 	}
 
 	/**
-	 * Returns the class of the session's login.
-	 *
-	 * @return the class
-	 */
-	public HostLogin loginClass()
-	{
-		return loginClass;
-	}
-
-	/**
 	 * Returns the record of the session's authentication: the source home, the names of the source settings that
-	 * chose the login and of the logins that CAT read, and the class of the login.
+	 * chose the login and of the logins that CAT read.
 	 *
 	 * @return the evidence
 	 */
@@ -305,6 +275,6 @@ public final class CodexSessionLogin implements AutoCloseable
 		else
 			route = "service at " + socket;
 		return "CodexSessionLogin{provider=" + providerId + ", route=" + route + ", modelHost=" + modelHost +
-			", loginClass=" + loginClass + ", parts=" + evidence.parts() + "}";
+			", parts=" + evidence.parts() + "}";
 	}
 }

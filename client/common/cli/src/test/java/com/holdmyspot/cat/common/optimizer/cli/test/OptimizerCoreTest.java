@@ -78,7 +78,6 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -1184,7 +1183,7 @@ public final class OptimizerCoreTest
 			Files.createDirectory(root.resolve(".git"));
 			Files.writeString(root.resolve("CLAUDE.md"), "Be brief.\n");
 			String exposure = "The sandbox is off. Remove the setting and run `start` again.";
-			FakeSessionPort sessions = new FakeSessionPort(HostLogin.UNKNOWN, exposure);
+			FakeSessionPort sessions = new FakeSessionPort(exposure);
 			CommandRefusedException refusal = null;
 			Map<String, String> before;
 			try (TestOptimizerCommandScope<FakeSessionPort> command = new TestOptimizerCommandScope<>(Harness.CLAUDE,

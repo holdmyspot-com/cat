@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ProcessFolder;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions.RecordedProcess;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.runner.ProcessHandleLiveness;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
@@ -204,7 +203,7 @@ public final class LeftoverNestedSessionsTest
 				{"state": "running", "owner_pid": %d, "owner_started_at": "%s",
 				"harness_pid": 6002, "harness_started_at": "%s"}""".formatted(current.pid(), started, HARNESS_START));
 			writeManifest(resultsFolder.resolve("claude").resolve("session-2"), running(5001, 5002));
-			LeftoverNestedSessions finder = new LeftoverNestedSessions(new FakeSessionPort(HostLogin.UNKNOWN, null,
+			LeftoverNestedSessions finder = new LeftoverNestedSessions(new FakeSessionPort(null,
 				List.of(resultsFolder)), JsonMapper.builder().build());
 			requireThat(finder.find(), "find").isEqualTo(List.of(new RecordedProcess(5002, HARNESS_START)));
 		}
@@ -285,7 +284,7 @@ public final class LeftoverNestedSessionsTest
 		ProcessHandleLiveness liveness = ProcessHandleLivenessSecrets.getProcessHandleLivenessAccess().create(processes,
 			handles);
 		return LeftoverNestedSessionsSecrets.getLeftoverNestedSessionsAccess().create(
-			new FakeSessionPort(HostLogin.UNKNOWN, null, List.of(resultsFolders)), JsonMapper.builder().build(), liveness);
+			new FakeSessionPort(null, List.of(resultsFolders)), JsonMapper.builder().build(), liveness);
 	}
 
 	/**

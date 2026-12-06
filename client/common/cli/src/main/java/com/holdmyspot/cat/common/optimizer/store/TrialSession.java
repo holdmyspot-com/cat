@@ -4,7 +4,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
@@ -22,7 +21,6 @@ import java.util.List;
  * @param concurrency the number of trial sessions running immediately after this one started
  * @param throttle the campaign's throttle state once the rate-limit windows that the session reported were applied
  * @param windows the rate-limit windows that the session reported, empty if it reported none
- * @param login indicates whether the harness authenticates through a subscription login or an API key
  * @param usage the token counts that the harness reported for the session, or {@code null} if it reported none
  * @param commands how long the session's longest shell command ran and how many empty results its agents received
  *   from commands that were still running, each unknown if the harness's records do not show it
@@ -31,7 +29,7 @@ import java.util.List;
  *   session's runner chose it without the command, as inside a nested session
  */
 public record TrialSession(Instant startedAt, Instant endedAt, int concurrency, Throttle throttle,
-	List<RateLimitWindow> windows, HostLogin login, TokenUsage usage, CommandSummary commands,
+	List<RateLimitWindow> windows, TokenUsage usage, CommandSummary commands,
 	AuthenticationEvidence authentication)
 {
 	/**
@@ -43,7 +41,6 @@ public record TrialSession(Instant startedAt, Instant endedAt, int concurrency, 
 	 * @param concurrency the number of trial sessions running immediately after this one started
 	 * @param throttle the campaign's throttle state once the rate-limit windows that the session reported were applied
 	 * @param windows the rate-limit windows that the session reported, empty if it reported none
-	 * @param login whether the harness authenticates through a subscription login or an API key
 	 * @param usage the token counts that the harness reported for the session, or {@code null} if it reported none
 	 * @param commands how long the session's longest shell command ran and how many empty results its agents received
 	 *   from commands that were still running, each unknown if the harness's records do not show it
@@ -60,7 +57,6 @@ public record TrialSession(Instant startedAt, Instant endedAt, int concurrency, 
 		requireThat(concurrency, "concurrency").isGreaterThanOrEqualTo(1);
 		requireThat(throttle, "throttle").isNotNull();
 		requireThat(windows, "windows").isNotNull();
-		requireThat(login, "login").isNotNull();
 		requireThat(commands, "commands").isNotNull();
 		windows = List.copyOf(windows);
 	}

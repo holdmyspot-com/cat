@@ -793,8 +793,7 @@ final class Session implements SessionHandle
 	 * its result. Every session is denied reading the host session's project, except its own nested session and the
 	 * evidence that it reads, and a session of the development part is also denied reading the held-out locations. A
 	 * session whose request asks for extra permissions names the file that lists them. Every session holds the targets
-	 * of its project's links outside the project read-only. Every session receives the command's source home and gateway
-	 * login class.
+	 * of its project's links outside the project read-only. Every session receives the command's source home.
 	 *
 	 * @param workspace the directory that holds the trial's workspace files, or {@code null} if there are none
 	 * @param permissions the file that lists the request's extra permissions, or {@code null} if it asks for none

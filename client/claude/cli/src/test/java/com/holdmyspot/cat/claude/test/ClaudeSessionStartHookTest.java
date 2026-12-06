@@ -265,7 +265,8 @@ public final class ClaudeSessionStartHookTest
 				if (name.startsWith("CAT_"))
 					environment.put(name, value);
 			});
-			requireThat(environment.keySet(), "runnerVariables").contains(HarnessEnvironment.HOST_LOGIN_VARIABLE);
+			requireThat(sessionEnvironment.keySet().stream().filter(name -> name.endsWith("_LOGIN")).toList(),
+				"loginVariables").isEmpty();
 			requireThat(environment.keySet(), "runnerVariables").containsAll(HarnessEnvironment.RUNNER_VARIABLES);
 			environment.put("CLAUDE_PLUGIN_ROOT", plugin.toString());
 

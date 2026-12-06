@@ -42,7 +42,6 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
@@ -94,7 +93,6 @@ public final class Markdown
 	private final Contract contract;
 	private final LinkReport links;
 	private final Path controlFile;
-	private final HostLogin login;
 	private final int ceiling;
 	private final Map<CertificationScope, Campaign> previews;
 	private final List<String> caps;
@@ -118,7 +116,6 @@ public final class Markdown
 	 * @param contract the contract that confirmation freezes
 	 * @param links the symbolic links
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param login how the host's harness account is billed
 	 * @param ceiling the campaign's concurrency ceiling
 	 * @param previews the campaign as it would be after confirmation with each certification scope that the user
 	 *   may choose, in choice order; empty while an inventory model is unranked
@@ -136,7 +133,7 @@ public final class Markdown
 	 * @param lint how far lint got with the prompt tests, or {@code null} if the proposal shows no lint results
 	 */
 	Markdown(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
-		HostLogin login, int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
+		int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
 		CertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
 		PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles, HookReport hooks,
 		ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, String goal, LintState lint)
@@ -145,7 +142,6 @@ public final class Markdown
 		this.contract = contract;
 		this.links = links;
 		this.controlFile = controlFile;
-		this.login = login;
 		this.ceiling = ceiling;
 		this.previews = previews;
 		this.caps = caps;
@@ -198,7 +194,7 @@ public final class Markdown
 		guardPilot();
 		procedure();
 		symbolicLinks();
-		authentication();
+		volume();
 		certificationScope();
 		conflicts();
 		blockedEdits();
@@ -1365,47 +1361,15 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows how the harness signs in and the volume safeguards.
+	 * Shows the volume safeguards. The minimum session count of each certification scope choice is stated with the
+	 * choice, whatever login the harness uses.
 	 */
-	private void authentication()
+	private void volume()
 	{
-		heading("Authentication and volume");
-		Integer sessions = null;
-		for (Campaign preview : previews.values())
-		{
-			int needed = 2 * RemainingWork.of(preview).total();
-			if (sessions == null || needed < sessions)
-				sessions = needed;
-		}
-		switch (login)
-		{
-			case SUBSCRIPTION -> volumeWarning("the harness signs in with a subscription login rather than an API key.",
-				sessions);
-			case UNKNOWN -> volumeWarning("CAT could not tell whether the harness signs in with a subscription login " +
-				"or an API key.", sessions);
-			case API_KEY -> text.append("The harness signs in with an API key.\n");
-		}
-		text.append("\nAt most ").append(ceiling).append(" nested sessions run at once, including " +
+		heading("Volume");
+		text.append("At most ").append(ceiling).append(" nested sessions run at once, including " +
 			"judges and prompt authors, within the harness capacity that every CAT process shares. Concurrency " +
 			"starts at 1 and grows gradually.\n");
-	}
-
-	/**
-	 * Warns that the campaign's volume may be flagged on a consumer subscription.
-	 *
-	 * @param reason why the warning applies, as a sentence
-	 * @param sessions the fewest nested sessions that any certification scope choice needs, or {@code null} while
-	 *   no choice is available
-	 */
-	private void volumeWarning(String reason, Integer sessions)
-	{
-		text.append("Warning: ").append(reason);
-		if (sessions == null)
-			text.append(" This campaign needs many nested sessions");
-		else
-			text.append(" This campaign needs at least ").append(sessions).append(" nested sessions");
-		text.append(", and a provider may flag automated volume on a consumer subscription. Use an API key for " +
-			"this campaign.\n");
 	}
 
 	/**

@@ -291,7 +291,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	}
 
 	/**
-	 * Gives the command the source home and gateway login class that its command line named.
+	 * Gives the command the source home that its command line named.
 	 *
 	 * @param authentication the command's choice
 	 * @throws NullPointerException if {@code authentication} is null

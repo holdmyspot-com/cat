@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -682,9 +683,9 @@ public final class SessionRequestCliTest
 	}
 
 	/**
-	 * Verifies that a request inside a nested session that names the source home, the gateway login class or the
-	 * harness home is refused with the refusal status before it packs a request, naming the option: the nested
-	 * session's runner chooses them for the sessions that it starts.
+	 * Verifies that a request inside a nested session that names the source home or the harness home is refused with
+	 * the refusal status before it packs a request, naming the option: the
+	 * nested session's runner chooses them for the sessions that it starts.
 	 *
 	 * @param option the option and its argument
 	 * @throws IOException if fixture I/O fails
@@ -729,8 +730,56 @@ public final class SessionRequestCliTest
 	@DataProvider
 	public Object[][] sourceHomeOptions()
 	{
-		return new Object[][]{{List.of("--home", "/home/alice")}, {List.of("--gateway-login-class", "api_key")},
-			{List.of("--harness-home", "/home/alice/.claude")}};
+		return new Object[][]{{List.of("--home", "/home/alice")}, {List.of("--harness-home", "/home/alice/.claude")}};
+	}
+
+	/**
+	 * Verifies that a request that names the retired option that declared a gateway's class of login is refused with
+	 * the refusal status before it packs a request, as any unknown option is, inside a nested session and outside one.
+	 *
+	 * @param limits the bounds that tell a request inside a nested session from an unbounded one
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "requestLimits")
+	public void refusesGatewayLoginClassAsUnknownOption(RequestLimits limits) throws IOException
+	{
+		// Requirement: R-I118
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "retired-option-")).toRealPath();
+			Path requests = Files.createDirectory(root.resolve("requests"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path prompt = Files.writeString(root.resolve("prompt"), "prompt bytes");
+			String retired = RetiredNames.OPTION;
+			String[] arguments = {"--harness", "harness-a", "--project", project.toString(), "--prompt",
+				prompt.toString(), "--model", "model-a", "--effort", "effort-a", retired, "subscription"};
+			StringWriter errors = new StringWriter();
+
+			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> SessionRequestCli.execute(arguments,
+				requests, root.resolve("null-device"), limits, new ManualClock(Instant.EPOCH), () ->
+				{
+					throw new AssertionError("The request was published");
+				}, new PrintWriter(new StringWriter())), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains("Unsupported option: " + retired);
+			try (Stream<Path> files = Files.list(requests))
+			{
+				requireThat(files.count(), "requests").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Supplies the bounds of a request inside a nested session and of an unbounded request.
+	 *
+	 * @return each bound
+	 */
+	@DataProvider
+	public Object[][] requestLimits()
+	{
+		return new Object[][]{{RequestLimits.IN_NESTED_SESSION}, {RequestLimits.UNBOUNDED}};
 	}
 
 	/**

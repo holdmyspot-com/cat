@@ -2985,7 +2985,7 @@ public final class SessionRequestBroker implements Closeable
 		 * does, and, while the parent's request depth leaves a level below the child, lets the child request as many
 		 * sessions as the parent, one level less deep; otherwise it may request none. A resume adds the parent's current
 		 * denials to those fixed at the child's start. The child, of either harness, takes its credential from the
-		 * source home and gateway login class of the parent's own launch, never from the nested session's isolated
+		 * source home of the parent's own launch, never from the nested session's isolated
 		 * home, as passed on from the parent runner rather than chosen by the requesting session.
 		 *
 		 * @param request       the request

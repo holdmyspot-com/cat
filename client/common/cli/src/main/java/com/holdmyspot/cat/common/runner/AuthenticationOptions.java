@@ -3,86 +3,68 @@ package com.holdmyspot.cat.common.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 /**
  * A launch's choice of the credential that its nested session uses: the {@link SourceHome} whose harness folders hold
- * it, and the class of login that a gateway bills when the credential sends its requests to a base URL. Both harnesses'
- * runners take the same two options, and the runner of every session that a nested session requests, of either
- * harness, receives its parent runner's choice.
+ * it. Both harnesses' runners take the same option, and the runner of every session that a nested session requests, of
+ * either harness, receives its parent runner's choice.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param home              the absolute folder that the launch names with {@value #HOME_OPTION}, or empty for the
- *                          runner's own home folder
- * @param gatewayLoginClass the class that the launch declares with {@value #LOGIN_CLASS_OPTION}, {@code subscription}
- *                          or {@code api_key}, or empty if it declares none
- * @param inherited         {@code true} if a nested session's runner passed on its own launch's choice to this
- *                          launch's runner, {@code false} if the launch made the choice itself
+ * @param home      the absolute folder that the launch names with {@value #HOME_OPTION}, or empty for the runner's own
+ *                  home folder
+ * @param inherited {@code true} if a nested session's runner passed on its own launch's choice to this launch's
+ *                  runner, {@code false} if the launch made the choice itself
  */
-public record AuthenticationOptions(Optional<Path> home, Optional<HostLogin> gatewayLoginClass, boolean inherited)
+public record AuthenticationOptions(Optional<Path> home, boolean inherited)
 {
 	/**
 	 * The option that names the source home.
 	 */
 	public static final String HOME_OPTION = "--home";
 	/**
-	 * The option that declares the class of login that a gateway bills.
+	 * The choice of a launch that names no option: the runner's own home folder.
 	 */
-	public static final String LOGIN_CLASS_OPTION = "--gateway-login-class";
-	/**
-	 * The choice of a launch that names neither option: the runner's own home folder and no declared class.
-	 */
-	public static final AuthenticationOptions DEFAULT = new AuthenticationOptions(Optional.empty(), Optional.empty(),
-		false);
+	public static final AuthenticationOptions DEFAULT = new AuthenticationOptions(Optional.empty(), false);
 
 	/**
 	 * Creates a choice.
 	 *
-	 * @param home              the absolute folder that the launch names with {@value #HOME_OPTION}, or empty for the
-	 *                          runner's own home folder
-	 * @param gatewayLoginClass the class that the launch declares with {@value #LOGIN_CLASS_OPTION}, or empty if it
-	 *                          declares none
-	 * @param inherited         {@code true} if a nested session's runner passed on its own launch's choice, {@code false}
-	 *                          if the launch made the choice itself
-	 * @throws NullPointerException     if {@code home} or {@code gatewayLoginClass} are null
-	 * @throws IllegalArgumentException if {@code home} is not absolute, or {@code gatewayLoginClass} is
-	 *                                  {@link HostLogin#UNKNOWN}
+	 * @param home      the absolute folder that the launch names with {@value #HOME_OPTION}, or empty for the runner's
+	 *                  own home folder
+	 * @param inherited {@code true} if a nested session's runner passed on its own launch's choice, {@code false} if
+	 *                  the launch made the choice itself
+	 * @throws NullPointerException     if {@code home} is null
+	 * @throws IllegalArgumentException if {@code home} is not absolute
 	 */
 	public AuthenticationOptions
 	{
 		requireThat(home, "home").isNotNull();
-		requireThat(gatewayLoginClass, "gatewayLoginClass").isNotNull();
 		if (home.isPresent() && !home.get().isAbsolute())
 			throw new IllegalArgumentException("home must be absolute: " + home.get());
-		if (gatewayLoginClass.isPresent() && gatewayLoginClass.get() == HostLogin.UNKNOWN)
-			throw new IllegalArgumentException("gatewayLoginClass may not be UNKNOWN");
 	}
 
 	/**
-	 * Reads the choice that a runner's options make: {@value #HOME_OPTION}, {@value #LOGIN_CLASS_OPTION} and
+	 * Reads the choice that a runner's options make: {@value #HOME_OPTION} and
 	 * {@value RunnerArguments#INHERITED_SOURCE_HOME_OPTION}. Every other option is left to the runner's own parser.
 	 *
 	 * @param args the runner's options
 	 * @return the choice
 	 * @throws NullPointerException      if {@code args} is null
-	 * @throws InvalidArgumentsException if an option is repeated or lacks its value, if {@value #HOME_OPTION} is not an
-	 *                                   absolute path, or if {@value #LOGIN_CLASS_OPTION} is neither
-	 *                                   {@code subscription} nor {@code api_key}
+	 * @throws InvalidArgumentsException if an option is repeated or lacks its value, or if {@value #HOME_OPTION} is not
+	 *                                   an absolute path
 	 */
 	public static AuthenticationOptions parse(String[] args)
 	{
 		requireThat(args, "args").isNotNull();
 		Path home = null;
-		HostLogin loginClass = null;
 		boolean inherited = false;
 		for (int index = 0; index < args.length; ++index)
 		{
@@ -96,20 +78,13 @@ public record AuthenticationOptions(Optional<Path> home, Optional<HostLogin> gat
 					home = parseHome(value(args, index));
 					index += 1;
 				}
-				case LOGIN_CLASS_OPTION ->
-				{
-					if (loginClass != null)
-						throw new InvalidArgumentsException("Repeated option: " + option);
-					loginClass = parseLoginClass(value(args, index));
-					index += 1;
-				}
 				case RunnerArguments.INHERITED_SOURCE_HOME_OPTION -> inherited = true;
 				default ->
 				{
 				}
 			}
 		}
-		return new AuthenticationOptions(Optional.ofNullable(home), Optional.ofNullable(loginClass), inherited);
+		return new AuthenticationOptions(Optional.ofNullable(home), inherited);
 	}
 
 	/**
@@ -119,18 +94,18 @@ public record AuthenticationOptions(Optional<Path> home, Optional<HostLogin> gat
 	 * @param args the options
 	 * @return the choice
 	 * @throws NullPointerException      if {@code args} is null
-	 * @throws InvalidArgumentsException if an option other than {@value #HOME_OPTION} and {@value #LOGIN_CLASS_OPTION}
-	 *                                   appears, or {@link #parse(String[])} refuses the options
+	 * @throws InvalidArgumentsException if an option other than {@value #HOME_OPTION} appears, or
+	 *                                   {@link #parse(String[])} refuses the options
 	 */
 	public static AuthenticationOptions parseAlone(String[] args)
 	{
 		requireThat(args, "args").isNotNull();
 		for (int index = 0; index < args.length; index += 2)
 		{
-			if (!args[index].equals(HOME_OPTION) && !args[index].equals(LOGIN_CLASS_OPTION))
+			if (!args[index].equals(HOME_OPTION))
 			{
 				throw new InvalidArgumentsException("Unsupported option: " + args[index] + ". Only " + HOME_OPTION +
-					" and " + LOGIN_CLASS_OPTION + " may follow the file.");
+					" may follow the file.");
 			}
 		}
 		return parse(args);
@@ -172,39 +147,6 @@ public record AuthenticationOptions(Optional<Path> home, Optional<HostLogin> gat
 	}
 
 	/**
-	 * Reads the value of {@value #LOGIN_CLASS_OPTION}.
-	 *
-	 * @param value the option's value
-	 * @return the class
-	 * @throws NullPointerException      if {@code value} is null
-	 * @throws InvalidArgumentsException if {@code value} is neither {@code subscription} nor {@code api_key}
-	 */
-	public static HostLogin parseLoginClass(String value)
-	{
-		requireThat(value, "value").isNotNull();
-		for (HostLogin login : List.of(HostLogin.SUBSCRIPTION, HostLogin.API_KEY))
-		{
-			if (classValue(login).equals(value))
-				return login;
-		}
-		throw new InvalidArgumentsException(LOGIN_CLASS_OPTION + " must be subscription or api_key, but it is " +
-			value + ". Name the kind of login that the gateway bills.");
-	}
-
-	/**
-	 * Returns the text that names a class of login in an option and in records.
-	 *
-	 * @param login the class
-	 * @return the lower-case name of the class, such as {@code api_key}
-	 * @throws NullPointerException if {@code login} is null
-	 */
-	public static String classValue(HostLogin login)
-	{
-		requireThat(login, "login").isNotNull();
-		return login.name().toLowerCase(Locale.ROOT);
-	}
-
-	/**
 	 * Resolves the source home that this choice selects.
 	 *
 	 * @param environment the runner's environment
@@ -222,14 +164,12 @@ public record AuthenticationOptions(Optional<Path> home, Optional<HostLogin> gat
 	/**
 	 * Returns the options that state this choice to another runner, such as the runner that a request server starts.
 	 *
-	 * @return {@value #HOME_OPTION} and {@value #LOGIN_CLASS_OPTION} with their values, each only if the choice names
-	 *   it
+	 * @return {@value #HOME_OPTION} with its value, only if the choice names it
 	 */
 	public List<String> arguments()
 	{
 		List<String> arguments = new ArrayList<>();
 		home.ifPresent(folder -> arguments.addAll(List.of(HOME_OPTION, folder.toString())));
-		gatewayLoginClass.ifPresent(login -> arguments.addAll(List.of(LOGIN_CLASS_OPTION, classValue(login))));
 		return arguments;
 	}
 

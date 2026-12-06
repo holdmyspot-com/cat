@@ -20,7 +20,6 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.Step;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
@@ -518,12 +517,6 @@ public final class SliceTest
 		public Optional<AuthenticationEvidence> authentication() throws IOException
 		{
 			return delegate.authentication();
-		}
-
-		@Override
-		public HostLogin hostLogin()
-		{
-			return delegate.hostLogin();
 		}
 
 		@Override

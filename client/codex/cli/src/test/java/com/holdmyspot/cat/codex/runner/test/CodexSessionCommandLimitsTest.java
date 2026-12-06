@@ -53,8 +53,8 @@ public final class CodexSessionCommandLimitsTest extends SessionCommandLimitsCon
 		Path source = CodexSourceHomes.create(fixture.userHome().resolveSibling("source-homes"), "source");
 		if (!Files.exists(source.resolve(".codex/auth.json")))
 			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
-		CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(Optional.of(source),
-			Optional.empty(), false), fixture.userEnvironment(), Platform.current());
+		CodexAuthentication authentication = CodexAuthentication.read(
+			new AuthenticationOptions(Optional.of(source), false), fixture.userEnvironment(), Platform.current());
 		Path userCodexHome = Path.of(fixture.userEnvironment().get("CODEX_HOME"));
 		SessionRequestAccess.Shell shell = SessionRequestAccess.Shell.POSIX;
 		if (Platform.current().isWindows())

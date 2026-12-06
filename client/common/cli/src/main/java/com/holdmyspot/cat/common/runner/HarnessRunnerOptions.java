@@ -68,8 +68,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   {@code null} for a runner that starts a session
  * @param pluginInputs the plugin directories to install beside CAT, with their optional source installation IDs
  * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
- * @param authentication the launch's choice of the source home whose harness folders hold the session's credential,
- *   and of the class of login that a gateway bills
+ * @param authentication the launch's choice of the source home whose harness folders hold the session's credential
  * @param readOnlyLinks indicates whether the session may read and never write the file or directory that each link of
  *   the project leads to outside the project. Without it, a link's target gets the access that the caller has.
  * @param harnessHome the existing folder that the session uses as its harness home in place of the isolated home's
@@ -214,9 +213,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 				index += 1;
 				continue;
 			}
-			if (option.equals(AuthenticationOptions.HOME_OPTION) || option.equals(AuthenticationOptions.LOGIN_CLASS_OPTION))
+			if (option.equals(AuthenticationOptions.HOME_OPTION))
 			{
-				// AuthenticationOptions.parse reads them
+				// AuthenticationOptions.parse reads it
 				index += 2;
 				continue;
 			}
@@ -389,10 +388,10 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param resultsFolder  the launch's results folder
 	 * @param installCat     whether the launch installs CAT
 	 * @param plugins        the launch's trial plugins
-	 * @param authentication the launch's choice of the source home and gateway login class
+	 * @param authentication the launch's choice of the source home
 	 * @throws InvalidArgumentsException if {@code harnessHome} is relative, does not exist, is not a folder, lies inside
 	 *                                   the results folder or holds it, or the launch also installs plugins or chooses a
-	 *                                   source home or login class
+	 *                                   source home
 	 */
 	private static void requireHarnessHome(Path harnessHome, Path resultsFolder, boolean installCat,
 		List<TrialPluginInput> plugins, AuthenticationOptions authentication)
@@ -416,11 +415,6 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		{
 			throw new InvalidArgumentsException(option + " cannot be used with " + AuthenticationOptions.HOME_OPTION +
 				": the session runs on the login of " + harnessHome);
-		}
-		if (authentication.gatewayLoginClass().isPresent())
-		{
-			throw new InvalidArgumentsException(option + " cannot be used with " +
-				AuthenticationOptions.LOGIN_CLASS_OPTION + ": the session runs on the login of " + harnessHome);
 		}
 		try
 		{
@@ -909,7 +903,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
-			"[--home <dir>] [--gateway-login-class <subscription|api_key>]";
+			"[--home <dir>]";
 	}
 
 	/**
@@ -947,7 +941,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 *   runner that starts a session
 	 * @param pluginInputs the trial plugin inputs, which the isolated harness home installs under their manifest names
 	 * @param resultProjectLinks the project directory whose link declarations the turn copy includes, or {@code null}
-	 * @param authentication the launch's choice of the source home and of the gateway login class
+	 * @param authentication the launch's choice of the source home
 	 * @param readOnlyLinks whether every link of the project that leads outside it is read-only for the session
 	 * @param harnessHome the existing folder that the session uses as its harness home, or {@code null}
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},

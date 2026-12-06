@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.AbstractJvmScope;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Pause;
@@ -118,7 +119,8 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
-	 * Verifies that a launch keeps waiting when the response exists but cannot be read yet, and returns the response once
+	 * Verifies that a launch keeps waiting when the response exists but cannot be read yet, and returns the response
+	 * once
 	 * it can be read.
 	 * <p>
 	 * On Windows the parent's freshly moved {@code response.json} can be held open briefly by another process, so the
@@ -218,7 +220,7 @@ public final class SessionRequestForwarderTest
 			JsonMapper json = JsonMapper.builder().build();
 			try (Writer output = new Writer()
 			{
-				private final StringBuilder line = new StringBuilder();
+	private final StringBuilder line = new StringBuilder();
 
 				@Override
 				public void write(char[] characters, int offset, int length) throws IOException
@@ -450,7 +452,8 @@ public final class SessionRequestForwarderTest
 
 	/**
 	 * Verifies that a launch inside a nested session that names a results folder gets the copy of its session's nested
-	 * session that the nested session's runner put in its response copied into that folder, as a launch outside a nested
+	 * session that the nested session's runner put in its response copied into that folder, as a launch outside a
+	 * nested
 	 * session does, and that the nested session's runner, which owns the response, still finds it.
 	 *
 	 * @throws IOException if the launch or its copy fails
@@ -1024,14 +1027,45 @@ public final class SessionRequestForwarderTest
 	@DataProvider
 	public Object[][] sourceHomeOptions()
 	{
-		return new Object[][]{{List.of("--home", "/home/alice")}, {List.of("--gateway-login-class", "api_key")},
-			{List.of("--harness-home", "/home/alice/.claude")}};
+		return new Object[][]{{List.of("--home", "/home/alice")}, {List.of("--harness-home", "/home/alice/.claude")}};
 	}
 
 	/**
-	 * Verifies that a launch inside a nested session that names the source home, the gateway login class or the
-	 * harness home is refused with the refusal status before it packs a request: the nested session's runner, which
-	 * runs with the user's permissions, would otherwise read files that the session chose.
+	 * Verifies that a launch that names the retired option that declared a gateway's class of login is refused with
+	 * the refusal status before it packs a request, as any unknown option is.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesGatewayLoginClassAsUnknownOption() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			// Requirement: R-I118
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			String retired = RetiredNames.OPTION;
+			String[] arguments = {"--project", fixture.project.toString(), "--model", "model-a", "--effort",
+				"effort-a", retired, "api_key"};
+			StringWriter errors = new StringWriter();
+
+			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> fixture.forward("harness-a", arguments,
+				new StringReader(RECORDS), new ByteArrayOutputStream(), "completed"), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains("Unsupported option: " + retired);
+			try (Stream<Path> files = Files.list(fixture.requests))
+			{
+				requireThat(files.count(), "requests").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch inside a nested session that names the source home or the harness home is refused with
+	 * the refusal status before it packs a request: the nested session's
+	 * runner, which runs with the user's permissions, would otherwise read files that the session chose.
 	 *
 	 * @param option the option and its argument
 	 * @throws IOException if fixture I/O fails
@@ -1064,8 +1098,8 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
-	 * Verifies that a launch outside a nested session sends its source home and gateway login class to the session's
-	 * request server inside its request.
+	 * Verifies that a launch outside a nested session sends its source home to the session's request server inside its
+	 * request, and no class of login.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -1081,14 +1115,13 @@ public final class SessionRequestForwarderTest
 			Path home = Files.createDirectories(fixture.root.resolve("source-home"));
 
 			int status = fixture.forwardServed("harness-a", new String[]{"--project", fixture.project.toString(),
-				"--model", "model-a", "--effort", "effort-a", "--home", home.toString(), "--gateway-login-class",
-				"subscription"}, new StringReader(RECORDS), new ByteArrayOutputStream(), "completed");
+				"--model", "model-a", "--effort", "effort-a", "--home", home.toString()},
+				new StringReader(RECORDS), new ByteArrayOutputStream(), "completed");
 
 			requireThat(status, "status").isEqualTo(0);
 			JsonNode request = JsonMapper.builder().build().readTree(fixture.entries.get("request.json"));
 			requireThat(request.path("home").asString(""), "home").isEqualTo(home.toString());
-			requireThat(request.path("gateway_login_class").asString(""), "gatewayLoginClass").
-				isEqualTo("subscription");
+			requireThat(request.propertyNames(), "requestFields").doesNotContain(RetiredNames.REQUEST_FIELD);
 		}
 	}
 
@@ -1296,7 +1329,7 @@ public final class SessionRequestForwarderTest
 		final Map<String, String> entries = new HashMap<>();
 		final StringWriter errors = new StringWriter();
 
-		/**
+	/**
 		 * Creates the fixture.
 		 *
 		 * @param root a real temporary directory
@@ -1311,7 +1344,7 @@ public final class SessionRequestForwarderTest
 			Files.writeString(project.resolve("marker"), "project bytes");
 		}
 
-		/**
+	/**
 		 * Forwards a launch while the fake parent answers it, writing the transcript in two parts so that the
 		 * forwarder must keep reading while the session runs.
 		 *
@@ -1352,7 +1385,7 @@ public final class SessionRequestForwarderTest
 			}, output, new PrintWriter(errors, true));
 		}
 
-		/**
+	/**
 		 * Forwards a launch to a session's request server, outside a nested session, while the fake server answers it.
 		 *
 		 * @param harness the launcher's harness
@@ -1387,13 +1420,13 @@ public final class SessionRequestForwarderTest
 				}, output, new PrintWriter(errors, true));
 		}
 
-		/**
+	/**
 		 * Returns the response directory of the only request.
 		 *
 		 * @return the directory
 		 * @throws IOException if no request exists
 		 */
-		private Path responseDirectory() throws IOException
+	private Path responseDirectory() throws IOException
 		{
 			try (Stream<Path> files = Files.list(requests))
 			{
@@ -1404,12 +1437,12 @@ public final class SessionRequestForwarderTest
 			}
 		}
 
-		/**
+	/**
 		 * Reads the request's archive entries.
 		 *
 		 * @throws IOException if the archive cannot be read
 		 */
-		private void readRequest() throws IOException
+	private void readRequest() throws IOException
 		{
 			try (Stream<Path> files = Files.list(requests))
 			{

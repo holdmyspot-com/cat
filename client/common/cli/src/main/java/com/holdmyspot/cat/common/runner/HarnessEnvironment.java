@@ -37,18 +37,18 @@ public final class HarnessEnvironment
 	 */
 	public static final String NESTED_SESSION_VALUE = "1";
 	/**
-	 * The variable in which a CAT runner states the class of the user's login to the sessions that it starts: the
-	 * lower-case name of a host login class, {@code subscription}, {@code api_key} or {@code unknown}.
-	 */
-	public static final String HOST_LOGIN_VARIABLE = "CAT_HOST_LOGIN";
-	/**
 	 * Every variable that a CAT runner may set in the environment of a session that it starts, and that the session's
 	 * hooks therefore inherit. A runner adds a variable to a session's environment only through this set's members,
 	 * and a hook accepts them all.
 	 */
-	public static final Set<String> RUNNER_VARIABLES = Set.of(NESTED_SESSION_VARIABLE, HOST_LOGIN_VARIABLE,
+	public static final Set<String> RUNNER_VARIABLES = Set.of(NESTED_SESSION_VARIABLE,
 		SessionRequestAccess.REQUESTS_VARIABLE, SessionRequestAccess.LAUNCHER_VARIABLE,
 		SessionRequestAccess.SHELL_VARIABLE);
+	/**
+	 * The retired name of the variable that an earlier runner set to the class of login, which a hook ignores so that a
+	 * session that an earlier runner started still runs.
+	 */
+	public static final String RETIRED_HOST_VARIABLE = "CAT_HOST_LOGIN";
 	/**
 	 * The names of the variables that name the proxy for a child's network connections, in upper and lower case.
 	 */

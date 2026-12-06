@@ -14,7 +14,6 @@ import com.holdmyspot.cat.common.optimizer.cli.PeerTrialSessions;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -170,7 +169,7 @@ public final class PeerTrialSessionsTest
 		FakeProfileInventory profiles = new FakeProfileInventory();
 		return new EvaluatorMetadata(Harness.CLAUDE,
 			new ProfileEvidence(profiles.inventory(), profiles.ranking(), Map.of()), profiles.roleProfile(), List.of(),
-			"0".repeat(64), List.of(), new EvaluatorRuntime("test-1.0", 1, "1.0", 1, true, HostLogin.UNKNOWN),
+			"0".repeat(64), List.of(), new EvaluatorRuntime("test-1.0", 1, "1.0", 1, true),
 			Optional.empty());
 	}
 

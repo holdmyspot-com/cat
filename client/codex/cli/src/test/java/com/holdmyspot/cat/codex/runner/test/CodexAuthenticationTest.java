@@ -10,7 +10,6 @@ import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.codex.runner.CodexTokenCommand;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.login.CodexLoginClient;
@@ -69,7 +68,7 @@ public final class CodexAuthenticationTest
 	}
 
 	/**
-	 * Reads and opens a source home's login, with no declared gateway class.
+	 * Reads and opens a source home's login.
 	 *
 	 * @param launch the launch
 	 * @return the session's login
@@ -77,21 +76,8 @@ public final class CodexAuthenticationTest
 	 */
 	private static CodexSessionLogin open(Launch launch) throws IOException
 	{
-		return open(launch, Optional.empty());
-	}
-
-	/**
-	 * Reads and opens a source home's login.
-	 *
-	 * @param launch   the launch
-	 * @param declared the declared gateway class, or empty
-	 * @return the session's login
-	 * @throws IOException if the login is refused
-	 */
-	private static CodexSessionLogin open(Launch launch, Optional<HostLogin> declared) throws IOException
-	{
 		CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
-			Optional.of(launch.home()), declared, false), launch.environment(), Platform.current());
+			Optional.of(launch.home()), false), launch.environment(), Platform.current());
 		return authentication.open(launch.environment());
 	}
 
@@ -192,7 +178,7 @@ public final class CodexAuthenticationTest
 	/**
 	 * Verifies that an API key in the source's {@code auth.json}, which also stands for an access token that Codex
 	 * takes as a key, reaches the session through its key file and the provider {@code https://api.openai.com/v1},
-	 * with no {@code auth.json} copy, and that its class is an API key.
+	 * with no {@code auth.json} copy.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -213,7 +199,6 @@ public final class CodexAuthenticationTest
 				requireThat(provider(settings).path("base_url").asString(), "baseUrl").
 					isEqualTo("https://api.openai.com/v1");
 				requireThat(keyFileContent(root, login), "keyFile").isEqualTo(CodexSourceHomes.SECRET);
-				requireThat(login.loginClass(), "class").isEqualTo(HostLogin.API_KEY);
 				requireThat(login.evidence().parts(), "parts").isEqualTo(List.of(".codex/auth.json"));
 			}
 		}
@@ -259,8 +244,7 @@ public final class CodexAuthenticationTest
 	/**
 	 * Verifies that a ChatGPT sign-in in the source's {@code auth.json} is served by the login service: the key file
 	 * holds no token, the session's provider is {@code https://chatgpt.com/backend-api/codex} with the account ID in
-	 * its headers, its token command prints the access token alone, the source file is unchanged, and the class is a
-	 * subscription with no declared class.
+	 * its headers, its token command prints the access token alone, and the source file is unchanged.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -292,7 +276,6 @@ public final class CodexAuthenticationTest
 				for (String secret : SECRETS)
 					requireThat(Files.readString(keyFile), "keyFile").doesNotContain(secret);
 				requireThat(printedToken(keyFile), "token").isEqualTo(ACCESS_TOKEN);
-				requireThat(login.loginClass(), "class").isEqualTo(HostLogin.SUBSCRIPTION);
 				requireThat(login.modelHost(), "modelHost").isEqualTo("chatgpt.com");
 				requireThat(login.evidence().parts(), "parts").isEqualTo(List.of(".codex/auth.json"));
 			}
@@ -327,7 +310,6 @@ public final class CodexAuthenticationTest
 				Path codexFolder = Files.createDirectories(root.resolve("served/.codex"));
 				login.writeKeyFile(codexFolder);
 				requireThat(printedToken(CodexAuthentication.keyFile(codexFolder)), "token").isEqualTo(ACCESS_TOKEN);
-				requireThat(login.loginClass(), "class").isEqualTo(HostLogin.SUBSCRIPTION);
 				requireThat(login.evidence().parts(), "parts").contains("keyring:Codex Auth");
 			}
 		}
@@ -362,7 +344,7 @@ public final class CodexAuthenticationTest
 					%s
 					""".formatted(line.getKey())));
 				Launch launch = new Launch(source, line.getValue());
-				try (CodexSessionLogin login = open(launch, Optional.of(HostLogin.API_KEY)))
+				try (CodexSessionLogin login = open(launch))
 				{
 					String settings = requireSessionHoldsNoLogin(root, login, launch.environment());
 					requireThat(provider(settings).path("base_url").asString(), "baseUrl").
@@ -404,7 +386,7 @@ public final class CodexAuthenticationTest
 				""");
 			Launch launch = new Launch(source, CodexLoginServices.runnerEnvironment(service, Map.of()));
 
-			try (CodexSessionLogin login = open(launch, Optional.of(HostLogin.API_KEY)))
+			try (CodexSessionLogin login = open(launch))
 			{
 				String settings = requireSessionHoldsNoLogin(root, login, launch.environment());
 				requireThat(settings, "settings").doesNotContain("cat ~/key");
@@ -467,7 +449,7 @@ public final class CodexAuthenticationTest
 					"""));
 				CodexSourceHomes.configuration(source.resolve(".codex"), entry.getValue());
 				Launch launch = new Launch(source, CodexLoginServices.runnerEnvironment(service, Map.of()));
-				try (CodexSessionLogin login = open(launch, Optional.of(HostLogin.API_KEY)))
+				try (CodexSessionLogin login = open(launch))
 				{
 					Path codexFolder = Files.createDirectories(root.resolve(entry.getKey() + "-served/.codex"));
 					login.writeKeyFile(codexFolder);
@@ -510,7 +492,7 @@ public final class CodexAuthenticationTest
 				args = ["-c", "cat ~/export"]
 				""");
 			Launch launch = new Launch(source, CodexLoginServices.runnerEnvironment(service, Map.of()));
-			try (CodexSessionLogin login = open(launch, Optional.of(HostLogin.SUBSCRIPTION)))
+			try (CodexSessionLogin login = open(launch))
 			{
 				String settings = requireSessionHoldsNoLogin(root, login, launch.environment());
 				requireThat(settings, "settings").doesNotContain("cat ~/export").doesNotContain("credential_export").
@@ -529,8 +511,7 @@ public final class CodexAuthenticationTest
 				issuer = "https://issuer.example"
 				""");
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class, () ->
-				open(new Launch(unexported, CodexLoginServices.runnerEnvironment(service, Map.of())),
-					Optional.of(HostLogin.API_KEY)));
+				open(new Launch(unexported, CodexLoginServices.runnerEnvironment(service, Map.of()))));
 			requireThat(refusal.getMessage(), "refusal").contains("gateway").contains("gateway_oauth");
 		}
 	}
@@ -561,7 +542,7 @@ public final class CodexAuthenticationTest
 			Launch launch = new Launch(source, CodexLoginServices.runnerEnvironment(service,
 				Map.of("GATEWAY_HEADER", HEADER_SECRET)));
 
-			try (CodexSessionLogin login = open(launch, Optional.of(HostLogin.API_KEY)))
+			try (CodexSessionLogin login = open(launch))
 			{
 				String settings = requireSessionHoldsNoLogin(root, login, launch.environment());
 				JsonNode provider = provider(settings);
@@ -662,8 +643,8 @@ public final class CodexAuthenticationTest
 	/**
 	 * Returns source Codex settings and logins, and the hosts that each lets the session send its model requests to.
 	 *
-	 * @return the source configuration, the source login file's content or {@code null} when there is none, the
-	 *   declared class or {@code null}, and the hosts
+	 * @return the source configuration, the source login file's content or {@code null} when there is none, and the
+	 *   hosts
 	 */
 	@DataProvider
 	public static Object[][] modelHosts()
@@ -672,18 +653,17 @@ public final class CodexAuthenticationTest
 		String signIn = CodexLoginServices.signIn();
 		return new Object[][]
 		{
-			{"openai_base_url = \"http://LocalHost:2455/backend-api/codex\"\n", apiKey, HostLogin.API_KEY,
-				Set.of("localhost")},
+			{"openai_base_url = \"http://LocalHost:2455/backend-api/codex\"\n", apiKey, Set.of("localhost")},
 			{"""
 				model_provider = "gateway"
 				openai_base_url = "https://ignored.example/v1"
 				[model_providers.gateway]
 				base_url = "https://Gateway.Example/v1"
-				""", apiKey, HostLogin.API_KEY, Set.of("gateway.example")},
-			{"", apiKey, null, Set.of("api.openai.com")},
-			{"forced_login_method = \"api\"\n", apiKey, null, Set.of("api.openai.com")},
-			{"", signIn, null, Set.of("chatgpt.com")},
-			{"cli_auth_credentials_store = \"keyring\"\n", null, null, Set.of("api.openai.com", "chatgpt.com")}
+				""", apiKey, Set.of("gateway.example")},
+			{"", apiKey, Set.of("api.openai.com")},
+			{"forced_login_method = \"api\"\n", apiKey, Set.of("api.openai.com")},
+			{"", signIn, Set.of("chatgpt.com")},
+			{"cli_auth_credentials_store = \"keyring\"\n", null, Set.of("api.openai.com", "chatgpt.com")}
 		};
 	}
 
@@ -695,12 +675,11 @@ public final class CodexAuthenticationTest
 	 *
 	 * @param configuration the source's Codex configuration
 	 * @param login         the source's login file, or {@code null} if it has none
-	 * @param declared      the declared class, or {@code null}
 	 * @param hosts         the expected model hosts
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(dataProvider = "modelHosts")
-	public void findsModelHosts(String configuration, String login, HostLogin declared, Set<String> hosts)
+	public void findsModelHosts(String configuration, String login, Set<String> hosts)
 		throws IOException
 	{
 		// Requirement: R-I15
@@ -713,7 +692,7 @@ public final class CodexAuthenticationTest
 				CodexSourceHomes.ownerOnly(Files.writeString(source.resolve(".codex/auth.json"), login));
 
 			CodexAuthentication authentication = CodexAuthentication.read(new AuthenticationOptions(
-				Optional.of(source), Optional.ofNullable(declared), false), Map.of("PATH", ""), Platform.current());
+				Optional.of(source), false), Map.of("PATH", ""), Platform.current());
 
 			requireThat(authentication.modelHosts(), "modelHosts").isEqualTo(hosts);
 		}

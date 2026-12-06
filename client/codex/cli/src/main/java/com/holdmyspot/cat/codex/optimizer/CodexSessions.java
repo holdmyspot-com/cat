@@ -22,7 +22,6 @@ import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -76,7 +75,7 @@ public final class CodexSessions extends RunnerSessions
 	 * session's model receives or how its actions take effect, and register the new version with the hash of the
 	 * configuration, permission profile and developer instructions that the runner gives a session.
 	 */
-	private static final int SESSION_ENVIRONMENT_VERSION = 24;
+	private static final int SESSION_ENVIRONMENT_VERSION = 25;
 	/**
 	 * The CAT release that introduced {@link #SESSION_ENVIRONMENT_VERSION}. Set it to the release that ships a new
 	 * version whenever the version changes.
@@ -176,23 +175,6 @@ public final class CodexSessions extends RunnerSessions
 			return Optional.empty();
 		return Optional.of(CodexAuthentication.read(settings().authentication(), environment, Platform.current()).
 			evidence());
-	}
-
-	/**
-	 * {@inheritDoc}
-	 * <p>
-	 * Outside a nested session, the class is that of the credential that the command's source home selects, or unknown
-	 * for a login that the keyring may hold. Inside a nested session, it is the class that the nested session's runner
-	 * states in {@code CAT_HOST_LOGIN}.
-	 */
-	@Override
-	public HostLogin hostLogin() throws IOException
-	{
-		Optional<AuthenticationEvidence> authentication = authentication();
-		if (authentication.isPresent())
-			return authentication.get().loginClass();
-		return Credentials.classify(settings().configurationDirectory(), settings().environment(),
-			JsonMapper.builder().build());
 	}
 
 	@Override

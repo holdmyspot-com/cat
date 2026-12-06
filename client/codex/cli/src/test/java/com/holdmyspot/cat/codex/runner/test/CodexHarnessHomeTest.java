@@ -16,7 +16,6 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
@@ -262,8 +261,8 @@ public final class CodexHarnessHomeTest
 
 	/**
 	 * Verifies that the login of a harness home writes no key file, adds no setting that names a provider or token
-	 * command, records the folder with an unknown login class and lets the session's commands reach the hosts that the
-	 * folder's configuration may send model requests to.
+	 * command, records the folder and lets the session's commands reach the hosts that the folder's configuration
+	 * may send model requests to.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -285,7 +284,6 @@ public final class CodexHarnessHomeTest
 				requireThat(login.isHarnessHome(), "isHarnessHome").isTrue();
 				requireThat(login.modelHosts(), "hosts").isEqualTo(Set.of("api.openai.com", "chatgpt.com"));
 				requireThat(login.evidence().home(), "evidenceHome").isEqualTo(home);
-				requireThat(login.evidence().loginClass(), "loginClass").isEqualTo(HostLogin.UNKNOWN);
 			}
 			requireThat(snapshot(home), "afterLogin").isEqualTo(before);
 		}

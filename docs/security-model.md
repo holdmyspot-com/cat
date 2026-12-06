@@ -417,9 +417,8 @@ whose `env` sets one of them, or that sets `apiKeyHelper`, refuses the session. 
 requests, directly or through a session of the other harness, uses the same source home; a launch inside a nested
 session cannot name another one.
 
-When the source home's `env` sets `ANTHROPIC_BASE_URL`, the session sends its requests to that gateway, and CAT cannot
-tell from the gateway which kind of login it bills. The launch then names it with
-`--gateway-login-class subscription` or `--gateway-login-class api_key`, and CAT records that class for the session.
+When the source home's `env` sets `ANTHROPIC_BASE_URL`, the session sends its requests to that gateway. CAT neither asks
+which kind of login the gateway bills nor records one: a proposal states the same minimum session count for every login.
 
 Each source file that holds a secret must be a regular file, not a symbolic link, whose mode grants its group and other
 users nothing, such as after `chmod go= <file>`. These files are CAT's credential file, a `settings.json` whose `env`
@@ -431,17 +430,16 @@ session that it requests, cannot read the files that hold a secret, the session'
 
 Before it starts the session, and with status 2, `claude-runner` refuses a source home that holds none of the
 credentials above, a `/login` login alone included, a CAT credential file that is not `{"format_version": 1, "token":
-"<token>"}` with a token that starts with `sk-ant-api` or `sk-ant-oat`, a relative or missing `--home`, a gateway
-without `--gateway-login-class`, a source `env` that selects another provider or profile (`CLAUDE_CODE_USE_BEDROCK`,
-`CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE`), and a secret file that fails the checks
-above. Its message names the file, the option or the setting, and never quotes a secret. The session's `control/session.json`,
-its receipt and each response record the source home, the names of the parts that the session received and the login
-class, never their values.
+"<token>"}` with a token that starts with `sk-ant-api` or `sk-ant-oat`, a relative or missing `--home`, a source `env`
+that selects another provider or profile (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`
+or `ANTHROPIC_PROFILE`), and a secret file that fails the checks above. Its message names the file, the option or the
+setting, and never quotes a secret. The session's `control/session.json`, its receipt and each response record the
+source home and the names of the parts that the session received, never their values.
 
-A Codex session also uses the authentication of a source home, which a launch chooses with `--home <dir>` and
-`--gateway-login-class` as for a Claude session. Its Codex folder is `<dir>/.codex` with `--home`, and otherwise the
-folder that `CODEX_HOME` names when the environment that starts the runner sets it, or else `.codex` in your home
-folder. CAT chooses the session's login among these parts of that folder by Codex's own rules:
+A Codex session also uses the authentication of a source home, which a launch chooses with `--home <dir>` as for a
+Claude session. Its Codex folder is `<dir>/.codex` with `--home`, and otherwise the folder that `CODEX_HOME` names when
+the environment that starts the runner sets it, or else `.codex` in your home folder. CAT chooses the session's login
+among these parts of that folder by Codex's own rules:
 
 - the `model_provider`, `openai_base_url`, `forced_login_method`, `cli_auth_credentials_store` and `web_search`
   settings of `config.toml`, and the `[model_providers.<id>]` table of the provider that `model_provider` selects;
@@ -497,26 +495,25 @@ managed Codex configuration that sets `openai_base_url`, `forced_login_method`, 
 refuses the session, because it would replace the source home's credential or host. Every Codex session that a session
 requests, directly or through a session of the other harness, uses the same source home.
 
-When the selected provider's `base_url` or `openai_base_url` names a gateway, the launch names the kind of login that
-it bills with `--gateway-login-class`, as for a Claude gateway. The secret files of a Codex source are the `auth.json`
-that the session's login uses, a `config.toml` that holds an inline secret, and a file that a token command or a
-`credential_export` command names by an absolute path or a `~/` path, and they pass the same checks as those of a
-Claude source. The commands and file tools of the session, and of every session that it requests, cannot read them,
-the session's key file or the folder of the login service's socket, except under Codex's `unelevated` Windows sandbox,
-which Codex says cannot deny reads, so CAT gives its sessions no denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
+The secret files of a Codex source are the `auth.json` that the session's login uses, a `config.toml` that holds an
+inline secret, and a file that a token command or a `credential_export` command names by an absolute path or a `~/`
+path, and they pass the same checks as those of a Claude source. The commands and file tools of the session, and of
+every session that it requests, cannot read them, the session's key file or the folder of the login service's socket,
+except under Codex's `unelevated` Windows sandbox, which Codex says cannot deny reads, so CAT gives its sessions no
+denied reads there (see [Sandboxes on native Windows](#sandboxes-on-native-windows)).
 
 Before it starts the session, and with status 2, `codex-runner` refuses a source home that holds no login that CAT can
-serve, with a message that names the files that it read, the keyring item and the variables; a `model_provider`
-without its table; a gateway without `--gateway-login-class`; a `gateway_oauth` sign-in without `credential_export`; an
-`env_key` or `env_http_headers` entry that names a variable that the runner's environment does not set; secret headers
-without the provider's `base_url`, or with `requires_openai_auth`; a `cli_auth_credentials_store` that names no store
-that CAT reads; a `forced_login_method` that the source's login does not match; and a secret file that fails the
-checks. It also refuses a login that the login service serves when the runner was not started by a request server or
-cannot reach its service, and a keyring login that your top-level session cannot reach, naming the keyring store and
-the reason: start the top-level session with that access, set `cli_auth_credentials_store = "file"` in the source
-home and sign in again, or name another source home with `--home`. Its message never quotes a secret. The session's
-`session.json`, its receipt and each response record the source home, the names of the parts that CAT read, such as
-`.codex/auth.json` or `keyring:Codex Auth`, and the login class, never their values.
+serve, with a message that names the files that it read, the keyring item and the variables; a `model_provider` without
+its table; a `gateway_oauth` sign-in without `credential_export`; an `env_key` or `env_http_headers` entry that names a
+variable that the runner's environment does not set; secret headers without the provider's `base_url`, or with
+`requires_openai_auth`; a `cli_auth_credentials_store` that names no store that CAT reads; a `forced_login_method` that
+the source's login does not match; and a secret file that fails the checks. It also refuses a login that the login
+service serves when the runner was not started by a request server or cannot reach its service, and a keyring login that
+your top-level session cannot reach, naming the keyring store and the reason: start the top-level session with that
+access, set `cli_auth_credentials_store = "file"` in the source home and sign in again, or name another source home with
+`--home`. Its message never quotes a secret. The session's `session.json`, its receipt and each response record the
+source home, the names of the parts that CAT read, such as `.codex/auth.json` or `keyring:Codex Auth`, never their
+values.
 
 ### The request server
 

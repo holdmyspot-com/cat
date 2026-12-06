@@ -15,7 +15,6 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
@@ -250,8 +249,8 @@ public final class CodexKeyFileTest
 
 			Path source = CodexSourceHomes.create(root, "third");
 			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
-			try (CodexSessionLogin third = CodexAuthentication.read(new AuthenticationOptions(Optional.of(source),
-				Optional.empty(), false), Map.of(), Platform.current()).open(Map.of()))
+			try (CodexSessionLogin third = CodexAuthentication.read(
+				new AuthenticationOptions(Optional.of(source), false), Map.of(), Platform.current()).open(Map.of()))
 			{
 				third.writeKeyFile(codexFolder);
 			}
@@ -350,7 +349,7 @@ public final class CodexKeyFileTest
 			base_url = "https://gateway.example/v1"
 			%s
 			""".formatted(line)));
-		return CodexAuthentication.read(new AuthenticationOptions(Optional.of(source), Optional.of(HostLogin.API_KEY),
-			false), variables, Platform.current());
+		return CodexAuthentication.read(
+			new AuthenticationOptions(Optional.of(source), false), variables, Platform.current());
 	}
 }

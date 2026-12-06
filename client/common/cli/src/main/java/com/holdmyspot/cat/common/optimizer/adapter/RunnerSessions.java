@@ -99,7 +99,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * session was observed loading. When a session ends, the nested session's isolated home, which holds a copy of the
  * login, is deleted.
  * <p>
- * A subclass supplies its harness's event parsers, its read-only evidence options and its login classification. A
+ * A subclass supplies its harness's event parsers and its read-only evidence options. A
  * harness that can shorten a tool's output before its model receives it also supplies the results that its agents
  * received.
  * <p>
@@ -1757,7 +1757,7 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param hostProject the project of the host session that starts the sessions, whose files no session may read
 	 *   except those of its own nested session and the evidence that it reads, or {@code null} to deny no project's files
 	 * @param authentication the command's choice of the source home whose harness folders hold every session's
-	 *   credential, and of the class of login that a gateway bills, which every session's runner receives
+	 *   credential, which every session's runner receives
 	 */
 	public record Settings(JvmScope scope, Path artifact, Path resultsFolder, HeldOutPaths heldOut, boolean installCat,
 		Map<String, String> environment, Path configurationDirectory, HarnessCapacity capacity, Clock clock,
@@ -1782,7 +1782,7 @@ public abstract class RunnerSessions implements SessionPort
 		 * @param hostProject the project of the host session that starts the sessions, whose files no session may
 		 *   read except those of its own nested session and the evidence that it reads, or {@code null} to deny no
 		 *   project's files
-		 * @param authentication the command's choice of source home and gateway login class
+		 * @param authentication the command's choice of source home
 		 * @throws NullPointerException if any argument other than {@code hostProject} is null
 		 * @throws IllegalArgumentException if {@code resultsFolder} or {@code hostProject} are not absolute, or
 		 *   {@code resultsFolder} is a file system root
@@ -1812,7 +1812,7 @@ public abstract class RunnerSessions implements SessionPort
 		}
 
 		/**
-		 * Creates settings for a command that names no source home and declares no gateway login class, so that every
+		 * Creates settings for a command that names no source home, so that every
 		 * session takes its credential from the runner's own home folder.
 		 *
 		 * @param scope the process scope borrowed for this adapter

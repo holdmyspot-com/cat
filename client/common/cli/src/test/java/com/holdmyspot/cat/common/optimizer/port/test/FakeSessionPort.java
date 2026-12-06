@@ -5,7 +5,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
@@ -69,7 +68,6 @@ public class FakeSessionPort implements SessionPort
 		FileSystems.getDefault().getRootDirectories().iterator().next().resolve("fake-results/development"),
 		FileSystems.getDefault().getRootDirectories().iterator().next().resolve("fake-results/held-out"));
 	private final List<FakeSession> sessions = new ArrayList<>();
-	private final HostLogin login;
 	private final String heldOutExposure;
 	private final List<Path> resultsFolders;
 	private final Map<Path, SessionEvidence> evidence = new HashMap<>();
@@ -129,50 +127,34 @@ public class FakeSessionPort implements SessionPort
 	private volatile Path heldOutResultsFolder;
 
 	/**
-	 * Creates a port that has started no sessions and whose host login is not identified.
+	 * Creates a port that has started no sessions.
 	 */
 	public FakeSessionPort()
 	{
-		this(HostLogin.UNKNOWN);
+		this(null);
 	}
 
 	/**
 	 * Creates a port that has started no sessions.
 	 *
-	 * @param login the login that {@link #hostLogin()} reports
-	 * @throws NullPointerException if {@code login} is null
-	 */
-	public FakeSessionPort(HostLogin login)
-	{
-		this(login, null);
-	}
-
-	/**
-	 * Creates a port that has started no sessions.
-	 *
-	 * @param login the login that {@link #hostLogin()} reports
 	 * @param heldOutExposure the value that {@link #findHeldOutExposure(Path)} reports, or null if it reports none
-	 * @throws NullPointerException if {@code login} is null
 	 */
-	public FakeSessionPort(HostLogin login, String heldOutExposure)
+	public FakeSessionPort(String heldOutExposure)
 	{
-		this(login, heldOutExposure, DEFAULT_RESULTS_FOLDERS);
+		this(heldOutExposure, DEFAULT_RESULTS_FOLDERS);
 	}
 
 	/**
 	 * Creates a port that has started no sessions.
 	 *
-	 * @param login the login that {@link #hostLogin()} reports
 	 * @param heldOutExposure the value that {@link #findHeldOutExposure(Path)} reports, or null if it reports none
 	 * @param resultsFolders the directories that {@link #resultsFolders()} reports, the last of which is the held-out
 	 *   results folder unless the list is empty
-	 * @throws NullPointerException if {@code login} or {@code resultsFolders} are null
+	 * @throws NullPointerException if {@code resultsFolders} is null
 	 */
-	public FakeSessionPort(HostLogin login, String heldOutExposure, List<Path> resultsFolders)
+	public FakeSessionPort(String heldOutExposure, List<Path> resultsFolders)
 	{
-		requireThat(login, "login").isNotNull();
 		requireThat(resultsFolders, "resultsFolders").isNotNull();
-		this.login = login;
 		this.heldOutExposure = heldOutExposure;
 		this.resultsFolders = List.copyOf(resultsFolders);
 		if (resultsFolders.isEmpty())
@@ -324,12 +306,6 @@ public class FakeSessionPort implements SessionPort
 		{
 			installed.put(name, List.copyOf(copies));
 		}
-	}
-
-	@Override
-	public HostLogin hostLogin()
-	{
-		return login;
 	}
 
 	@Override

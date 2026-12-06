@@ -5,7 +5,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.optimizer.adapter.CredentialFile;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
@@ -196,7 +195,6 @@ public final class CodexAuthentication
 	private final boolean openaiLogin;
 	private final Optional<String> openaiBaseUrl;
 	private final String forcedLoginMethod;
-	private final Optional<HostLogin> declared;
 	private final Route route;
 	private final List<String> settingNames;
 	private final List<String> loginParts;
@@ -216,7 +214,6 @@ public final class CodexAuthentication
 	 *                          or a key in the runner's environment
 	 * @param openaiBaseUrl     the source's {@code openai_base_url}, or empty
 	 * @param forcedLoginMethod the source's {@code forced_login_method}, or empty text
-	 * @param declared          the gateway class that the launch declares, or empty
 	 * @param route             how the session receives its login
 	 * @param settingNames      the names of the source's settings that chose the login, in order
 	 * @param loginParts        the evidence's names of the logins that the runner or the service reads
@@ -227,7 +224,7 @@ public final class CodexAuthentication
 	@SuppressWarnings("checkstyle:ParameterNumber")
 	private CodexAuthentication(SourceHome source, Path folder, Path configuration, String providerId,
 		ObjectNode provider, boolean openaiLogin, Optional<String> openaiBaseUrl, String forcedLoginMethod,
-		Optional<HostLogin> declared, Route route, List<String> settingNames, List<String> loginParts,
+		Route route, List<String> settingNames, List<String> loginParts,
 		List<Path> secretFiles, List<Path> sourceFiles, String webSearch)
 	{
 		this.source = source;
@@ -238,7 +235,6 @@ public final class CodexAuthentication
 		this.openaiLogin = openaiLogin;
 		this.openaiBaseUrl = openaiBaseUrl;
 		this.forcedLoginMethod = forcedLoginMethod;
-		this.declared = declared;
 		this.route = route;
 		this.settingNames = settingNames;
 		this.loginParts = loginParts;
@@ -265,7 +261,7 @@ public final class CodexAuthentication
 	 * path under {@code ~/}, or {@code config.toml} when the selected provider holds {@code experimental_bearer_token}
 	 * or {@code http_headers}. Each one must hold its secret safely, as {@link SecretFile} decides from its metadata.
 	 *
-	 * @param options     the launch's choice of source home and gateway login class
+	 * @param options     the launch's choice of source home
 	 * @param environment the runner's environment, which holds the variable that the selected provider's
 	 *                    {@code env_key} names and the API key variables
 	 * @param platform    the platform whose home variable names the runner's home folder
@@ -277,9 +273,9 @@ public final class CodexAuthentication
 	 *                                 {@code env_key} or {@code env_http_headers} a variable that {@code environment}
 	 *                                 does not set, or sends header secrets without a base URL or with the OpenAI
 	 *                                 login; if {@code cli_auth_credentials_store} names no store; if the source holds
-	 *                                 no login; if a base URL names no host, or the launch declares no class of login
-	 *                                 for it; or if a file that holds a secret does not hold it safely. The reason
-	 *                                 names the files or the setting and never quotes a secret.
+	 *                                 no login; if a base URL names no host; or if a file that holds a secret does not
+	 *                                 hold it safely. The reason names the files or the setting and never quotes a
+	 *                                 secret.
 	 * @throws IOException             if a source file cannot be read
 	 */
 	public static CodexAuthentication read(AuthenticationOptions options, Map<String, String> environment,
@@ -306,7 +302,6 @@ public final class CodexAuthentication
 		if (!builtin)
 			provider = (ObjectNode) table;
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
-		Optional<HostLogin> declared = options.gatewayLoginClass();
 		ReadState state = new ReadState(source, folder, configuration, providerId, environment);
 		Route route;
 		boolean openaiLogin = false;
@@ -342,8 +337,6 @@ public final class CodexAuthentication
 		if (baseUrl.isPresent())
 		{
 			urlHost(configuration, baseUrlSetting, baseUrl.get());
-			if (declared.isEmpty())
-				throw undeclaredGateway(configuration, baseUrlSetting);
 		}
 		if (provider == null && openaiBaseUrl.isPresent())
 			urlHost(configuration, "openai_base_url", openaiBaseUrl.get());
@@ -366,7 +359,7 @@ public final class CodexAuthentication
 		if (provider != null)
 			settingNames.add("model_providers." + providerId);
 		return new CodexAuthentication(source, folder, configuration, providerId, provider, openaiLogin,
-			openaiBaseUrl, values.path("forced_login_method").asString(""), declared, route,
+			openaiBaseUrl, values.path("forced_login_method").asString(""), route,
 			List.copyOf(settingNames), List.copyOf(state.loginParts), List.copyOf(state.secretFiles),
 			List.copyOf(sourceFiles), values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
@@ -374,7 +367,7 @@ public final class CodexAuthentication
 	/**
 	 * Returns the authentication of a session that runs in a harness home of the caller's choice. The session's Codex
 	 * takes its login from that folder, as the user's own Codex does, so the runner reads no login, copies none and
-	 * writes no key file; the evidence states a login class of {@link HostLogin#UNKNOWN}. The folder's
+	 * writes no key file. The folder's
 	 * {@code config.toml} decides the hosts that the session's commands may reach for the session's model requests.
 	 *
 	 * @param harnessHome the absolute folder that the session uses as its Codex home
@@ -406,7 +399,7 @@ public final class CodexAuthentication
 		}
 		Optional<String> openaiBaseUrl = Optional.ofNullable(values.path("openai_base_url").asString(null));
 		return new CodexAuthentication(source, harnessHome, configuration, providerId, provider, false, openaiBaseUrl,
-			"", Optional.empty(), new HarnessHome(), List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
+			"", new HarnessHome(), List.of(), List.of(HARNESS_HOME_PART), List.of(), List.of(),
 			values.path(WEB_SEARCH).asString(DEFAULT_WEB_SEARCH));
 	}
 
@@ -442,21 +435,6 @@ public final class CodexAuthentication
 			throw new SessionRefusedException("CAT does not start the session: the source's Codex configuration " +
 				configuration + " cannot be parsed, so CAT cannot tell which credential it selects. Correct the file.");
 		}
-	}
-
-	/**
-	 * Returns the refusal of a base URL whose login class the launch does not declare.
-	 *
-	 * @param configuration the source's {@code config.toml}
-	 * @param setting       the setting that names the base URL
-	 * @return the refusal
-	 */
-	private static SessionRefusedException undeclaredGateway(Path configuration, String setting)
-	{
-		return new SessionRefusedException("CAT does not start the session: " + configuration + " sets " + setting +
-			", which sends the session's requests to a gateway, and no file records which kind of login the gateway " +
-			"bills. Name it with " + AuthenticationOptions.LOGIN_CLASS_OPTION + " subscription or " +
-			AuthenticationOptions.LOGIN_CLASS_OPTION + " api_key.");
 	}
 
 	/**
@@ -985,46 +963,16 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Returns the record of the session's authentication before its login opens: the source home, the names of the
-	 * source settings that chose the login and of the logins that CAT reads, and the class of the login. A login that
-	 * the keyring may hold, under the {@code keyring} or {@code auto} store, is a ChatGPT sign-in or an API key, which
-	 * only the login service tells apart when it reads the login, so its class is unknown until the login opens, unless
-	 * a provider's base URL that the source set takes the declared class.
+	 * Returns the record of the session's authentication before its login opens: the source home and the names of the
+	 * source settings that chose the login and of the logins that CAT reads.
 	 *
 	 * @return the evidence
 	 */
 	public AuthenticationEvidence evidence()
 	{
-		HostLogin loginClass;
-		if (route instanceof HarnessHome)
-			loginClass = HostLogin.UNKNOWN;
-		else if (route instanceof Key)
-			loginClass = keyClass();
-		else if (provider != null && provider.path("base_url").isString())
-			loginClass = declared.orElseThrow();
-		else if (route instanceof Served(CodexLoginPlan.Stored stored) && stored.store() != CodexLoginPlan.Store.FILE)
-			loginClass = HostLogin.UNKNOWN;
-		else if (openaiLogin)
-			loginClass = HostLogin.SUBSCRIPTION;
-		else
-			loginClass = keyClass();
 		List<String> parts = new ArrayList<>(settingNames);
 		parts.addAll(loginParts);
-		return new AuthenticationEvidence(source.directory(), parts, loginClass);
-	}
-
-	/**
-	 * Returns the class of a key: the declared class when the source names a base URL for it, otherwise an API key.
-	 *
-	 * @return the class
-	 */
-	private HostLogin keyClass()
-	{
-		boolean gateway = (provider != null && provider.path("base_url").isString()) ||
-			(provider == null && openaiBaseUrl.isPresent());
-		if (gateway)
-			return declared.orElseThrow();
-		return HostLogin.API_KEY;
+		return new AuthenticationEvidence(source.directory(), parts);
 	}
 
 	/**
@@ -1052,7 +1000,7 @@ public final class CodexAuthentication
 			{
 				requireLoginMethod(false);
 				yield CodexSessionLogin.ofKey(sessionProvider, sessionProvider(false, Optional.empty(),
-					Optional.empty()), webSearch, key.key(), modelHost(false), keyClass(), evidence());
+					Optional.empty()), webSearch, key.key(), modelHost(false), evidence());
 			}
 			case Served served -> openServed(served.plan(), environment, sessionProvider);
 			case HarnessHome _ -> CodexSessionLogin.ofHarnessHome(modelHosts(), evidence());
@@ -1108,19 +1056,6 @@ public final class CodexAuthentication
 			if (storedLogin)
 				requireLoginMethod(opened.signIn());
 			boolean signIn = storedLogin && opened.signIn();
-			HostLogin loginClass;
-			if (provider != null && provider.path("base_url").isString())
-				loginClass = declared.orElseThrow();
-			else if (signIn)
-				loginClass = HostLogin.SUBSCRIPTION;
-			else if (provider == null && openaiBaseUrl.isPresent())
-			{
-				if (declared.isEmpty())
-					throw undeclaredGateway(configuration, "openai_base_url");
-				loginClass = declared.get();
-			}
-			else
-				loginClass = HostLogin.API_KEY;
 			List<String> parts = new ArrayList<>(settingNames);
 			if (plan instanceof CodexLoginPlan.Stored stored && stored.store() == CodexLoginPlan.Store.AUTO)
 			{
@@ -1131,13 +1066,13 @@ public final class CodexAuthentication
 			}
 			else
 				parts.addAll(loginParts);
-			AuthenticationEvidence evidence = new AuthenticationEvidence(source.directory(), parts, loginClass);
+			AuthenticationEvidence evidence = new AuthenticationEvidence(source.directory(), parts);
 			Optional<String> accountId = Optional.empty();
 			if (signIn)
 				accountId = opened.accountId();
 			return CodexSessionLogin.ofService(sessionProvider, sessionProvider(signIn, accountId,
 				opened.forwarder()), webSearch, socket, opened.credential(), commandTimeout(plan), modelHost(signIn),
-				loginClass, evidence);
+				evidence);
 		}
 		catch (SessionRefusedException e)
 		{

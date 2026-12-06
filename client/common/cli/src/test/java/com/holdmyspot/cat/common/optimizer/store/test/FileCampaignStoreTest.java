@@ -96,7 +96,6 @@ import com.holdmyspot.cat.common.optimizer.campaign.Triage;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.store.TrialSession;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
@@ -318,7 +317,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			reopened.writeTrialRecovery(ID, ended);
 			Instant started = Instant.parse("2026-10-01T12:00:00Z");
 			reopened.writeTrialSession(ID, key, new TrialSession(started, started.plusSeconds(40), 1,
-				new Throttle(started, 1, 0, 1), List.of(), HostLogin.API_KEY, null, CommandSummary.UNKNOWN, null));
+				new Throttle(started, 1, 0, 1), List.of(), null, CommandSummary.UNKNOWN, null));
 			reopened.writeOutcome(ID, complete(key, Verdict.PASS));
 
 			CampaignStore restarted = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
@@ -2044,6 +2043,48 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
+	 * A stored trial session that holds the host's login, which earlier releases wrote, loads with the login ignored,
+	 * and a session written now holds none.
+	 *
+	 * @throws IOException if the trial record cannot be stored or loaded
+	 */
+	@Test
+	public void loadsStoredSessionWithLoginIgnored() throws IOException
+	{
+		// Requirement: R-I118
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-login-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			Instant started = Instant.parse("2026-10-28T10:22:05Z");
+			LogicalTrial trial = trial(1, TrialState.ASSIGNED);
+			store.writeAssignment(ID, trial);
+			TrialSession written = new TrialSession(started, started.plusSeconds(40), 8,
+				new Throttle(started, 1, 0, 1), List.of(), null, CommandSummary.UNKNOWN, null);
+			store.writeTrialSession(ID, trial.key(), written);
+			store.replaceSnapshot(new Builder().header(header(ID)).confirmed().working(1).
+				development("formatting", 200, 0).development("safety", 160, 1).window(16).
+				ceiling(8).throttle(new Throttle(started, 1, 0, 1)).build());
+
+			try (Stream<Path> files = Files.list(heldOutDirectory(campaigns).resolve("trials")))
+			{
+				Path record = files.findFirst().orElseThrow();
+				ObjectNode recordRoot = (ObjectNode) JSON.readTree(Files.readString(record, UTF_8));
+				for (JsonNode session : recordRoot.get("sessions"))
+				{
+					requireThat(session.propertyNames().contains("login"), "writtenLogin").isFalse();
+					((ObjectNode) session).put("login", "api_key");
+				}
+				Files.writeString(record, JSON.writeValueAsString(recordRoot), UTF_8);
+			}
+
+			FileCampaignStore restarted = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			requireThat(restarted.readRecord(ID, trial.key()).orElseThrow().sessions().getFirst(), "session").
+				isEqualTo(written);
+		}
+	}
+
+	/**
 	 * Verifies that a version-45 snapshot whose throttle holds the window cap at 1 without a rejection loads with the
 	 * campaign's ceiling as the level to regrow to, so a window that passes can grow again while utilization stays at
 	 * 80% or more; that one whose throttle counts a rejection's backoffs keeps the window at 1; that a version-45
@@ -2066,7 +2107,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			LogicalTrial trial = trial(1, TrialState.ASSIGNED);
 			store.writeAssignment(ID, trial);
 			store.writeTrialSession(ID, trial.key(), new TrialSession(expired, expired.plusSeconds(40), 8,
-				new Throttle(expired, 1, 0, 1), List.of(new RateLimitWindow(0.80, null)), HostLogin.API_KEY, null,
+				new Throttle(expired, 1, 0, 1), List.of(new RateLimitWindow(0.80, null)), null,
 				new CommandSummary(Duration.ofSeconds(3), 0), null));
 			store.replaceSnapshot(original);
 

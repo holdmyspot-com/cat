@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.codex.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -1456,75 +1457,71 @@ public final class CodexRunnerCliTest
 				model_provider = "gateway"
 				[model_providers.gateway]
 				base_url = "https://gateway.example/v1"
-				[model_providers.gateway.auth]
-				command = "printf"
-				args = ["key"]
 				"""}
 		};
 	}
 
 	/**
-	 * Verifies that a launch whose source configuration sends the session's requests to a base URL and that declares
-	 * no class of login is refused with the refusal status, naming {@code --gateway-login-class} and the configuration
-	 * file, without any of the source's secrets.
+	 * Verifies that a launch whose source configuration sends the session's requests to a base URL and that names no
+	 * class of login goes on to start its session, as far as a test without a CAT artifact goes: the runner asks for no
+	 * declaration of what a gateway bills.
 	 *
 	 * @param configuration the source's configuration
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test(dataProvider = "baseUrlSources")
-	public void refusesCodexBaseUrlWithoutLoginClass(String configuration) throws IOException
+	public void startsCodexGatewayWithoutClass(String configuration) throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("codex-source-home-")).toRealPath();
 			Path source = CodexSourceHomes.create(root, "source");
-			Path file = CodexSourceHomes.configuration(source.resolve(".codex"), configuration);
+			CodexSourceHomes.configuration(source.resolve(".codex"), configuration);
 			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
 			StringWriter errors = new StringWriter();
 
-			int status = launchWithAuthentication(root, List.of("--home", source.toString()),
-				CodexSourceHomes.runnerEnvironment(root), errors);
+			IOException failure = expectThrows(IOException.class, () -> launchWithAuthentication(root,
+				List.of("--home", source.toString()), CodexSourceHomes.runnerEnvironment(root), errors));
 
-			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
-			requireThat(errors.toString(), "errors").contains("--gateway-login-class").contains(file.toString()).
-				doesNotContain(CodexSourceHomes.SECRET);
-			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
+			// The session starts and fails only because the test runs no CAT artifact
+			requireThat(failure, "failure").isNotInstanceOf(SessionRefusedException.class);
+			requireThat(errors.toString(), "errors").isEmpty();
 		}
 	}
 
 	/**
-	 * Returns values of {@code --gateway-login-class} that name no class that a launch may declare.
+	 * Returns values that the retired option once took, and values that it never took.
 	 *
 	 * @return each value
 	 */
 	@DataProvider
-	public static Object[][] invalidLoginClasses()
+	public static Object[][] formerLoginClassValues()
 	{
-		return new Object[][]{{"unknown"}, {"API_KEY"}, {"oauth"}};
+		return new Object[][]{{"subscription"}, {"api_key"}, {"oauth"}};
 	}
 
 	/**
-	 * Verifies that a launch that declares a class other than {@code subscription} and {@code api_key} is refused with
-	 * the refusal status, naming the option, before it creates a nested session.
+	 * Verifies that a launch that names the retired option that declared a gateway's class of login is refused as an
+	 * unknown option with the refusal status, before it creates a nested session.
 	 *
-	 * @param value the declared class
+	 * @param value the option's value
 	 * @throws IOException if the test filesystem cannot be used
 	 */
-	@Test(dataProvider = "invalidLoginClasses")
-	public void refusesInvalidCodexLoginClass(String value) throws IOException
+	@Test(dataProvider = "formerLoginClassValues")
+	public void refusesGatewayLoginClassAsUnknownOption(String value) throws IOException
 	{
-		// Requirement: R-I15
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("codex-source-home-")).toRealPath();
 			StringWriter errors = new StringWriter();
 
-			int status = launchWithAuthentication(root, List.of("--gateway-login-class", value),
+			int status = launchWithAuthentication(root, List.of(RetiredNames.OPTION, value),
 				CodexSourceHomes.runnerEnvironment(root), errors);
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
-			requireThat(errors.toString(), "errors").contains("--gateway-login-class").contains(value);
+			requireThat(errors.toString(), "errors").contains("Unsupported option: " + RetiredNames.OPTION);
 			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
 		}
 	}
@@ -1552,8 +1549,8 @@ public final class CodexRunnerCliTest
 				""");
 			StringWriter errors = new StringWriter();
 
-			int status = launchWithAuthentication(root, List.of("--home", source.toString(), "--gateway-login-class",
-				"api_key"), CodexSourceHomes.runnerEnvironment(root), errors);
+			int status = launchWithAuthentication(root, List.of("--home", source.toString()),
+				CodexSourceHomes.runnerEnvironment(root), errors);
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(file.toString()).
@@ -1566,8 +1563,7 @@ public final class CodexRunnerCliTest
 	 * Returns source homes whose login the request server's login service serves: a ChatGPT sign-in in
 	 * {@code auth.json}, one in the keyring, and providers that send their secret in headers.
 	 *
-	 * @return each source's configuration, its {@code auth.json} content or {@code null}, and its declared class or
-	 *   {@code null}
+	 * @return each source's configuration and its {@code auth.json} content or {@code null}
 	 */
 	@DataProvider
 	public static Object[][] servedLogins()
@@ -1580,13 +1576,12 @@ public final class CodexRunnerCliTest
 			""";
 		return new Object[][]
 		{
-			{"", CodexLoginServices.signIn(), null},
-			{"cli_auth_credentials_store = \"keyring\"\n", null, null},
-			{"cli_auth_credentials_store = \"auto\"\n", null, null},
-			{headerProvider.formatted("env_http_headers = { \"Authorization\" = \"GATEWAY_HEADER\" }"), null,
-				"api_key"},
+			{"", CodexLoginServices.signIn()},
+			{"cli_auth_credentials_store = \"keyring\"\n", null},
+			{"cli_auth_credentials_store = \"auto\"\n", null},
+			{headerProvider.formatted("env_http_headers = { \"Authorization\" = \"GATEWAY_HEADER\" }"), null},
 			{headerProvider.formatted("http_headers = { \"Authorization\" = \"Bearer " + CodexSourceHomes.SECRET +
-				"\" }"), null, "api_key"}
+				"\" }"), null}
 		};
 	}
 
@@ -1597,13 +1592,12 @@ public final class CodexRunnerCliTest
 	 *
 	 * @param configuration the source's configuration
 	 * @param login         the source's {@code auth.json} content, or {@code null} for none
-	 * @param declared      the declared class, or {@code null}
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test(dataProvider = "servedLogins", timeOut = 60_000)
-	public void startsLaunchWithServedLogin(String configuration, String login, String declared) throws IOException
+	public void startsLaunchWithServedLogin(String configuration, String login) throws IOException
 	{
-		// Requirement: R-I15, R-I19
+		// Requirement: R-I118
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
 			CodexLoginService service = CodexLoginServices.start(cleanup,
 				new CodexLoginServices.Keyring(CodexLoginServices.signIn())))
@@ -1616,9 +1610,7 @@ public final class CodexRunnerCliTest
 			Map<String, String> environment = new HashMap<>(CodexSourceHomes.runnerEnvironment(root));
 			environment.put("GATEWAY_HEADER", CodexSourceHomes.SECRET);
 			environment.putAll(service.runnerVariables());
-			List<String> options = new ArrayList<>(List.of("--home", source.toString()));
-			if (declared != null)
-				options.addAll(List.of("--gateway-login-class", declared));
+			List<String> options = List.of("--home", source.toString());
 			StringWriter errors = new StringWriter();
 
 			IOException failure = expectThrows(IOException.class, () -> launchWithAuthentication(root, options,
@@ -1699,8 +1691,8 @@ public final class CodexRunnerCliTest
 				""");
 			StringWriter errors = new StringWriter();
 
-			int status = launchWithAuthentication(root, List.of("--home", source.toString(), "--gateway-login-class",
-				"api_key"), CodexSourceHomes.runnerEnvironment(root), errors);
+			int status = launchWithAuthentication(root, List.of("--home", source.toString()),
+				CodexSourceHomes.runnerEnvironment(root), errors);
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(file.toString()).contains("gateway").
@@ -1755,7 +1747,7 @@ public final class CodexRunnerCliTest
 			StringWriter errors = new StringWriter();
 
 			int status = CodexRunnerCli.reportChildNeeds(environment, report, new AuthenticationOptions(
-				Optional.of(source), Optional.empty(), false), new PrintWriter(errors, true));
+				Optional.of(source), false), new PrintWriter(errors, true));
 
 			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 			requireThat(errors.toString(), "errors").contains(source.resolve(".codex/auth.json").toString());
@@ -1763,7 +1755,7 @@ public final class CodexRunnerCliTest
 
 			Path login = CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
 			status = CodexRunnerCli.reportChildNeeds(environment, report, new AuthenticationOptions(
-				Optional.of(source), Optional.empty(), false), new PrintWriter(errors, true));
+				Optional.of(source), false), new PrintWriter(errors, true));
 
 			requireThat(status, "acceptedStatus").isEqualTo(0);
 			ChildNeedsReport needs = ChildNeedsReport.read(JsonMapper.builder().build(), report);

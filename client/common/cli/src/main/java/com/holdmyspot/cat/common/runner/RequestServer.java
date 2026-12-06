@@ -350,12 +350,12 @@ public final class RequestServer
 
 	/**
 	 * Returns what a requested session needs, as its harness's runner reports it when it runs with
-	 * {@value ChildNeedsReport#OPTION} and the launch's choice of source home and gateway login class, which decide the
+	 * {@value ChildNeedsReport#OPTION} and the launch's choice of source home, which decide the
 	 * files that hold the session's credential. The runner reports into a folder of its own inside the new session's
 	 * session folder.
 	 *
 	 * @param starter        starts the runner of the new session's harness
-	 * @param authentication the launch's choice of source home and gateway login class
+	 * @param authentication the launch's choice of source home
 	 * @param harnessHome    the launch's harness home, which holds its own login and so replaces the source home, or
 	 *                       empty
 	 * @param cleanup        receives the folder that the runner reports into
@@ -1213,8 +1213,8 @@ public final class RequestServer
 		}
 
 		/**
-		 * Applies the request's own choices of the session's requests, capacity wait, concurrency, source home and gateway
-		 * login class, and bounds the session by the intersection of the session's policy and what the new session needs,
+		 * Applies the request's own choices of the session's requests, capacity wait, concurrency and source home, and
+		 * bounds the session by the intersection of the session's policy and what the new session needs,
 		 * which refuses a session whose credential is in a file that the session's policy denies reading.
 		 *
 		 * @param request       the request

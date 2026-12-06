@@ -6,7 +6,6 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.FileReplacer;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -30,9 +29,9 @@ import tools.jackson.databind.node.ObjectNode;
  * CAT's Claude credential file of a source home, {@code .cat/claude/.credentials.json}, which holds one long-lived
  * Claude token that the user saved: an Anthropic API key or a token that {@code claude setup-token} printed. Its
  * content is {@code {"format_version": 1, "token": "<token>"}}, at most {@value #MAXIMUM_BYTES} bytes, and the token's
- * prefix gives its class. The file is never a Claude configuration folder's login: Claude Code neither reads nor
- * writes it. The runner reads it, the {@code claude-credential} command saves, reports and removes it, and uninstall
- * removes the uninstalling user's own.
+ * prefix must be one of the two forms. The file is never a Claude configuration folder's login: Claude Code
+ * neither reads nor writes it. The runner reads it, the {@code claude-credential} command saves, reports and
+ * removes it, and uninstall removes the uninstalling user's own.
  * <p>
  * A save replaces the file whole: a reader in any process, such as a runner that a launch starts meanwhile, reads the
  * earlier file or the new one, never part of one.
@@ -79,20 +78,17 @@ public final class ClaudeCredentialFile
 		", or a token that claude setup-token printed, which starts with " + SETUP_TOKEN_PREFIX;
 	private final Path file;
 	private final String token;
-	private final HostLogin loginClass;
 
 	/**
 	 * Creates a credential file's content.
 	 *
-	 * @param file       the file
-	 * @param token      the file's token
-	 * @param loginClass the token's class
+	 * @param file  the file
+	 * @param token the file's token
 	 */
-	private ClaudeCredentialFile(Path file, String token, HostLogin loginClass)
+	private ClaudeCredentialFile(Path file, String token)
 	{
 		this.file = file;
 		this.token = token;
-		this.loginClass = loginClass;
 	}
 
 	/**
@@ -173,29 +169,24 @@ public final class ClaudeCredentialFile
 		if (!tokenNode.isString() || tokenNode.stringValue().isBlank())
 			throw refusal(file, "holds no token. It must hold " + ACCEPTED_FORMS + ". Save one with claude-credential set");
 		String token = tokenNode.stringValue();
-		Optional<HostLogin> loginClass = tokenClass(token);
-		if (loginClass.isEmpty())
+		if (!hasAcceptedForm(token))
 		{
 			throw refusal(file, "holds a token that is not " + ACCEPTED_FORMS + ". Save one of them with " +
 				"claude-credential set");
 		}
-		return Optional.of(new ClaudeCredentialFile(file, token, loginClass.get()));
+		return Optional.of(new ClaudeCredentialFile(file, token));
 	}
 
 	/**
-	 * Returns the class of a token, which its prefix gives.
+	 * Returns whether a token has one of the two accepted forms, which its prefix gives.
 	 *
 	 * @param token the token
-	 * @return {@code api_key} for an Anthropic API key, {@code subscription} for a {@code claude setup-token} token, or
-	 * 	empty for a token of neither form
+	 * @return {@code true} for an Anthropic API key or a {@code claude setup-token} token, {@code false} for a token of
+	 *   neither form
 	 */
-	private static Optional<HostLogin> tokenClass(String token)
+	private static boolean hasAcceptedForm(String token)
 	{
-		if (token.startsWith(API_KEY_PREFIX))
-			return Optional.of(HostLogin.API_KEY);
-		if (token.startsWith(SETUP_TOKEN_PREFIX))
-			return Optional.of(HostLogin.SUBSCRIPTION);
-		return Optional.empty();
+		return token.startsWith(API_KEY_PREFIX) || token.startsWith(SETUP_TOKEN_PREFIX);
 	}
 
 	/**
@@ -209,7 +200,7 @@ public final class ClaudeCredentialFile
 	 * @param home     the existing source home
 	 * @param token    the token, without surrounding whitespace
 	 * @param replacer renames the new file over the earlier one
-	 * @return the saved file, the token's class and whether an earlier file was replaced
+	 * @return the saved file and whether an earlier file was replaced
 	 * @throws NullPointerException       if any of the arguments are null
 	 * @throws CredentialRefusedException if the token is empty, is of neither accepted form or would make the file
 	 *                                    larger than {@value #MAXIMUM_BYTES} bytes, or if {@code .cat/claude} is a
@@ -228,8 +219,7 @@ public final class ClaudeCredentialFile
 		requireThat(replacer, "replacer").isNotNull();
 		if (token.isBlank())
 			throw new CredentialRefusedException("The token is empty. Save " + ACCEPTED_FORMS + ".");
-		Optional<HostLogin> loginClass = tokenClass(token);
-		if (loginClass.isEmpty())
+		if (!hasAcceptedForm(token))
 			throw new CredentialRefusedException("The token is not " + ACCEPTED_FORMS + ". Save one of them.");
 		ObjectNode document = json.createObjectNode();
 		document.put("format_version", FORMAT_VERSION);
@@ -274,7 +264,7 @@ public final class ClaudeCredentialFile
 			}
 			throw e;
 		}
-		return new Saved(file, loginClass.get(), replaced);
+		return new Saved(file, replaced);
 	}
 
 	/**
@@ -405,43 +395,30 @@ public final class ClaudeCredentialFile
 		return token;
 	}
 
-	/**
-	 * Returns the token's class, which its prefix gives.
-	 *
-	 * @return {@code api_key} for an Anthropic API key, or {@code subscription} for a {@code claude setup-token} token
-	 */
-	public HostLogin loginClass()
-	{
-		return loginClass;
-	}
-
 	@Override
 	public String toString()
 	{
-		return "ClaudeCredentialFile{file=" + file + ", loginClass=" + loginClass + "}";
+		return "ClaudeCredentialFile{file=" + file + "}";
 	}
 
 	/**
 	 * A token that {@link #save} saved.
 	 *
-	 * @param file       the credential file
-	 * @param loginClass the token's class
-	 * @param replaced   {@code true} if the file replaced an earlier credential file
+	 * @param file     the credential file
+	 * @param replaced {@code true} if the file replaced an earlier credential file
 	 */
-	public record Saved(Path file, HostLogin loginClass, boolean replaced)
+	public record Saved(Path file, boolean replaced)
 	{
 		/**
 		 * Creates a saved token's record.
 		 *
-		 * @param file       the credential file
-		 * @param loginClass the token's class
-		 * @param replaced   {@code true} if the file replaced an earlier credential file
-		 * @throws NullPointerException if {@code file} or {@code loginClass} are null
+		 * @param file     the credential file
+		 * @param replaced {@code true} if the file replaced an earlier credential file
+		 * @throws NullPointerException if {@code file} is null
 		 */
 		public Saved
 		{
 			requireThat(file, "file").isNotNull();
-			requireThat(loginClass, "loginClass").isNotNull();
 		}
 	}
 }

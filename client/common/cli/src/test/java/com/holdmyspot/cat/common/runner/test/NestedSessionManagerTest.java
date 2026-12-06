@@ -16,7 +16,6 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
@@ -618,7 +617,7 @@ public final class NestedSessionManagerTest
 				Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
 			AuthenticationEvidence evidence = new AuthenticationEvidence(root.resolve("source-home"),
-				List.of("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"), HostLogin.SUBSCRIPTION);
+				List.of("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"));
 			JsonMapper json = JsonMapper.builder().build();
 
 			manager.initialize(nestedSession, root.resolve("artifact"), root.resolve("project"), "transport",

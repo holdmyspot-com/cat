@@ -8,10 +8,8 @@ import com.holdmyspot.cat.claude.credential.ClaudeCredentialFile;
 import com.holdmyspot.cat.claude.credential.CredentialRefusedException;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
-import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.SessionCommandLimits;
@@ -143,7 +141,6 @@ public final class ClaudeAuthentication
 	 */
 	private final String helper;
 	private final String helperLifetime;
-	private final HostLogin loginClass;
 	private final String modelHost;
 	private final List<Path> secretFiles;
 	private final List<Path> sourceFiles;
@@ -163,14 +160,13 @@ public final class ClaudeAuthentication
 	 * @param helper         the source's {@code apiKeyHelper} when it is selected, or {@code null}
 	 * @param helperLifetime the source's {@code CLAUDE_CODE_API_KEY_HELPER_TTL_MS} when the helper is selected, or
 	 *                       {@code null}
-	 * @param loginClass     the class of the selected credential
 	 * @param modelHost      the host of the session's model provider
 	 * @param secretFiles    the source files that hold a secret
 	 * @param sourceFiles    the source files that the runner reads
 	 * @param deniedFiles    the source files that the session and every session that it requests must not read
 	 */
 	private ClaudeAuthentication(SourceHome source, Path settings, String baseUrl, String selected, String token,
-		String helper, String helperLifetime, HostLogin loginClass, String modelHost, List<Path> secretFiles,
+		String helper, String helperLifetime, String modelHost, List<Path> secretFiles,
 		List<Path> sourceFiles, List<Path> deniedFiles)
 	{
 		this.source = source;
@@ -180,7 +176,6 @@ public final class ClaudeAuthentication
 		this.token = token;
 		this.helper = helper;
 		this.helperLifetime = helperLifetime;
-		this.loginClass = loginClass;
 		this.modelHost = modelHost;
 		this.secretFiles = secretFiles;
 		this.sourceFiles = sourceFiles;
@@ -198,7 +193,7 @@ public final class ClaudeAuthentication
 	 * {@code env} holds a token. Each one must hold its secret safely, as {@link SecretFile} decides from its metadata.
 	 *
 	 * @param json        reads the source's settings file
-	 * @param options     the launch's choice of source home and gateway login class
+	 * @param options     the launch's choice of source home
 	 * @param environment the runner's environment
 	 * @param platform    the platform whose home variable names the runner's home folder
 	 * @param plugin      the folder of the Claude Code plugin that holds the runner, whose launchers a refusal names
@@ -208,7 +203,7 @@ public final class ClaudeAuthentication
 	 *                                 settings select a cloud provider or a profile; if it holds none of the parts, a
 	 *                                 login that Claude Code's login command stores alone included; if CAT's
 	 *                                 credential file is unusable, as {@link ClaudeCredentialFile#read} decides; if its
-	 *                                 base URL names no host, or the launch declares no class of login for it; or if a
+	 *                                 base URL names no host; or if a
 	 *                                 file that holds a secret does not hold it safely. The reason names the files or
 	 *                                 the setting and never quotes a secret.
 	 * @throws IOException             if a source file cannot be read
@@ -269,15 +264,7 @@ public final class ClaudeAuthentication
 				AuthenticationOptions.HOME_OPTION + " " + source.directory() + "; or add one of those settings, or " +
 				"name another source home with " + AuthenticationOptions.HOME_OPTION + ".");
 		}
-		Optional<HostLogin> declared = options.gatewayLoginClass();
 		String modelHost = modelHost(settings, baseUrl);
-		if (baseUrl != null && declared.isEmpty())
-		{
-			throw new SessionRefusedException("CAT does not start the session: " + settings + " sets env." + BASE_URL +
-				", which sends the session's requests to a gateway, and no file records which kind of login the " +
-				"gateway bills. Name it with " + AuthenticationOptions.LOGIN_CLASS_OPTION + " subscription or " +
-				AuthenticationOptions.LOGIN_CLASS_OPTION + " api_key.");
-		}
 		List<Path> secretFiles = secretFiles(source, settings, tokens, helper, credential, platform);
 		for (Path file : secretFiles)
 		{
@@ -295,12 +282,8 @@ public final class ClaudeAuthentication
 			deniedFiles.add(login);
 		String selected = select(tokens, helper);
 		String token = tokens.get(selected);
-		HostLogin fileClass = null;
 		if (selected.equals(ClaudeCredentialFile.RELATIVE_NAME))
-		{
 			token = credential.orElseThrow().token();
-			fileClass = credential.orElseThrow().loginClass();
-		}
 		String selectedHelper = null;
 		String selectedLifetime = null;
 		if (selected.equals(HELPER))
@@ -308,16 +291,15 @@ public final class ClaudeAuthentication
 			selectedHelper = helper;
 			selectedLifetime = helperLifetime;
 		}
-		HostLogin loginClass = loginClass(selected, fileClass, baseUrl, declared.orElse(null));
 		return new ClaudeAuthentication(source, settings, baseUrl, selected, token, selectedHelper, selectedLifetime,
-			loginClass, modelHost, secretFiles, List.copyOf(sourceFiles), List.copyOf(deniedFiles));
+			modelHost, secretFiles, List.copyOf(sourceFiles), List.copyOf(deniedFiles));
 	}
 
 	/**
 	 * Returns the authentication of a session that runs in a harness home of the caller's choice. The session's Claude
 	 * Code takes its login from that folder, as the user's own Claude Code does, so the runner copies, writes and passes
-	 * no credential: the authentication holds no token and no helper, and states a login class of
-	 * {@link HostLogin#UNKNOWN}, because the runner does not read the folder's login. The folder's own settings
+	 * no credential: the authentication holds no token and no helper, because the runner does not read the folder's
+	 * login. The folder's own settings
 	 * decide the model host, as its {@code env.ANTHROPIC_BASE_URL} does for the user's Claude Code.
 	 * <p>
 	 * The folder's login and settings files that exist are denied to the session's commands and file tools, as the
@@ -346,7 +328,7 @@ public final class ClaudeAuthentication
 				denied.add(file);
 		}
 		return new ClaudeAuthentication(new SourceHome(harnessHome, true), settings, baseUrl, HARNESS_HOME_PART, null,
-			null, null, HostLogin.UNKNOWN, modelHost(settings, baseUrl), List.of(), List.of(), List.copyOf(denied));
+			null, null, modelHost(settings, baseUrl), List.of(), List.of(), List.copyOf(denied));
 	}
 
 	/**
@@ -440,31 +422,6 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Returns the class of the credential that Claude Code's order selects among a source's parts.
-	 *
-	 * @param selected  the name of the selected part
-	 * @param fileClass the class of the token of CAT's credential file when it is selected, or {@code null}
-	 * @param baseUrl   the source's {@code ANTHROPIC_BASE_URL}, or {@code null} if it sets none
-	 * @param declared  the class that the launch declares, or {@code null} if it declares none
-	 * @return {@code declared} when the source sends its requests to a gateway; otherwise {@code unknown} for a bearer
-	 *   token, whose billing CAT cannot see, {@code api_key} for an API key or a helper, {@code subscription} for a
-	 *   {@code claude setup-token} token, and the class of the token of CAT's credential file, which its prefix gives
-	 */
-	private static HostLogin loginClass(String selected, HostLogin fileClass, String baseUrl, HostLogin declared)
-	{
-		if (baseUrl != null)
-			return declared;
-		if (fileClass != null)
-			return fileClass;
-		return switch (selected)
-		{
-			case AUTH_TOKEN -> HostLogin.UNKNOWN;
-			case API_KEY, HELPER -> HostLogin.API_KEY;
-			default -> HostLogin.SUBSCRIPTION;
-		};
-	}
-
-	/**
 	 * Returns the source files that hold a secret.
 	 *
 	 * @param source     the source home, which {@code ~/} names in the helper's command
@@ -526,7 +483,7 @@ public final class ClaudeAuthentication
 
 	/**
 	 * Returns the variables that the session's Claude process receives for its credential: the source's base URL, which
-	 * is not a secret, and {@value HarnessEnvironment#HOST_LOGIN_VARIABLE} stating {@link #loginClass()}. They hold no
+	 * is not a secret. They hold no
 	 * token: a selected token reaches Claude Code only through the session's key file, as {@link #writeKeyFile(Path)}
 	 * writes it. They name no login store either, so the session's Claude Code keeps its login in its own Claude folder.
 	 *
@@ -537,7 +494,6 @@ public final class ClaudeAuthentication
 		Map<String, String> environment = new LinkedHashMap<>();
 		if (baseUrl != null)
 			environment.put(BASE_URL, baseUrl);
-		environment.put(HarnessEnvironment.HOST_LOGIN_VARIABLE, AuthenticationOptions.classValue(loginClass));
 		return environment;
 	}
 
@@ -549,16 +505,6 @@ public final class ClaudeAuthentication
 	public String modelHost()
 	{
 		return modelHost;
-	}
-
-	/**
-	 * Returns the class of the login that Claude Code selects among the source's parts.
-	 *
-	 * @return the class
-	 */
-	public HostLogin loginClass()
-	{
-		return loginClass;
 	}
 
 	/**
@@ -721,7 +667,7 @@ public final class ClaudeAuthentication
 	/**
 	 * Returns the record of the session's authentication: the source home, the names of the parts that the session
 	 * receives, which are the base URL when the source sets one, the part that Claude Code's order selects and, with a
-	 * selected helper, its key lifetime when the source sets one, and the class of the selected credential.
+	 * selected helper, its key lifetime when the source sets one.
 	 *
 	 * @return the evidence
 	 */
@@ -733,13 +679,13 @@ public final class ClaudeAuthentication
 		parts.add(selected);
 		if (helperLifetime != null)
 			parts.add(HELPER_LIFETIME);
-		return new AuthenticationEvidence(source.directory(), parts, loginClass);
+		return new AuthenticationEvidence(source.directory(), parts);
 	}
 
 	@Override
 	public String toString()
 	{
 		return "ClaudeAuthentication{source=" + source.directory() + ", settings=" + settings + ", parts=" +
-			evidence().parts() + ", loginClass=" + loginClass + "}";
+			evidence().parts() + "}";
 	}
 }

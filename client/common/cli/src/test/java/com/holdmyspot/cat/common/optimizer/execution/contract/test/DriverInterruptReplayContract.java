@@ -20,7 +20,6 @@ import com.holdmyspot.cat.common.optimizer.execution.test.DriverHarness;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -311,12 +310,6 @@ public final class DriverInterruptReplayContract
 		public Optional<AuthenticationEvidence> authentication() throws IOException
 		{
 			return scripted.authentication();
-		}
-
-		@Override
-		public HostLogin hostLogin() throws IOException
-		{
-			return scripted.hostLogin();
 		}
 
 		@Override

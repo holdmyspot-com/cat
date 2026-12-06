@@ -6,7 +6,6 @@ import static java.time.ZoneOffset.UTC;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessProcessLiveness;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -231,7 +230,7 @@ public final class HarnessHomeKeptTest
 		Files.writeString(nestedSession.directory().resolve("home/note.txt"), "the session's own file");
 		manager.initialize(nestedSession, home.resolveSibling("artifact"), home.resolveSibling("project"),
 			"codex_app_server", List.of("codex", "app-server"),
-			new AuthenticationEvidence(home, List.of("harness-home"), HostLogin.UNKNOWN));
+			new AuthenticationEvidence(home, List.of("harness-home")));
 		return nestedSession;
 	}
 

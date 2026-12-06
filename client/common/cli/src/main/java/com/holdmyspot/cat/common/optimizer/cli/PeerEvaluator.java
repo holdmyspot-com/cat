@@ -44,8 +44,7 @@ final class PeerEvaluator
 	 * @param project    the absolute project directory, which becomes the child's working directory
 	 * @param staged     the absolute existing staged source
 	 * @param target     the target path relative to the project and staged source
-	 * @param authentication the caller's source home and gateway login class, which the peer takes to classify the
-	 *                       login of the trials that it will run
+	 * @param authentication the caller's source home, which the peer takes for the trials that it will run
 	 * @return the peer's report
 	 * @throws IOException          if the process cannot start, does not report by its timeout, or fails
 	 * @throws InterruptedException if the caller is interrupted while waiting
@@ -72,8 +71,7 @@ final class PeerEvaluator
 	 * @param target the relative target
 	 * @param plugins the selected plugin bases in trial order
 	 * @param temporary the caller's temporary directory
-	 * @param authentication the caller's source home and gateway login class, which the peer takes to classify the
-	 *                       login of the trials that it will run
+	 * @param authentication the caller's source home, which the peer takes for the trials that it will run
 	 * @return the peer's metadata report
 	 * @throws IOException if the input cannot be written or the peer does not produce a report
 	 * @throws InterruptedException if the caller is interrupted

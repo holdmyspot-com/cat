@@ -90,7 +90,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	 *
 	 * @param waiting how the process waits between the attempts of a retried operation; the launcher supplies
 	 *   {@code Pause::sleeping}
-	 * @param authentication the command's choice of the source home and gateway login class
+	 * @param authentication the command's choice of the source home
 	 * @throws IOException if the environment does not set the platform's home variable
 	 */
 	CodexOptimizerCommandScope(Waiting waiting, AuthenticationOptions authentication) throws IOException
@@ -108,7 +108,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	 * @param directory   the working directory
 	 * @param artifact    the complete Codex artifact that nested sessions install
 	 * @param waiting     how the process waits between the attempts of a retried operation
-	 * @param authentication the command's choice of the source home and gateway login class
+	 * @param authentication the command's choice of the source home
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if Codex's home cannot be located as Codex locates it
 	 */

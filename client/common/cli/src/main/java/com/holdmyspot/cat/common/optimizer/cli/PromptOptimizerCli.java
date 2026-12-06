@@ -29,7 +29,7 @@ public final class PromptOptimizerCli
 		/**
 		 * Opens one command scope, whose ownership transfers to the caller.
 		 *
-		 * @param authentication the command's choice of the source home and gateway login class that every session
+		 * @param authentication the command's choice of the source home that every session
 		 *                       that the scope starts receives
 		 * @return the open command scope
 		 * @throws IOException if the harness environment cannot supply the scope
@@ -67,11 +67,10 @@ public final class PromptOptimizerCli
 	 * tool runs without a scope, since it needs no campaign and no harness, inside a contract author session's
 	 * sandbox.
 	 * <p>
-	 * A command that starts sessions may name {@value AuthenticationOptions#HOME_OPTION} and
-	 * {@value AuthenticationOptions#LOGIN_CLASS_OPTION} anywhere after its name; the scope passes them to every session
-	 * that the command starts, so that each takes its credential from that source home. A command that starts no
-	 * session and names one of them is refused as invalid input before a scope opens, except for
-	 * {@code evaluator-info}, whose report states the login class of the source home that the evaluator's trials use.
+	 * A command that starts sessions may name {@value AuthenticationOptions#HOME_OPTION} anywhere after its name; the
+	 * scope passes it to every session that the command starts, so that each takes its credential from that source
+	 * home. A command that starts no session and names it is refused as invalid input before a scope opens, except for
+	 * {@code evaluator-info}, which reads the source home that the evaluator's trials use.
 	 *
 	 * @param args the command and its arguments
 	 * @param factory opens the selected harness's command scope
@@ -108,9 +107,8 @@ public final class PromptOptimizerCli
 				!Commands.mayStartSessions(arguments))
 			{
 				out.println(Commands.statusMessage(JsonMapper.builder().build(), "refused",
-					AuthenticationOptions.HOME_OPTION + " and " + AuthenticationOptions.LOGIN_CLASS_OPTION + " choose the " +
-					"credential of the sessions that a command starts, and this command starts none. Run it again " +
-					"without them."));
+					AuthenticationOptions.HOME_OPTION + " chooses the credential of the sessions that a command " +
+					"starts, and this command starts none. Run it again without it."));
 				return 2;
 			}
 		}
@@ -197,8 +195,7 @@ public final class PromptOptimizerCli
 	 * Returns a command's arguments without the options that choose its sessions' credential.
 	 *
 	 * @param arguments the command and its arguments
-	 * @return the arguments without {@value AuthenticationOptions#HOME_OPTION},
-	 *   {@value AuthenticationOptions#LOGIN_CLASS_OPTION} and their values
+	 * @return the arguments without {@value AuthenticationOptions#HOME_OPTION} and its value
 	 */
 	private static List<String> withoutAuthenticationOptions(List<String> arguments)
 	{
@@ -206,8 +203,7 @@ public final class PromptOptimizerCli
 		for (int index = 0; index < arguments.size(); ++index)
 		{
 			String argument = arguments.get(index);
-			if (argument.equals(AuthenticationOptions.HOME_OPTION) ||
-				argument.equals(AuthenticationOptions.LOGIN_CLASS_OPTION))
+			if (argument.equals(AuthenticationOptions.HOME_OPTION))
 			{
 				index += 1;
 				continue;

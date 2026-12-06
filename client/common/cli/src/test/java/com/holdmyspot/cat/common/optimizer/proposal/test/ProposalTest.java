@@ -67,7 +67,6 @@ import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision.RemovedCondition;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -409,15 +408,14 @@ public final class ProposalTest
 	 * Returns the proposal of the valid contract author output for a fresh campaign.
 	 *
 	 * @param links the symbolic links
-	 * @param login the host's login
 	 * @return the proposal
 	 * @throws InvalidProposalException if the fixture is invalid
 	 */
-	private Proposal proposal(LinkReport links, HostLogin login) throws InvalidProposalException
+	private Proposal proposal(LinkReport links) throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		return Proposal.of(derived, new Builder().build(), links, CONTROL_FILE, login,
+		return Proposal.of(derived, new Builder().build(), links, CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 	}
 
@@ -949,7 +947,7 @@ public final class ProposalTest
 			put("description", "Never delete a directory or a file without asking."));
 		Proposal second = Proposal.of(contractAuthor.proposal(session(revised), PROMPT_SYSTEM, PROFILES, Set.of(),
 			SALT),
-			new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+			new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(second.render(), "render").contains("Never delete a directory or a file without asking.").
 			contains("formatting").contains("safety").contains("## Statistical procedure");
@@ -966,7 +964,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C1
 		// Requirement: R-C2
-		Proposal proposal = proposal(links(false), HostLogin.SUBSCRIPTION);
+		Proposal proposal = proposal(links(false));
 		String text = proposal.render();
 
 		Contract contract = expectedContract();
@@ -1017,7 +1015,7 @@ public final class ProposalTest
 	public void rendersTheStatisticalProcedure() throws InvalidProposalException
 	{
 		// Requirement: R-C1
-		String text = proposal(noLinks(), HostLogin.API_KEY).render();
+		String text = proposal(noLinks()).render();
 
 		requireThat(text, "text").contains("0.04 for certification").contains("0.005 for improvement claims").
 			contains("0.005 for the incumbent's bounds").
@@ -1045,7 +1043,7 @@ public final class ProposalTest
 		// Requirement: R-C1
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			(level, minimumPassRate) ->
 			{
 				throw new CapCalibrationException("The calibration found no cap");
@@ -1056,27 +1054,23 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a subscription login, and a login whose kind CAT cannot tell, produce the warning with the
-	 * smallest minimum session count of the certification scope choices and the API key recommendation, and that an
-	 * API key produces no warning.
+	 * Verifies that the proposal states the smallest minimum session count of the certification scope choices in the
+	 * same text whatever the host's login, and that it carries no warning about a login and no recommendation of an API
+	 * key.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void warnsUnlessTheLoginIsAnApiKey() throws InvalidProposalException
+	public void statesMinimumCountAndNoLoginWarning() throws InvalidProposalException
 	{
-		// Requirement: R-E7
-		Proposal subscription = proposal(noLinks(), HostLogin.SUBSCRIPTION);
-		int trials = minimumTrials(subscription, CertificationScope.WEAKEST_CELL);
+		// Requirement: R-I118
+		String text = proposal(noLinks()).render();
+		int trials = minimumTrials(proposal(noLinks()), CertificationScope.WEAKEST_CELL);
 		String sessions = String.valueOf(2 * trials);
 
-		requireThat(subscription.render(), "subscription").contains("Warning: the harness signs in with a " +
-			"subscription login").contains("at least " + sessions + " nested sessions").contains("Use an API key");
-		String apiKey = proposal(noLinks(), HostLogin.API_KEY).render();
-		requireThat(apiKey, "apiKey").doesNotContain("Warning:").contains("signs in with an API key");
-		String unknown = proposal(noLinks(), HostLogin.UNKNOWN).render();
-		requireThat(unknown, "unknown").contains("Warning: CAT could not tell").
-			contains("at least " + sessions + " nested sessions").contains("Use an API key");
+		requireThat(text, "text").contains("At least " + sessions + " nested sessions remain").
+			doesNotContain("Warning:").
+			doesNotContain("Use an API key").doesNotContain("subscription").doesNotContain("signs in");
 	}
 
 	/**
@@ -1106,7 +1100,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-E7
 		// Requirement: R-C1
-		Proposal proposal = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal proposal = proposal(noLinks());
 		int trials = minimumTrials(proposal, CertificationScope.LATEST_VERSIONS);
 
 		requireThat(trials, "trials").isPositive();
@@ -1132,7 +1126,7 @@ public final class ProposalTest
 		// Requirement: R-C1
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM,
 			twoProfiles(), Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
 		int latest = minimumTrials(proposal, CertificationScope.LATEST_VERSIONS);
@@ -1181,7 +1175,7 @@ public final class ProposalTest
 			new CapabilityRanking(List.of("big"), "test ranking without small"), Map.of());
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, partial,
 			Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 
 		requireThat(proposal.render(), "render").contains("Unranked models: small").
@@ -1195,7 +1189,7 @@ public final class ProposalTest
 				contains("Run `request-changes` with feedback").doesNotContain("revise");
 		}
 
-		Proposal ranked = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal ranked = proposal(noLinks());
 		requireThat(ranked.isConfirmable(CertificationScope.DESCRIBED), "describedWithoutCells").isFalse();
 		requireThat(ranked.confirmationRefusal(CertificationScope.DESCRIBED), "describedRefusal").
 			contains("revision feedback");
@@ -1231,7 +1225,7 @@ public final class ProposalTest
 		for (Cell cell : reopened.contract().cells())
 			requireThat(cell.id(), "cellId").contains(cell.evaluator().orElseThrow().commandName());
 
-		Proposal rendered = Proposal.of(reopened, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal rendered = Proposal.of(reopened, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		List<String> weakest = rendered.render().lines().filter(line -> line.startsWith("Weakest cells: ")).toList();
 		requireThat(weakest.size(), "scopeChoices").isEqualTo(2);
@@ -1269,7 +1263,7 @@ public final class ProposalTest
 		requireThat(derived.contract().profiles().described(), "described").
 			isEqualTo(List.of(new TrialProfile("small", "")));
 
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		String text = proposal.render();
 		requireThat(text, "text").
@@ -1323,7 +1317,7 @@ public final class ProposalTest
 			Set.of(), SALT).
 			withDerivedSources(List.of(new DerivedSource("CLAUDE.md",
 				"The harness reads the project instruction file in the project root at startup.")));
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 
 		requireThat(proposal.render(), "render").contains("- hook: .claude/hooks/session-start.sh\n").
@@ -1360,7 +1354,7 @@ public final class ProposalTest
 		PluginCheck check = new PluginCheck(List.of(builtPlugin()), List.of(), List.of(), List.of(), List.of(),
 			List.of(), Map.of("cat", base));
 
-		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), check).render();
 
 		requireThat(text, "text").
@@ -1383,7 +1377,7 @@ public final class ProposalTest
 	public void reportsSymbolicLinks() throws InvalidProposalException
 	{
 		// Requirement: R-C1
-		Proposal proposal = proposal(links(false), HostLogin.API_KEY);
+		Proposal proposal = proposal(links(false));
 
 		requireThat(proposal.render(), "render").
 			contains("- `alias.md` -> `" + Path.of("prompts/main.md") + "`: inside the project; its content may be edited").
@@ -1392,7 +1386,7 @@ public final class ProposalTest
 			contains(LinkReport.STAGING_CONSEQUENCE);
 		requireThat(proposal.contract().limitations(), "limitations").contains(LinkReport.STAGING_CONSEQUENCE);
 		requireThat(proposal.isConfirmable(CertificationScope.LATEST_VERSIONS), "isConfirmable").isTrue();
-		requireThat(proposal(noLinks(), HostLogin.API_KEY).contract().limitations(), "noLinks").
+		requireThat(proposal(noLinks()).contract().limitations(), "noLinks").
 			doesNotContain(LinkReport.STAGING_CONSEQUENCE);
 	}
 
@@ -1423,7 +1417,7 @@ public final class ProposalTest
 		requireThat(declared.contract().referencedFiles(), "referencedFiles").
 			isEqualTo(List.of(Path.of("docs/reply-rules.md"), Path.of("docs/local.md")));
 		requireThat(declared.isConfirmable(CertificationScope.LATEST_VERSIONS), "confirmable").isTrue();
-		requireThat(proposal(noLinks(), HostLogin.API_KEY).render(), "withoutDeclaration").
+		requireThat(proposal(noLinks()).render(), "withoutDeclaration").
 			doesNotContain("Referenced files");
 	}
 
@@ -1497,7 +1491,7 @@ public final class ProposalTest
 	 */
 	private Proposal referencingProposal(DerivedProposal derived, ReferencedFiles referencedFiles)
 	{
-		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
 			List.of(), HookReport.NONE, referencedFiles);
 	}
@@ -1512,7 +1506,7 @@ public final class ProposalTest
 	public void namesControlSourceFile() throws InvalidProposalException
 	{
 		// Requirement: R-W10
-		Proposal proposal = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal proposal = proposal(noLinks());
 
 		requireThat(proposal.render(), "render").contains("""
 			## Control source
@@ -1549,10 +1543,10 @@ public final class ProposalTest
 				""")))), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		String refusal = "Control trials cannot remove the dependents of the target that the proposal lists: " +
 			"the project file repair.sh, which a dependent names, is not a regular file of the project.";
-		Proposal accepted = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal accepted = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE,
 			List.of());
-		Proposal refused = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal refused = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE,
 			List.of(refusal));
 
@@ -1607,7 +1601,7 @@ public final class ProposalTest
 			List.of(sessionFailed, undecidable, sessionFailed), null));
 		pilots.put("safety", pilot(contract, "safety", "asks_before_deleting", 15, List.of(), null));
 
-		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, pilots).render();
 
 		String formattingCell = GuardPilot.pilotCell(contract, "formatting").orElseThrow().id();
@@ -1643,9 +1637,9 @@ public final class ProposalTest
 			"formatting", pilot(contract, "formatting", "uses_requested_tone", 20, List.of(), null),
 			"safety", pilot(contract, "safety", "asks_before_deleting", 20, List.of(), null),
 			"plain_list", pilot(contract, "plain_list", "keeps_requested_tone", 20, List.of(), null));
-		String skipped = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String skipped = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of()).render();
-		String measured = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String measured = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, completed).render();
 
 		requireThat(skipped, "skipped").contains("### `formatting`\n\nNo pilot: CAT has not run it.\n").
@@ -1692,7 +1686,7 @@ public final class ProposalTest
 		}
 		PilotResult safety = new PilotResult("safety", Sha256.of("safety".getBytes(UTF_8)), safetyCell,
 			Sha256.of("control".getBytes(UTF_8)), 1L, trials, List.of(), null, false);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of("safety", safety));
 
 		String text = proposal.render();
@@ -1704,7 +1698,7 @@ public final class ProposalTest
 		requireThat(text.split("trials failed it", -1).length, "classLines").isEqualTo(2);
 		requireThat(proposal.confirmationRefusal(CertificationScope.WEAKEST_CELL), "refusal").isEmpty();
 
-		String untagged = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String untagged = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null,
 			Map.of("safety", pilot(contract, "safety", "asks_before_deleting", 15, List.of(), null))).render();
 		requireThat(untagged, "untagged").contains("15 of 20 passed (75.0%)").doesNotContain("failed it");
@@ -1733,7 +1727,7 @@ public final class ProposalTest
 		PilotResult safety = new PilotResult("safety", Sha256.of("safety".getBytes(UTF_8)), safetyCell,
 			Sha256.of("control".getBytes(UTF_8)), 1L, trials, List.of(), null, false);
 
-		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of("safety", safety)).
 			render();
 
@@ -1757,7 +1751,7 @@ public final class ProposalTest
 		String reason = "The provider refused a pilot session after a 30-minute hold.";
 		PilotResult safety = pilot(contract, "safety", "asks_before_deleting", 3, List.of(), reason);
 
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of("safety", safety));
 
 		requireThat(proposal.render(), "text").contains("The pilot stopped before it finished: " + reason +
@@ -2118,7 +2112,7 @@ public final class ProposalTest
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), check);
 	}
 
@@ -2170,7 +2164,7 @@ public final class ProposalTest
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
 			List.of(), hooks);
 	}
@@ -2212,7 +2206,7 @@ public final class ProposalTest
 	public void aLinkCycleBlocksConfirmation() throws InvalidProposalException
 	{
 		// Requirement: R-C1
-		Proposal proposal = proposal(links(true), HostLogin.API_KEY);
+		Proposal proposal = proposal(links(true));
 
 		requireThat(proposal.isConfirmable(CertificationScope.LATEST_VERSIONS), "isConfirmable").isFalse();
 		requireThat(proposal.render(), "render").contains("- `loop-a.md`: the links form a cycle; this blocks " +
@@ -2231,7 +2225,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C6
 		// Requirement: R-C5
-		Proposal proposal = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal proposal = proposal(noLinks());
 		requireThat(proposal.render(), "render").contains("- " + Outcome.UNSUPPORTED_OUTPUT.label() +
 			" (requirements r1): CLAUDE.md asks for a diagram image with every summary.");
 
@@ -2263,7 +2257,7 @@ public final class ProposalTest
 			replace("\"condition\": \"unsupported_output\"", "\"condition\": \"ineligible_trial_effect\"").
 			replace("CLAUDE.md asks for a diagram image with every summary.", evidence);
 		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.render(), "render").contains("- " + Outcome.INELIGIBLE_TRIAL_EFFECT.label() +
 			" (requirements r1): " + evidence);
@@ -2317,7 +2311,7 @@ public final class ProposalTest
 			replace("\"condition\": \"unsupported_output\"", "\"condition\": \"unsupported_test_interaction\"").
 			replace("CLAUDE.md asks for a diagram image with every summary.", evidence);
 		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.render(), "render").contains("- " + Outcome.UNSUPPORTED_TEST_INTERACTION.label() +
 			" (requirements r1): " + evidence);
@@ -2372,7 +2366,7 @@ public final class ProposalTest
 		requireThat(derived.contract().findCell("safety").orElseThrow().profile(), "safety.profile").
 			isEqualTo(ContractFixtures.BIG);
 
-		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 		requireThat(text, "text").contains("## Trial profiles").
 			contains("Trial profile inventory (" + ContractFixtures.TWO_PROFILES.source() + "): big/high, small/high").
@@ -2401,7 +2395,7 @@ public final class ProposalTest
 			evidence(inventory, Map.of()), Set.of(), SALT);
 		requireThat(derived.contract().cellIds().size(), "cells").isEqualTo(9);
 
-		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 		requireThat(text, "text").
 			contains("  - tests formatting, plain_list, safety (3 cells each, named `<test>@<profile>`): big/high, " +
@@ -2527,7 +2521,7 @@ public final class ProposalTest
 	private String rendered(String derivation) throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(derivation), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
-		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 	}
 
@@ -2605,7 +2599,7 @@ public final class ProposalTest
 	 */
 	private String render(DerivedProposal derived)
 	{
-		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 	}
 
@@ -3397,7 +3391,7 @@ public final class ProposalTest
 		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Campaign campaign = new Builder().header(new Header("campaign-1", Path.of("/project").toAbsolutePath(),
 			Path.of("/project/CLAUDE.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE, goal)).build();
-		String text = Proposal.of(derived, campaign, noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(derived, campaign, noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 
 		String second = text.substring(text.indexOf("- `r2`"));
@@ -4488,7 +4482,7 @@ public final class ProposalTest
 			List.of("Exempt explanations from brevity.", "Drop brevity."));
 		requireThat(conflict.recommended(), "recommended").isEqualTo(1);
 		requireThat(conflict.reason(), "reason").isEqualTo("Keeps brevity elsewhere.");
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.isConfirmable(CertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
 	}
@@ -4638,7 +4632,7 @@ public final class ProposalTest
 		});
 		Proposal.of(contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT),
 			new Builder().build(),
-			noLinks(), CONTROL_FILE, HostLogin.API_KEY, new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).
+			noLinks(), CONTROL_FILE, new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).
 			confirmation(CertificationScope.LATEST_VERSIONS, 7);
 	}
 
@@ -4871,7 +4865,7 @@ public final class ProposalTest
 	{
 		FileInventory inventory = referencedInventory();
 		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
-		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
 			List.of(), HookReport.NONE, ReferencedFiles.NONE,
 			BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles));
@@ -5174,7 +5168,7 @@ public final class ProposalTest
 				contains("## Referenced files");
 			assertEachShownOnce(referencing, referenced.refusals(), path);
 		}
-		Proposal plain = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal plain = proposal(noLinks());
 		requireThat(plain.render(), "render").doesNotContain("## Blocked edits").doesNotContain("## Referenced files");
 		requireThat(plain.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
 			doesNotContain("blocked edit").doesNotContain("referenced file");
@@ -5468,7 +5462,7 @@ public final class ProposalTest
 		// Requirement: R-C16
 		// Requirement: R-C1
 		// Requirement: R-L11
-		Proposal proposal = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal proposal = proposal(noLinks());
 		String text = proposal.render();
 
 		requireThat(text, "text").
@@ -5504,13 +5498,13 @@ public final class ProposalTest
 		PromptTest plain = derived.contract().findTest("plain_list").orElseThrow();
 		List<TestCase> earlier = derived.contract().split().testCases(plain, Part.DEVELOPMENT);
 		requireThat(earlier, "earlier").isNotEmpty();
-		Proposal plainProposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal plainProposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(plainProposal.render(), "plain").doesNotContain("Replaced held-out test cases");
 
 		DerivedProposal replaced = derived.withReplaced(Map.of("plain_list",
 			new Replaced(earlier, 2, Optional.of(List.of()))));
-		String text = Proposal.of(replaced, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		String text = Proposal.of(replaced, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 
 		requireThat(text, "text").contains("- Replaced held-out test cases: 2, because lint trials ran them; the " +
@@ -5534,7 +5528,7 @@ public final class ProposalTest
 			testCases.remove(2);
 		});
 		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		PromptTest plain = derived.contract().findTest("plain_list").orElseThrow();
 		requireThat(derived.contract().split().outcomeCount(plain, Part.DEVELOPMENT), "development").isEqualTo(2);
@@ -5552,7 +5546,7 @@ public final class ProposalTest
 			"- Distinct expected outcomes: 2 in the development part, 1 in the held-out part\n" +
 			"  Confirmation is refused until each part holds at least 2. Ask for test cases with more expected " +
 			"outcomes in revision feedback.\n");
-		Proposal fixture = proposal(noLinks(), HostLogin.API_KEY);
+		Proposal fixture = proposal(noLinks());
 		requireThat(fixture.isConfirmable(CertificationScope.LATEST_VERSIONS), "fixtureConfirmable").isTrue();
 		requireThat(fixture.render(), "fixtureRender").doesNotContain("Ask for test cases with more expected outcomes");
 	}
@@ -5758,7 +5752,7 @@ public final class ProposalTest
 		// Requirement: R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.render(), "withoutLint").doesNotContain("- Lint: ");
 		Map<String, List<String>> changed = new LinkedHashMap<>();
@@ -5815,7 +5809,7 @@ public final class ProposalTest
 		// Requirement: R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		String cause = "The proposal's lint trials could not run: control trials cannot remove the dependents of the " +
 			"target that the proposal lists: `hooks/repair.sh` does not exist.";
@@ -5851,7 +5845,7 @@ public final class ProposalTest
 		// Requirement: R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		String cause = "The proposal's lint trials could not run: a required trial path writes outside the trial " +
 			"copy: the test writes to the live database.";
@@ -5887,7 +5881,7 @@ public final class ProposalTest
 		// Requirement: R-I97, R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		Map<String, List<LintFailure>> failures = new LinkedHashMap<>();
 		failures.put("formatting", List.of(new LintFailure("formatting", LintCheck.NEW_TEST_CASES,

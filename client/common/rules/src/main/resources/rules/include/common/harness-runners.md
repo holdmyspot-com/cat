@@ -11,9 +11,9 @@
 	chooses from the values the harness lists when its task names none, without asking the user or holding back the
 	launch for want of them.
 - Authenticate every new session with the credential that the user chose: for a launch outside a nested session, the
-	home folder and the gateway's login class that its task or the user names, or else the user's own home folder; for a
-	session that a nested session starts, the choice of the launch that started the nested session. Report a refused
-	credential with its reason instead of choosing a login class or changing the user's files.
+	home folder that its task or the user names, or else the user's own home folder; for a session that a nested session
+	starts, the choice of the launch that started the nested session. Report a refused credential with its reason instead
+	of choosing another or changing the user's files.
 - Relay each turn's reply from the runner's transcript without reading the whole transcript.
 - Let a nested session run either harness through the same launchers, or through the session-request launcher that its
 	command environment names, without a login or a sandbox exception.
@@ -114,8 +114,7 @@ refuses every further request that does not resume a session: do not make one, a
 request no further session.
 
 The parent runner chooses the results folder, the artifact, the limits and the credential that each session uses, so
-pass a runner launcher only these options, which do not include `--agent`, `--home`, `--gateway-login-class` or
-`--harness-home`:
+pass a runner launcher only these options, which do not include `--agent`, `--home` or `--harness-home`:
 
 ```text
 --project <project> --input <records> --model <model> --effort <effort> [--plugin <plugin>]...
@@ -194,26 +193,21 @@ source home: the `apiKeyHelper` and the credential entries of `env` in the `sett
 `.claude` folder, and CAT's credential file `.cat/claude/.credentials.json` in the home folder; never a `/login` login.
 Without `--home`, the source home is your own home folder, and its Claude folder is the one that `CLAUDE_CONFIG_DIR`
 names when it is set. Pass `--home <dir>`, with an absolute path, only when your task or the user names another home
-folder to bill, such as one whose `.claude/settings.json` holds only an `apiKeyHelper`. Pass `--gateway-login-class
-<subscription|api_key>` only with the kind of login that your task or the user says the gateway bills; never choose it
-yourself. When the launcher refuses a launch because the source home's credential sends its requests to a gateway, and
-names `--gateway-login-class`, ask the user which kind of login the gateway bills, then launch again with it. Report any
-other refusal of the source home to the user, such as one that holds no Claude credential or a secret file that other
-users may read, with the fix that the refusal names, and do not read, copy or change the source home's files yourself.
-When that fix is the `claude-credential set` command that the refusal names, give the user the command exactly as the
-refusal prints it, to run in their own terminal, and neither run it nor ask the user for the token: the token must not
-pass through your session.
+folder to bill, such as one whose `.claude/settings.json` holds only an `apiKeyHelper`. Report any other refusal of the
+source home to the user, such as one that holds no Claude credential or a secret file that other users may read, with
+the fix that the refusal names, and do not read, copy or change the source home's files yourself. When that fix is the
+`claude-credential set` command that the refusal names, give the user the command exactly as the refusal prints it, to
+run in their own terminal, and neither run it nor ask the user for the token: the token must not pass through your
+session.
 
-Every Codex session that the launch starts, and every one that its sessions request, likewise uses the authentication
-of a source home: the Codex login of the home folder's `.codex` folder, in its `auth.json` or the operating system's
-keyring, or the credential of the model provider that its `config.toml` selects, such as a provider's token command.
-The request server serves every login that can change, a ChatGPT sign-in included, so the session never holds it.
-Without `--home`, its Codex folder is the one that `CODEX_HOME` names when it is set. `--home` and
-`--gateway-login-class` work as for Claude Code, and the launcher names `--gateway-login-class` when the selected
-provider or `openai_base_url` sends the session's requests to a gateway. Report any other refusal of the source home to
-the user, such as one that holds no Codex login, a keyring login that the top-level session cannot reach, or a provider
-whose `env_key` names a variable that is not set, with the fix that the refusal names, and do not read, copy or change
-the source home's files yourself.
+Every Codex session that the launch starts, and every one that its sessions request, likewise uses the authentication of
+a source home: the Codex login of the home folder's `.codex` folder, in its `auth.json` or the operating system's
+keyring, or the credential of the model provider that its `config.toml` selects, such as a provider's token command. The
+request server serves every login that can change, a ChatGPT sign-in included, so the session never holds it. Without
+`--home`, its Codex folder is the one that `CODEX_HOME` names when it is set. `--home` works as for Claude Code. Report
+any other refusal of the source home to the user, such as one that holds no Codex login, a keyring login that the
+top-level session cannot reach, or a provider whose `env_key` names a variable that is not set, with the fix that the
+refusal names, and do not read, copy or change the source home's files yourself.
 
 Pass `--harness-home <dir>` only when your task or the user names a folder for the session to use as its harness home,
 such as the user's own Codex folder, which a session started from Claude Code can then update through its own request
@@ -224,14 +218,14 @@ writes nothing into the folder and never deletes, moves or empties it, whether t
 interrupted, so only what the harness itself writes there, such as its session history, changes. Name the folder by an
 absolute path: it must exist, lie outside the results folder and not hold it. The launcher refuses with status `2` the
 options that install files into the folder or choose another login for the session, `--install-cat`, `--plugin` and
-`--agent`, and also `--home` and `--gateway-login-class`, because the session uses the folder's login; install what the
-session needs into the folder yourself and drop the option. It also refuses, with status `2`, a folder whose
-configuration would widen the session past its policy, and names the setting: for Codex, entries in the `cat-runner`
-permissions profile of the folder's `config.toml`, or in another of the profiles that the runner passes; for Claude
-Code, a `sandbox` or `permissions` setting in the folder's `settings.json` that widens the session, as the project's
-settings would. Remove the setting from the folder and launch again.
-The `request-session` launcher takes `--harness-home` the same way outside a nested session; inside one it refuses it,
-because the parent runner chooses the harness home of the sessions it starts.
+`--agent`, and also `--home`, because the session uses the folder's login; install what the session needs into the
+folder yourself and drop the option. It also refuses, with status `2`, a folder whose configuration would widen the
+session past its policy, and names the setting: for Codex, entries in the `cat-runner` permissions profile of the
+folder's `config.toml`, or in another of the profiles that the runner passes; for Claude Code, a `sandbox` or
+`permissions` setting in the folder's `settings.json` that widens the session, as the project's settings would. Remove
+the setting from the folder and launch again. The `request-session` launcher takes `--harness-home` the same way outside
+a nested session; inside one it refuses it, because the parent runner chooses the harness home of the sessions it
+starts.
 
 When this session's sandbox lets its commands write the folder, a folder that contains it, or anything in it,
 including the target of a symbolic link anywhere in it, the request server refuses the launch with status `2` and

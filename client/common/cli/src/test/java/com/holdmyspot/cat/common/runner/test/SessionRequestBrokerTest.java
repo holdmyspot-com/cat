@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -7,7 +8,6 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
-import com.holdmyspot.cat.common.optimizer.port.HostLogin;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
@@ -234,7 +234,7 @@ public final class SessionRequestBrokerTest
 
 	/**
 	 * Verifies that a nested session's runner starts the session that its session requests, of either harness, with the
-	 * source home and the gateway login class of its own launch, marked as passed on so that the child does not check
+	 * source home of its own launch, marked as passed on so that the child does not check
 	 * them against the nested session's policy, and never with the nested session's isolated home; that a child that
 	 * refuses a source home lacking its harness's authentication answers the request with the refusal and the reason
 	 * that names the files it read; and that a completed child's response records the authentication that its harness
@@ -249,12 +249,11 @@ public final class SessionRequestBrokerTest
 		// Requirement: R-I14
 		Path sourceHome = Path.of("/source/home").toAbsolutePath();
 		Path codexAuthentication = sourceHome.resolve(".codex").resolve("auth.json");
-		try (Fixture fixture = new Fixture("--session-requests", "3", "--home", sourceHome.toString(),
-			"--gateway-login-class", "api_key"))
+		try (Fixture fixture = new Fixture("--session-requests", "3", "--home", sourceHome.toString()))
 		{
 			Map<String, List<String>> started = new ConcurrentHashMap<>();
 			AuthenticationEvidence evidence = new AuthenticationEvidence(sourceHome,
-				List.of("apiKeyHelper"), HostLogin.API_KEY);
+				List.of("apiKeyHelper"));
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, (harness, options, directory) ->
 				{
@@ -302,7 +301,7 @@ public final class SessionRequestBrokerTest
 					List<String> arguments = started.get(harness);
 					requireThat(arguments, harness).isNotNull();
 					requireThat(option(arguments, "--home"), harness + ".home").isEqualTo(sourceHome.toString());
-					requireThat(option(arguments, "--gateway-login-class"), harness + ".loginClass").isEqualTo("api_key");
+					requireThat(arguments, harness).doesNotContain(RetiredNames.OPTION);
 					requireThat(arguments, harness).contains("--inherited-source-home");
 					for (String argument : arguments)
 						requireThat(argument, harness + ".argument").doesNotContain(nestedHome.toString());
@@ -1168,7 +1167,7 @@ public final class SessionRequestBrokerTest
 				rest = "{\"type\":\"interrupt\"}\n" + rest;
 			try (parent; Reader input = new StringReader(turn + rest)
 			{
-				private boolean submitted;
+	private boolean submitted;
 
 				@Override
 				public int read(char[] target, int offset, int length) throws IOException
@@ -3905,7 +3904,7 @@ public final class SessionRequestBrokerTest
 	@FunctionalInterface
 	private interface NestedSessionState
 	{
-		/**
+	/**
 		 * Records the nested session's state.
 		 *
 		 * @param manager       the nested session's manager
@@ -3980,43 +3979,43 @@ public final class SessionRequestBrokerTest
 	 */
 	private static final class ScriptedLiveness implements HarnessProcessLiveness
 	{
-		private final Semaphore polls = new Semaphore(0);
-		private final AtomicInteger terminations = new AtomicInteger();
-		private volatile boolean alive = true;
+	private final Semaphore polls = new Semaphore(0);
+	private final AtomicInteger terminations = new AtomicInteger();
+	private volatile boolean alive = true;
 
-		/**
+	/**
 		 * Creates a liveness in which every recorded process lives.
 		 */
-		private ScriptedLiveness()
+	private ScriptedLiveness()
 		{
 		}
 
-		/**
+	/**
 		 * Makes every recorded process end.
 		 */
-		private void end()
+	private void end()
 		{
 			alive = false;
 		}
 
-		/**
+	/**
 		 * Waits until the runner has checked for a process the given number of times.
 		 *
 		 * @param count the number of checks
 		 * @return {@code true} if the runner has checked that often
 		 * @throws InterruptedException if the test is interrupted
 		 */
-		private boolean awaitPolls(int count) throws InterruptedException
+	private boolean awaitPolls(int count) throws InterruptedException
 		{
 			return polls.tryAcquire(count, 10, TimeUnit.SECONDS);
 		}
 
-		/**
+	/**
 		 * Returns how many times the runner asked a process to end.
 		 *
 		 * @return the number of requests
 		 */
-		private int terminations()
+	private int terminations()
 		{
 			return terminations.get();
 		}
@@ -4647,36 +4646,36 @@ public final class SessionRequestBrokerTest
 	 */
 	private static final class Fixture implements AutoCloseable
 	{
-		private final TemporaryDirectories cleanup = new TemporaryDirectories();
-		private final JsonMapper json = JsonMapper.builder().build();
-		private final Path root;
-		private final FileLocks fileLocks;
-		private final NestedSessionManager manager;
-		private final NestedSession nestedSession;
-		private final Path project;
-		private final Path denied;
-		private final Path requests;
-		private final Path responses;
-		private final HarnessRunnerOptions options;
+	private final TemporaryDirectories cleanup = new TemporaryDirectories();
+	private final JsonMapper json = JsonMapper.builder().build();
+	private final Path root;
+	private final FileLocks fileLocks;
+	private final NestedSessionManager manager;
+	private final NestedSession nestedSession;
+	private final Path project;
+	private final Path denied;
+	private final Path requests;
+	private final Path responses;
+	private final HarnessRunnerOptions options;
 
-		/**
+	/**
 		 * Creates a requesting nested session with capacity for one requested session.
 		 *
 		 * @throws IOException if setup fails
 		 */
-		private Fixture() throws IOException
+	private Fixture() throws IOException
 		{
 			this("--session-requests", "1");
 		}
 
-		/**
+	/**
 		 * Creates a requesting nested session whose runner options include the given options that govern session requests.
 		 *
 		 * @param requestOptions the runner's options that govern session requests, such as
 		 *                       {@code --session-requests}
 		 * @throws IOException if setup fails
 		 */
-		private Fixture(String... requestOptions) throws IOException
+	private Fixture(String... requestOptions) throws IOException
 		{
 			try (TestJvmScope jvm = new TestJvmScope())
 			{
@@ -4700,26 +4699,26 @@ public final class SessionRequestBrokerTest
 			}
 		}
 
-		/**
+	/**
 		 * Writes a valid request.
 		 *
 		 * @param id the request id
 		 * @return its mutable document for invalid-input tests
 		 * @throws IOException if writing fails
 		 */
-		private ObjectNode request(String id) throws IOException
+	private ObjectNode request(String id) throws IOException
 		{
 			ObjectNode request = document();
 			writeRequest(id, request);
 			return request;
 		}
 
-		/**
+	/**
 		 * Returns a valid request manifest without writing it.
 		 *
 		 * @return the manifest, which names the entries that {@link #writeRequest(String, ObjectNode)} packs
 		 */
-		private ObjectNode document()
+	private ObjectNode document()
 		{
 			ObjectNode request = json.createObjectNode().put("format_version", 3).put("harness", "claude").
 				put("project", "project").put("model", "haiku").put("effort", "low").put("session_transcripts", true);
@@ -4728,14 +4727,14 @@ public final class SessionRequestBrokerTest
 			return request;
 		}
 
-		/**
+	/**
 		 * Writes a hostile archive or manifest for the broker's rejection boundary.
 		 *
 		 * @param request the manifest
 		 * @param kind    the hostile variation
 		 * @throws IOException if fixture writing fails
 		 */
-		private void writeHostile(ObjectNode request, String kind) throws IOException
+	private void writeHostile(ObjectNode request, String kind) throws IOException
 		{
 			Path file = requests.resolve("bad.tar");
 			byte[] manifest = json.writeValueAsBytes(request);
@@ -4902,19 +4901,19 @@ public final class SessionRequestBrokerTest
 			}
 		}
 
-		/**
+	/**
 		 * Writes a plain archive with a supplied manifest and captured inputs.
 		 *
 		 * @param id      the request identifier
 		 * @param request the manifest
 		 * @throws IOException if the fixture cannot be written
 		 */
-		private void writeRequest(String id, ObjectNode request) throws IOException
+	private void writeRequest(String id, ObjectNode request) throws IOException
 		{
 			writeRequest(id, request, Map.of());
 		}
 
-		/**
+	/**
 		 * Writes a plain archive with a supplied manifest, captured inputs and symbolic links in the project.
 		 *
 		 * @param id      the request identifier
@@ -4922,7 +4921,7 @@ public final class SessionRequestBrokerTest
 		 * @param links   the target of each link, by its entry name
 		 * @throws IOException if the fixture cannot be written
 		 */
-		private void writeRequest(String id, ObjectNode request, Map<String, String> links) throws IOException
+	private void writeRequest(String id, ObjectNode request, Map<String, String> links) throws IOException
 		{
 			try (OutputStream bytes = Files.newOutputStream(requests.resolve(id + ".tar"));
 				TarArchiveOutputStream archive = new TarArchiveOutputStream(bytes))
@@ -4940,7 +4939,7 @@ public final class SessionRequestBrokerTest
 			}
 		}
 
-		/**
+	/**
 		 * Adds a file or empty directory to a test archive.
 		 *
 		 * @param archive the fixture archive
@@ -4948,7 +4947,7 @@ public final class SessionRequestBrokerTest
 		 * @param content its bytes
 		 * @throws IOException if writing fails
 		 */
-		private static void entry(TarArchiveOutputStream archive, String name, byte[] content) throws IOException
+	private static void entry(TarArchiveOutputStream archive, String name, byte[] content) throws IOException
 		{
 			TarArchiveEntry entry = new TarArchiveEntry(name, true);
 			entry.setSize(content.length);
@@ -4957,7 +4956,7 @@ public final class SessionRequestBrokerTest
 			archive.closeArchiveEntry();
 		}
 
-		/**
+	/**
 		 * Adds a symbolic link to a test archive.
 		 *
 		 * @param archive the fixture archive
@@ -4965,7 +4964,7 @@ public final class SessionRequestBrokerTest
 		 * @param target  the link's target
 		 * @throws IOException if writing fails
 		 */
-		private static void link(TarArchiveOutputStream archive, String name, String target) throws IOException
+	private static void link(TarArchiveOutputStream archive, String name, String target) throws IOException
 		{
 			TarArchiveEntry link = new TarArchiveEntry(name, TarConstants.LF_SYMLINK, true);
 			link.setLinkName(target);
@@ -4973,7 +4972,7 @@ public final class SessionRequestBrokerTest
 			archive.closeArchiveEntry();
 		}
 
-		/**
+	/**
 		 * Replaces the first slash in one entry's name with a backslash. Commons Compress replaces the platform
 		 * separator in a name that it is given, so on Windows only the written header bytes can hold a backslash.
 		 *
@@ -4981,7 +4980,7 @@ public final class SessionRequestBrokerTest
 		 * @param name    the entry name, which must occupy a header's name field
 		 * @return the archive bytes, with that header's checksum recomputed
 		 */
-		private static byte[] withBackslash(byte[] archive, String name)
+	private static byte[] withBackslash(byte[] archive, String name)
 		{
 			byte[] expected = name.getBytes(StandardCharsets.US_ASCII);
 			for (int offset = 0; offset < archive.length; offset += 512)
@@ -5001,27 +5000,27 @@ public final class SessionRequestBrokerTest
 			throw new AssertionError("No header names " + name);
 		}
 
-		/**
+	/**
 		 * Returns a client that sends its worktree requests to the nested session's runner, scanning the nested session's
 		 * requests while it waits for each answer.
 		 *
 		 * @param broker the nested session's broker
 		 * @return the client
 		 */
-		private WorktreeRegistrar worktreeClient(SessionRequestBroker broker)
+	private WorktreeRegistrar worktreeClient(SessionRequestBroker broker)
 		{
 			return new WorktreeRequestClient(() -> Optional.of(new NestedSessionChannel(requests)), new InPlaceRefused(),
 				json, broker::scan);
 		}
 
-		/**
+	/**
 		 * Reads the response through the launcher's bounded wait operation.
 		 *
 		 * @param id the request id
 		 * @return the response
 		 * @throws IOException if waiting or reading fails
 		 */
-		private JsonNode await(String id) throws IOException
+	private JsonNode await(String id) throws IOException
 		{
 			int status = SessionRequestCli.execute(new String[]{"--await", id, "--wait", "10"}, requests,
 				Clock.systemUTC(), Thread::yield, new PrintWriter(new StringWriter()));

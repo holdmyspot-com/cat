@@ -154,8 +154,9 @@ public final class SourceHomes
 		settings(home, """
 			{"apiKeyHelper": "printf key"}
 			""");
-		return ClaudeAuthentication.read(JsonMapper.builder().build(), new AuthenticationOptions(Optional.of(home),
-			Optional.empty(), false), Map.of(), Platform.current(), PLUGIN);
+		return ClaudeAuthentication.read(
+			JsonMapper.builder().build(), new AuthenticationOptions(Optional.of(home), false), Map.of(),
+			Platform.current(), PLUGIN);
 	}
 
 	/**
