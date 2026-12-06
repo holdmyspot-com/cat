@@ -2174,17 +2174,7 @@ public final class HarnessRunnerBridgeTest
 			requireThat(endingTurnCompleted.await(10, TimeUnit.SECONDS), "endingTurnCompleted").isTrue();
 			input.send(INTERRUPT);
 			input.awaitHandled();
-			Thread.ofPlatform().daemon().name("late-launch").start(() ->
-			{
-				try
-				{
-					parent.launch(Duration.ofSeconds(60));
-				}
-				catch (IOException | RuntimeException _)
-				{
-					// The test needs only the start, which it checks below
-				}
-			});
+			parent.launchApart("late-launch");
 			boolean secondStarted = parent.secondStarted.await(10, TimeUnit.SECONDS);
 			input.send(COMPLETE);
 			input.end();
@@ -2241,17 +2231,7 @@ public final class HarnessRunnerBridgeTest
 			parent.scanMayRun = new CountDownLatch(1);
 			parent.holding.holdClock(1, release, blocked);
 			input.whenHandled(settled);
-			Thread.ofPlatform().daemon().name("late-launch").start(() ->
-			{
-				try
-				{
-					parent.launch(Duration.ofSeconds(60));
-				}
-				catch (IOException | RuntimeException _)
-				{
-					// The test needs only the start, which it checks below
-				}
-			});
+			parent.launchApart("late-launch");
 			parent.awaitRequested(2);
 			input.send(INTERRUPT);
 			requireThat(settled.await(10, TimeUnit.SECONDS), "settled").isTrue();
@@ -2313,17 +2293,7 @@ public final class HarnessRunnerBridgeTest
 			requireThat(turnCompleted.await(10, TimeUnit.SECONDS), "turnCompleted").isTrue();
 			release.countDown();
 			input.awaitHandled();
-			Thread.ofPlatform().daemon().name("late-launch").start(() ->
-			{
-				try
-				{
-					parent.launch(Duration.ofSeconds(60));
-				}
-				catch (IOException | RuntimeException _)
-				{
-					// The test needs only the start, which it checks below
-				}
-			});
+			parent.launchApart("late-launch");
 			boolean started = parent.started.await(10, TimeUnit.SECONDS);
 			input.send(COMPLETE);
 			input.end();
@@ -2930,7 +2900,10 @@ public final class HarnessRunnerBridgeTest
 	 * starts. Its turn ends only when the bridge interrupts it.
 	 * <p>
 	 * <b>Thread Safety:</b> The test thread uses this class; the bridge that {@link #serve serve} starts uses its
-	 * session on its own thread.
+	 * session on its own thread. {@link #launchApart launchApart} and {@link #close()} may run on different threads:
+	 * {@code close()} joins every launch thread that {@code launchApart} recorded before {@code close()} began, each
+	 * for at most 30 seconds, and {@code launchApart} throws an {@link IllegalStateException} once {@code close()} has
+	 * begun, so no launch thread starts that {@code close()} does not wait for.
 	 */
 	private static final class RequestingParent implements AutoCloseable
 	{
@@ -2967,6 +2940,19 @@ public final class HarnessRunnerBridgeTest
 		 */
 		private final AtomicInteger launches = new AtomicInteger();
 		private final Map<Integer, CountDownLatch> requestWritten = new ConcurrentHashMap<>();
+		/**
+		 * The threads that {@link #launchApart launchApart} started.
+		 */
+		private final List<Thread> launchThreads = new ArrayList<>();
+		/**
+		 * Guards {@link #launchThreads launchThreads} and makes the check of {@link #closing closing} in
+		 * {@code launchApart} atomic with {@code close()}'s setting of it and copying of the list.
+		 */
+		private final Object launchLock = new Object();
+		/**
+		 * Set once the parent session is closing, which ends the launches that still wait for an answer.
+		 */
+		private volatile boolean closing;
 		private final NestedSessionManager manager;
 		private final NestedSession nestedSession;
 		private final Path project;
@@ -3027,18 +3013,7 @@ public final class HarnessRunnerBridgeTest
 			List<Turn> turns = new ArrayList<>();
 			for (int i = 0; i < interruptible; ++i)
 			{
-				turns.add(Turn.blocksUntilInterrupted().withCheckpoint(_ ->
-					Thread.ofPlatform().daemon().name("requesting-command").start(() ->
-					{
-						try
-						{
-							launch(Duration.ofSeconds(60));
-						}
-						catch (IOException | RuntimeException _)
-						{
-							// The test that needs the answer launches for itself and reports it
-						}
-					})));
+				turns.add(Turn.blocksUntilInterrupted().withCheckpoint(_ -> launchApart("requesting-command")));
 			}
 			for (int i = 0; i < ending; ++i)
 			{
@@ -3141,6 +3116,8 @@ public final class HarnessRunnerBridgeTest
 					CountDownLatch gate = scanMayRun;
 					if (gate != null)
 						awaitBounded(gate);
+					if (closing)
+						throw new IOException("The parent session closed before the runner answered the launch");
 					if (System.nanoTime() - deadline > 0)
 						throw new IOException("The runner did not answer the launch");
 					// Each heartbeat action runs apart, so that one that waits for the bridge's output does not stop the
@@ -3150,12 +3127,76 @@ public final class HarnessRunnerBridgeTest
 				}, OutputStream.nullOutputStream(), new PrintWriter(new StringWriter(), true));
 		}
 
+		/**
+		 * Launches a requested session on its own thread, as the parent session's command does, without waiting for the
+		 * answer. {@link #close()} waits for the launch to end, because a launch that ends removes its request's lock
+		 * and records from the nested session's requests directory, which {@code close()} deletes.
+		 *
+		 * @param name the thread's name
+		 * @throws IllegalStateException if {@link #close()} has begun
+		 */
+		private void launchApart(String name)
+		{
+			Thread launchThread = Thread.ofPlatform().daemon().name(name).unstarted(() ->
+			{
+				try
+				{
+					launch(Duration.ofSeconds(60));
+				}
+				catch (IOException | RuntimeException _)
+				{
+					// The test that needs the launch's outcome launches for itself and reports it
+				}
+			});
+			synchronized (launchLock)
+			{
+				if (closing)
+					throw new IllegalStateException("launchApart called after close began");
+				launchThreads.add(launchThread);
+			}
+			launchThread.start();
+		}
+
+		/**
+		 * Ends the launches that {@link #launchApart launchApart} started and waits until each has ended, then closes
+		 * the parent session. The session is closed even if a launch does not end.
+		 *
+		 * @throws IOException if a launch does not end within 30 seconds, the wait is interrupted, or the session cannot
+		 *                     be closed
+		 */
 		@Override
 		public void close() throws IOException
 		{
-			process.close();
-			scope.close();
-			cleanup.close();
+			List<Thread> snapshot;
+			synchronized (launchLock)
+			{
+				closing = true;
+				snapshot = new ArrayList<>(launchThreads);
+			}
+			CountDownLatch gate = scanMayRun;
+			if (gate != null)
+				gate.countDown();
+			// Closes the process, then the scope, then the temporary folders, whether or not every launch ended
+			try (cleanup; scope; process)
+			{
+				for (Thread launchThread : snapshot)
+				{
+					try
+					{
+						launchThread.join(Duration.ofSeconds(30));
+					}
+					catch (InterruptedException e)
+					{
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted while waiting for the launches to end", e);
+					}
+					if (launchThread.isAlive())
+					{
+						throw new IOException("Launch thread " + launchThread.getName() +
+							" did not end within 30 seconds after closing began");
+					}
+				}
+			}
 		}
 	}
 
