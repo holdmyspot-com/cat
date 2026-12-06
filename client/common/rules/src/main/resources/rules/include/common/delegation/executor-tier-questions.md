@@ -18,6 +18,11 @@
 - When a delegated result fails its acceptance check because the task needed a decision its contract did not settle,
 	settle that decision and choose the tier again from the completed contract, so that a contract gap is not hidden by
 	moving the task to a higher tier, and a failed attempt alone does not choose another tier.
+<!-- An executor-xhigh agent that investigated a defect of unknown cause kept receiving follow-up rounds whose content
+     was settled and whose tests were named, which these questions select executor-high for. -->
+- Answer these questions again before sending follow-up work to an existing executor agent, so that a follow-up whose
+	contract selects another tier runs on that tier, and the tier that an agent's earlier task selected selects nothing
+	for its follow-up.
 
 ## Guidance
 
@@ -49,7 +54,10 @@ question is answered with no, so every contract reaches exactly one tier:
 	a behavior that no named check shows. A security-sensitive or important subject does not select this tier when every
 	behavior that the contract states has a named check.
 
-When a result fails its acceptance check because the task needed a decision that its contract did not settle, settle
-that decision and resend the task to the tier that the completed contract selects; when that is the tier of the agent
-that did the work and it can still receive a message, send it to that agent, which still holds the work's context. A
-failed attempt alone selects no other tier: clarify the contract and answer the questions again.
+Before you send follow-up work to an executor agent that did earlier work, such as a fix for a review finding or a task
+whose result failed its acceptance check, answer these questions again for the follow-up alone. When the task failed
+because it needed a decision that its contract did not settle, settle that decision first and answer them for the
+completed contract. Send the work to that agent when the answer is its tier and it can still receive a message, because
+it still holds the work's context; otherwise stop that agent and launch the tier that the questions give, as the
+delegation rule directs for follow-up work. A failed attempt alone selects no other tier: clarify the contract and answer
+the questions again.

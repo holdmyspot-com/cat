@@ -51,6 +51,12 @@
 - Choose the split and the agent for every piece of delegated work, including work added to a delegate that is running
 	or has returned, from what its contract still leaves open, so that neither the importance of a subject nor a
 	delegate's earlier choice selects the agent.
+<!-- An executor-xhigh agent that investigated a defect of unknown cause kept receiving follow-up rounds whose content
+     was settled and whose tests were named, which the tier questions for executor agents select executor-high for.
+     The rule sent fixes to the same executor agent, so its tier was never asked again. -->
+- Answer the agent family's tier questions again before sending follow-up work, such as a fix round, a re-review, more
+	research or a revised plan, to an existing subagent, so that the follow-up runs on the tier that its own contract or
+	brief selects: on that subagent when it has that tier, and on a newly launched agent otherwise.
 <!-- A project review found that a fix's design-level approach should be settled with the user before the fix's
      implementation is delegated, and not left open for the delegate. -->
 - Put a fix's open design-level approach, what it does and how it decides, to the user in a few lines before the fix is
@@ -79,8 +85,9 @@
      change. -->
 - Before a parent integrates an `executor-*` agent's commits for a work item that is not purely mechanical, have a
 	fresh requirements reviewer check them against the work item and the requirements, decisions and design that it
-	cites. Commits whose tests pass but that miss or change a requirement are then fixed by the executor agent that
-	wrote them before integration, and a dispute with the design itself reaches the user.
+	cites. Commits whose tests pass but that miss or change a requirement are then fixed before integration, by the
+	executor agent that wrote them when the tier questions for `executor-*` agents select its tier for the fix and by a
+	new agent of the selected tier otherwise, and a dispute with the design itself reaches the user.
 - Start a delegate for a reported defect only when the defect is confirmed and its fix fits the project's documented
 	intent, so that no clone and long run is spent on a diagnosis that a read-only check finds sooner.
 - Leave a delegate's command logs, outputs and results retrievable after a failure, an interruption or a lost report,
@@ -167,10 +174,16 @@ check finds sooner.
 Before choosing the agent for a delegated task, lazy load `delegation/agent-types.md`.
 
 Decompose and choose an agent this way for every piece of delegated work, including more work for a delegate that is
-running or has returned: that work is a new task, so split it and choose its agent as for a new launch, and send it to
-that delegate only when its contract selects that delegate's agent and the work needs that delegate's context. A task
-whose subject is security-sensitive or important keeps no high-judgment work once its contract settles the decisions
-that the subject raises; its edits go to the agent that the contract selects.
+running or has returned: that work is a new task, so split it and choose its agent as for a new launch. This covers
+follow-up work, which is a fix round, a re-review, more research or a revised plan. Before you send follow-up work to an
+existing subagent, answer the tier questions of its agent family again for the follow-up alone, from the follow-up's own
+contract or brief: the subagent's tier and the tier of its earlier work select nothing. If the answer is the subagent's
+tier, send the work to that subagent, which still holds the work's context. If it is another tier, stop that subagent
+through the harness's stop operation and launch an agent of the tier that the questions give, with the contract or
+brief, the commits or the earlier report that it needs, and the follow-up. If the subagent can no longer receive a
+message, launch an agent of the tier that the questions give in the same way. A task whose subject is security-sensitive
+or important keeps no high-judgment work once its contract settles the decisions that the subject raises; its edits go
+to the agent that the contract selects.
 
 Give each subtask its own task contract that carries only what that subtask needs, including a reading list limited to
 the files its decisions depend on. Name in each entry the sections, declarations or line ranges that hold those
@@ -223,12 +236,11 @@ of the task contract and of the work item, requirements, decisions and design se
 that agent's report, so that its review does not start from its account of the change. Give it three criteria to check,
 and list them in its brief: that each of those is implemented, that their tests check what each one requires, and that
 no behavior changes that none of them asks for. Decide each finding yourself, from the evidence it cites. Send each
-finding that you accept to the same executor agent, which still holds the work's context, as a fix within its contract
-and allowlist; when that agent can no longer receive a message, launch a new one of the same tier with the same
-contract, its commits and the finding. When a finding shows that the task needed a decision that its contract did not
-settle, settle that decision first, then send the fix to the same executor agent unless the completed contract selects
-another tier; in that case launch that tier with the completed contract, the commits and the finding. Rerun the decisive
-checks on the fix before you integrate it.
+finding that you accept as follow-up work within its contract and allowlist, as the follow-up paragraph above directs:
+answer the tier questions of `executor-*` agents again for the fix alone, and send it to the executor agent that wrote
+the commits when they select its tier. When a finding shows that the task needed a decision that its contract did not
+settle, settle that decision first and answer the questions for the fix against the completed contract. Rerun the
+decisive checks on the fix before you integrate it.
 A finding that disputes the design itself, rather than how the commits follow it, is a design question: put it to the
 user, or, when another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss
 a finding that the governing passages do not support, and state why when you report the result.
@@ -357,10 +369,11 @@ its accepted receipt.
 Make quality closure part of the producer cluster, not a later repair queue. Before a parent accepts or hands off a
 cluster, run the checks the project configures for its owned paths, when it has any. Run configured compilation and
 static-analysis checks as soon as those paths exist, then any configured focused behavior gate. An owned compiler or
-static-analysis finding with a plan-determined repair remains with that same delegate and allowlist; it is not an
-escalation to ${CAT_RULE_STRONGEST_IMPLEMENTER} or a new repair agent. Record known unrelated module-wide quality
-failures as an environmental baseline and use the exact owned-path gates while developing; run broad quality gates only
-at the plan's declared integration boundaries.
+static-analysis finding with a plan-determined repair is follow-up work with the same allowlist: answer the tier
+questions of `executor-*` agents again for the repair alone and send it as the follow-up paragraph above directs; the
+finding alone is not an escalation to ${CAT_RULE_STRONGEST_IMPLEMENTER} or a reason for a new repair agent. Record known
+unrelated module-wide quality failures as an environmental baseline and use the exact owned-path gates while developing;
+run broad quality gates only at the plan's declared integration boundaries.
 
 A delegate never integrates its own result. The parent or an authoritative integration operation first rejects changed
 paths outside the allowlist, then integrates accepted results one at a time, runs the combined affected checks, and then

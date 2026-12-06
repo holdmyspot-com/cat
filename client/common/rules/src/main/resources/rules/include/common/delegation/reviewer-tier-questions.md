@@ -11,8 +11,9 @@
 - Put more of the delegated review work on lower tiers without raising the total tokens spent, by moving whole
 	self-contained tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each
 	handoff costs or to retries of a task that a tier too low guessed wrong.
-- Send a reviewer's re-review of a fix to the same reviewer, so that resuming it reuses its context and a fresh agent
-	does not re-read everything.
+- Answer these questions again for a reviewer's re-review of a fix before sending it, so that the re-review goes to the
+	same reviewer, which reuses its context, when they select that reviewer's tier, and to a new reviewer of the tier
+	that they select otherwise.
 - When a reviewer reports that it cannot decide something and the parent cannot settle the choice from what it found,
 	clarify the brief with its findings and choose the tier again, so that the work is not started over and a report
 	alone does not move the task to a higher tier.
@@ -49,6 +50,9 @@ requirements that the brief lists.
 Move a whole self-contained task to a lower tier and not a piece of one: each handoff costs a brief and the new agent's
 re-reading, and a low tier that guesses wrong costs more in retries than it saves.
 
-Send a reviewer's re-review of a fix to the same reviewer: resuming it reuses its context, and a fresh agent re-reads
-everything. When a reviewer reports that it cannot decide something, and you cannot settle the choice from what it
+Before you send a reviewer's re-review of a fix, answer these questions again for the re-review alone, from its own
+brief. Send it to the same reviewer when the answer is that reviewer's tier and it can still receive a message:
+resuming it reuses its context, and a fresh agent re-reads everything. When the answer is another tier, stop that
+reviewer and launch the tier that the questions give, as the delegation rule directs for follow-up work. When a
+reviewer reports that it cannot decide something, and you cannot settle the choice from what it
 found, clarify the brief with its findings and answer the questions again, and do not start over.

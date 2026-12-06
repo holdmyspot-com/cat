@@ -649,8 +649,9 @@ public final class BundledRuleAudienceTest
 					"for every CAT agent.").
 				contains("A tier used for an earlier task, or recorded in your notes or a handoff, selects nothing: " +
 					"choose again for every task").
-				contains("when that is the tier of the agent that did the work and it can still receive a message, " +
-					"send it to that agent, which still holds the work's context.").
+				contains("Send the work to that agent when the answer is its tier and it can still receive a message, " +
+					"because it still holds the work's context; otherwise stop that agent and launch the tier that the " +
+					"questions give, as the delegation rule directs for follow-up work.").
 				contains("An `executor-xhigh` agent still implements a decided work item.").
 				contains("settle it yourself or have a planner draft it before you launch any executor agent.").
 				doesNotContain("leave open a choice that a user or a documented interface can observe, and name").
@@ -679,8 +680,8 @@ public final class BundledRuleAudienceTest
 			String reviewer = oneLine(Files.readString(delegation.resolve("reviewer-agents.md")) + "\n" +
 				Files.readString(delegation.resolve("reviewer-tier-questions.md")));
 			requireThat(reviewer, harness + ".reviewer").
-				contains("Send a reviewer's re-review of a fix to the same reviewer: resuming it reuses its context, " +
-					"and a fresh agent re-reads everything.").
+				contains("Send it to the same reviewer when the answer is that reviewer's tier and it can still " +
+					"receive a message: resuming it reuses its context, and a fresh agent re-reads everything.").
 				contains("from its review brief alone").
 				contains("an exact patch that `executor-low` applied can get `security-high`").
 				contains("a change that `executor-xhigh` wrote can get `requirements-medium`").
@@ -914,10 +915,10 @@ public final class BundledRuleAudienceTest
 	 * Verifies research that needs a repository's source is delegated with a local clone: each harness's research tier
 	 * rule, which the agent-type rule routes to when the parent chooses a research agent, has the parent shallow-clone
 	 * each named repository into the session's temporary folder, or name the project's directory for a question about
-	 * the project's own code, name its path in the brief, and resume the same agent when its report lists more
-	 * repositories; the shared research instructions have the agent search the clone or the project's directory and
-	 * list the repositories it still needs; and the research agents of both harnesses stay without a shell, because
-	 * they read untrusted content.
+	 * the project's own code, name its path in the brief, and, when its report lists more repositories, resume the
+	 * same agent when the tier questions, answered again for the follow-up, select its tier; the shared research
+	 * instructions have the agent search the clone or the project's directory and list the repositories it still
+	 * needs; and the research agents of both harnesses stay without a shell, because they read untrusted content.
 	 *
 	 * @throws IOException if the bundled rules or agent definitions cannot be read, copied or routed
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -952,7 +953,9 @@ public final class BundledRuleAudienceTest
 						"repository that the question names").
 					contains("`git clone --depth 1 --filter=blob:none --branch <tag>`").
 					contains("into the session's temporary folder and name the clone's path in the brief").
-					contains("clone them and resume the same agent with a message instead of starting a new one").
+					contains("resume the same agent with a message when the answer is its tier, and stop that agent and " +
+						"launch an agent of the tier that the questions give when it is not, as the delegation " +
+						"rule directs for follow-up work").
 					contains("Never build or run code from a clone");
 			}
 
@@ -1672,9 +1675,9 @@ public final class BundledRuleAudienceTest
 	 * Verifies the delegation rule has a parent run a requirements review of an executor agent's commits after their
 	 * decisive checks and before integration, unless the work item is purely mechanical, with the combined diff as a
 	 * file and no report, and leaves the reviewer's tier to the reviewer tier rule. It also verifies the rule sends an
-	 * accepted finding to the same executor agent, routes an unsettled decision and a design dispute, and that the
-	 * executor tier rule of each harness sends a result that fails acceptance for an unsettled decision to the same
-	 * agent.
+	 * accepted finding as follow-up work that has the executor tier questions answered again, routes an unsettled
+	 * decision and a design dispute, and that the executor tier rule of each harness sends follow-up work to the agent
+	 * that did the work when the answer is its tier.
 	 *
 	 * @throws IOException        if the bundled rules cannot be copied or routed
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -1714,12 +1717,9 @@ public final class BundledRuleAudienceTest
 			// Requirement: R-I101
 			requireThat(delegation, "delegation").
 				contains("Decide each finding yourself, from the evidence it cites. Send each finding that you accept " +
-					"to the same executor agent, which still holds the work's context, as a fix within its contract " +
-					"and allowlist;").
-				contains("launch a new one of the same tier with the same contract, its commits and the finding.").
-				contains("settle that decision first, then send the fix to the same executor agent unless the " +
-					"completed contract selects another tier; in that case launch that tier with the completed " +
-					"contract, the commits and the finding.").
+					"as follow-up work within its contract and allowlist,").
+				contains("When a finding shows that the task needed a decision that its contract did not settle, " +
+					"settle that decision first and answer the questions for the fix against the completed contract.").
 				contains("Rerun the decisive checks on the fix before you integrate it.").
 				contains("A finding that disputes the design itself, rather than how the commits follow it, is a " +
 					"design question: put it to the user, or, when another agent delegated the work to you, to that " +
@@ -1733,8 +1733,9 @@ public final class BundledRuleAudienceTest
 				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
 				Path executorRule = harnessPlugin.resolve("rules/include/common/delegation/executor-tier-questions.md");
 				requireThat(oneLine(Files.readString(executorRule)), harness + ".executorTierQuestions").
-					contains("when that is the tier of the agent that did the work and it can still receive a " +
-						"message, send it to that agent, which still holds the work's context.");
+					contains("Send the work to that agent when the answer is its tier and it can still receive a " +
+						"message, because it still holds the work's context; otherwise stop that agent and launch the " +
+						"tier that the questions give, as the delegation rule directs for follow-up work.");
 			}
 		}
 	}

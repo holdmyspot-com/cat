@@ -13,6 +13,9 @@
 - When a planner reports that it cannot decide something and the parent cannot settle the choice from what it found,
 	clarify the brief with its findings and choose the tier again, so that the work is not started over and a report
 	alone does not move the task to a higher tier.
+- Answer these questions again before sending follow-up work to an existing planner, so that a follow-up whose brief
+	selects another tier runs on that tier, and the tier that the planner's earlier brief selected selects nothing for
+	its follow-up.
 
 ## Guidance
 
@@ -34,3 +37,8 @@ re-reading, and a low tier that guesses wrong costs more in retries than it save
 
 When a planner reports that it cannot decide something, and you cannot settle the choice from what it found, clarify the
 brief with its findings and answer the questions again, and do not start over.
+
+Before you send a planner follow-up work, such as revised text after a review, answer these questions again for the
+follow-up alone, from its own brief. Send the work to that planner when the answer is its tier and it can still receive
+a message, because it still holds the work's context; otherwise stop that planner and launch the tier that the
+questions give, as the delegation rule directs for follow-up work.
