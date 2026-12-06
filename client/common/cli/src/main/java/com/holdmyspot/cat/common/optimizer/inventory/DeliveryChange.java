@@ -208,7 +208,7 @@ public sealed interface DeliveryChange
 			if (before.isPresent())
 				requireThat(before.get(), "before").isNotInstanceOf(SpecialFile.class);
 			requireThat(linkTarget, "linkTarget").isNotNull();
-			requireThat(PortablePaths.isRooted(linkTarget), "linkTarget.isAbsolute()").isFalse();
+			requireThat(PortablePaths.isRooted(linkTarget), "linkTarget.isRooted()").isFalse();
 		}
 
 		@Override

@@ -143,7 +143,7 @@ public final class DeliveryPlan
 		requireThat(additionalFiles, "additionalFiles").isNotNull();
 		requireProjectChanges(candidate);
 		for (Path path : additionalFiles.keySet())
-			requireThat(PortablePaths.isRooted(path), "additionalFiles.isAbsolute(path)").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(path), "additionalFiles.isRooted(path)").withContext(path, "path").isFalse();
 		FileInventory fork = candidate.fork();
 		Map<Path, OverlayEntry> overlay = candidate.entries();
 		Map<Path, FileContent> additions = new TreeMap<>(additionalFiles);

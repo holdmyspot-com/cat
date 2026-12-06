@@ -142,7 +142,7 @@ public final class StagedSources
 		requireThat(excluded, "excluded").isNotNull();
 		tree.requireSameFork(candidate);
 		for (Path path : excluded)
-			requireThat(PortablePaths.isRooted(path), "path.isAbsolute()").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(path), "path.isRooted()").withContext(path, "path").isFalse();
 		Path directory = storage.resolve(name(candidate.identity(), excluded, selection));
 		if (Files.isDirectory(directory))
 			return directory;

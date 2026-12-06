@@ -204,7 +204,7 @@ public final class GuardPilot
 		requireThat(sessions, "sessions").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
-		requireThat(PortablePaths.isRooted(target), "target.isAbsolute()").isFalse();
+		requireThat(PortablePaths.isRooted(target), "target.isRooted()").isFalse();
 		requireThat(directoryRemoval, "directoryRemoval").isNotNull();
 		requireThat(judge, "judge").isNotNull();
 		requireThat(verdicts, "verdicts").isNotNull();

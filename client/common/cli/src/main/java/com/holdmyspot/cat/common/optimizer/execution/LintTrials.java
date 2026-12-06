@@ -116,7 +116,7 @@ public final class LintTrials
 		requireThat(evaluators, "evaluators").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
-		requireThat(PortablePaths.isRooted(target), "target.isAbsolute()").isFalse();
+		requireThat(PortablePaths.isRooted(target), "target.isRooted()").isFalse();
 		requireThat(judge, "judge").isNotNull();
 		requireThat(verdicts, "verdicts").isNotNull();
 		requireThat(json, "json").isNotNull();

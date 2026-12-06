@@ -48,7 +48,7 @@ public final class StagedTarget
 		requireThat(staged, "staged").isAbsolute();
 		requireThat(inventory, "inventory").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
-		requireThat(PortablePaths.isRooted(target), "target.isAbsolute()").isFalse();
+		requireThat(PortablePaths.isRooted(target), "target.isRooted()").isFalse();
 
 		Path file = staged.resolve(target);
 		BasicFileAttributes attributes;

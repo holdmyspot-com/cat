@@ -13,6 +13,13 @@ import java.nio.file.WatchService;
  * A path that has a root and is not absolute, as {@code \external\x} is on Windows, where a path needs a drive to be
  * absolute. The JDK builds such a path only on Windows, so this wraps a path of the running platform and reports it as
  * not absolute. Its parents are rooted and not absolute too.
+ * <p>
+ * Only the answers to {@link #isAbsolute()}, {@link #getRoot()} and {@link #getParent()} match Windows. The
+ * comparisons follow the host platform and do not: {@link #startsWith(Path)}, {@link #endsWith(Path)},
+ * {@link #compareTo(Path)} and {@link #equals(Object)} compare the wrapped path, so {@code \proj\x} here starts with
+ * {@code /proj} where on Windows it does not start with {@code C:\proj}, and sorting it with a path of the host's
+ * own type throws where on Windows the paths of one file system sort together. A test that uses it must hold no
+ * other path in the same sorted collection and must not depend on these comparisons.
  */
 final class RootedPath implements Path
 {
