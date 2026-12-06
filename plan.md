@@ -2931,7 +2931,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I114 | A Claude Code parent's sandbox is tested at the command that asks for a child: the request server deletes and recreates its session's probe folder under `<config>/plugins/data/cat-cat/` at start, and the session-start sweep removes ended sessions' probe folders; each runner launcher and prompt-optimizer command that sends a session request first creates, exclusively, a file there named by the request and holding a random value the request carries; the server reads and deletes that one file per request, and a request without a value or with a malformed one counts as an absent file; the child's bound, link-target checks and worktree operations for the request all use the reading the probe selects. Present and matching: the child gets no sandbox, and an optimizer trial is refused. Absent or not matching: the child gets Claude Code's sandbox with the intersection of the policy read from the current settings and its needs, whatever `sandbox.enabled` says, and on native Windows the request is refused. No reader of the start environment or self-relaunch hold remains; `sandbox-status` uses the same probe. | D243 | WI-247 | U: request-server tests for present, absent, mismatched and concurrent probe files, a launcher and optimizer test that each request creates its own file, a test that settings with `sandbox.enabled: false` and an absent file give a sandboxed child, the native Windows refusal, and a sandbox-status test; E: E7 and E1 in Claude Code |
 | R-I115 | A Codex parent's sandbox is tested by the same per-request probe in `<CODEX_HOME>/plugins/data/cat-cat/`, recreated at server start and swept with ended sessions; for both harnesses a present file counts only where the policy read for the parent denies writes to the probe folder, and otherwise the reader's on/off decides; a present and matching file gives an unsandboxed child, an absent or mismatched one the parent's sandbox type with the Windows implementation selection kept; the Codex `prompt-optimizer`'s trials keep the reader's on/off; Codex `sandbox-status` uses the probe; the server and the asking command take the probe folder from the session marker's configuration folder. | D244 | WI-247 | U: Codex request-server tests for present, absent, mismatched and concurrent probe files, a present file under a policy that grants the probe folder falling back to the reader, the Claude counterpart of that fallback, and the Codex optimizer keeping the reader; E: E1 in Claude Code |
 | R-I116 | While a campaign runs, no slot folder and no authoring copy is deleted: a released slot keeps its folder and only its contents are emptied and rebuilt, and authoring copies, including those of a failed preparation or author start, are deleted together when the campaign's current run ends, with any left by a crashed run, or by a run whose interrupted sessions had not ended within 15 seconds of the interrupt or could not be interrupted, deleted when the campaign next runs, before its first session. | D245 | WI-249 | U: a slot release test that the slot folder remains with empty contents, an authoring test that a finished author's copy remains until the campaign ends, and a campaign-end test that removes them; E: E7 and E1 in Claude Code |
-| R-I117 | The proposal lists each blocked edit that the contract author finds, with the requirement or conflict, the path, the resolved target and the limit; a conflict that an external edit resolves lists that edit as a resolution that CAT cannot make; no choice makes an external file editable; the proposal validator accepts and checks these entries. | D246 | WI-250 | U: proposal parsing and validation tests for a blocked edit and for a conflict resolution that is an external edit, a rendering test of the proposal text, and the contract author's instructions; E: E7 in Claude Code |
+| R-I117 | The proposal lists each blocked edit that the contract author finds, with the requirement or conflict, the path, the resolved target and the limit; a conflict that an external edit resolves lists that edit as a resolution that CAT cannot make; no choice makes an external file editable; a blocked edit is an edit to a file outside the editable files, so no derived source inside the project is one; the contract author's request marks each loaded file as editable or read-only from the editable files that CAT checks the proposal's blocked edits with; `contract check` and CAT's check at the session's end refuse a blocked edit or a referenced file at an editable path, so the author corrects it before a proposal is shown; the proposal shows each blocked-edit and referenced-file reason that confirmation is refused for, each once; the proposal validator accepts and checks these entries. | D246, D249 | WI-250, WI-253 | U: proposal parsing and validation tests for a blocked edit and for a conflict resolution that is an external edit, a rendering test of the proposal text, and the contract author's instructions; tests of the request's marks, of the two checks' refusal of an editable path, and of the rendered refusals; E: E7, E1 and E3 in Claude Code |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
 | R-I86 | A prompt author's attempt that loads a project file is checked for files that its trials do not receive in the author's project as the session left it, with the symbolic links that it started with, and not in the project that the session returns, which holds no link. An import of a declared referenced file that is a symbolic link, inside the project or outside it, is no longer refused as a file that does not exist. A file that does not exist, lies outside the project without a declared link, or is not received by the trials is still refused. | WI-220. |
 | R-I85 | A prompt author whose final response cannot be read as a report (not one JSON object, a missing or extra key, a bad operation, kind, hunk or conflict, a path that is not normalized or contains `..`) or whose needed edit names an id that is not a requirement of the confirmed contract gets one correction turn in its own session. The turn lists each problem with the JSON path of the value, the contract's requirement ids and the schema, and asks for the complete corrected report. A still-invalid report contributes no candidate, counts toward the prompt author failure allowance, and the failure "The prompt author's report is malformed: <problems>" names each problem. `prompt-author.md` and `report.schema.json` say to name a requirement by its `id` in `requirements`, never a test or assertion id. The checks of the manifest against the copy are unchanged. | WI-219. |
@@ -10291,6 +10291,71 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `optimize-medium`. Nothing.
 - **Exit:** the tests pass and failed before; `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml -pl
 	codex/installer -am verify` passes; no design or plan ID appears in code. Closes R-I68.
+
+### WI-253 — A shown proposal never lists an editable file as a blocked edit and never hides why confirmation is refused (E1 and E3 runs, 2026-12-05)
+
+- **Problem:** in two live runs the contract author listed `AGENTS.md`, which `CLAUDE.md` imports, as a blocked edit.
+	Its prompt calls every file but the target one that the campaign does not optimize, and its file list shows no
+	editability, although CAT treats every derived source inside the project as editable. CAT then showed a proposal
+	with no blocked edits and no conflicts and refused confirmation: the report renders only its entries and
+	confirmation reads only its refusals, so about an hour went on finding the reason (D249).
+- **Scope:** the contract author's request (its loaded-files list) and `contract-author.md`; `EditableFiles`;
+	`ContractContext`, `ContractTools`, `ProposalCheck` and `ContractAuthorProtocol`; `OptimizerCore`, which computes the
+	editable paths where it builds the request; `Markdown` (blocked edits and referenced files), `BlockedEditReport`,
+	`ReferencedFiles` and `Proposal`; the prompt-optimizer skill's text for a proposal's blocked edits if it states a
+	file's editability; and their tests. The `blocked_edits` field of `background-result.json` stays as it is. Both
+	harnesses get the fix (the code is common). Revises R-I117.
+- **Change:** as D249 and the proposal section of the design define it:
+	1. `EditableFiles.editablePaths(FileInventory)` returns every inventory path, symbolic links included, whose resolved
+		target has no content-edit limit. It is the same decision that `BlockedEditReport.of` and `ReferencedFiles.of`
+		make.
+	2. `OptimizerCore` builds the editable files from the loaded files, the loader files and the fork's inventory when it
+		builds the request. It passes the set to the request methods and to `protocol.proposal`, and `ContractContext`
+		carries it to the tools (bump its format version). `ProposalCheck` takes the set: it adds a problem with the JSON
+		path for a blocked edit or a referenced file whose path is in the set, and it does not apply this to `restore`
+		or `inspectStored`.
+	3. The loaded-files list marks each file as editable by the campaign or read-only. `contract-author.md` is
+		corrected: the target is what the campaign optimizes, a derived source inside the project is editable, and a
+		blocked edit is an edit to a file outside the editable files (lines 80-81, 234-235, 240-242, 286-290 and
+		305-307).
+	4. The proposal's "Blocked edits" and "Referenced files" sections print each reason that `blockedEdits.refusals()`
+		and `referencedFiles.refusals()` give, each sentence once and as the same text that `confirmationRefusal`
+		returns. A report with refusals and no entries still prints the section.
+- **Tests, written first and failing before the change** (each carries `// Requirement: R-I117`):
+	- `EditableFilesTest`: `editablePaths` holds `AGENTS.md` (a derived source that the target imports) and a link to it,
+		and holds no external file, no loader configuration and no project file outside the prompt sources. For each
+		path of a fixture inventory, `editablePaths` agrees with `BlockedEditReport.of` raising the "campaign can make
+		it" refusal.
+	- `ProposalTest`, request: the request marks a non-target derived source inside the project as editable and an
+		absolute external file as read-only. The shipped `contract-author.md` neither says that a derived source inside
+		the project is a file the campaign does not optimize nor defines a blocked edit by "does not optimize".
+	- `ContractCheckTest`: `contract check` rejects a blocked edit at an editable path, at a link to one, and a referenced
+		file at an editable path, each with its JSON path. It still accepts a blocked edit at an external file and at a
+		project file outside the prompt sources.
+	- `ProposalTest`, correction turn: an author that lists `AGENTS.md` as a blocked edit gets the problem back in its own
+		session and the corrected proposal is shown without it. This extends the existing correction-turn test of
+		`ContractAuthorProtocol.proposal`, or the `OptimizerCore` derivation test that holds the fake author.
+	- `ProposalTest`, rendering: replace `marksOnlyConfirmedBlockedEdits`, which pins the hiding. The new test renders
+		a blocked edit at an editable path and requires `## Blocked edits` with the sentence "changes a prompt source
+		that the campaign optimizes, so the campaign can make it." once, without the "edit that CAT cannot make" mark.
+		A second test does the same for a missing file and a link cycle. A third does the same for a referenced file's
+		refusals under "Referenced files".
+	- `ProposalTest`, property: for each blocked-edit and referenced-file case (editable, missing, cyclic, valid), if
+		`confirmationRefusal` contains a blocked-edit or referenced-file reason then `render()` contains it exactly once.
+		A proposal whose text shows no blocked-edit or referenced-file section gets no such refusal.
+- **Verification:** the failing-first tests above; a clean uncached verify, `client/mvnw -q
+	-Dmaven.build.cache.enabled=false -f client/pom.xml -pl common/cli -am verify`; the gate-1 Bats files; the
+	test-runtime report that `.cat/rules/include/build.md` describes; a hosted Build on all five platforms.
+- **Tier and dependencies:** `executor-high`, in its own clone. The design settles every observable behavior and the
+	rendered sentences. What is left is internal: the shape of the set and how it travels in the context file, and
+	the arrangement of the tests. The change is not high-judgment work, and the plumbing is not a mere sweep of
+	callers, so neither `executor-xhigh` nor `executor-medium` fits. It needs WI-250's code, which must be integrated
+	first. It is independent of WI-251 and WI-252.
+- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves;
+	gate 4 reruns E1 and E3 on the release that carries it. In those runs no proposal lists `AGENTS.md` or another
+	editable derived source as a blocked edit, and no shown proposal's confirmation is refused for a reason that its
+	text does not give. Per D222, the reruns are in Claude Code only. No design or plan ID appears in code,
+	comments, tests or commit messages, except the `Requirement: R-I117` tags.
 
 ### WI-250 — The proposal reports blocked edits (E7 run, 2026-12-05)
 
