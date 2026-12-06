@@ -28,6 +28,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
@@ -118,7 +119,7 @@ public final class Markdown
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
 	 * @param ceiling the campaign's concurrency ceiling
 	 * @param previews the campaign as it would be after confirmation with each certification scope that the user
-	 *   may choose, in choice order; empty while an inventory model is unranked
+	 *   may choose, in choice order; empty while a test has several cells and none of their models is ranked
 	 * @param caps the level and cap of each of the first attempts, as text
 	 * @param incumbent the delivered certification of the target, or {@code null} if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
@@ -404,6 +405,21 @@ public final class Markdown
 			"inventory.\n\n");
 		for (String line : contract.profiles().describe())
 			text.append(line).append('\n');
+		List<PromptTest> dropped = contract.droppedTests();
+		if (!dropped.isEmpty())
+		{
+			List<String> ids = dropped.stream().map(PromptTest::id).toList();
+			List<String> requirements = dropped.stream().flatMap(test -> test.requirementIds().stream()).distinct().
+				map(id -> "`" + id + "`").toList();
+			String those = "that test";
+			if (ids.size() > 1)
+				those = "those tests";
+			text.append("Warning: no model of ").append(TrialProfiles.testList(ids)).append(" is ranked, so CAT drops ").
+				append(those).append(" from the cells, the certification scopes, the claim and the minimum session ").
+				append("count. The requirements checked by ").append(those).append(" (").
+				append(String.join(", ", requirements)).append(") get no trial through ").append(those).
+				append(". To include ").append(those).append(", rank the families of their models in revision feedback.\n");
+		}
 	}
 
 	/**
@@ -1390,9 +1406,9 @@ public final class Markdown
 		if (previews.isEmpty())
 		{
 			text.append("\nNo choice is available yet: the capability ranking (").
-				append(contract.profiles().ranking().source()).append(") does not rank the family of the " +
-					"inventory models ").append(String.join(", ", contract.profiles().unranked())).
-				append(". Rank them in revision feedback; confirmation is refused until then.\n");
+				append(contract.profiles().ranking().source()).append(") does not rank the family of any model that ").
+				append(TrialProfiles.testList(contract.profiles().testsWithoutRankedCell())).
+				append(" uses. Rank them in revision feedback; confirmation is refused until then.\n");
 			return;
 		}
 		for (Map.Entry<CertificationScope, Campaign> entry : previews.entrySet())

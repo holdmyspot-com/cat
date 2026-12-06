@@ -286,19 +286,31 @@ public final class ProfileSetTest
 	}
 
 	/**
-	 * Verifies that choosing a scope is refused while an inventory model's family is unranked, naming the model, and
-	 * that choosing the described scope is refused when the user described no cell.
+	 * Verifies that an unranked model's profiles are left out of every cell of a test that has a ranked profile, that
+	 * a scope can then be chosen, that a test whose several profiles are all unranked is named and blocks choosing a
+	 * scope, and that choosing the described scope is refused when the user described no cell.
 	 */
 	@Test
 	public void scopeNeedsRankingAndDescription()
 	{
-		// Requirement: R-E22
+		// Requirement: R-I119
 		// Requirement: R-C15
 		CapabilityRanking partial = new CapabilityRanking(List.of("big", "small"), "the user's revision feedback");
 		TrialProfiles unranked = TrialProfiles.compute(INVENTORY, partial, List.of(), List.of(), List.of(),
 			requirements(), List.of(test("open", "rule")));
-		requireThat(rejection(() -> unranked.withScope(CertificationScope.LATEST_VERSIONS)), "unranked").
-			contains("plain");
+		requireThat(unranked.unranked(), "unranked").isEqualTo(List.of("plain"));
+		requireThat(unranked.cells().stream().map(cell -> cell.profile().model()).distinct().toList(), "models").
+			isEqualTo(List.of("big", "small"));
+		requireThat(unranked.testsWithoutRankedCell(), "tests").isEmpty();
+		requireThat(unranked.withScope(CertificationScope.LATEST_VERSIONS).scope(), "scope").
+			isEqualTo(CertificationScope.LATEST_VERSIONS);
+
+		CapabilityRanking other = new CapabilityRanking(List.of("other"), "the user's revision feedback");
+		TrialProfiles none = TrialProfiles.compute(INVENTORY, other, List.of(), List.of(), List.of(), requirements(),
+			List.of(test("open", "rule")));
+		requireThat(none.testsWithoutRankedCell(), "noneTests").isEqualTo(List.of("open"));
+		requireThat(rejection(() -> none.withScope(CertificationScope.LATEST_VERSIONS)), "noneRejection").
+			contains("'open'").contains("big").contains("small");
 
 		TrialProfiles ranked = TrialProfiles.compute(INVENTORY, ContractFixtures.ranking(INVENTORY), List.of(),
 			List.of(), List.of(), requirements(), List.of(test("open", "rule")));

@@ -195,14 +195,17 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		Do not offer confirmation, the certification scopes or the confirmation question. End the reply with the
 		feedback question when confirmation is unavailable, given below. Run `request-changes <campaign> <feedback>`
 		with the user's resolutions and repeat this step with its result.
-	- If the proposal names unranked models, confirmation is refused until the user ranks their families. Ask the user
-		where each family ranks and end the reply with the feedback question when confirmation is unavailable, given
-		below. Run `request-changes <campaign> <feedback>` with the user's words and repeat this step with its
-		result.
+	- If the proposal shows no certification choice because no test has a ranked cell (every model of every test with
+		several profiles is unranked), confirmation is refused until the user ranks their families. Ask the user where each family ranks and end the reply with the feedback
+		question when confirmation is unavailable, given below. Run `request-changes <campaign> <feedback>` with the
+		user's words and repeat this step with its result.
 	- If the proposal reports an unavailable certification condition, explain what feedback can address it.
 		Do not offer confirmation while the condition remains. End the reply with the feedback question when
 		confirmation is unavailable, given below.
-	- Otherwise, tell the user that certification covers `weakest_cell`
+	- Otherwise, when the proposal warns of unranked models, show the warning and say that CAT leaves those models out
+		of the cells, the certification scopes and the claim of a test with several profiles, keeps them in a test that
+		has one profile, and drops a test whose models are all unranked, naming the requirements that the dropped test
+		checks. Say that the user can rank their families in feedback to include them. Then tell the user that certification covers `weakest_cell`
 		unless the user chooses other cells, and present these choices with their tradeoffs, naming each choice's cells,
 		weakest cells and minimum session count from the proposal's "Certification scope" section:
 		- `weakest_cell`: certification covers only each category's weakest cell, the lowest effort of the least capable

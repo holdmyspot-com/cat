@@ -109,7 +109,7 @@ public final class Proposal
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param ceiling the campaign's concurrency ceiling
 	 * @param previews the campaign as it would be after confirmation with each certification scope that the user
-	 *   may choose, in choice order; empty while an inventory model is unranked
+	 *   may choose, in choice order; empty while a test has several cells and none of their models is ranked
 	 * @param caps the level and cap of each of the first attempts, as text
 	 * @param incumbent the delivered certification of the target, or {@code null} if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
@@ -474,7 +474,7 @@ public final class Proposal
 			proposed.judge(), limitations, proposed.minimumPassRate(), proposed.salt(),
 			proposed.dependents(), proposed.referencedFiles());
 		Map<CertificationScope, Campaign> previews = new LinkedHashMap<>();
-		if (contract.profiles().unranked().isEmpty())
+		if (contract.profiles().testsWithoutRankedCell().isEmpty())
 		{
 			for (CertificationScope scope : CertificationScope.values())
 			{
@@ -618,7 +618,7 @@ public final class Proposal
 	 * Returns the reason confirmation with a certification scope is refused, listing blocking links, conflicting
 	 * requirements, dependents that the control source cannot remove, referenced files that a candidate may edit,
 	 * tests with too few distinct expected outcomes in a part, a guard pilot that stopped before it finished,
-	 * unranked models and a described scope without described cells, in that order.
+	 * tests whose models the ranking does not list and a described scope without described cells, in that order.
 	 *
 	 * @param scope the certification scope that the user chose
 	 * @return the refusal message, or an empty string if confirmation is allowed
@@ -645,12 +645,12 @@ public final class Proposal
 			}
 		}
 		TrialProfiles profiles = contract.profiles();
-		List<String> unranked = profiles.unranked();
-		if (!unranked.isEmpty())
+		List<String> unrankedTests = profiles.testsWithoutRankedCell();
+		if (!unrankedTests.isEmpty())
 		{
-			reasons.add("The capability ranking (" + profiles.ranking().source() + ") does not rank the family of " +
-				"the inventory models " + String.join(", ", unranked) + ". Run `request-changes` with feedback that ranks " +
-				"them.");
+			reasons.add("The capability ranking (" + profiles.ranking().source() + ") does not rank the family of any " +
+				"model that " + TrialProfiles.testList(unrankedTests) + " uses. Run `request-changes` with feedback that " +
+				"ranks them.");
 		}
 		if (scope == CertificationScope.DESCRIBED && profiles.described().isEmpty())
 		{

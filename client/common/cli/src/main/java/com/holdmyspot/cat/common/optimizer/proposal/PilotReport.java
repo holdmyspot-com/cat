@@ -223,6 +223,8 @@ final class PilotReport
 	 */
 	private static String whyNoPilot(Contract contract, PromptTest test, TrialProfiles profiles, boolean controlRefused)
 	{
+		if (profiles.cellsOf(test.id()).isEmpty())
+			return "CAT dropped it because no model of its profiles is ranked.";
 		if (GuardPilot.pilotCell(profiles, test.id()).isEmpty())
 			return "its weakest cell depends on a model whose family is unranked.";
 		if (contract.split().testCases(test, Part.DEVELOPMENT).isEmpty())

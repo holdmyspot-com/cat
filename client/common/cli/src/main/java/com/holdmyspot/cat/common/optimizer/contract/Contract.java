@@ -123,7 +123,8 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 *   [{@link #LOWEST_MINIMUM_PASS_RATE}, {@link #HIGHEST_MINIMUM_PASS_RATE}] or has more than
 	 *   {@value #MINIMUM_PASS_RATE_DECIMALS} decimal places, a test leaves absent the trigger of a requirement that the
 	 *   contract does not list or that always applies, a requirement with a trigger is left absent by no test, a test
-	 *   has no cell, or a cell names a test that the contract does not list
+	 *   has no cell and {@code profiles} does not record it as dropped, a dropped test is not listed, or a cell names a
+	 *   test that the contract does not list
 	 */
 	public Contract
 	{
@@ -187,8 +188,8 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 				}
 				absentTriggers.add(absentTrigger);
 			}
-			if (profiles.cellsOf(test.id()).isEmpty())
-				throw new IllegalArgumentException("The test '" + test.id() + "' has no cell");
+			if (profiles.cellsOf(test.id()).isEmpty() && !profiles.dropped().contains(test.id()))
+				throw new IllegalArgumentException("The test '" + test.id() + "' has no cell and is not a dropped test");
 		}
 		for (Requirement requirement : requirements)
 		{
@@ -205,6 +206,11 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 					"happen");
 			}
 		}
+		for (String dropped : profiles.dropped())
+		{
+			if (!testIds.contains(dropped))
+				throw new IllegalArgumentException("The dropped test '" + dropped + "' is not listed in the contract");
+		}
 		for (Cell cell : profiles.cells())
 		{
 			if (!testIds.contains(cell.testId()))
@@ -213,6 +219,16 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 					"', which the contract does not list");
 			}
 		}
+	}
+
+	/**
+	 * Returns the tests that CAT dropped because no model of their profiles is ranked, so that no trial runs for them.
+	 *
+	 * @return the tests, in contract order
+	 */
+	public List<PromptTest> droppedTests()
+	{
+		return tests.stream().filter(test -> profiles.dropped().contains(test.id())).toList();
 	}
 
 	/**

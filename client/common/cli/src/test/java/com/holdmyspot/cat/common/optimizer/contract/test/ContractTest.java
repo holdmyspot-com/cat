@@ -532,6 +532,20 @@ public final class ContractTest
 	}
 
 	/**
+	 * Returns profiles with one cell for each given test and the named tests recorded as dropped.
+	 *
+	 * @param dropped the identifiers of the dropped tests
+	 * @param tests   the tests that have a cell
+	 * @return the trial profiles
+	 */
+	private static TrialProfiles droppedCells(List<String> dropped, PromptTest... tests)
+	{
+		TrialProfiles profiles = cells(tests);
+		return new TrialProfiles(profiles.inventory(), profiles.ranking(), List.of(), List.of(), List.of(), null,
+			profiles.cells(), dropped);
+	}
+
+	/**
 	 * Verifies that every test needs a cell and every cell a listed test.
 	 */
 	@Test
@@ -549,6 +563,8 @@ public final class ContractTest
 		List<Runnable> inconsistent = List.of(
 			() -> new Contract(valid.requirements(), valid.tests(), cells(formatting), valid.judge(),
 				valid.limitations(), valid.minimumPassRate(), valid.salt()),
+			() -> new Contract(valid.requirements(), valid.tests(), droppedCells(List.of("plain_list", "extra"),
+				formatting, safety), valid.judge(), valid.limitations(), valid.minimumPassRate(), valid.salt()),
 			() -> new Contract(valid.requirements(), valid.tests(), cells(formatting, safety, extra),
 				valid.judge(), valid.limitations(), valid.minimumPassRate(), valid.salt()));
 		for (Runnable build : inconsistent)
@@ -564,6 +580,12 @@ public final class ContractTest
 			}
 			requireThat(rejected, "rejected").isTrue();
 		}
+		// A test without a cell is allowed only when the profiles record it as dropped
+		Contract dropped = new Contract(valid.requirements(), valid.tests(),
+			droppedCells(List.of("plain_list", "safety"), formatting), valid.judge(), valid.limitations(),
+			valid.minimumPassRate(), valid.salt());
+		requireThat(dropped.droppedTests().stream().map(PromptTest::id).toList(), "dropped").
+			isEqualTo(List.of("plain_list", "safety"));
 	}
 
 	/**

@@ -863,6 +863,11 @@ public final class ProposalSchema
 			cellNode.put("test", cell.testId());
 			write(cell.profile(), cellNode);
 		}
+		if (!profiles.dropped().isEmpty())
+		{
+			ArrayNode dropped = node.putArray("dropped");
+			profiles.dropped().forEach(dropped::add);
+		}
 	}
 
 	/**
@@ -1296,8 +1301,11 @@ public final class ProposalSchema
 			List<Cell> cells = new ArrayList<>();
 			for (JsonNode cellNode : node.get("cells"))
 				cells.add(new Cell(text(cellNode, "id"), text(cellNode, "test"), sessionProfile(cellNode), evaluator));
+			List<String> dropped = new ArrayList<>();
+			if (node.has("dropped"))
+				dropped.addAll(strings(node.get("dropped")));
 			return new TrialProfiles(new ProfileCatalog(text(node, "inventory_source"), inventory), ranking,
-				bindings, restriction, described, scope, cells);
+				bindings, restriction, described, scope, cells, dropped);
 		}
 
 		/**

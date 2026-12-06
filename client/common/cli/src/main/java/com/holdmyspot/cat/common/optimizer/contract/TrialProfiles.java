@@ -32,11 +32,13 @@ import java.util.regex.Pattern;
  * @param described   the certification scope patterns for the individual or first evaluator, or empty
  * @param scope       the certification scope, or null until the user chooses it at confirmation
  * @param cells       every cell, in evaluator order and then test order
+ * @param dropped     the tests that have no cell because no model of their several profiles is ranked while another
+ *                    test has a ranked cell, in test order
  * @param byEvaluator the assigned evaluator profile sets, or empty for an individual profile set
  */
 public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
 	List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells,
-	Map<Harness, TrialProfiles> byEvaluator)
+	List<String> dropped, Map<Harness, TrialProfiles> byEvaluator)
 {
 	/**
 	 * The identifier of a contract cell under a tool-output token limit: the contract cell's identifier, then
@@ -68,12 +70,27 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 				throw new IllegalArgumentException("Expected an individual profile set for " + evaluator.commandName());
 			List<Cell> localCells = local.cells().stream().map(cell -> assign(cell, evaluator, shared)).toList();
 			assigned.put(evaluator, new TrialProfiles(local.inventory(), local.ranking(), local.bindings(),
-				local.restriction(), local.described(), local.scope(), localCells));
+				local.restriction(), local.described(), local.scope(), localCells, local.dropped()));
 			cells.addAll(localCells);
 		}
 		TrialProfiles first = assigned.values().iterator().next();
 		return new TrialProfiles(first.inventory(), first.ranking(), first.bindings(), first.restriction(),
-			first.described(), first.scope(), cells, assigned);
+			first.described(), first.scope(), cells, droppedByAll(assigned), assigned);
+	}
+
+	/**
+	 * Returns the tests that every evaluator's profile set dropped, which are the tests without a cell in the combined
+	 * contract.
+	 *
+	 * @param evaluators the assigned evaluator profile sets
+	 * @return the identifiers, in the first evaluator's order
+	 */
+	private static List<String> droppedByAll(Map<Harness, TrialProfiles> evaluators)
+	{
+		List<String> dropped = new ArrayList<>(evaluators.values().iterator().next().dropped());
+		for (TrialProfiles local : evaluators.values())
+			dropped.retainAll(local.dropped());
+		return dropped;
 	}
 
 	/**
@@ -86,13 +103,14 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @param described   the patterns of the profiles that the user described as the certification scope, or empty
 	 * @param scope       the certification scope, or null until the user chooses it
 	 * @param cells       every cell, in evaluator order and then test order
+	 * @param dropped     the tests without a cell because no model of their profiles is ranked
 	 * @param byEvaluator the assigned evaluator profile sets, or empty for an individual profile set
 	 * @throws NullPointerException     if any of the arguments other than {@code scope} are null
-	 * @throws IllegalArgumentException if {@code cells} is empty, two cells share an identifier, two bindings name the
-	 *   same file, a restriction or described pattern binds nothing or matches no inventory profile, the described
-	 *   patterns leave a test of several cells without a cell, {@code scope} is
-	 *   {@link CertificationScope#DESCRIBED} and no pattern is described, or a scope is chosen while an inventory
-	 *   model's family is missing from {@code ranking}
+	 * @throws IllegalArgumentException if {@code cells} is empty, a dropped test is listed twice or has a cell, two cells
+	 *   share an identifier, two bindings name the same file, a restriction or described pattern binds nothing or
+	 *   matches no inventory profile, the described patterns leave a test of several cells without a cell,
+	 *   {@code scope} is {@link CertificationScope#DESCRIBED} and no pattern is described, or a scope is chosen while
+	 *   a test has several cells and none of their models is ranked by {@code ranking}
 	 */
 	public TrialProfiles
 	{
@@ -106,11 +124,23 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		restriction = List.copyOf(restriction);
 		described = List.copyOf(described);
 		cells = List.copyOf(cells);
+		requireThat(dropped, "dropped").isNotNull();
+		dropped = List.copyOf(dropped);
+		if (dropped.size() != Set.copyOf(dropped).size())
+			throw new IllegalArgumentException("A dropped test is listed twice: " + dropped);
+		for (Cell cell : cells)
+		{
+			if (dropped.contains(cell.testId()))
+			{
+				throw new IllegalArgumentException("The dropped test '" + cell.testId() + "' has the cell '" +
+					cell.id() + "'");
+			}
+		}
 		byEvaluator = Map.copyOf(byEvaluator);
 		if (!byEvaluator.isEmpty())
 		{
 			byEvaluator = Collections.unmodifiableMap(new EnumMap<>(byEvaluator));
-			verifyCombined(scope, cells, byEvaluator);
+			verifyCombined(scope, cells, dropped, byEvaluator);
 		}
 		else
 			verifyLocal(inventory, ranking, bindings, restriction, described, scope, cells);
@@ -132,7 +162,28 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	public TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
 		List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells)
 	{
-		this(inventory, ranking, bindings, restriction, described, scope, cells, Map.of());
+		this(inventory, ranking, bindings, restriction, described, scope, cells, List.of(), Map.of());
+	}
+
+	/**
+	 * Creates one evaluator's profile set before assignment, with dropped tests.
+	 *
+	 * @param inventory   the inventory and its source
+	 * @param ranking     the model families ranked by capability
+	 * @param bindings    the model and effort bindings of prompt files
+	 * @param restriction the selection patterns, or empty
+	 * @param described   the certification scope patterns, or empty
+	 * @param scope       the certification scope, or null until confirmed
+	 * @param cells       the individual profile set's cells
+	 * @param dropped     the tests without a cell because no model of their profiles is ranked
+	 * @throws NullPointerException     if any required value is null
+	 * @throws IllegalArgumentException if the canonical constructor rejects a value
+	 */
+	public TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
+		List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells,
+		List<String> dropped)
+	{
+		this(inventory, ranking, bindings, restriction, described, scope, cells, dropped, Map.of());
 	}
 
 	/**
@@ -160,10 +211,11 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 *
 	 * @param scope       the shared certification scope
 	 * @param cells       the combined cells in evaluator order
+	 * @param dropped     the combined dropped tests
 	 * @param byEvaluator the evaluator profile sets in evaluator order
 	 * @throws IllegalArgumentException if the profile sets do not account for each cell and agree on scope
 	 */
-	private static void verifyCombined(CertificationScope scope, List<Cell> cells,
+	private static void verifyCombined(CertificationScope scope, List<Cell> cells, List<String> dropped,
 		Map<Harness, TrialProfiles> byEvaluator)
 	{
 		List<Cell> combined = new ArrayList<>();
@@ -184,6 +236,8 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		}
 		if (!cells.equals(combined))
 			throw new IllegalArgumentException("Combined cells differ from the evaluator profile sets");
+		if (!dropped.equals(droppedByAll(byEvaluator)))
+			throw new IllegalArgumentException("Combined dropped tests differ from the evaluator profile sets");
 	}
 
 	/**
@@ -221,13 +275,36 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 			throw new IllegalArgumentException("The described certification scope needs the cells that the user " +
 				"described in revision feedback, and none are described");
 		}
-		List<String> unranked = ranking.unranked(inventory);
-		if (scope != null && !unranked.isEmpty())
+		Map<String, List<String>> unrankedTests = withoutRankedCell(cells, ranking);
+		if (scope != null && !unrankedTests.isEmpty())
 		{
+			Map.Entry<String, List<String>> test = unrankedTests.entrySet().iterator().next();
 			throw new IllegalArgumentException("The capability ranking (" + ranking.source() + ") does not rank the " +
-				"family of the inventory models " + String.join(", ", unranked) + ". Rank them in revision feedback " +
-				"before confirming.");
+				"family of any model that the test '" + test.getKey() + "' uses: " + String.join(", ", test.getValue()) +
+				". Rank them in revision feedback before confirming.");
 		}
+	}
+
+	/**
+	 * Returns the tests that have several cells and no cell with a ranked model, so that no weakest cell exists.
+	 *
+	 * @param cells   the cells of an individual profile set
+	 * @param ranking the capability ranking
+	 * @return each such test's identifier and the models of its cells, in contract order
+	 */
+	private static Map<String, List<String>> withoutRankedCell(List<Cell> cells, CapabilityRanking ranking)
+	{
+		Map<String, List<String>> byTest = new LinkedHashMap<>();
+		for (Cell cell : cells)
+			byTest.computeIfAbsent(cell.testId(), _ -> new ArrayList<>()).add(cell.profile().model());
+		Map<String, List<String>> unranked = new LinkedHashMap<>();
+		for (Map.Entry<String, List<String>> entry : byTest.entrySet())
+		{
+			List<String> models = entry.getValue();
+			if (models.size() > 1 && models.stream().noneMatch(ranking::isRanked))
+				unranked.put(entry.getKey(), models.stream().distinct().toList());
+		}
+		return unranked;
 	}
 
 	/**
@@ -316,8 +393,8 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 
 	/**
 	 * Describes the trial profiles for the user: the inventory and its source, the capability ranking and its source
-	 * with any unranked models, the bindings, marking each value outside the inventory, the restriction, the
-	 * described certification cells and each test's cells.
+	 * with a warning for any unranked models, the bindings, marking each value outside the inventory, the restriction,
+	 * the described certification cells and each test's cells.
 	 *
 	 * @return the lines of the description
 	 */
@@ -338,12 +415,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		List<String> lines = new ArrayList<>();
 		lines.add("Trial profile inventory (" + inventory.source() + "): " + labels(inventory.profiles()));
 		lines.add(ranking.describe());
-		List<String> unranked = unranked();
-		if (!unranked.isEmpty())
-		{
-			lines.add("Unranked models: " + String.join(", ", unranked) + " (confirmation is refused until revision " +
-				"feedback ranks their families)");
-		}
+		lines.addAll(unrankedWarning());
 		if (bindings.isEmpty())
 			lines.add("Profile bindings: none");
 		else
@@ -483,7 +555,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		for (ProfileBinding binding : bindings)
 			bound.put(binding.file(), binding.profile());
 
-		List<Cell> cells = new ArrayList<>();
+		Map<String, List<TrialProfile>> sets = new LinkedHashMap<>();
 		for (PromptTest test : tests)
 		{
 			Set<String> files = new LinkedHashSet<>();
@@ -505,15 +577,51 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 					"' with no trial profile. Its profile set is " +
 					available.stream().map(TrialProfile::label).toList());
 			}
-			if (set.size() == 1)
-				cells.add(new Cell(test.id(), test.id(), set.getFirst()));
+			sets.put(test.id(), set);
+		}
+		boolean someTestHasRankedCell = sets.values().stream().
+			anyMatch(set -> set.size() == 1 || set.stream().anyMatch(profile -> ranking.isRanked(profile.model())));
+		List<Cell> cells = new ArrayList<>();
+		List<String> dropped = new ArrayList<>();
+		for (Map.Entry<String, List<TrialProfile>> entry : sets.entrySet())
+		{
+			String testId = entry.getKey();
+			List<TrialProfile> set = rankedOnly(entry.getValue(), ranking, someTestHasRankedCell);
+			if (set.isEmpty())
+				dropped.add(testId);
+			else if (set.size() == 1)
+				cells.add(new Cell(testId, testId, set.getFirst()));
 			else
 			{
 				for (TrialProfile profile : set)
-					cells.add(new Cell(test.id() + "@" + profile.label(), test.id(), profile));
+					cells.add(new Cell(testId + "@" + profile.label(), testId, profile));
 			}
 		}
-		return new TrialProfiles(inventory, ranking, bindings, restriction, described, null, cells);
+		return new TrialProfiles(inventory, ranking, bindings, restriction, described, null, cells, dropped);
+	}
+
+	/**
+	 * Leaves the profiles of unranked models out of a test's profile set, because no ranking orders them against the
+	 * others, and drops a test whose profiles are all unranked while another test still has a ranked cell.
+	 *
+	 * @param set                    the test's profile set
+	 * @param ranking                the capability ranking
+	 * @param someTestHasRankedCell  whether some test has one profile or a profile whose model the ranking lists
+	 * @return the profiles whose models the ranking lists; {@code set} if it has one profile, which needs no ranking;
+	 *   empty if none of several profiles is ranked and another test has a ranked cell; otherwise {@code set}, so that
+	 *   the proposal can name the tests that confirmation is refused for
+	 */
+	private static List<TrialProfile> rankedOnly(List<TrialProfile> set, CapabilityRanking ranking,
+		boolean someTestHasRankedCell)
+	{
+		if (set.size() < 2)
+			return set;
+		List<TrialProfile> ranked = set.stream().filter(profile -> ranking.isRanked(profile.model())).toList();
+		if (!ranked.isEmpty())
+			return ranked;
+		if (someTestHasRankedCell)
+			return List.of();
+		return set;
 	}
 
 	/**
@@ -591,6 +699,102 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
+	 * Returns the warning lines for the inventory models whose family the capability ranking does not list.
+	 *
+	 * @return one line for each unranked family that names its inventory models, then a line that states what CAT does
+	 *   without them; empty if every family is ranked
+	 */
+	private List<String> unrankedWarning()
+	{
+		List<String> unranked = unranked();
+		if (unranked.isEmpty())
+			return List.of();
+		Map<String, List<String>> families = new LinkedHashMap<>();
+		for (String model : unranked)
+			families.computeIfAbsent(CapabilityRanking.family(model), _ -> new ArrayList<>()).add("`" + model + "`");
+		List<String> lines = new ArrayList<>();
+		for (Map.Entry<String, List<String>> family : families.entrySet())
+		{
+			lines.add("Warning: the capability ranking (" + ranking.source() + ") does not rank the family `" +
+				family.getKey() + "`, whose inventory models are " + String.join(", ", family.getValue()) + ".");
+		}
+		List<String> tests = testsWithoutRankedCell();
+		if (tests.isEmpty())
+		{
+			Map<String, List<String>> kept = oneProfileUnranked();
+			if (!kept.isEmpty())
+			{
+				List<String> models = kept.values().stream().flatMap(List::stream).distinct().
+					map(model -> "`" + model + "`").toList();
+				lines.add("CAT keeps the unranked " + modelNoun(models.size()) + String.join(", ", models) + " as cells " +
+					"of " + testList(List.copyOf(kept.keySet())) + ", because each of those tests has only one profile " +
+					"and its weakest cell needs no ranking. Those cells stay in the certification scopes, the claim and " +
+					"the minimum session count.");
+			}
+			lines.add("In a test with several profiles, CAT leaves unranked models out of the cells, the " +
+				"certification scopes, the claim and the minimum session count. To include them, rank their families " +
+				"in revision feedback.");
+		}
+		else
+		{
+			lines.add("CAT cannot find the weakest cell of " + testList(tests) + ", whose models are all unranked, " +
+				"and no test has a ranked cell, so confirmation is refused until revision feedback ranks their " +
+				"families.");
+		}
+		return lines;
+	}
+
+	/**
+	 * Returns the unranked models of the tests that have exactly one cell.
+	 *
+	 * @return the models of each such test, by test identifier, in contract order
+	 */
+	private Map<String, List<String>> oneProfileUnranked()
+	{
+		Map<String, List<Cell>> byTest = new LinkedHashMap<>();
+		for (Cell cell : cells)
+			byTest.computeIfAbsent(cell.testId(), _ -> new ArrayList<>()).add(cell);
+		Map<String, List<String>> kept = new LinkedHashMap<>();
+		for (Map.Entry<String, List<Cell>> entry : byTest.entrySet())
+		{
+			if (entry.getValue().size() == 1)
+			{
+				String model = entry.getValue().getFirst().profile().model();
+				if (!ranking.isRanked(model))
+					kept.put(entry.getKey(), List.of(model));
+			}
+		}
+		return kept;
+	}
+
+	/**
+	 * Returns the noun for models.
+	 *
+	 * @param count the number of models
+	 * @return {@code "model "} or {@code "models "}
+	 */
+	private static String modelNoun(int count)
+	{
+		if (count == 1)
+			return "model ";
+		return "models ";
+	}
+
+	/**
+	 * Names tests for the user.
+	 *
+	 * @param tests the identifiers of the tests
+	 * @return the text, such as {@code test `a`} or {@code tests `a`, `b`}
+	 */
+	public static String testList(List<String> tests)
+	{
+		String noun = "test ";
+		if (tests.size() > 1)
+			noun = "tests ";
+		return noun + String.join(", ", tests.stream().map(test -> "`" + test + "`").toList());
+	}
+
+	/**
 	 * Returns the inventory models whose family the capability ranking does not list.
 	 *
 	 * @return the models, each once, in inventory order
@@ -603,13 +807,30 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
+	 * Returns the tests that have several cells and no cell with a ranked model. Such a test has no weakest cell, so no
+	 * certification scope can be chosen while one exists.
+	 *
+	 * @return the identifiers of the tests, each once, in contract order
+	 */
+	public List<String> testsWithoutRankedCell()
+	{
+		if (!byEvaluator.isEmpty())
+		{
+			return byEvaluator.values().stream().flatMap(local -> local.testsWithoutRankedCell().stream()).distinct().
+				toList();
+		}
+		return List.copyOf(withoutRankedCell(cells, ranking).keySet());
+	}
+
+	/**
 	 * Returns these trial profiles with a certification scope.
 	 *
 	 * @param scope the certification scope
 	 * @return the trial profiles; the described patterns are kept only for {@link CertificationScope#DESCRIBED}
 	 * @throws NullPointerException if {@code scope} is null
 	 * @throws IllegalArgumentException if {@code scope} is {@link CertificationScope#DESCRIBED} and the user described
-	 *   no profile, or an inventory model's family is missing from the capability ranking
+	 *   no profile, or a test has several cells and none of their models is ranked by the
+	 *   capability ranking
 	 */
 	public TrialProfiles withScope(CertificationScope scope)
 	{
@@ -623,7 +844,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		List<TrialProfile> kept = described;
 		if (scope != CertificationScope.DESCRIBED)
 			kept = List.of();
-		return new TrialProfiles(inventory, ranking, bindings, restriction, kept, scope, cells);
+		return new TrialProfiles(inventory, ranking, bindings, restriction, kept, scope, cells, dropped);
 	}
 
 	/**

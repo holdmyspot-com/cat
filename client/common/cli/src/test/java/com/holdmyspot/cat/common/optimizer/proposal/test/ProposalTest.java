@@ -93,7 +93,10 @@ import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
+import com.holdmyspot.cat.common.optimizer.report.CellTierReport;
 import com.holdmyspot.cat.common.optimizer.report.RemainingWork;
+import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
+import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.workspace.LinkReport;
 import com.holdmyspot.cat.common.optimizer.workspace.ReferencedFiles;
@@ -107,6 +110,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -150,6 +154,10 @@ public final class ProposalTest
 	 */
 	private static final RegressionScenarios.Format EARLIER = new RegressionScenarios.Earlier(
 		"scenario.md: the scenario has no ## Variables section");
+	/**
+	 * The source file of the {@code safety} requirement.
+	 */
+	private static final String RULES_SAFETY = "rules/safety.md";
 	/**
 	 * The citation of a recorded scenario of {@code rules/safety.md} in an earlier format.
 	 */
@@ -1159,36 +1167,235 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that an inventory model whose family the capability ranking does not list is named in the proposal,
-	 * leaves every certification scope choice unavailable, and blocks confirmation, and that a described scope
-	 * without described cells blocks confirmation.
+	 * Verifies that an inventory model whose family the capability ranking does not list is named in a warning that
+	 * says it is left out, that the proposal then states each certification choice and its minimum session count from
+	 * the ranked families only, and that confirmation succeeds.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void unrankedModelBlocksConfirmation() throws InvalidProposalException
+	public void warnsOfUnrankedFamilyAndContinues() throws InvalidProposalException
 	{
-		// Requirement: R-E22
-		// Requirement: R-C15
-		// Requirement: R-I17
+		// Requirement: R-I119
 		ProfileEvidence partial = new ProfileEvidence(ContractFixtures.TWO_PROFILES,
 			new CapabilityRanking(List.of("big"), "test ranking without small"), Map.of());
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, partial,
 			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
 
-		requireThat(proposal.render(), "render").contains("Unranked models: small").
-			contains("No choice is available yet").doesNotContain("### `weakest_cell`").
-			contains("`approve <campaign>` approves those cells, and `approve <campaign> <choice>` approves a choice.").
-			doesNotContain("`confirm <campaign>");
+		requireThat(proposal.render(), "render").
+			contains("Warning: the capability ranking (test ranking without small) does not rank the family `small`").
+			doesNotContain("CAT keeps the unranked").
+			contains("In a test with several profiles, CAT leaves unranked models out of the cells, the " +
+				"certification scopes, the claim and the minimum session count").
+			doesNotContain("No choice is available").doesNotContain("confirmation is refused").
+			contains("### `weakest_cell`: each test's weakest cell only").
+			contains("\nCells: tests `formatting`, `plain_list`, `safety` × profile `big/high` (3 cells)\n").
+			doesNotContain("`small/high`").
+			contains("At least " + 2 * weakest + " nested sessions remain if every trial passes: " + weakest +
+				" trials");
+		for (CertificationScope scope : List.of(CertificationScope.WEAKEST_CELL, CertificationScope.LATEST_VERSIONS))
+		{
+			requireThat(proposal.isConfirmable(scope), scope.id()).isTrue();
+			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").isEmpty();
+		}
+		CampaignEvent confirm = proposal.confirmation(CertificationScope.WEAKEST_CELL, 7).getFirst();
+		Contract scoped = proposal.contract().withScope(CertificationScope.WEAKEST_CELL);
+		requireThat(confirm, "confirm").isEqualTo(new CampaignEvent.Confirm(scoped,
+			ContractIdentity.of(schema, scoped), 7));
+	}
+
+	/**
+	 * Verifies that a test with one profile keeps its model even though the capability ranking does not list the
+	 * model's family: the warning says that the cell remains, and the cell stays in the certification scope and the
+	 * minimum session count, while the other tests drop the unranked model.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void keepsUnrankedModelOfOneProfileTest() throws InvalidProposalException
+	{
+		// Requirement: R-I119
+		ProfileEvidence partial = new ProfileEvidence(ContractFixtures.TWO_PROFILES,
+			new CapabilityRanking(List.of("small"), "test ranking without big"), Map.of(RULES_SAFETY, ContractFixtures.BIG));
+		Proposal proposal = proposalOf(partial);
+		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
+
+		requireThat(proposal.render(), "render").
+			contains("Warning: the capability ranking (test ranking without big) does not rank the family `big`").
+			contains("CAT keeps the unranked model `big` as cells of test `safety`, because each of those tests has " +
+				"only one profile and its weakest cell needs no ranking. Those cells stay in the certification " +
+				"scopes, the claim and the minimum session count.").
+			doesNotContain("No choice is available").
+			contains("\nCells: tests `formatting`, `plain_list` × profile `small/high`; test `safety` × profile " +
+				"`big/high` (3 cells)\n").
+			contains("At least " + 2 * weakest + " nested sessions remain if every trial passes: " + weakest +
+				" trials");
+		requireThat(proposal.isConfirmable(CertificationScope.WEAKEST_CELL), "confirmable").isTrue();
+	}
+
+	/**
+	 * Verifies that a test whose several profiles are all unranked is dropped while another test has a ranked cell:
+	 * a warning names the test, the proposal still offers a certification choice, and the minimum session count
+	 * covers only the ranked tests.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void dropsTestWhoseModelsAreAllUnranked() throws InvalidProposalException
+	{
+		// Requirement: R-I119
+		Proposal proposal = proposalOf(ghostEvidence(List.of("big", "small")));
+		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
+		Proposal withoutGhost = proposalOf(new ProfileEvidence(ContractFixtures.TWO_PROFILES,
+			ContractFixtures.ranking(ContractFixtures.TWO_PROFILES), Map.of(RULES_SAFETY, ContractFixtures.BIG)));
+		int formattingOnly = minimumTrials(withoutGhost, CertificationScope.WEAKEST_CELL);
+
+		requireThat(proposal.render(), "render").
+			contains("Warning: no model of test `safety` is ranked, so CAT drops that test from the cells, the " +
+				"certification scopes, the claim and the minimum session count.").
+			contains("(`r2`)").contains("No pilot: CAT dropped it because no model of its profiles is ranked.").
+			doesNotContain("No choice is available").doesNotContain("confirmation is refused").
+			contains("### `weakest_cell`: each test's weakest cell only").
+			doesNotContain("`ghost/high`").doesNotContain("`ghost/low`");
+		requireThat(proposal.contract().droppedTests().stream().map(PromptTest::id).toList(), "dropped").
+			isEqualTo(List.of("safety"));
+		requireThat(weakest, "weakest").isLessThan(formattingOnly);
+		requireThat(proposal.isConfirmable(CertificationScope.WEAKEST_CELL), "confirmable").isTrue();
+		requireThat(proposal.confirmationRefusal(CertificationScope.WEAKEST_CELL), "refusal").isEmpty();
+	}
+
+	/**
+	 * Verifies that a confirmed contract that holds a dropped test reports its status and its cell tiers without the
+	 * dropped test, and that the dropped test survives a stored proposal.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void reportsConfirmedContractWithDroppedTest() throws InvalidProposalException
+	{
+		// Requirement: R-I119
+		Proposal proposal = proposalOf(ghostEvidence(List.of("big", "small")));
+		CampaignEvent confirm = proposal.confirmation(CertificationScope.WEAKEST_CELL, 7).getFirst();
+		Campaign campaign = Transitions.apply(new Builder().build(), confirm);
+
+		CellTierReport tiers = CellTierReport.of(campaign);
+		requireThat(tiers.tests().stream().map(CellTierReport.TestCells::test).toList(), "tierTests").
+			isEqualTo(List.of("formatting", "plain_list"));
+		requireThat(tiers.scopeCells(), "scopeCells").isEqualTo(2);
+		StatusReport status = StatusReport.of(campaign, ReportEvidence.NONE);
+		requireThat(status.summary(ZoneOffset.UTC), "summary").contains("Test plain_list: weakest cell").
+			doesNotContain("Test safety");
+		requireThat(status.toJson(json).toString(), "json").contains("\"scope_cells\":2");
+
+		String stored = schema.toJson(campaign.contract());
+		requireThat(stored, "stored").contains("\"dropped\":[\"safety\"]");
+		requireThat(schema.parseRecorded(stored, Set.of(Harness.CODEX)).profiles().dropped(), "restored").
+			isEqualTo(List.of("safety"));
+	}
+
+	/**
+	 * Verifies that a family that revision feedback ranks is included in the next proposal: the unranked test that
+	 * the first proposal dropped returns with its cells and raises the minimum session count.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void rankedFamilyJoinsNextProposal() throws InvalidProposalException
+	{
+		// Requirement: R-I119
+		ProfileEvidence first = ghostEvidence(List.of("big", "small"));
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, first,
+			Set.of(), SALT);
+		Proposal before = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+		ProfileEvidence revised = ghostEvidence(List.of("big", "small", "ghost"));
+		DerivedProposal reopened = contractAuthor.proposal(derived.derivation(), derived.draft(),
+			derived.observedSources(), revised, SALT);
+		Proposal after = Proposal.of(reopened, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+
+		requireThat(before.contract().droppedTests().size(), "droppedBefore").isEqualTo(1);
+		requireThat(after.contract().droppedTests(), "droppedAfter").isEmpty();
+		requireThat(after.render(), "render").doesNotContain("does not rank the family").
+			doesNotContain("CAT drops").contains("`ghost/low`").
+			contains("\nCells: tests `formatting`, `plain_list`, `safety` × profile `ghost/low` (3 cells)\n");
+		requireThat(minimumTrials(after, CertificationScope.WEAKEST_CELL), "trialsAfter").
+			isGreaterThan(minimumTrials(before, CertificationScope.WEAKEST_CELL));
+	}
+
+	/**
+	 * Returns the evidence of an inventory with a family that only the {@code safety} test uses.
+	 *
+	 * @param ranked the families that the capability ranking lists, most capable first
+	 * @return the evidence, in which {@code rules/safety.md} binds the model {@code ghost} and leaves its effort open
+	 */
+	private static ProfileEvidence ghostEvidence(List<String> ranked)
+	{
+		ProfileCatalog inventory = new ProfileCatalog("test inventory with a ghost family",
+			List.of(new TrialProfile("big", "high"), new TrialProfile("small", "high"),
+				new TrialProfile("ghost", "low"), new TrialProfile("ghost", "high")));
+		return new ProfileEvidence(inventory, new CapabilityRanking(ranked, "test ranking"),
+			Map.of(RULES_SAFETY, new TrialProfile("ghost", "")));
+	}
+
+	/**
+	 * Returns the proposal of the fixture derivation.
+	 *
+	 * @param evidence the profile evidence
+	 * @return the proposal
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	private Proposal proposalOf(ProfileEvidence evidence) throws InvalidProposalException
+	{
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, evidence,
+			Set.of(), SALT);
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+	}
+
+	/**
+	 * Verifies that a proposal whose tests have several profiles that all belong to unranked families names the
+	 * unranked family in a warning, shows no certification choice and no minimum session count, and refuses
+	 * confirmation, naming the tests.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void refusesWhenEveryFamilyIsUnranked() throws InvalidProposalException
+	{
+		// Requirement: R-I119
+		ProfileEvidence none = new ProfileEvidence(ContractFixtures.TWO_PROFILES,
+			new CapabilityRanking(List.of("other"), "test ranking of another family"), Map.of());
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, none,
+			Set.of(), SALT);
+		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
+
+		requireThat(proposal.render(), "render").
+			contains("Warning: the capability ranking (test ranking of another family) does not rank the family `big`").
+			contains("the family `small`").contains("No choice is available").
+			doesNotContain("### `weakest_cell`").doesNotContain("nested sessions remain");
 		for (CertificationScope scope : List.of(CertificationScope.WEAKEST_CELL, CertificationScope.LATEST_VERSIONS))
 		{
 			requireThat(proposal.isConfirmable(scope), scope.id()).isFalse();
-			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").contains("small").
-				contains("Run `request-changes` with feedback").doesNotContain("revise");
+			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").
+				contains("`formatting`").contains("`plain_list`").contains("Run `request-changes` with feedback").
+				doesNotContain("revise");
 		}
+	}
 
+	/**
+	 * Verifies that a described scope without described cells blocks confirmation.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void describedScopeNeedsDescribedCells() throws InvalidProposalException
+	{
+		// Requirement: R-C15
 		Proposal ranked = proposal(noLinks());
 		requireThat(ranked.isConfirmable(CertificationScope.DESCRIBED), "describedWithoutCells").isFalse();
 		requireThat(ranked.confirmationRefusal(CertificationScope.DESCRIBED), "describedRefusal").

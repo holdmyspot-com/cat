@@ -200,12 +200,13 @@ public final class CellTierTest
 
 	/**
 	 * Verifies that a ranking corrected in revision feedback, which the contract holds, decides the weakest cell, and
-	 * that a family the ranking does not list leaves the weakest cell unknown.
+	 * that a family the ranking does not list is left out of the cells instead of deciding the weakest cell.
 	 */
 	@Test
 	public void rankingDecidesWeakestCell()
 	{
 		// Requirement: R-E22
+		// Requirement: R-I119
 		CapabilityRanking corrected = new CapabilityRanking(List.of("luna", "sol", "astra"),
 			"the user's revision feedback");
 		TrialProfiles profiles = TierFixtures.contract(TierFixtures.CODEX_PROFILES, corrected, List.of(), SOL_HIGH).
@@ -216,7 +217,10 @@ public final class CellTierTest
 		CapabilityRanking partial = new CapabilityRanking(List.of("astra", "sol"), "the user's revision feedback");
 		TrialProfiles unranked = TierFixtures.contract(TierFixtures.CODEX_PROFILES, partial, List.of(), SOL_HIGH).
 			profiles();
-		requireThat(weakest(unranked, CertificationScope.WEAKEST_CELL, "formatting"), "unranked").isEmpty();
+		requireThat(unranked.cellsOf("formatting").stream().map(cell -> cell.profile().model()).toList(),
+			"unrankedCells").doesNotContain("gpt-6-luna");
+		requireThat(weakest(unranked, CertificationScope.WEAKEST_CELL, "formatting"), "unranked").
+			isEqualTo(Optional.of(formatting("gpt-6.1-sol", "low")));
 		requireThat(weakest(unranked, CertificationScope.WEAKEST_CELL, "safety"), "oneCell").
 			isEqualTo(Optional.of(SAFETY));
 	}
