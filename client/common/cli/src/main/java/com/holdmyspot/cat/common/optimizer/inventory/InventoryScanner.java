@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SpecialFile;
@@ -30,7 +31,8 @@ import java.util.Set;
  * The scan records every regular file with its content hash and mode, every symbolic link with its stored destination,
  * and every other non-directory entry as a special file. Files that Git ignores are recorded too. The scan omits the
  * Git metadata at {@code .git} and CAT's work root ({@link SessionDirectory#ROOT}), which change on every run, and
- * every character device, which counts as absent (see {@link CharacterDevices}).
+ * every character device and every sandbox placeholder file, which count as absent (see {@link CharacterDevices} and
+ * {@link SandboxPlaceholderFiles}).
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -178,12 +180,13 @@ public final class InventoryScanner
 
 	/**
 	 * Reads one entry of a project without following symbolic links, treating a file that a classifier names as a
-	 * character device as absent.
+	 * character device, and a sandbox placeholder file, as absent.
 	 *
 	 * @param root    the project directory
 	 * @param path    the entry's path relative to {@code root}, or an absolute path
 	 * @param devices tells which files are character devices
-	 * @return the entry, or empty if nothing, a directory or a character device exists at the path
+	 * @return the entry, or empty if nothing, a directory, a character device or a sandbox placeholder file exists at
+	 *         the path
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the entry cannot be read
 	 */
@@ -213,7 +216,7 @@ public final class InventoryScanner
 	 * @param path the entry's absolute path
 	 * @param attrs the entry's attributes, read without following symbolic links
 	 * @param devices tells which files are character devices
-	 * @return the entry, or empty for a character device
+	 * @return the entry, or empty for a character device or a sandbox placeholder file
 	 * @throws IOException if the entry cannot be read
 	 */
 	private static Optional<FileEntry> entryOf(Path path, BasicFileAttributes attrs, CharacterDevices devices)
@@ -221,7 +224,7 @@ public final class InventoryScanner
 	{
 		if (attrs.isSymbolicLink())
 			return Optional.of(new SymbolicLink(Files.readSymbolicLink(path)));
-		if (devices.isCharacterDevice(path, attrs))
+		if (devices.isCharacterDevice(path, attrs) || SandboxPlaceholderFiles.isPlaceholder(path, attrs))
 			return Optional.empty();
 		if (!attrs.isRegularFile())
 			return Optional.of(new SpecialFile());

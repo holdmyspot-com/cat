@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -78,7 +79,8 @@ public final class Fork implements ForkView
 	 * Forks a base worktree.
 	 * <p>
 	 * The base must have no staged, unstaged or untracked changes outside CAT's session directories. An untracked
-	 * character device counts as absent: it is no change, and the fork neither copies nor records it. A
+	 * character device, and a sandbox placeholder file (see {@link SandboxPlaceholderFiles}), count as absent: they are
+	 * no change, and the fork neither copies nor records them. A
 	 * {@code .gitignore} whose only change, unstaged, is the lines that CAT appends to ignore its session directories
 	 * counts as clean, and the fork records it with those lines. Otherwise this method stops before it creates anything,
 	 * including those lines.
@@ -107,7 +109,7 @@ public final class Fork implements ForkView
 
 	/**
 	 * Forks a base worktree, as {@link #create(Path, Path, Set, FileReplacer, WorktreeRegistrar)} does, treating the
-	 * untracked files that a classifier names as character devices as absent.
+	 * untracked files that a classifier names as character devices, and the sandbox placeholder files, as absent.
 	 *
 	 * @param base         the base worktree, which is the top-level directory of its repository
 	 * @param campaign     the campaign storage directory
@@ -446,8 +448,8 @@ public final class Fork implements ForkView
 
 	/**
 	 * Requires that the base has no staged, unstaged or untracked changes, ignoring CAT's session directories, the
-	 * untracked character devices, which count as absent, and a {@code .gitignore} whose only change is the unstaged
-	 * lines that CAT appends.
+	 * untracked character devices and sandbox placeholder files, which count as absent, and a {@code .gitignore} whose
+	 * only change is the unstaged lines that CAT appends.
 	 *
 	 * @param git the base's Git
 	 * @param base the base worktree
@@ -462,7 +464,7 @@ public final class Fork implements ForkView
 		List<String> changes = ForkGit.changes(status, entry ->
 		{
 			String untracked = ForkGit.untrackedPath(entry);
-			return (untracked != null && isCharacterDevice(base.resolve(untracked), devices)) ||
+			return (untracked != null && countsAsAbsent(base.resolve(untracked), devices)) ||
 				isOnlyIgnoreLines(git, base, entry);
 		});
 		if (!changes.isEmpty())
@@ -470,15 +472,15 @@ public final class Fork implements ForkView
 	}
 
 	/**
-	 * Indicates whether a file is a character device.
+	 * Indicates whether an untracked file counts as absent: a character device or a sandbox placeholder file.
 	 *
 	 * @param file the file
 	 * @param devices tells which files are character devices
-	 * @return {@code true} if {@code file} is a character device; {@code false} if it is another kind of file or no
-	 *   longer exists
-	 * @throws IOException if the file's type cannot be read
+	 * @return {@code true} if {@code file} is a character device or a sandbox placeholder file; {@code false} if it is
+	 *   another kind of file or no longer exists
+	 * @throws IOException if the file's type or mode cannot be read, or Git fails
 	 */
-	private static boolean isCharacterDevice(Path file, CharacterDevices devices) throws IOException
+	private static boolean countsAsAbsent(Path file, CharacterDevices devices) throws IOException
 	{
 		BasicFileAttributes attributes;
 		try
@@ -489,7 +491,7 @@ public final class Fork implements ForkView
 		{
 			return false;
 		}
-		return devices.isCharacterDevice(file, attributes);
+		return devices.isCharacterDevice(file, attributes) || SandboxPlaceholderFiles.isPlaceholder(file, attributes);
 	}
 
 	/**

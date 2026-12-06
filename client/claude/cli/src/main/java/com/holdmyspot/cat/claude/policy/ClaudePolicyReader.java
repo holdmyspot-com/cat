@@ -3,6 +3,7 @@ package com.holdmyspot.cat.claude.policy;
 import com.holdmyspot.cat.claude.installer.ClaudeWriteGrants;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -414,7 +415,8 @@ public final class ClaudePolicyReader
 	}
 
 	/**
-	 * Adds the settings of a file if the file exists.
+	 * Adds the settings of a file if the file exists and is not what Claude Code's Linux sandbox puts at a protected
+	 * settings path that does not exist.
 	 *
 	 * @param layers the settings to add to
 	 * @param scope  the scope of the file
@@ -426,13 +428,30 @@ public final class ClaudePolicyReader
 	private void optionalLayer(List<SettingsLayer> layers, SettingsScope scope, Path file, Path root)
 		throws IOException, PolicyRefusal
 	{
-		if (Files.exists(file))
+		if (Files.exists(file) && !isSandboxPlaceholder(file))
 			layers.add(fileLayer(scope, file, root));
 	}
 
 	/**
-	 * Returns the settings of a file. An empty file holds no settings: Claude Code's Linux sandbox leaves one in the
-	 * project for each settings file that it hides from the commands while the file does not exist.
+	 * Indicates whether a settings path holds what Claude Code's Linux sandbox puts at a protected path that does not
+	 * exist: the null device that it mounts over the path for the commands it runs, or the empty file that nobody may
+	 * write that it leaves on the host while such a command runs. Either sets no setting.
+	 *
+	 * @param file the settings path
+	 * @return {@code true} if {@code file} is the null device or a sandbox placeholder file
+	 * @throws IOException if the file's type or mode cannot be read, or Git fails
+	 */
+	private static boolean isSandboxPlaceholder(Path file) throws IOException
+	{
+		if (SandboxPlaceholderFiles.isPlaceholder(file))
+			return true;
+		// Windows has no null device in its file system
+		Path nullDevice = Path.of("/dev/null");
+		return Files.exists(nullDevice) && Files.isSameFile(file, nullDevice);
+	}
+
+	/**
+	 * Returns the settings of a file. An empty file holds no settings.
 	 *
 	 * @param scope the scope of the file
 	 * @param file  the file

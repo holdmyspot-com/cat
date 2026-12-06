@@ -10,6 +10,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
@@ -29,11 +30,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.testng.SkipException;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
@@ -62,6 +66,10 @@ public final class ForkTest
 	 * Registers the optimization worktrees in place.
 	 */
 	private static final WorktreeRegistrar REGISTRAR = new GitWorktreeRegistrar();
+	/**
+	 * The permissions of a file that nobody may write.
+	 */
+	private static final Set<PosixFilePermission> READ_ONLY = Set.copyOf(PosixFilePermissions.fromString("r--r--r--"));
 	/**
 	 * The directory that holds the repository that each test copies, and the empty global exclude file that the
 	 * repository's configuration names.
@@ -219,6 +227,63 @@ public final class ForkTest
 				doesNotContain(Path.of(".bashrc")).doesNotContain(Path.of(".vscode"));
 			requireThat(Files.exists(worktreeDirectory.resolve(".bashrc"), NOFOLLOW_LINKS), "worktreeBashrc").isFalse();
 			requireThat(Files.exists(worktreeDirectory.resolve(".vscode"), NOFOLLOW_LINKS), "worktreeVscode").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a base whose only untracked entries are the empty files that nobody may write, which Claude Code's
+	 * sandbox leaves at the paths it protects while a command runs, forks without them: neither the fork's files nor the
+	 * optimization worktree hold them.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void forksBaseWithOnlyPlaceholderFiles() throws IOException
+	{
+		// Requirement: R-I123
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			if (!PortableFiles.hasModes(root))
+				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+			Path base = repository(root);
+			List<Path> placeholders = List.of(Path.of(".bashrc"), Path.of(".claude/settings.json"));
+			for (Path placeholder : placeholders)
+				writeFile(base.resolve(placeholder), "", READ_ONLY);
+
+			Fork fork = Fork.create(base, base.resolve(CAMPAIGNS + "/c1"), Set.of(), Yielding.fileReplacer(),
+				REGISTRAR);
+
+			Path worktreeDirectory = base.resolve(CAMPAIGNS + "/c1/worktree");
+			for (Path placeholder : placeholders)
+			{
+				requireThat(fork.inventory().entries().keySet(), "forkFiles").doesNotContain(placeholder);
+				requireThat(Files.exists(worktreeDirectory.resolve(placeholder), NOFOLLOW_LINKS), "inWorktree").
+					isFalse();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a base whose untracked file nobody may write is refused when the file holds text, since the sandbox
+	 * leaves only empty files.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesUntrackedReadOnlyFileWithText() throws IOException
+	{
+		// Requirement: R-I123
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			if (!PortableFiles.hasModes(root))
+				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+			Path base = repository(root);
+			writeFile(base.resolve(".bashrc"), "export EDITOR=vi\n", READ_ONLY);
+
+			new ForksContract(new GitForks(Yielding.fileReplacer(), REGISTRAR), base, root.resolve("campaign")).
+				refusesDirtyBase();
 		}
 	}
 

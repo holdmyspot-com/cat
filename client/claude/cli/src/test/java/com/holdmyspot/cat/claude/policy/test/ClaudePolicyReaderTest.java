@@ -5,6 +5,7 @@ import com.holdmyspot.cat.claude.policy.ClaudePolicyReading;
 import com.holdmyspot.cat.claude.policy.ClaudeSession;
 import com.holdmyspot.cat.claude.runner.ClaudeRequestServerCli;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.runner.launcher.ChildBound;
 import com.holdmyspot.cat.common.runner.login.KeyringReach;
 import com.holdmyspot.cat.common.runner.policy.HostAccess;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static com.holdmyspot.cat.claude.policy.test.ClaudeSessionFixture.json;
@@ -918,24 +920,83 @@ public final class ClaudePolicyReaderTest
 	}
 
 	/**
-	 * Verifies that an empty settings file, such as the one that Claude Code's Linux sandbox leaves in the project
-	 * while it hides a local settings file that does not exist, holds no settings rather than being refused.
+	 * Verifies that what Claude Code's Linux sandbox puts at a protected settings path that does not exist holds no
+	 * settings rather than being refused: the empty file that nobody may write and that Git does not track, which it
+	 * leaves in the project while a command runs, and the null device, which it mounts over the path for its commands.
+	 * A link to the null device stands in for the mount, since a test cannot mount a device.
 	 *
 	 * @throws IOException   if the fixture cannot be created
 	 * @throws PolicyRefusal if the policy is refused
 	 */
 	@Test
-	public void emptyFileHoldsNoSettings() throws IOException, PolicyRefusal
+	public void sandboxPlaceholderHoldsNoSettings() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I123
+		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
+		{
+			if (!PortableFiles.hasModes(fixture.project))
+				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+			fixture.userSettings("""
+				{"sandbox": {"enabled": true, "network": {"allowedDomains": ["api.example.com"]}}}""");
+			fixture.localSettings("");
+			PortableFiles.setReadOnly(fixture.project.resolve(".claude/settings.local.json"));
+			Files.createSymbolicLink(fixture.project.resolve(".claude/settings.json"), Path.of("/dev/null"));
+			ParentPolicy policy = fixture.policy();
+			requireThat(policy.sandboxed(), "sandboxed").isTrue();
+			requireThat(policy.hosts().allows("api.example.com"), "userHost").isTrue();
+		}
+	}
+
+	/**
+	 * Supplies the scopes of the settings files that the sandbox does not protect.
+	 *
+	 * @return the scope of each file
+	 */
+	@DataProvider
+	public Object[][] writableScopes()
+	{
+		return new Object[][]{{"local"}, {"project"}, {"user"}};
+	}
+
+	/**
+	 * Verifies that an empty settings file that someone may write, such as a user's own, holds no settings rather than
+	 * being refused, in the local, project and user scopes.
+	 *
+	 * @param scope the scope of the empty file
+	 * @throws IOException   if the fixture cannot be created
+	 * @throws PolicyRefusal if the policy is refused
+	 */
+	@Test(dataProvider = "writableScopes")
+	public void emptyFileHoldsNoSettings(String scope) throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I11
 		try (ClaudeSessionFixture fixture = new ClaudeSessionFixture())
 		{
-			fixture.userSettings("""
-				{"sandbox": {"enabled": true, "network": {"allowedDomains": ["api.example.com"]}}}""");
-			fixture.localSettings("");
+			String sandbox = """
+				{"sandbox": {"enabled": true, "network": {"allowedDomains": ["api.example.com"]}}}""";
+			// The settings that enable the sandbox lie in a scope other than the empty file's
+			switch (scope)
+			{
+				case "local" ->
+				{
+					fixture.userSettings(sandbox);
+					fixture.localSettings("");
+				}
+				case "project" ->
+				{
+					fixture.userSettings(sandbox);
+					fixture.projectSettings("");
+				}
+				case "user" ->
+				{
+					fixture.userSettings("");
+					fixture.localSettings(sandbox);
+				}
+				default -> throw new AssertionError("Unknown scope: " + scope);
+			}
 			ParentPolicy policy = fixture.policy();
 			requireThat(policy.sandboxed(), "sandboxed").isTrue();
-			requireThat(policy.hosts().allows("api.example.com"), "userHost").isTrue();
+			requireThat(policy.hosts().allows("api.example.com"), "host").isTrue();
 		}
 	}
 

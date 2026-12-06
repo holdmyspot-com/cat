@@ -6,6 +6,7 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -37,7 +38,8 @@ public final class FileTree
 
 	/**
 	 * Copies a file, a link or a directory tree. Links are copied as links, and files that are neither regular nor
-	 * links, such as pipes, are skipped.
+	 * links, such as pipes, are skipped, as are sandbox placeholder files (see {@link SandboxPlaceholderFiles}), which
+	 * count as absent.
 	 *
 	 * @param source the path to copy
 	 * @param destination where the copy goes
@@ -69,7 +71,7 @@ public final class FileTree
 					Files.deleteIfExists(copy);
 					Files.createSymbolicLink(copy, Files.readSymbolicLink(file));
 				}
-				else if (attributes.isRegularFile())
+				else if (attributes.isRegularFile() && !SandboxPlaceholderFiles.isPlaceholder(file, attributes))
 				{
 					Files.copy(file, copy, REPLACE_EXISTING);
 					PortableFiles.setMode(copy, PortableFiles.mode(file));

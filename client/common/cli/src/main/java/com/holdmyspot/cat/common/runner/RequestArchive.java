@@ -49,17 +49,17 @@ import tools.jackson.databind.node.ObjectNode;
  * fields than one that a request server serves, and the nested session's runner refuses by name each field that only
  * the server reads.
  * <p>
- * A sender packs only what its sandbox lets it read, leaving out the null-device placeholders of files that it may not
- * read. It follows no link: a symbolic link in the project travels as a link, to its target's relative path where the
- * target stays inside the project and to the absolute real path of its target where the target lies outside it, and no
- * file outside the project travels. A
- * receiver has the user's permissions, so it opens only the one archive, copies it without following links, and
- * extracts only plain files, directories and the project's links, within {@link RequestLimits}. It creates the links
- * after every file and directory, and refuses an entry whose path passes through a link and a link of the workspace
- * whose target leaves the workspace. A link of the project to a target outside it is not a read the receiver has
- * checked: {@link #unpack(Path, Path, RequestLimits)} returns each such target, and the receiver may extend its
- * session's read access to it only where the sender's own policy lets the sender read it, and holds it read-only.
- * Each of the project's own files keeps its mode.
+ * A sender packs only what its sandbox lets it read, leaving out the placeholders of files that it may not read: the
+ * null device and the empty files that a sandbox leaves on the host (see {@link SandboxPlaceholders}). It follows no
+ * link: a symbolic link in the project travels as a link, to its target's relative path where the target stays inside
+ * the project and to the absolute real path of its target where the target lies outside it, and no file outside the
+ * project travels. A receiver has the user's permissions, so it opens only the one archive, copies it without following
+ * links, and extracts only plain files, directories and the project's links, within {@link RequestLimits}. It creates
+ * the links after every file and directory, and refuses an entry whose path passes through a link and a link of the
+ * workspace whose target leaves the workspace. A link of the project to a target outside it is not a read the receiver
+ * has checked: {@link #unpack(Path, Path, RequestLimits)} returns each such target, and the receiver may extend its
+ * session's read access to it only where the sender's own policy lets the sender read it, and holds it read-only. Each
+ * of the project's own files keeps its mode.
  * <p>
  * <b>Thread Safety:</b> This class is stateless and thread-safe.
  */
@@ -481,8 +481,8 @@ public final class RequestArchive
 	}
 
 	/**
-	 * Packs the project directory and its descendants, leaving out the null-device placeholders of files that the
-	 * session may not read and the request server's own entries. A symbolic link whose target stays inside the project
+	 * Packs the project directory and its descendants, leaving out the sandbox placeholders of files that the session
+	 * may not read and the request server's own entries. A symbolic link whose target stays inside the project
 	 * travels as a link with the same target; any other link travels as a link to the absolute real path of its
 	 * target, and nothing outside the project travels. Each of the project's own files carries its mode.
 	 *
@@ -547,7 +547,7 @@ public final class RequestArchive
 	}
 
 	/**
-	 * Packs one plain directory and its descendants without following symbolic links, leaving out the null-device
+	 * Packs one plain directory and its descendants without following symbolic links, leaving out the sandbox
 	 * placeholders of files that the session may not read and the request server's own entries.
 	 *
 	 * @param archive    the destination archive
@@ -592,7 +592,7 @@ public final class RequestArchive
 					return FileVisitResult.CONTINUE;
 				if (links && attributes.isSymbolicLink())
 					packLink(file);
-				else if (!SandboxPlaceholders.isPlaceholder(file, attributes, nullDevice))
+				else if (!SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
 					packFile(archive, file, entryName(file), budget.limits.entryBytes(), budget);
 				return FileVisitResult.CONTINUE;
 			}

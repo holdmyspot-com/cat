@@ -15,6 +15,7 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
@@ -1286,8 +1287,9 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
-	 * Verifies that a project file that the sandbox has replaced with the null device is left out of the copy, and the
-	 * copy still succeeds with the other files.
+	 * Verifies that a project file that the sandbox has replaced with the null device, and an empty file that nobody may
+	 * write, which the sandbox leaves at an absent protected path while a command runs, are left out of the copy, and the
+	 * copy still succeeds with the other files, including an empty file that someone may write.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -1306,6 +1308,10 @@ public final class NestedSessionManagerTest
 			Path nullDevice = Files.writeString(root.resolve("null-device"), "");
 			Files.createLink(project.resolve(".credentials.json"), nullDevice);
 			Files.createLink(project.resolve("nested/token"), nullDevice);
+			// Requirement: R-I123
+			// Outside the sandbox, the sandbox leaves an empty file that nobody may write at an absent protected path
+			Files.writeString(project.resolve("empty.md"), "");
+			PortableFiles.setReadOnly(Files.writeString(project.resolve("nested/.mcp.json"), ""));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
@@ -1317,6 +1323,9 @@ public final class NestedSessionManagerTest
 			requireThat(Files.exists(copy.resolve(".credentials.json")), "credentials").isFalse();
 			requireThat(Files.exists(copy.resolve("nested/token")), "token").isFalse();
 			requireThat(Files.isDirectory(copy.resolve("nested")), "nestedDirectory").isTrue();
+			requireThat(Files.exists(copy.resolve("empty.md")), "empty").isTrue();
+			if (PortableFiles.hasModes(project))
+				requireThat(Files.exists(copy.resolve("nested/.mcp.json")), "mcp").isFalse();
 		}
 	}
 
@@ -1800,7 +1809,8 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
-	 * Verifies that a workspace file that the sandbox has replaced with the null device is left out of the copy.
+	 * Verifies that a workspace file that the sandbox has replaced with the null device, and an empty file that nobody
+	 * may write, which the sandbox leaves at an absent protected path while a command runs, are left out of the copy.
 	 *
 	 * @throws IOException if the filesystem operation fails
 	 */
@@ -1817,6 +1827,8 @@ public final class NestedSessionManagerTest
 			Files.writeString(workspace.resolve("fixture.md"), "fixture");
 			Path nullDevice = Files.writeString(root.resolve("null-device"), "");
 			Files.createLink(workspace.resolve(".credentials.json"), nullDevice);
+			// Requirement: R-I123
+			PortableFiles.setReadOnly(Files.writeString(workspace.resolve(".bashrc"), ""));
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
 				Clock.systemUTC(), Yielding.fileReplacer());
 			NestedSession nestedSession = manager.create("harness");
@@ -1827,6 +1839,8 @@ public final class NestedSessionManagerTest
 			Path copy = nestedSession.directory().resolve("project");
 			requireThat(Files.readString(copy.resolve("fixture.md")), "fixture").isEqualTo("fixture");
 			requireThat(Files.exists(copy.resolve(".credentials.json")), "credentials").isFalse();
+			if (PortableFiles.hasModes(workspace))
+				requireThat(Files.exists(copy.resolve(".bashrc")), "bashrc").isFalse();
 		}
 	}
 

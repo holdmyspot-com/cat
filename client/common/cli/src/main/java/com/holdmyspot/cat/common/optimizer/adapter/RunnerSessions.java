@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.RuleSource;
 import com.holdmyspot.cat.common.RuleVariableResolver;
@@ -1571,7 +1572,8 @@ public abstract class RunnerSessions implements SessionPort
 	 *
 	 * @param file   the configuration file
 	 * @param mapper the format's mapper
-	 * @return the configuration object, or empty when the path is absent or is the null device
+	 * @return the configuration object, or empty when the path is absent, the null device, or a sandbox placeholder
+	 *         file (see {@link SandboxPlaceholderFiles})
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if a present file is not regular, cannot be read, or is not one object
 	 */
@@ -1586,7 +1588,8 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param file         the configuration file
 	 * @param mapper       the format's mapper
 	 * @param maximumBytes the largest supported UTF-8 input, in bytes
-	 * @return the configuration object, or empty when the path is absent or is the null device
+	 * @return the configuration object, or empty when the path is absent, the null device, or a sandbox placeholder
+	 *         file (see {@link SandboxPlaceholderFiles})
 	 * @throws NullPointerException     if any required argument is null
 	 * @throws IllegalArgumentException if {@code maximumBytes} is not between 1 and 2,147,483,646
 	 * @throws IOException              if a present file is not regular, cannot be read, exceeds the limit,
@@ -1606,7 +1609,8 @@ public abstract class RunnerSessions implements SessionPort
 	 * @param file   the configuration file
 	 * @param mapper the format's mapper
 	 * @param read   reads the complete configuration text
-	 * @return the configuration object, or empty when the path is absent or is the null device
+	 * @return the configuration object, or empty when the path is absent, the null device, or a sandbox placeholder
+	 *         file (see {@link SandboxPlaceholderFiles})
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the present file cannot supply one readable configuration object
 	 */
@@ -1629,6 +1633,9 @@ public abstract class RunnerSessions implements SessionPort
 					return Optional.empty();
 				throw new IOException("Configuration path is not a regular file: " + source);
 			}
+			// The sandbox leaves an empty file that nobody may write at each such path on the host
+			if (SandboxPlaceholderFiles.isPlaceholder(source))
+				return Optional.empty();
 			text = read.read(source);
 		}
 		catch (IOException failure)

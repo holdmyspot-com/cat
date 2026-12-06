@@ -269,7 +269,9 @@ public final class SessionRequestCliTest
 
 	/**
 	 * Verifies that a request carries the project as its session sees it, leaving out the null-device placeholders
-	 * that the session's sandbox puts over files that it may not read.
+	 * that the session's sandbox puts over files that it may not read and the empty files that nobody may write, which
+	 * the sandbox leaves at absent protected paths while a command runs, and keeping an empty file that someone may
+	 * write.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -289,10 +291,18 @@ public final class SessionRequestCliTest
 				// it, since creating a device requires administrator rights.
 				Path nullDevice = Files.writeString(root.resolve("null-device"), "");
 				Files.createLink(project.resolve(".credentials.json"), nullDevice);
+				// Requirement: R-I123
+				// Outside the sandbox, the sandbox leaves an empty file that nobody may write at an absent protected path
+				Files.writeString(project.resolve("empty.md"), "");
+				PortableFiles.setReadOnly(Files.writeString(project.resolve(".mcp.json"), ""));
+				Path plugin = Files.createDirectory(root.resolve("plugin"));
+				Files.writeString(plugin.resolve("plugin.txt"), "plugin bytes");
+				PortableFiles.setReadOnly(Files.writeString(plugin.resolve(".bashrc"), ""));
 				Path prompt = Files.writeString(root.resolve("prompt"), "prompt bytes");
 				ManualClock time = new ManualClock(Instant.EPOCH);
 				SessionRequestCli.execute(new String[]{"--harness", "harness-a", "--project", project.toString(),
-					"--prompt", prompt.toString(), "--model", "model-a", "--effort", "effort-a"}, requests, nullDevice,
+					"--prompt", prompt.toString(), "--plugin", plugin.toString(), "--model", "model-a", "--effort",
+					"effort-a"}, requests, nullDevice,
 					RequestLimits.IN_NESTED_SESSION, time,
 					() -> time.advance(Duration.ofSeconds(300)), new PrintWriter(new StringWriter()));
 				Map<String, String> entries = new HashMap<>();
@@ -304,7 +314,14 @@ public final class SessionRequestCliTest
 						entries.put(entry.getName(), new String(archive.readNBytes(65_536), StandardCharsets.UTF_8));
 				}
 				requireThat(entries.get("project/marker"), "project").isEqualTo("project bytes");
-				requireThat(entries.keySet(), "entries").doesNotContain("project/.credentials.json");
+				requireThat(entries.keySet(), "entries").doesNotContain("project/.credentials.json").
+					contains("project/empty.md");
+				requireThat(entries.get("plugins/0/plugin.txt"), "plugin").isEqualTo("plugin bytes");
+				if (PortableFiles.hasModes(project))
+				{
+					requireThat(entries.keySet(), "entries").doesNotContain("project/.mcp.json").
+						doesNotContain("plugins/0/.bashrc");
+				}
 			}
 		}
 	}

@@ -46,7 +46,8 @@ final class ProjectTree
 	 * @param project    the absolute, normalized project directory, which is not a symbolic link
 	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read; the copy
 	 *                   leaves out each file that is that device. Where it does not exist, as on Windows, the copy
-	 *                   leaves out no file.
+	 *                   leaves out no such file. The copy also leaves out the empty files that a sandbox leaves on the
+	 *                   host (see {@link SandboxPlaceholders#isAbsent(Path, BasicFileAttributes, Path)}).
 	 * @param excluded   indicates whether the copy leaves out a file or directory, with its contents, given its real
 	 *                   path; a link whose target lies at or below such a path is left out too
 	 * @param writer     writes the copy
@@ -78,7 +79,7 @@ final class ProjectTree
 					return CONTINUE;
 				if (attributes.isSymbolicLink())
 					copyLink(project, realProject, relative, nullDevice, excluded, writer);
-				else if (!SandboxPlaceholders.isPlaceholder(file, attributes, nullDevice))
+				else if (!SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
 					writer.file(relative, file);
 				return CONTINUE;
 			}

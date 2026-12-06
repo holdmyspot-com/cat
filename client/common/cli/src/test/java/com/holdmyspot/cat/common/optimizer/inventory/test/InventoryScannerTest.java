@@ -18,9 +18,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
 import java.util.Set;
 
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
@@ -28,6 +30,11 @@ import org.testng.annotations.Test;
  */
 public final class InventoryScannerTest
 {
+	/**
+	 * The permissions of a file that nobody may write.
+	 */
+	private static final Set<PosixFilePermission> READ_ONLY = Set.copyOf(PosixFilePermissions.fromString("r--r--r--"));
+
 	/**
 	 * Creates the test.
 	 */
@@ -104,6 +111,37 @@ public final class InventoryScannerTest
 				Path.of("prompt.md"), file("prompt"),
 				Path.of("empty.md"), file("")));
 			requireThat(InventoryScanner.entry(project, Path.of(".bashrc"), classifier), "deviceEntry").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a scan and a read of one entry leave out the empty files that nobody may write and that Git does not
+	 * track, which Claude Code's sandbox leaves at the paths it protects while a command runs, and keep an empty file
+	 * that someone may write and a non-empty file that nobody may write.
+	 *
+	 * @throws IOException if the fixture cannot be created or scanned
+	 */
+	@Test
+	public void leavesOutSandboxPlaceholderFiles() throws IOException
+	{
+		// Requirement: R-I123
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-inventory-project-"));
+			if (!PortableFiles.hasModes(project))
+				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+			writeFile(project.resolve("empty.md"), "", READ_WRITE);
+			writeFile(project.resolve("notes.md"), "notes", READ_ONLY);
+			writeFile(project.resolve(".bashrc"), "", READ_ONLY);
+			writeFile(project.resolve(".claude/settings.json"), "", READ_ONLY);
+
+			FileInventory inventory = InventoryScanner.scan(project, Set.of());
+
+			requireThat(inventory.entries(), "entries").isEqualTo(Map.of(
+				Path.of("empty.md"), file(""),
+				Path.of("notes.md"), file("notes", READ_ONLY)));
+			requireThat(InventoryScanner.entry(project, Path.of(".claude/settings.json")), "placeholderEntry").
+				isEmpty();
 		}
 	}
 

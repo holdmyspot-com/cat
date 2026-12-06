@@ -1602,7 +1602,7 @@ public final class NestedSessionManager
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
 				throws IOException
 			{
-				if (SandboxPlaceholders.isPlaceholder(file, attributes, nullDevice))
+				if (SandboxPlaceholders.isAbsent(file, attributes, nullDevice))
 					return CONTINUE;
 				Path copy = destination.resolve(normalized.relativize(file));
 				Path parent = RealPaths.resolve(copy.getParent());

@@ -189,6 +189,34 @@ public final class Git
 	}
 
 	/**
+	 * Runs Git and returns its exit status and its messages, without treating a nonzero status as a failure.
+	 * <p>
+	 * Use this for a command whose failure messages tell apart failures that share an exit status, such as status 128
+	 * for both "not a git repository" and a corrupt index. Git runs with {@code LC_ALL=C}, so that its messages are in
+	 * English, unless this object holds a complete environment, which Git then receives unchanged.
+	 *
+	 * @param arguments the Git subcommand and arguments
+	 * @return Git's exit status and its output, standard output and standard error together
+	 * @throws NullPointerException if {@code arguments} is null
+	 * @throws IOException          if Git cannot start, its output exceeds the supported size, or the wait is
+	 *                              interrupted
+	 */
+	public Outcome outcome(String... arguments) throws IOException
+	{
+		requireThat(arguments, "arguments").isNotNull();
+		try (Process process = start(Map.of("LC_ALL", "C"), arguments))
+		{
+			ProcessOutput output = readBoundedOutput(process.getInputStream());
+			if (output.exceededLimit())
+			{
+				throw new IOException("Git command output exceeds the maximum supported size of " +
+					MAXIMUM_RETAINED_OUTPUT_BYTES + " bytes; reduce the selected paths");
+			}
+			return new Outcome(waitFor(process), new String(output.bytes(), UTF_8));
+		}
+	}
+
+	/**
 	 * Runs Git with the supplied environment overrides.
 	 *
 	 * @param environment variable values that override this process's environment
@@ -272,6 +300,16 @@ public final class Git
 			}
 			return new ProcessOutput(retained.toByteArray(), exceededLimit);
 		}
+	}
+
+	/**
+	 * The result of a Git command that may fail.
+	 *
+	 * @param status the exit status
+	 * @param output the standard output and standard error, together
+	 */
+	public record Outcome(int status, String output)
+	{
 	}
 
 	/**

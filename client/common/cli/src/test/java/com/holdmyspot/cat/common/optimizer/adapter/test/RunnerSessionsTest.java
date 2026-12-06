@@ -11,6 +11,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PluginInfo;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
@@ -263,6 +264,42 @@ public final class RunnerSessionsTest
 				failure = e;
 			}
 			requireThat(failure, "emptyFileFailure").isNotNull();
+		}
+	}
+
+	/**
+	 * Verifies that the empty file that nobody may write, which Claude Code's sandbox leaves at an absent protected path
+	 * while a command runs, reads as an absent configuration file, while an empty file that someone may write is still a
+	 * parse error.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void readsPlaceholderAsAbsentConfiguration() throws IOException
+	{
+		// Requirement: R-I123
+		JsonMapper json = JsonMapper.builder().build();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-placeholder-configuration-"));
+			if (!PortableFiles.hasModes(directory))
+				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+			Path placeholder = Files.writeString(directory.resolve("settings.json"), "");
+			PortableFiles.setReadOnly(placeholder);
+			Path writable = Files.writeString(directory.resolve("settings.local.json"), "");
+
+			requireThat(RunnerSessions.readConfigurationFile(placeholder, json).isEmpty(), "placeholder").isTrue();
+			IOException failure = null;
+			try
+			{
+				RunnerSessions.readConfigurationFile(writable, json);
+			}
+			catch (IOException e)
+			{
+				failure = e;
+			}
+			requireThat(failure, "writableFailure").isNotNull();
+			requireThat(failure.getMessage(), "message").contains(writable.toString());
 		}
 	}
 

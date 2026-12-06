@@ -18,6 +18,7 @@ import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.claude.secrets.ClaudeSessionsSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PluginInfo;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -82,6 +83,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -658,6 +660,132 @@ public final class ClaudeSessionsTest
 
 				requireThat(sessions.findHeldOutExposure(project).orElseThrow(), "realFile").
 					contains(local.toString()).contains("sandbox.enabled");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that an empty project settings file that nobody may write and that Git does not track, which Claude
+	 * Code's sandbox leaves at each absent protected path while a command runs in the project, counts as absent, so
+	 * {@code start} gets past the check, and that a real settings file beside it is still read.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test
+	public void treatsSandboxPlaceholderSettingsAsAbsent() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-I123
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-exposure-")).
+					toRealPath();
+				if (!PortableFiles.hasModes(root))
+					throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+				Path project = Files.createDirectories(root.resolve("project"));
+				Path local = project.resolve(".claude/settings.local.json");
+				Files.createDirectories(local.getParent());
+				PortableFiles.setReadOnly(Files.writeString(project.resolve(".claude/settings.json"), "", UTF_8));
+				PortableFiles.setReadOnly(Files.writeString(local, "", UTF_8));
+				ClaudeSessions sessions = exposurePort(jvm, root, root.resolve("managed-settings.json"));
+
+				requireThat(sessions.findHeldOutExposure(project), "placeholders").isEmpty();
+
+				Files.delete(local);
+				Files.writeString(local, "{\"sandbox\": {\"enabled\": false}}", UTF_8);
+
+				requireThat(sessions.findHeldOutExposure(project).orElseThrow(), "realFile").
+					contains(local.toString()).contains("sandbox.enabled");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a managed settings file that has the shape of a sandbox placeholder file, empty, untracked and
+	 * writable by nobody, is read as any managed settings file is, and so is reported as not a JSON object: the sandbox
+	 * leaves its files at the project's protected paths, not at the host administrator's.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test
+	public void reportsPlaceholderShapedManaged() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-I123
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-exposure-")).
+					toRealPath();
+				if (!PortableFiles.hasModes(root))
+					throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
+				Path project = Files.createDirectories(root.resolve("project"));
+				Path managed = root.resolve("managed-settings.json");
+				PortableFiles.setReadOnly(Files.writeString(managed, "", UTF_8));
+				ClaudeSessions sessions = exposurePort(jvm, root, managed);
+
+				requireThat(sessions.findHeldOutExposure(project).orElseThrow(), "exposure").
+					contains(managed.toString()).contains("is not a JSON object");
+			}
+		}
+	}
+
+	/**
+	 * Supplies settings files that are not JSON objects: where the file lies, and its text.
+	 *
+	 * @return for each case, {@code true} for the managed settings file or {@code false} for a project settings file,
+	 *   and the file's text
+	 */
+	@DataProvider
+	public Object[][] settingsThatAreNotObjects()
+	{
+		return new Object[][]
+		{
+			{false, ""},
+			{false, "\n"},
+			{false, "{not json"},
+			{false, "[]"},
+			{false, "null"},
+			{false, "sandbox: off"},
+			{true, ""},
+			{true, " \n"},
+			{true, "{not json"}
+		};
+	}
+
+	/**
+	 * Verifies that a settings file that is not a JSON object is reported with its path, so that {@code start} stops,
+	 * whether it is malformed, holds another JSON value, or is empty or blank while someone may write it; only the empty
+	 * file that nobody may write and that the sandbox leaves in a project counts as absent.
+	 *
+	 * @param managed {@code true} for the managed settings file, or {@code false} for a project settings file
+	 * @param text    the file's text
+	 * @throws IOException if a fixture cannot be created or read
+	 */
+	@Test(dataProvider = "settingsThatAreNotObjects")
+	public void reportsSettingsThatAreNotObjects(boolean managed, String text) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-I123
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-exposure-")).
+					toRealPath();
+				Path project = Files.createDirectories(root.resolve("project"));
+				Path managedFile = root.resolve("managed-settings.json");
+				Path file;
+				if (managed)
+					file = managedFile;
+				else
+					file = project.resolve(".claude/settings.json");
+				Files.createDirectories(file.getParent());
+				Files.writeString(file, text, UTF_8);
+				ClaudeSessions sessions = exposurePort(jvm, root, managedFile);
+
+				requireThat(sessions.findHeldOutExposure(project).orElseThrow(), "exposure").
+					contains(file.toString()).contains("is not a JSON object");
 			}
 		}
 	}

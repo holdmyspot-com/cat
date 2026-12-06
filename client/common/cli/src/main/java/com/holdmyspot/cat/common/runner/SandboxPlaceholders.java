@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.runner;
 
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -26,6 +28,21 @@ final class SandboxPlaceholders
 		// Windows has no null device in its file system, so no placeholder there.
 		return !attributes.isSymbolicLink() && Files.exists(nullDevice, LinkOption.NOFOLLOW_LINKS) &&
 			Files.isSameFile(path, nullDevice);
+	}
+
+	/**
+	 * Returns {@code true} if a path counts as absent: the null device that a sandbox mounts over the path, or the
+	 * empty file that a sandbox leaves at it on the host (see {@link SandboxPlaceholderFiles}).
+	 *
+	 * @param path       the path to check
+	 * @param attributes the attributes of {@code path}, read without following symbolic links
+	 * @param nullDevice the null device, which a sandbox mounts over each file that a session may not read
+	 * @return {@code true} if {@code path} is either kind of placeholder
+	 * @throws IOException if the file system cannot be read or Git fails
+	 */
+	static boolean isAbsent(Path path, BasicFileAttributes attributes, Path nullDevice) throws IOException
+	{
+		return isPlaceholder(path, attributes, nullDevice) || SandboxPlaceholderFiles.isPlaceholder(path, attributes);
 	}
 
 	/**

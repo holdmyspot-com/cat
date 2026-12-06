@@ -7,6 +7,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.RetainedNestedSessionClient;
@@ -218,8 +219,10 @@ public final class ClaudeSessions extends RunnerSessions
 	 * the settings it holds cannot be checked. The host's user settings are not consulted, because the runner's
 	 * settings replace them.
 	 * <p>
-	 * A project settings file that is not a regular file, such as the placeholder that a sandbox mounts over an absent
-	 * file, counts as absent.
+	 * A project settings file counts as absent if it is not a regular file, such as the null device that a sandbox
+	 * mounts over an absent file, or if it is empty, untracked and writable by nobody, such as the file that Claude
+	 * Code's sandbox leaves at an absent protected path while a command runs. Every other file is read, so an empty
+	 * managed or project settings file that someone may write is reported as not a JSON object.
 	 */
 	@Override
 	public Optional<String> findHeldOutExposure(Path project) throws IOException
@@ -229,7 +232,7 @@ public final class ClaudeSessions extends RunnerSessions
 		for (String name : PROJECT_SETTINGS)
 		{
 			Path file = project.resolve(name);
-			if (Files.isRegularFile(file))
+			if (Files.isRegularFile(file) && !SandboxPlaceholderFiles.isPlaceholder(file))
 				files.add(file);
 		}
 		JsonMapper json = JsonMapper.builder().build();

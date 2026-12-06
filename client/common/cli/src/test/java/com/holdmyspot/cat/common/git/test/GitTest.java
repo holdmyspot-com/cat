@@ -68,6 +68,29 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that {@link Git#outcome(String...)} returns the exit status and Git's message instead of throwing, in
+	 * English.
+	 *
+	 * @throws IOException if the repository fixture cannot be created
+	 */
+	@Test
+	public void returnsStatusAndMessageWithoutThrowing() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Git git = repository(cleanup);
+
+			Git.Outcome succeeded = git.outcome("rev-parse", "--git-dir");
+			Git.Outcome fatal = git.outcome("rev-parse", "--verify", "refs/heads/missing");
+
+			requireThat(succeeded.status(), "succeeded.status").isEqualTo(0);
+			requireThat(succeeded.output().strip(), "succeeded.output").isEqualTo(".git");
+			requireThat(fatal.status(), "fatal.status").isEqualTo(128);
+			requireThat(fatal.output(), "fatal.output").startsWith("fatal: ");
+		}
+	}
+
+	/**
 	 * Verifies that {@link Git#status(String...)} passes each argument to Git unchanged, including one that holds a
 	 * space.
 	 *
