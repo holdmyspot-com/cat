@@ -80,6 +80,14 @@ public final class ContractAuthorProtocol
 	 * The value of the revision placeholders when there is nothing to revise.
 	 */
 	private static final String NONE = "none";
+	/**
+	 * The mark of a loaded file that the campaign can edit.
+	 */
+	private static final String EDITABLE = "editable";
+	/**
+	 * The mark of a loaded file that the campaign cannot edit.
+	 */
+	private static final String READ_ONLY = "read-only";
 	private static final Consumer<ProposalCheck.Assessment> NOT_OBSERVED = _ ->
 	{
 	};
@@ -272,18 +280,21 @@ public final class ContractAuthorProtocol
 	 *                     capability ranking
 	 * @param hooks        every hook registration of the prompt system and of the trial plugins
 	 * @param loadedFiles  the files that load in trials, each with the rule that loads it
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit; the list of loaded files
+	 *                     marks each file at one of them as editable and every other as read-only
 	 * @param salt         the salt that CAT drew for the proposal, which the session validates the proposal with
 	 * @return a request whose role is {@link SessionRole#CONTRACT_AUTHOR}
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, List<HookRegistration> hooks,
-		List<DerivedSource> loadedFiles, long salt)
+		List<DerivedSource> loadedFiles, Set<Path> editablePaths, long salt)
 	{
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
 		requireThat(hooks, "hooks").isNotNull();
 		requireThat(loadedFiles, "loadedFiles").isNotNull();
-		return request(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, NONE, NONE,
+		requireThat(editablePaths, "editablePaths").isNotNull();
+		return request(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, editablePaths, NONE, NONE,
 			draft -> DraftDirectory.seed(json, scenarios, draft), salt);
 	}
 
@@ -294,14 +305,16 @@ public final class ContractAuthorProtocol
 	 * @param profiles the offered trial profiles by evaluator
 	 * @param hooks the native registrations by evaluator
 	 * @param loadedFiles the files that load in trials
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param salt the proposal's salt
 	 * @return the contract author request
 	 * @throws NullPointerException if any argument is null
 	 */
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, Map<Harness, List<HookRegistration>> hooks,
-		List<DerivedSource> loadedFiles, long salt)
+		List<DerivedSource> loadedFiles, Set<Path> editablePaths, long salt)
 	{
-		return request(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, NONE, NONE,
+		requireThat(editablePaths, "editablePaths").isNotNull();
+		return request(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, editablePaths, NONE, NONE,
 			draft -> DraftDirectory.seed(json, scenarios, draft), salt);
 	}
 
@@ -314,6 +327,7 @@ public final class ContractAuthorProtocol
 	 *                     capability ranking
 	 * @param hooks        every hook registration of the prompt system and of the trial plugins
 	 * @param loadedFiles  the files that load in trials, each with the rule that loads it
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param previous     the proposal that the user gave feedback on
 	 * @param feedback     the user's feedback
 	 * @param pilots       the latest guard pilot of each prompt test of {@code previous} that has one, by prompt test;
@@ -324,10 +338,12 @@ public final class ContractAuthorProtocol
 	 * @throws IllegalArgumentException if {@code feedback} is blank or {@code previous} has no draft directory
 	 */
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, List<HookRegistration> hooks,
-		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots)
+		List<DerivedSource> loadedFiles, Set<Path> editablePaths, DerivedProposal previous, String feedback,
+		Map<String, PilotResult> pilots)
 	{
 		requireThat(hooks, "hooks").isNotNull();
-		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, previous, feedback, pilots);
+		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, editablePaths, previous,
+			feedback, pilots);
 	}
 
 	/**
@@ -337,6 +353,7 @@ public final class ContractAuthorProtocol
 	 * @param profiles the offered trial profiles by evaluator
 	 * @param hooks the native registrations by evaluator
 	 * @param loadedFiles the files that load in trials
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param previous the proposal that the user reviewed
 	 * @param feedback the user's feedback
 	 * @param pilots the previously observed guard pilot results
@@ -345,9 +362,11 @@ public final class ContractAuthorProtocol
 	 * @throws IllegalArgumentException if the feedback is blank or the previous proposal holds no draft
 	 */
 	public SessionRequest request(Path promptSystem, ProfileEvidence profiles, Map<Harness, List<HookRegistration>> hooks,
-		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots)
+		List<DerivedSource> loadedFiles, Set<Path> editablePaths, DerivedProposal previous, String feedback,
+		Map<String, PilotResult> pilots)
 	{
-		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, previous, feedback, pilots);
+		return revisedRequest(promptSystem, profiles, hookRegistrations(hooks), loadedFiles, editablePaths, previous,
+			feedback, pilots);
 	}
 
 	/**
@@ -357,17 +376,20 @@ public final class ContractAuthorProtocol
 	 * @param profiles the offered trial profiles
 	 * @param hooks the native hook registrations as Markdown
 	 * @param loadedFiles the files that load in trials
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param previous the proposal that the user reviewed
 	 * @param feedback the user's feedback
 	 * @param pilots the previously observed guard pilot results
 	 * @return the contract author request
 	 */
 	private SessionRequest revisedRequest(Path promptSystem, ProfileEvidence profiles, String hooks,
-		List<DerivedSource> loadedFiles, DerivedProposal previous, String feedback, Map<String, PilotResult> pilots)
+		List<DerivedSource> loadedFiles, Set<Path> editablePaths, DerivedProposal previous, String feedback,
+		Map<String, PilotResult> pilots)
 	{
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
 		requireThat(loadedFiles, "loadedFiles").isNotNull();
+		requireThat(editablePaths, "editablePaths").isNotNull();
 		requireThat(previous, "previous").isNotNull();
 		requireThat(feedback, "feedback").isNotBlank();
 		requireThat(pilots, "pilots").isNotNull();
@@ -375,7 +397,8 @@ public final class ContractAuthorProtocol
 		requireThat(previousDraft, "previous.draft()").isNotNull();
 		String pilotResults = PilotReport.render(previous.contract(), pilots, false);
 		String warnings = Markdown.revisionWarnings(previous, previous.contract().tests());
-		return request(promptSystem, profiles, hooks, loadedFiles, previous.derivation() + "\n\nGuard pilot " +
+		return request(promptSystem, profiles, hooks, loadedFiles, editablePaths,
+			previous.derivation() + "\n\nGuard pilot " +
 				"results of the previous proposal:\n\n" + pilotResults + warnings, feedback,
 			draft -> DraftDirectory.copy(previousDraft, draft), previous.contract().salt());
 	}
@@ -387,6 +410,7 @@ public final class ContractAuthorProtocol
 	 * @param profiles     the harness's profile inventory and its capability ranking
 	 * @param hooks        the native hook registrations as Markdown
 	 * @param loadedFiles  the files that load in trials, each with the rule that loads it
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param previous     the previous proposal, or {@code none}
 	 * @param feedback     the user's feedback, or {@code none}
 	 * @param source       fills the session's draft directory
@@ -394,7 +418,8 @@ public final class ContractAuthorProtocol
 	 * @return the request, which returns the problems of a refused proposal to the session once
 	 */
 	private SessionRequest request(Path promptSystem, ProfileEvidence profiles, String hooks,
-		List<DerivedSource> loadedFiles, String previous, String feedback, DraftSource source, long salt)
+		List<DerivedSource> loadedFiles, Set<Path> editablePaths, String previous, String feedback,
+		DraftSource source, long salt)
 	{
 		StringJoiner lines = new StringJoiner("\n");
 		StringJoiner rankings = new StringJoiner("\n");
@@ -412,20 +437,21 @@ public final class ContractAuthorProtocol
 				rankings.add(harness.productName() + " " + evidence.ranking().describe());
 			});
 		}
-		ContractAuthorFiles files = files(promptSystem, profiles, source, Optional.empty());
+		ContractAuthorFiles files = files(promptSystem, profiles, editablePaths, source, Optional.empty());
 		String turn = prompt.fill(Map.ofEntries(Map.entry("previous_proposal", previous),
 			Map.entry("feedback", feedback), Map.entry("profile_inventory", lines.toString()),
 			Map.entry("capability_ranking", rankings.toString()), Map.entry("output_schema", outputSchema),
 			Map.entry("generators", ValueGenerators.describeAll()),
 			Map.entry("target_prompt_file", targetPromptFile()), Map.entry("goal", goal()),
-			Map.entry("loaded_files", loadedFiles(loadedFiles)), Map.entry("trial_plugins", trialPlugins),
+			Map.entry("loaded_files", loadedFiles(loadedFiles, editablePaths)), Map.entry("trial_plugins",
+			trialPlugins),
 			Map.entry("hook_registrations", hooks),
 			Map.entry("recorded_tests", recordedTests()),
 			Map.entry("test_directory", PortablePaths.text(PromptTestLocations.scenarioDirectory(relativeTarget()))),
 			Map.entry("proposal_file", files.context().proposalFile()),
 			Map.entry("draft_directory", files.draft()), Map.entry("launcher", launcher()),
 			Map.entry("context_file", files.contextFile())));
-		FollowUp correct = result -> correction(result, promptSystem, profiles, salt);
+		FollowUp correct = result -> correction(result, promptSystem, profiles, editablePaths, salt);
 		return new SessionRequest(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT, promptSystem, List.of(turn),
 			readOnlyDirectories(loadedFiles), TIME_LIMIT, role(), files, List.of(), Optional.of(correct));
 	}
@@ -467,13 +493,16 @@ public final class ContractAuthorProtocol
 	 *
 	 * @param promptSystem the directory that holds the prompt system
 	 * @param profiles     the harness's profile inventory, its capability ranking and the bindings that CAT read
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit, which the session's
+	 *                     {@code contract check} refuses in a blocked edit or a referenced file; empty for a session
+	 *                     that revises a confirmed contract, whose proposal cannot list one
 	 * @param source       fills the session's draft directory
 	 * @param revision     the confirmed contract that a test revision session examines a prompt test of, or empty
 	 *                     for a session that writes a proposal
 	 * @return the draft directory and the context file of the contract tools
 	 */
-	ContractAuthorFiles files(Path promptSystem, ProfileEvidence profiles, DraftSource source,
-		Optional<ContractContext.Revision> revision)
+	ContractAuthorFiles files(Path promptSystem, ProfileEvidence profiles, Set<Path> editablePaths,
+		DraftSource source, Optional<ContractContext.Revision> revision)
 	{
 		String draft = DraftDirectory.name(promptSystem);
 		Map<TrialProfile, Long> limits = new HashMap<>();
@@ -484,7 +513,7 @@ public final class ContractAuthorProtocol
 				limits.put(profile, bytes.getAsLong());
 		}
 		ContractContext context = new ContractContext(OutputFile.name(promptSystem), draft, relativeTarget(),
-			reportsExitStatus, role(), profiles, limits, recorded, revision);
+			reportsExitStatus, role(), profiles, limits, recorded, editablePaths, revision);
 		return new ContractAuthorFiles(json, draft, source, ContractContext.name(promptSystem), context);
 	}
 
@@ -502,15 +531,23 @@ public final class ContractAuthorProtocol
 	 * Returns the files that load in trials as a Markdown list.
 	 *
 	 * @param files the files, each with the rule that loads it
-	 * @return a list item for each file, or {@code none} if there are none
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
+	 * @return a list item for each file, marked {@value #EDITABLE} or {@value #READ_ONLY}, or {@code none} if there
+	 *   are none
 	 */
-	private static String loadedFiles(List<DerivedSource> files)
+	private static String loadedFiles(List<DerivedSource> files, Set<Path> editablePaths)
 	{
 		if (files.isEmpty())
 			return NONE;
 		StringJoiner list = new StringJoiner("\n");
 		for (DerivedSource file : files)
-			list.add("- `" + file.path() + "`: " + file.rule());
+		{
+			Path path = Path.of(file.path());
+			String mark = READ_ONLY;
+			if (!path.isAbsolute() && editablePaths.contains(path.normalize()))
+				mark = EDITABLE;
+			list.add("- `" + file.path() + "` (" + mark + "): " + file.rule());
+		}
 		return list.toString();
 	}
 
@@ -709,15 +746,16 @@ public final class ContractAuthorProtocol
 	 * @param result       the session's result after its turn
 	 * @param promptSystem the directory that holds the prompt system
 	 * @param profiles     the profile inventory and its capability ranking
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param salt         the salt that CAT drew for the proposal
 	 * @return the turn that lists the proposal's problems, or empty if the proposal is valid
 	 */
 	private Optional<String> correction(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt)
+		Set<Path> editablePaths, long salt)
 	{
 		try
 		{
-			validate(result, promptSystem, profiles, salt, NOT_OBSERVED);
+			validate(result, promptSystem, profiles, editablePaths, salt, NOT_OBSERVED);
 			return Optional.empty();
 		}
 		catch (InvalidProposalException e)
@@ -743,6 +781,8 @@ public final class ContractAuthorProtocol
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param profiles     the profile inventory, its shipped capability ranking and the bindings that CAT read when
 	 *                     the contract author ran
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit, which a blocked edit or a
+	 *                     referenced file of the proposal may not name
 	 * @param salt         the salt that CAT drew for the proposal, which splits each test's outcome-changing
 	 *                     combinations into the development part and the held-out part, and from which the seeds of
 	 *                     the generator calls derive, so that reading the same files again gives the same contract
@@ -758,9 +798,9 @@ public final class ContractAuthorProtocol
 	 * @throws UncheckedIOException     if a file cannot be read or written
 	 */
 	public DerivedProposal proposal(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt) throws InvalidProposalException
+		Set<Path> editablePaths, long salt) throws InvalidProposalException
 	{
-		return proposal(result, promptSystem, profiles, salt, NOT_OBSERVED);
+		return proposal(result, promptSystem, profiles, editablePaths, salt, NOT_OBSERVED);
 	}
 
 	/**
@@ -770,6 +810,7 @@ public final class ContractAuthorProtocol
 	 * @param result the last author session result
 	 * @param promptSystem the staged project that the request named
 	 * @param profiles the offered trial profiles
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param salt the proposal's salt
 	 * @param accepted receives the assessment of a proposal that has no problems
 	 * @return the validated proposal with its generated case seeds and draft changes
@@ -778,10 +819,11 @@ public final class ContractAuthorProtocol
 	 * @throws UncheckedIOException if a file cannot be read or written
 	 */
 	public DerivedProposal proposal(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt, Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
+		Set<Path> editablePaths, long salt, Consumer<ProposalCheck.Assessment> accepted)
+		throws InvalidProposalException
 	{
 		requireThat(accepted, "accepted").isNotNull();
-		DerivedProposal derived = validate(result, promptSystem, profiles, salt, accepted);
+		DerivedProposal derived = validate(result, promptSystem, profiles, editablePaths, salt, accepted);
 		try
 		{
 			check.writeSeeds(derived.contract(), derived.draft());
@@ -800,6 +842,7 @@ public final class ContractAuthorProtocol
 	 * @param result       the contract author session's result
 	 * @param promptSystem the directory that holds the prompt system, which the request named
 	 * @param profiles     the profile inventory, its shipped capability ranking and the bindings
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param salt         the salt that CAT drew for the proposal
 	 * @param accepted     receives the assessment of a proposal that has no problems
 	 * @return the proposal, without derived sources and without its prompt tests' changes
@@ -807,11 +850,13 @@ public final class ContractAuthorProtocol
 	 * @throws InvalidProposalException if the proposal is invalid
 	 */
 	private DerivedProposal validate(SessionResult.Completed result, Path promptSystem, ProfileEvidence profiles,
-		long salt, Consumer<ProposalCheck.Assessment> accepted) throws InvalidProposalException
+		Set<Path> editablePaths, long salt, Consumer<ProposalCheck.Assessment> accepted)
+		throws InvalidProposalException
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(promptSystem, "promptSystem").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
+		requireThat(editablePaths, "editablePaths").isNotNull();
 		ObjectNode proposalFile = outputFile.read(result);
 		rewriteProjectPaths(proposalFile, result.effects());
 		ObjectNode storedFile = proposalFile.deepCopy();
@@ -821,8 +866,8 @@ public final class ContractAuthorProtocol
 		Path draft = effects.resolve(draftName);
 		// The session's returned project leaves out every symbolic link, so the declared referenced files are read in
 		// the prompt system that the session worked in, where its own check read them
-		ProposalCheck.Assessment assessed = check.inspect(proposalFile, effects, promptSystem, draft,
-			result.promptSources(), profiles, salt, Map.of());
+		ProposalCheck.Assessment assessed = check.withEditablePaths(editablePaths).inspect(proposalFile, effects,
+			promptSystem, draft, result.promptSources(), profiles, salt, Map.of());
 		List<String> problems = assessed.problems();
 		if (!problems.isEmpty())
 			throw new InvalidProposalException(problems);

@@ -18,12 +18,15 @@ import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
 import com.holdmyspot.cat.common.optimizer.inventory.TargetChange.TargetWrite;
+import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditFinding;
+import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditReport;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
 
 import org.testng.annotations.Test;
 
@@ -430,6 +433,124 @@ public final class EditableFilesTest
 				isEqualTo(Optional.of(Limit.OUTSIDE_PROMPT_SOURCES));
 			requireThat(editableFiles.limitOf(Operation.EDIT_CONTENT, loaded), "loaded").withContext(plugins, "plugins").
 				isEmpty();
+		}
+	}
+
+	/**
+	 * Returns an inventory with a derived source that the target imports, a link to it, a link out of the project,
+	 * a project file outside the prompt sources, loader configuration and an external file.
+	 *
+	 * @return the inventory
+	 */
+	private static FileInventory derivedSourceInventory()
+	{
+		return inventory(Map.of(
+			"CLAUDE.md", file("claude"),
+			"AGENTS.md", file("agents"),
+			"alias.md", link("AGENTS.md"),
+			"prompts/a.md", file("a"),
+			"prompts/external.md", link("/external/shared.md"),
+			"docs/notes.md", file("notes"),
+			".claude/settings.json", file("settings"),
+			"/external/shared.md", file("shared")));
+	}
+
+	/**
+	 * Returns the editable files of {@link #derivedSourceInventory()}: the instruction file, the file that it imports
+	 * and a prompt directory are prompt sources, and one file of loader configuration lies among them.
+	 *
+	 * @param fork the files recorded at the fork
+	 * @return the editable files
+	 */
+	private static EditableFiles derivedSourceEditableFiles(FileInventory fork)
+	{
+		return new EditableFiles(Set.of(Path.of("CLAUDE.md"), Path.of("AGENTS.md"), Path.of("prompts"),
+			Path.of(".claude")), Set.of(Path.of(".claude/settings.json")), fork);
+	}
+
+	/**
+	 * Verifies that the editable paths hold a derived source that the target imports and a link to it, and hold no
+	 * external file, loader configuration or project file outside the prompt sources.
+	 */
+	@Test
+	public void editablePathsHoldDerivedSources()
+	{
+		// Requirement: R-I117
+		FileInventory fork = derivedSourceInventory();
+
+		SortedSet<Path> editable = derivedSourceEditableFiles(fork).editablePaths(fork);
+
+		requireThat(editable, "editable").contains(Path.of("CLAUDE.md")).contains(Path.of("AGENTS.md")).
+			contains(Path.of("alias.md")).contains(Path.of("prompts/a.md")).
+			doesNotContain(Path.of("prompts/external.md")).doesNotContain(Path.of("/external/shared.md")).
+			doesNotContain(Path.of(".claude/settings.json")).doesNotContain(Path.of("docs/notes.md"));
+	}
+
+	/**
+	 * Verifies that, for each path that an inventory holds, the editable paths agree with the report of a blocked edit
+	 * that refuses the path because the campaign can make the edit.
+	 */
+	@Test
+	public void editablePathsMatchBlockedEdits()
+	{
+		// Requirement: R-I117
+		FileInventory fork = derivedSourceInventory();
+		EditableFiles editableFiles = derivedSourceEditableFiles(fork);
+		SortedSet<Path> editable = editableFiles.editablePaths(fork);
+
+		for (Path path : fork.entries().keySet())
+		{
+			if (path.isAbsolute())
+				continue;
+			BlockedEditReport report = BlockedEditReport.of(
+				List.of(new BlockedEditFinding(List.of("r1"), null, path, "Make the edit.")), fork, editableFiles);
+			boolean refused = report.refusals().stream().
+				anyMatch(reason -> reason.contains("the campaign can make it"));
+			requireThat(editable.contains(path), "editable").withContext(path, "path").isEqualTo(refused);
+		}
+	}
+
+	/**
+	 * Verifies that the editable paths judge each extra path as the inventory that holds it will: an unheld file in a
+	 * prompt source is editable, and a path below a link directory that leads out of the project, a path below a
+	 * link cycle and an absolute path are not, in agreement with the report of a blocked edit at that path.
+	 */
+	@Test
+	public void extraPathsAgreeWithBlockedEdits()
+	{
+		// Requirement: R-I117
+		Path ignored = Path.of("prompts/ignored.md");
+		Path belowLink = Path.of("linkdir/rules.md");
+		Path belowCycle = Path.of("prompts/c1/x.md");
+		Path external = Path.of("/external/other.md");
+		FileInventory before = inventory(Map.of(
+			"prompts/a.md", file("a"),
+			"linkdir", link("/external/dir"),
+			"prompts/c1", link("c2"),
+			"prompts/c2", link("c1")));
+		FileInventory after = inventory(Map.of(
+			"prompts/a.md", file("a"),
+			"linkdir", link("/external/dir"),
+			"prompts/c1", link("c2"),
+			"prompts/c2", link("c1"),
+			"prompts/ignored.md", file("ignored"),
+			"linkdir/rules.md", file("rules"),
+			"prompts/c1/x.md", file("x"),
+			"/external/other.md", file("other")));
+		Set<Path> extra = Set.of(ignored, belowLink, belowCycle, external);
+
+		SortedSet<Path> editable = promptEditableFiles(before).editablePaths(before, extra);
+
+		requireThat(editable, "editable").contains(ignored).doesNotContain(belowLink).doesNotContain(belowCycle).
+			doesNotContain(external);
+		EditableFiles editableFiles = promptEditableFiles(after);
+		for (Path path : extra)
+		{
+			BlockedEditReport report = BlockedEditReport.of(
+				List.of(new BlockedEditFinding(List.of("r1"), null, path, "Make the edit.")), after, editableFiles);
+			boolean refused = report.refusals().stream().
+				anyMatch(reason -> reason.contains("the campaign can make it"));
+			requireThat(editable.contains(path), "editable").withContext(path, "path").isEqualTo(refused);
 		}
 	}
 }

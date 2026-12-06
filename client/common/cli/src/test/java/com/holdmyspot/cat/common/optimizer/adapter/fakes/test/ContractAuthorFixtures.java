@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -53,7 +54,7 @@ public final class ContractAuthorFixtures
 		ProfileEvidence profiles = new ProfileEvidence(new ProfileCatalog("one profile", List.of(profile)),
 			new CapabilityRanking(List.of(CapabilityRanking.family(profile.model())), "one family"), Map.of());
 		ContractContext context = new ContractContext(OutputFile.NAME, DraftDirectory.NAME, Path.of("CLAUDE.md"),
-			true, profile, profiles, Map.of(profile, 40_000L), List.of(), Optional.empty());
+			true, profile, profiles, Map.of(profile, 40_000L), List.of(), Set.of(), Optional.empty());
 		return new ContractAuthorFiles(json, DraftDirectory.NAME, draft ->
 		{
 			Path scenario = draft.resolve(".cat/tests/notes/scenario.md");

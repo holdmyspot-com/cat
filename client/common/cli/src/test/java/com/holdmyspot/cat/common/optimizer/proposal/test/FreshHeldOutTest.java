@@ -146,7 +146,7 @@ public final class FreshHeldOutTest
 			derivation -> change.accept((ObjectNode) derivation.get("tests").get(0))), project);
 		return contractAuthor.proposal(ContractToolSessions.completed(project,
 			directories.add(Files.createTempDirectory("contract-author-initial-"))),
-			ContractToolSessions.PROMPT_SYSTEM, PROFILES, salt);
+			ContractToolSessions.PROMPT_SYSTEM, PROFILES, Set.of(), salt);
 	}
 
 	/**

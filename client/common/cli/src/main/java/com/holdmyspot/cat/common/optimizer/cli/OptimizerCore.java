@@ -4279,6 +4279,7 @@ public final class OptimizerCore implements Core
 			hooks = scope.sessions().hookRegistrations(staged, bases);
 		Map<Harness, List<HookRegistration>> scopedHooks = scopedHooks(evaluators, hooks);
 		List<DerivedSource> loaded = proposalSources(root, bases, evaluators);
+		Set<Path> editablePaths = editablePaths(root, campaign, fork.inventory(), loaded, evaluators);
 		Optional<String> failedHooks = checkHooks(root, campaign, fork, incumbent, staged, loaded, evaluators);
 		if (failedHooks.isPresent())
 			throw new DerivationFailed(DerivationFailure.unrepeatable(failedHooks.get(), ""));
@@ -4294,9 +4295,9 @@ public final class OptimizerCore implements Core
 			salt = draft.read().filter(saved -> saved.operation().equals(operation)).map(AuthorDraftFile.Saved::salt).
 				orElseGet(() -> scope.random().nextLong());
 			if (scopedHooks.isEmpty())
-				request = protocol.request(staged, profiles, hooks, loaded, salt);
+				request = protocol.request(staged, profiles, hooks, loaded, editablePaths, salt);
 			else
-				request = protocol.request(staged, profiles, scopedHooks, loaded, salt);
+				request = protocol.request(staged, profiles, scopedHooks, loaded, editablePaths, salt);
 			invalidRetry = "Run `start` again to retry.";
 		}
 		else
@@ -4305,9 +4306,10 @@ public final class OptimizerCore implements Core
 			salt = previous.contract().salt();
 			Map<String, PilotResult> pilots = pilotFile(campaign).read();
 			if (scopedHooks.isEmpty())
-				request = protocol.request(staged, profiles, hooks, loaded, previous, feedback, pilots);
+				request = protocol.request(staged, profiles, hooks, loaded, editablePaths, previous, feedback, pilots);
 			else
-				request = protocol.request(staged, profiles, scopedHooks, loaded, previous, feedback, pilots);
+				request = protocol.request(staged, profiles, scopedHooks, loaded, editablePaths, previous, feedback,
+					pilots);
 			// The proposal that the user gave feedback on is still stored, so request-changes can regenerate it again
 			invalidRetry = "Run `request-changes` with feedback, or `start`, to retry.";
 		}
@@ -4370,7 +4372,7 @@ public final class OptimizerCore implements Core
 		LintFlow.Checked linted;
 		try
 		{
-			derived = protocol.proposal(completed, staged, profiles, salt, checks);
+			derived = protocol.proposal(completed, staged, profiles, editablePaths, salt, checks);
 			// The judged checks run while this call holds the contract author's assessment; a refusal opens a lint
 			// repair round instead of ending the derivation
 			Set<String> tests = new HashSet<>();
@@ -5673,8 +5675,19 @@ public final class OptimizerCore implements Core
 	 */
 	private Set<Path> loaderFiles(Campaign campaign) throws IOException
 	{
+		return loaderFiles(reports(campaign));
+	}
+
+	/**
+	 * Returns the loader files that the campaign requires, from the evidence of its evaluators.
+	 *
+	 * @param evaluators the evidence of each selected evaluator that is not the owner
+	 * @return the files that configure loading
+	 */
+	private Set<Path> loaderFiles(Map<Harness, EvaluatorMetadata> evaluators)
+	{
 		Set<Path> files = new HashSet<>(scope.loaderConfiguration());
-		for (EvaluatorMetadata evaluator : reports(campaign).values())
+		for (EvaluatorMetadata evaluator : evaluators.values())
 			files.addAll(evaluator.loaderPaths().orElseGet(evaluator::loaderFiles));
 		return files;
 	}
@@ -6621,6 +6634,62 @@ public final class OptimizerCore implements Core
 	private EditableFiles editableFiles(Path root, Campaign campaign, FileInventory inventory) throws IOException
 	{
 		return new EditableFiles(promptSources(root, campaign), loaderFiles(campaign), inventory);
+	}
+
+	/**
+	 * Returns the paths at which the campaign can edit a file, as the proposal that the contract author is about to
+	 * write will be checked against: the editable files of the campaign's target, the files that load in trials and
+	 * the loader files, over the fork's inventory. The stored proposal does not hold the evaluators' evidence yet, so
+	 * the loader files come from the evaluators that this derivation observed, which the proposal stores. The fork
+	 * does not hold a Git-ignored derived source yet, so each file that loads in trials is judged as the inventory's
+	 * paths are, at the file that confirmation will resolve it to: a symbolic link on disk is followed, so a link to a
+	 * file outside the project stays read-only and a link to an editable file inside the project is editable.
+	 *
+	 * @param root the project root
+	 * @param campaign the campaign
+	 * @param inventory the campaign fork's inventory
+	 * @param loaded the files that load in trials
+	 * @param evaluators the evidence of each selected evaluator that is not the owner
+	 * @return the paths relative to the project
+	 * @throws IOException if the project's files cannot be resolved
+	 */
+	private Set<Path> editablePaths(Path root, Campaign campaign, FileInventory inventory, List<DerivedSource> loaded,
+		Map<Harness, EvaluatorMetadata> evaluators) throws IOException
+	{
+		EditableFiles editableFiles = new EditableFiles(promptSources(root, campaign, loaded), loaderFiles(evaluators),
+			inventory);
+		Path realRoot = root.toRealPath();
+		Set<Path> extra = new HashSet<>();
+		Map<Path, Path> targets = new HashMap<>();
+		for (Path path : derivedPaths(root, loaded))
+		{
+			if (path.isAbsolute())
+				continue;
+			Path onDisk = realRoot.resolve(path);
+			Path resolved = path;
+			if (Files.exists(onDisk))
+			{
+				Path real = onDisk.toRealPath();
+				if (real.startsWith(realRoot))
+					resolved = realRoot.relativize(real);
+				else
+					resolved = real;
+			}
+			if (resolved.equals(path))
+				extra.add(path);
+			else if (!resolved.isAbsolute())
+			{
+				extra.add(resolved);
+				targets.put(path, resolved);
+			}
+		}
+		Set<Path> editable = new LinkedHashSet<>(editableFiles.editablePaths(inventory, extra));
+		targets.forEach((path, target) ->
+		{
+			if (editable.contains(target))
+				editable.add(path);
+		});
+		return editable;
 	}
 
 	/**

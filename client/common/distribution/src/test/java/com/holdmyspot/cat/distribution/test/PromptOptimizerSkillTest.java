@@ -217,7 +217,8 @@ public final class PromptOptimizerSkillTest
 		requireThat(end, "confirmEnd").isGreaterThan(start);
 		String confirm = body.substring(start, end);
 		requireThat(confirm, "confirm").
-			contains("When the proposal has a \"Blocked edits\" section, show each blocked edit after the proposal").
+			contains("When the proposal has a \"Blocked edits\" section with entries, show each blocked edit after the " +
+				"proposal").
 			contains("its requirements, `path`, resolved target, limit and edit").
 			contains("that CAT cannot make the edit, that confirming does not make its file editable").
 			contains("no answer of the user's makes a file outside the project editable").
@@ -228,6 +229,38 @@ public final class PromptOptimizerSkillTest
 			contains("with feedback that says the user made the edit").
 			contains("Do not make the edit yourself").
 			contains("confirming accepts that the campaign cannot repair those requirements through that file");
+	}
+
+	/**
+	 * Verifies that the skill tells an agent that finds only refusal sentences in a "Blocked edits" section to relay
+	 * those sentences, to say that confirmation is refused and that the user runs {@code request-changes} with
+	 * feedback, and never to say that CAT cannot make an edit that the campaign can make.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void blockedEditsWithoutEntriesRelayRefusals() throws IOException
+	{
+		// Requirement: R-I117
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		String body;
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			body = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+		int start = body.indexOf("2. **Confirm the contract.**");
+		requireThat(start, "confirmStart").isGreaterThanOrEqualTo(0);
+		int end = body.indexOf("3. **Run.**", start);
+		requireThat(end, "confirmEnd").isGreaterThan(start);
+		String confirm = body.substring(start, end);
+		requireThat(confirm, "confirm").
+			contains("When the section has only refusal sentences and no entries, relay those sentences after the " +
+				"proposal").
+			contains("say that confirmation is refused").
+			contains("tell the user to run `request-changes <campaign> <feedback>` with feedback").
+			contains("Never say that CAT cannot make an edit that the campaign can make");
 	}
 
 	/**

@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.testng.annotations.AfterClass;
@@ -127,7 +128,7 @@ public final class LintRepairProtocolTest
 		draftChange.apply(project.resolve(ContractContext.read(json, contextFile).draft()));
 		return contractAuthor.proposal(ContractToolSessions.completed(project,
 			directories.add(Files.createTempDirectory("contract-author-initial-"))),
-			ContractToolSessions.PROMPT_SYSTEM, PROFILES, ContractFixtures.SALT);
+			ContractToolSessions.PROMPT_SYSTEM, PROFILES, Set.of(), ContractFixtures.SALT);
 	}
 
 	/**

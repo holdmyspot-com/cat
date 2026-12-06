@@ -177,7 +177,7 @@ public final class RoleBriefTest
 					root.toAbsolutePath().resolve("bin/prompt-optimizer"), profile -> OptionalLong.empty());
 				SessionRequest request = contractAuthor.request(root, new ProfileEvidence(ContractFixtures.ONE_PROFILE,
 					ContractFixtures.ranking(ContractFixtures.ONE_PROFILE), Map.of()), List.of(), List.of(),
-					ContractFixtures.SALT);
+					Set.of(), ContractFixtures.SALT);
 
 				List<String> delivered = deliver(jvm, root, artifact, request);
 
@@ -227,7 +227,7 @@ public final class RoleBriefTest
 				profile -> OptionalLong.empty());
 			SessionRequest request = author.request(staged, new ProfileEvidence(ContractFixtures.ONE_PROFILE,
 				ContractFixtures.ranking(ContractFixtures.ONE_PROFILE), Map.of()), List.of(),
-				List.of(new DerivedSource(listed.toString(), "Plugin rule")), ContractFixtures.SALT);
+				List.of(new DerivedSource(listed.toString(), "Plugin rule")), Set.of(), ContractFixtures.SALT);
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, artifact, root.resolve("results"),
 				() -> List.of(heldOut), false, Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(),
 				Yielding.fileReplacer(), Optional.empty(), root);

@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.Consumer;
 
@@ -187,7 +188,7 @@ public final class TestRevisionProtocol
 		{
 			throw new UncheckedIOException(e);
 		}
-		ContractAuthorFiles files = contractAuthor.files(promptSystem, examined.profiles(),
+		ContractAuthorFiles files = contractAuthor.files(promptSystem, examined.profiles(), Set.of(),
 			draft -> DraftDirectory.copyTestForRevision(confirmedDraft, directory, draft),
 			Optional.of(revision(examined, sharedFiles)));
 		String warnings = Markdown.revisionWarnings(confirmed,

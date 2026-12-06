@@ -139,6 +139,61 @@ public final class EditableFiles
 	}
 
 	/**
+	 * Returns the paths at which the campaign can edit a file: every path that an inventory holds, a symbolic link
+	 * and a directory that holds recorded files among them, whose resolved target no limit forbids a content edit at.
+	 * This is the decision that a proposal's blocked edits and referenced files are checked with, so a path that this
+	 * returns is not an edit that CAT cannot make.
+	 *
+	 * @param inventory the files recorded at the fork
+	 * @return the paths relative to the project directory, in path order; a path whose symbolic links form a cycle
+	 *   and an external path are not among them
+	 * @throws NullPointerException if {@code inventory} is null
+	 */
+	public SortedSet<Path> editablePaths(FileInventory inventory)
+	{
+		return editablePaths(inventory, Set.of());
+	}
+
+	/**
+	 * Returns the paths at which the campaign can edit a file, as {@link #editablePaths(FileInventory)} does, and
+	 * also each of {@code extra} that the inventory does not hold, such as a Git-ignored file. A path of
+	 * {@code extra} is judged by the same decision as an inventory path: it resolves through the inventory's
+	 * recorded links, so a path that is a link to an external file, lies below a link directory that leads outside
+	 * the project, or whose links form a cycle is not among the result.
+	 *
+	 * @param inventory the files recorded at the fork
+	 * @param extra     paths to judge besides the inventory's; an absolute path is ignored
+	 * @return the paths relative to the project directory, in path order
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public SortedSet<Path> editablePaths(FileInventory inventory, Set<Path> extra)
+	{
+		requireThat(inventory, "inventory").isNotNull();
+		requireThat(extra, "extra").isNotNull();
+		Set<Path> held = new HashSet<>();
+		for (Path path : inventory.entries().keySet())
+		{
+			if (path.isAbsolute())
+				continue;
+			for (Path prefix = path; prefix != null; prefix = prefix.getParent())
+				held.add(prefix);
+		}
+		for (Path path : extra)
+		{
+			if (!path.isAbsolute())
+				held.add(path);
+		}
+		SortedSet<Path> editable = new TreeSet<>();
+		for (Path path : held)
+		{
+			Optional<Path> target = inventory.resolve(path);
+			if (target.isPresent() && limitOf(Operation.EDIT_CONTENT, target.get()).isEmpty())
+				editable.add(path);
+		}
+		return editable;
+	}
+
+	/**
 	 * Returns the limit that forbids an operation on a resolved target.
 	 *
 	 * @param operation the operation

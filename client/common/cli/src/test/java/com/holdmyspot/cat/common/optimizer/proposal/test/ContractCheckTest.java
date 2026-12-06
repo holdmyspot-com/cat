@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.StringJoiner;
 
 import org.testng.annotations.AfterClass;
@@ -124,7 +126,7 @@ public final class ContractCheckTest
 		{
 			contractAuthor.proposal(ContractToolSessions.completed(project,
 				directories.add(Files.createTempDirectory("contract-check-initial-"))),
-				ContractToolSessions.PROMPT_SYSTEM, PROFILES, ContractFixtures.SALT);
+				ContractToolSessions.PROMPT_SYSTEM, PROFILES, Set.of(), ContractFixtures.SALT);
 			throw new AssertionError("The session-end validation accepted the proposal");
 		}
 		catch (InvalidProposalException e)
@@ -360,6 +362,95 @@ public final class ContractCheckTest
 	}
 
 	/**
+	 * Verifies that {@code contract check} refuses a blocked edit at a path that the campaign can edit, and at a link
+	 * to one, and a referenced file at such a path, each with its JSON path, and still accepts a blocked edit at a file
+	 * outside the project and at a project file outside the prompt sources.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void checksEditablePaths() throws IOException
+	{
+		// Requirement: R-I117
+		Set<Path> editable = Set.of(Path.of("AGENTS.md"), Path.of("alias.md"), Path.of("docs/kit/guide.md"));
+		Path outside = directories.add(Files.createTempDirectory("contract-check-outside-"));
+		Path rules = Files.writeString(outside.resolve("reply-rules.md"), "reply rules", UTF_8);
+		Path accepted = ContractToolSessions.write(json, contractAuthor, PROFILES, editable,
+			ContractToolSessions.derivation(json, proposal ->
+			{
+				ArrayNode blocked = proposal.putArray("blocked_edits");
+				addBlockedEdit(blocked, "docs/reply-rules.md");
+				addBlockedEdit(blocked, "docs/notes.md");
+				proposal.putArray("referenced_files").add("docs/reply-rules.md");
+			}), referencingProject(outside, rules));
+		Path refused = ContractToolSessions.write(json, contractAuthor, PROFILES, editable,
+			ContractToolSessions.derivation(json, proposal ->
+			{
+				ArrayNode blocked = proposal.putArray("blocked_edits");
+				addBlockedEdit(blocked, "AGENTS.md");
+				addBlockedEdit(blocked, "alias.md");
+				addBlockedEdit(blocked, "docs/reply-rules.md");
+				proposal.putArray("referenced_files").add("docs/reply-rules.md").add("docs/kit/guide.md");
+			}), referencingProject(outside, rules));
+
+		Report acceptedReport = ContractToolSessions.check(json, accepted);
+		Report refusedReport = ContractToolSessions.check(json, refused);
+
+		requireThat(acceptedReport.output(), "accepted").contains("found no problem");
+		requireThat(acceptedReport.exitCode(), "acceptedExitCode").isEqualTo(0);
+		requireThat(refusedReport.exitCode(), "refusedExitCode").isEqualTo(1);
+		requireThat(refusedReport.output(), "refused").contains("found 3 problem(s)").
+			contains("$.blocked_edits[0].path: `AGENTS.md` is a file that the campaign can edit").
+			contains("$.blocked_edits[1].path: `alias.md` is a file that the campaign can edit").
+			contains("$.referenced_files[1]: `docs/kit/guide.md` is a file that the campaign can edit");
+	}
+
+	/**
+	 * Adds a blocked edit to a list.
+	 *
+	 * @param blocked the list of the proposal's blocked edits
+	 * @param path    the path that the edit changes
+	 */
+	private static void addBlockedEdit(ArrayNode blocked, String path)
+	{
+		ObjectNode edit = blocked.addObject();
+		edit.putArray("requirement_ids").add("r1");
+		edit.put("path", path);
+		edit.put("edit", "Make the edit.");
+	}
+
+	/**
+	 * Verifies that CAT refuses, when the contract author's session ends, a blocked edit at a path that the campaign
+	 * can edit, and does not apply that check to a proposal that it restores.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void refusesEditableEditAtSessionEnd() throws IOException
+	{
+		// Requirement: R-I117
+		Set<Path> editable = Set.of(Path.of("AGENTS.md"));
+		Path project = directories.add(Files.createTempDirectory("contract-check-session-"));
+		ContractToolSessions.write(json, contractAuthor, PROFILES, editable,
+			ContractToolSessions.derivation(json, proposal -> addBlockedEdit(proposal.putArray("blocked_edits"),
+				"AGENTS.md")), project);
+		SessionResult.Completed completed = ContractToolSessions.completed(project,
+			directories.add(Files.createTempDirectory("contract-check-initial-")));
+
+		try
+		{
+			contractAuthor.proposal(completed, ContractToolSessions.PROMPT_SYSTEM, PROFILES, editable,
+				ContractFixtures.SALT);
+			throw new AssertionError("The session-end validation accepted the proposal");
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.problems().toString(), "problems").
+				contains("$.blocked_edits[0].path: `AGENTS.md` is a file that the campaign can edit");
+		}
+	}
+
+	/**
 	 * Verifies that CAT accepts, when the contract author's session ends, the referenced files that the author's own
 	 * {@code contract check} accepted in the session's project: a link to a file of the project and a link to a file
 	 * outside it. The session's returned copy of the project holds no link, so CAT reads them where the author did.
@@ -389,7 +480,7 @@ public final class ContractCheckTest
 		Path initialProject = directories.add(Files.createTempDirectory("contract-check-initial-"));
 
 		DerivedProposal derived = author.proposal(ContractToolSessions.completed(returned, initialProject), staged,
-			PROFILES, 0);
+			PROFILES, Set.of(), 0);
 
 		requireThat(derived.contract().referencedFiles(), "referencedFiles").
 			isEqualTo(List.of(Path.of("docs/reply-rules.md"), Path.of("docs/handbook.md")));
@@ -439,7 +530,7 @@ public final class ContractCheckTest
 	{
 		new ContractContext(ContractContext.NAME, DraftDirectory.NAME, Path.of(text), true,
 			ContractFixtures.PROFILE, PROFILES,
-			Map.of(ContractFixtures.PROFILE, 40_000L), List.of(), Optional.empty());
+			Map.of(ContractFixtures.PROFILE, 40_000L), List.of(), Set.of(), Optional.empty());
 	}
 
 	/**

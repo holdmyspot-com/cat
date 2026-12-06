@@ -121,6 +121,11 @@ public final class ProposalCheck
 	 * The recorded prompt tests of the target, by their directory in the draft directory.
 	 */
 	private final Map<Path, RecordedTest> recorded;
+	/**
+	 * The paths, relative to the project, that the campaign can edit: a blocked edit or a referenced file at one of
+	 * them is refused when a proposal is authored.
+	 */
+	private final Set<Path> editablePaths;
 
 	/**
 	 * A recorded prompt test of the campaign's target.
@@ -249,7 +254,7 @@ public final class ProposalCheck
 	}
 
 	/**
-	 * Creates a validator.
+	 * Creates a validator that refuses no blocked edit or referenced file for being editable.
 	 *
 	 * @param json              the operation-owned JSON mapper
 	 * @param schema            the proposal schema
@@ -264,10 +269,33 @@ public final class ProposalCheck
 	public ProposalCheck(JsonMapper json, ProposalSchema schema, JudgeTemplate judge, Path target,
 		boolean reportsExitStatus, List<RecordedTest> recorded)
 	{
+		this(json, schema, judge, target, reportsExitStatus, recorded, Set.of());
+	}
+
+	/**
+	 * Creates a validator.
+	 *
+	 * @param json              the operation-owned JSON mapper
+	 * @param schema            the proposal schema
+	 * @param judge             the judge fields that CAT adds to every proposal
+	 * @param target            the campaign's target, relative to the project
+	 * @param reportsExitStatus {@code true} if the harness reports the exit status of commands, so that a built-in
+	 *                          check that needs it can be decided
+	 * @param recorded          the recorded prompt tests of the target
+	 * @param editablePaths     the paths, relative to the project, that the campaign can edit, which no blocked edit
+	 *                          or referenced file of a proposal that is being authored may name
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code target} is absolute
+	 */
+	public ProposalCheck(JsonMapper json, ProposalSchema schema, JudgeTemplate judge, Path target,
+		boolean reportsExitStatus, List<RecordedTest> recorded, Set<Path> editablePaths)
+	{
 		requireThat(json, "json").isNotNull();
 		requireThat(schema, "schema").isNotNull();
 		requireThat(judge, "judge").isNotNull();
 		requireThat(recorded, "recorded").isNotNull();
+		requireThat(editablePaths, "editablePaths").isNotNull();
+		this.editablePaths = Set.copyOf(editablePaths);
 		this.json = json;
 		this.schema = schema;
 		this.judge = judge;
@@ -278,6 +306,19 @@ public final class ProposalCheck
 		for (RecordedTest test : recorded)
 			byDirectory.put(test.directory(), test);
 		this.recorded = byDirectory;
+	}
+
+	/**
+	 * Returns this validation for a campaign whose editable files differ.
+	 *
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
+	 * @return a validation that differs from this one only in the paths that it refuses
+	 * @throws NullPointerException if {@code editablePaths} is null
+	 */
+	public ProposalCheck withEditablePaths(Set<Path> editablePaths)
+	{
+		return new ProposalCheck(json, schema, judge, target, reportsExitStatus, List.copyOf(recorded.values()),
+			editablePaths);
 	}
 
 	/**
@@ -543,7 +584,10 @@ public final class ProposalCheck
 		String derivation = json.writerWithDefaultPrettyPrinter().writeValueAsString(proposalFile);
 
 		List<String> problems = new ArrayList<>();
-		Findings findings = new Findings(problems);
+		Set<Path> refusedPaths = Set.of();
+		if (authoring)
+			refusedPaths = editablePaths;
+		Findings findings = new Findings(problems, refusedPaths);
 		JsonNode scopeNode = proposalFile.remove(Findings.SCOPE_CONDITIONS);
 		JsonNode conflictsNode = proposalFile.remove(Findings.CONFLICTS);
 		List<Conflict> conflicts = findings.conflicts(conflictsNode);
@@ -607,7 +651,7 @@ public final class ProposalCheck
 		}
 
 		Set<String> refused = refusedExitStatusTests(contract.tests(), problems);
-		problems.addAll(referencedFileProblems(contract, authored));
+		problems.addAll(referencedFileProblems(contract, authored, authoring));
 		CheckedExamples checked = new CheckedExamples(List.of(), List.of());
 		if (authoring)
 			checked = assembled.checkExamples(contract.tests(), refused, false);
@@ -763,13 +807,15 @@ public final class ProposalCheck
 	 * Returns a problem for each referenced file that trials cannot receive as a file that no candidate changes: one
 	 * that is not a regular file of the project, that lies in Git metadata or CAT's session directories, that is the
 	 * target prompt file, or that a symbolic link directory leads to, which could lead out of the project. The file
-	 * itself may be a symbolic link.
+	 * itself may be a symbolic link. A proposal that is being authored also may not declare a file that the campaign
+	 * can edit.
 	 *
 	 * @param contract the proposed contract
 	 * @param project the directory that the referenced files are relative to
+	 * @param authoring whether the proposal is being authored
 	 * @return the problems, empty if every referenced file qualifies
 	 */
-	private List<String> referencedFileProblems(Contract contract, Path project)
+	private List<String> referencedFileProblems(Contract contract, Path project, boolean authoring)
 	{
 		List<String> problems = new ArrayList<>();
 		List<Path> files = contract.referencedFiles();
@@ -799,6 +845,11 @@ public final class ProposalCheck
 			{
 				problems.add(at + "is the target prompt file, which the campaign optimizes. Leave it out of " +
 					ProposalSchema.REFERENCED_FILES);
+			}
+			else if (authoring && editablePaths.contains(file.normalize()))
+			{
+				problems.add(at + "is a file that the campaign can edit, so it is not a file that no candidate " +
+					"changes. Leave it out of " + ProposalSchema.REFERENCED_FILES);
 			}
 		}
 		return problems;

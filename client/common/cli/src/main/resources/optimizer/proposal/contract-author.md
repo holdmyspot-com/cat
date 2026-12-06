@@ -77,8 +77,10 @@
 
 ### Target prompt file and goal
 
-The campaign optimizes one prompt file, the target, given relative to the current directory. The other files of the
-prompt system are the context in which it runs:
+The campaign optimizes one prompt file, the target, given relative to the current directory. Its candidates may also
+edit each other file that the prompt system loads from inside the project, such as a file that the target imports; the
+list of loaded files below marks each file as editable or read-only. The other files of the prompt system are the
+context in which it runs:
 
 {{target_prompt_file}}
 
@@ -89,7 +91,8 @@ The user's goal for the target, in the user's own words, or `none` if the user s
 ### What to inspect
 
 - The prompt system is the current directory. CAT lists below the files that load in trials: the harness's
-	instruction files and the files that the trial plugins' rules give the agent, each with the rule that loads it.
+	instruction files and the files that the trial plugins' rules give the agent, each with the rule that loads it and a
+	mark that says whether the campaign can edit it (`editable`) or not (`read-only`).
 	Start from this list instead of working out the loading rules or reading a plugin's rule loader, and read a listed
 	file when its content matters to the proposal. A path outside the project is a file of a trial plugin.
 - Add the files that a listed file references as instructions, including files reached through symbolic links and
@@ -232,14 +235,14 @@ system loads, such as a style guide that the target tells the agent to follow, `
 the target's text for such references, so a file that you leave out is absent from every trial and the agent cannot
 follow the part of the target that depends on it. CAT copies each listed file into every trial, candidate and control
 alike, with the content that the incumbent has, at the path that you give. No candidate changes a listed file: the
-campaign optimizes only the target prompt file and the files it may edit.
+campaign edits only the target prompt file and the files that the list of loaded files marks as editable.
 
 - Give each path relative to the project root, as the target spells it. The path may be a symbolic link, including one
 	whose target lies outside the project; CAT copies the file that the link reaches. Give a path of the project's
 	files, never an absolute path or one with `..`.
 - List a file only when the target's requirements depend on it. Never list the target, a file that the campaign
-	optimizes or a file that a loader above already loads: `contract check` refuses the target, and CAT blocks the
-	proposal's confirmation for a file that the campaign may edit.
+	optimizes or a file that a loader above already loads: `contract check` refuses the target and a file that the
+	campaign can edit, and CAT blocks the proposal's confirmation for a file that the project no longer holds.
 - A file must exist, be a regular file after its links resolve, and not lie below a symbolic link to a directory. The
 	proposal shows each listed file with a read-only warning that it lies outside what the campaign optimizes; the user
 	confirms that warning with the proposal.
@@ -284,10 +287,11 @@ user's feedback resolves and apply the resolution to the requirements it affects
 ### Blocked edits
 
 `blocked_edits` lists each edit that would meet a requirement or resolve a conflict and that CAT cannot make, because it
-changes a file that the campaign may not edit: a file outside the project, which is read-only, a project file that the
-campaign does not optimize, or a file that decides which prompt files load. The user makes such an edit outside CAT and
-then runs `request-changes`. Nothing that you write makes the file editable. Leave the list out or empty when no
-requirement or conflict needs such an edit.
+changes a file that the campaign may not edit: a file that the list of loaded files marks read-only, a file outside
+the project, or a file that decides which prompt files load. The user makes such an edit outside CAT and then runs
+`request-changes`. Nothing that you write makes the file editable. A file that the list marks as editable is never a
+blocked edit: the campaign makes that edit itself, so state it as a requirement or a resolution inside the campaign.
+Leave the list out or empty when no requirement or conflict needs a blocked edit.
 
 - List the edit even when another resolution that stays inside the campaign exists, because the user chooses among
 	them. A conflict that an edit to such a file would resolve lists that edit as a resolution of the conflict, worded as
@@ -302,8 +306,8 @@ requirement or conflict needs such an edit.
 	link, such as `docs/reply-rules.md`. Do not work out where a link leads or why the campaign may not edit the file:
 	CAT finds the file that `path` resolves to and the limit that forbids the edit from the files it recorded, and shows
 	both to the user.
-- CAT refuses confirmation when `path` is not a file it recorded or is a file that the campaign optimizes, which the
-	campaign can edit itself. On a revision, read the file again after the user says that the edit is made: drop the
+- `contract check` refuses a `path` that the campaign can edit, and CAT refuses confirmation when `path` is not a file
+	it recorded. On a revision, read the file again after the user says that the edit is made: drop the
 	entry, and the conflict, when the file now satisfies the requirements.
 
 ### Profile restriction

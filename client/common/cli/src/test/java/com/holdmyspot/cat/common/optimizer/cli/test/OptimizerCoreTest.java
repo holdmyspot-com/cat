@@ -853,6 +853,183 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that the contract author's request marks a loaded file inside the project that the campaign can edit
+	 * as editable, and a loaded file outside the project as read-only.
+	 */
+	@Test
+	public void requestMarksLoadedFilesEditable() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path external = Path.of("/plugins/cat/rules/read-file.md").toAbsolutePath();
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource(external.toString(), "CAT's rule loader injects the rule.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").contains("- `CLAUDE.md` (editable): ").
+				contains("- `read-file.md` (editable): CLAUDE.md lazy loads the read rule.").
+				contains("- `" + external + "` (read-only): CAT's rule loader injects the rule.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source inside the project that Git ignores as
+	 * editable, although the fork does not hold it, so that {@code contract check} refuses it as a blocked edit.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void requestMarksIgnoredDerivedSourceEditable() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("extra.local.md", "CLAUDE.md imports the local rules.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").contains("- `extra.local.md` (editable): CLAUDE.md imports the local rules.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that is a link to a file outside the project
+	 * as read-only, because confirmation resolves the link to the external file.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void requestMarksLinkToExternalFileReadOnly() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path external = scope.add(Files.createTempDirectory("optimizer-external")).toRealPath().
+				resolve("shared.md");
+			Files.writeString(external, "Shared rules.\n");
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md"), Path.of("linked.md")));
+			Files.createSymbolicLink(repository.root().resolve("linked.md"), external);
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("linked.md", "CLAUDE.md imports the shared rules.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").contains("- `linked.md` (read-only): CLAUDE.md imports the shared rules.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source below a link to a directory outside the
+	 * project as read-only, because confirmation resolves the path into the external directory.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void requestMarksSourceBelowLinkReadOnly() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path external = scope.add(Files.createTempDirectory("optimizer-external")).toRealPath();
+			Files.writeString(external.resolve("rules.md"), "Shared rules.\n");
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md"), Path.of("shared")));
+			Files.createSymbolicLink(repository.root().resolve("shared"), external);
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("shared/rules.md", "CLAUDE.md imports the shared rules.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").contains("- `shared/rules.md` (read-only): CLAUDE.md imports the shared rules.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link to a
+	 * file outside the project as read-only, because confirmation resolves the link to the external file.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void ignoredLinkToExternalIsReadOnly() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path external = scope.add(Files.createTempDirectory("optimizer-external")).toRealPath().
+				resolve("shared.md");
+			Files.writeString(external, "Shared rules.\n");
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			Files.createSymbolicLink(repository.root().resolve("ignored-link.md"), external);
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("ignored-link.md", "CLAUDE.md imports the shared rules.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").
+				contains("- `ignored-link.md` (read-only): CLAUDE.md imports the shared rules.");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a derived source that Git ignores and that is a link to an
+	 * editable file inside the project as editable, because confirmation resolves the link to that file.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void ignoredLinkInsideIsEditable() throws Exception
+	{
+		// Requirement: R-I117
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation(),
+				Set.of(Path.of("CLAUDE.md"), Path.of("read-file.md")));
+			Files.createSymbolicLink(repository.root().resolve("ignored-link.md"), Path.of("read-file.md"));
+			repository.sessions().addDerivedSources(List.of(
+				new DerivedSource("read-file.md", "CLAUDE.md lazy loads the read rule."),
+				new DerivedSource("ignored-link.md", "CLAUDE.md imports the read rule again.")));
+			Files.writeString(repository.root().resolve("read-file.md"), "Read files whole.\n");
+			configure(repository.root(), Path.of("read-file.md"), NO_PLUGINS);
+
+			repository.core().start(Path.of("read-file.md"));
+
+			String prompt = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().getFirst();
+			requireThat(prompt, "prompt").
+				contains("- `ignored-link.md` (editable): CLAUDE.md imports the read rule again.");
+		}
+	}
+
+	/**
 	 * Verifies that a host setting that keeps sessions from being denied reads of held-out content is refused before a
 	 * campaign starts, with the message that names it: no campaign is created and no session starts.
 	 *
@@ -6712,8 +6889,8 @@ public final class OptimizerCoreTest
 			String request = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getFirst().turns().
 				getFirst();
 			// The request names each file by its absolute path, which uses the platform's separator
-			requireThat(request, "request").contains("`CLAUDE.md`: ").
-				contains(rule + "`: CAT injects this rule into every session").
+			requireThat(request, "request").contains("`CLAUDE.md` (editable): ").
+				contains(rule + "` (read-only): CAT injects this rule into every session").
 				doesNotContain("own.md");
 		}
 	}

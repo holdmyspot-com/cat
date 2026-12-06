@@ -1279,18 +1279,22 @@ public final class Markdown
 
 	/**
 	 * Lists the files that the contract declares the target refers to, each with the warning that the campaign does
-	 * not optimize it, which the user accepts by confirming the proposal. Writes nothing if the contract declares no
-	 * file.
+	 * not optimize it, which the user accepts by confirming the proposal, and then the reason that confirmation is
+	 * refused for a declared file. Writes nothing if the contract declares no file and no declared file blocks
+	 * confirmation.
 	 */
 	private void referencedFiles()
 	{
-		if (referencedFiles.entries().isEmpty())
+		if (referencedFiles.entries().isEmpty() && referencedFiles.refusals().isEmpty())
 			return;
 		heading("Referenced files");
-		text.append("The target prompt file refers to these files in its text, and no loader loads them. Every trial " +
-			"receives each with the content that the incumbent has. Each file is read-only: it lies outside what the " +
-			"campaign optimizes and no candidate changes it, so the campaign cannot repair a requirement whose fix " +
-			"needs a change to it. Confirming the proposal accepts this.\n\n");
+		if (!referencedFiles.entries().isEmpty())
+		{
+			text.append("The target prompt file refers to these files in its text, and no loader loads them. Every " +
+				"trial receives each with the content that the incumbent has. Each file is read-only: it lies outside " +
+				"what the campaign optimizes and no candidate changes it, so the campaign cannot repair a " +
+				"requirement whose fix needs a change to it. Confirming the proposal accepts this.\n\n");
+		}
 		for (ReferencedFiles.Entry entry : referencedFiles.entries())
 		{
 			text.append("- `").append(PortablePaths.text(entry.file())).append('`');
@@ -1303,6 +1307,24 @@ public final class Markdown
 				text.append("inside the project; ");
 			text.append(EnumNames.lowerCase(entry.limit()).replace('_', ' ')).append('\n');
 		}
+		refusals(referencedFiles.refusals(), !referencedFiles.entries().isEmpty());
+	}
+
+	/**
+	 * Gives the reasons that confirmation is refused for the entries of a section, each as the text that
+	 * {@link Proposal#confirmationRefusal} returns.
+	 *
+	 * @param refusals       the reasons
+	 * @param followsEntries {@code true} if the section has listed entries before
+	 */
+	private void refusals(List<String> refusals, boolean followsEntries)
+	{
+		if (refusals.isEmpty())
+			return;
+		if (followsEntries)
+			text.append('\n');
+		for (String refusal : refusals)
+			text.append(refusal).append('\n');
 	}
 
 	/**
@@ -1561,20 +1583,24 @@ public final class Markdown
 	}
 
 	/**
-	 * Lists the edits that would meet requirements or resolve conflicts and that CAT cannot make. Writes nothing if
-	 * the contract author found none.
+	 * Lists the edits that would meet requirements or resolve conflicts and that CAT cannot make, and then the reason
+	 * that confirmation is refused for a blocked edit. Writes nothing if the contract author found none and no blocked
+	 * edit blocks confirmation.
 	 */
 	private void blockedEdits()
 	{
-		if (blockedEdits.entries().isEmpty())
+		if (blockedEdits.entries().isEmpty() && blockedEdits.refusals().isEmpty())
 			return;
 		heading("Blocked edits");
-		text.append("CAT cannot make these edits: each changes a file that the campaign may not edit. Confirming " +
-			"does not make a file editable, and no choice makes a file outside the project editable. You have " +
-			"three choices: confirm the proposal and continue with the editable files, which accepts that the " +
-			"campaign cannot repair a requirement whose fix needs one of these edits; stop the campaign with " +
-			"`stop <campaign>`; or make an edit outside CAT and run `request-changes` so that the next proposal " +
-			"reads the file again.\n\n");
+		if (!blockedEdits.entries().isEmpty())
+		{
+			text.append("CAT cannot make these edits: each changes a file that the campaign may not edit. Confirming " +
+				"does not make a file editable, and no choice makes a file outside the project editable. You have " +
+				"three choices: confirm the proposal and continue with the editable files, which accepts that the " +
+				"campaign cannot repair a requirement whose fix needs one of these edits; stop the campaign with " +
+				"`stop <campaign>`; or make an edit outside CAT and run `request-changes` so that the next proposal " +
+				"reads the file again.\n\n");
+		}
 		for (BlockedEditReport.Entry entry : blockedEdits.entries())
 		{
 			BlockedEditFinding edit = entry.finding();
@@ -1597,6 +1623,7 @@ public final class Markdown
 					append("`\n");
 			}
 		}
+		refusals(blockedEdits.refusals(), !blockedEdits.entries().isEmpty());
 	}
 
 	/**

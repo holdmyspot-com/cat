@@ -250,7 +250,7 @@ public final class ContractTools
 		ContractContext context = ContractContext.read(json, file);
 		Path project = file.getParent();
 		ProposalCheck check = new ProposalCheck(json, schema, new JudgeTemplate(json, context.role()),
-			context.target(), context.reportsExitStatus(), context.recorded());
+			context.target(), context.reportsExitStatus(), context.recorded(), context.editablePaths());
 		return new Session(context, project, project.resolve(context.draft()).normalize(), check);
 	}
 

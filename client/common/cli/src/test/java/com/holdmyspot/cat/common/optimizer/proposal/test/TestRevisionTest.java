@@ -108,7 +108,7 @@ public final class TestRevisionTest
 		}), project);
 		DerivedProposal confirmed = contractAuthor.proposal(ContractToolSessions.completed(project,
 			directories.add(Files.createTempDirectory("contract-author-initial-"))),
-			ContractToolSessions.PROMPT_SYSTEM, PROFILES, ContractFixtures.SALT);
+			ContractToolSessions.PROMPT_SYSTEM, PROFILES, Set.of(), ContractFixtures.SALT);
 		PromptAuthorKind kind = new PromptAuthorKind("tone_named_in_turn", List.of("f1"), FailureKind.TEST_DEFECT,
 			List.of(), "The first turn names the tone that the assertion expects.");
 		return new Examination(confirmed, PROFILES, new TestRevisionRequest("formatting",
@@ -311,7 +311,7 @@ public final class TestRevisionTest
 		// Requirement: R-L19
 		// Requirement: R-L20
 		String contractAuthorBrief = contractAuthor.request(ContractToolSessions.PROMPT_SYSTEM, PROFILES, List.of(),
-			List.of(), ContractFixtures.SALT).turns().getFirst();
+			List.of(), Set.of(), ContractFixtures.SALT).turns().getFirst();
 		String revisionBrief = protocol.request(ContractToolSessions.PROMPT_SYSTEM, examination()).turns().getFirst();
 		for (String brief : List.of(contractAuthorBrief, revisionBrief))
 		{
@@ -677,7 +677,7 @@ public final class TestRevisionTest
 			confirmedProject);
 		DerivedProposal confirmed = author.proposal(ContractToolSessions.completed(confirmedProject,
 			directories.add(Files.createTempDirectory("contract-author-initial-"))), staged, PROFILES,
-			ContractFixtures.SALT);
+			Set.of(), ContractFixtures.SALT);
 		PromptAuthorKind kind = new PromptAuthorKind("tone_named_in_turn", List.of("f1"), FailureKind.TEST_DEFECT,
 			List.of(), "The first turn names the tone that the assertion expects.");
 		Examination examined = new Examination(confirmed, PROFILES, new TestRevisionRequest("formatting",

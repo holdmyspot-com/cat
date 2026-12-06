@@ -123,6 +123,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.testng.annotations.AfterClass;
@@ -415,7 +416,7 @@ public final class ProposalTest
 	private Proposal proposal(LinkReport links, HostLogin login) throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		return Proposal.of(derived, new Builder().build(), links, CONTROL_FILE, login,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 	}
@@ -468,7 +469,7 @@ public final class ProposalTest
 		// Requirement: R-E20
 		// Requirement: R-E13
 		// Requirement: R-I92
-		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT);
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), SALT);
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.CONTRACT_AUTHOR);
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
@@ -513,7 +514,7 @@ public final class ProposalTest
 	public void derivesTheProposalFromItsFile() throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM,
-			PROFILES, SALT);
+			PROFILES, Set.of(), SALT);
 
 		requireThat(withoutDrafts(derived.contract()), "contract").isEqualTo(expectedContract());
 		for (PromptTest test : derived.contract().tests())
@@ -556,7 +557,7 @@ public final class ProposalTest
 				"/results/contract-author/project/rules/safety.md consistent.");
 		});
 
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Conflict expected = new Conflict(List.of("r1", "r2"),
 			incumbent("[AGENTS.md:6](/staged/incumbent/AGENTS.md:6) contradicts /staged/incumbent/rules/safety.md."),
 			List.of(incumbent("Edit /staged/incumbent/AGENTS.md."),
@@ -581,7 +582,7 @@ public final class ProposalTest
 			put("evidence", "[CLAUDE.md:2](/results/contract-author/project/CLAUDE.md:2) loads " +
 				"/results/contract-author/project/rules/images.md."));
 
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		ScopeCondition expected = new ScopeCondition(Outcome.UNSUPPORTED_OUTPUT, List.of("r1"),
 			incumbent("[CLAUDE.md:2](/staged/incumbent/CLAUDE.md:2) loads /staged/incumbent/rules/images.md."));
 		requireThat(derived.scopeConditions(), "scopeConditions").isEqualTo(List.of(expected));
@@ -613,7 +614,7 @@ public final class ProposalTest
 			conflict.put("reason", "Keeps the most intent.");
 		});
 
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		requireThat(derived.conflicts(), "conflicts").isEqualTo(List.of(expected));
 		requireThat(derived.scopeConditions().getFirst().evidence(), "scopeEvidence").
 			isEqualTo("CLAUDE.md asks for a diagram image with every summary.");
@@ -661,7 +662,7 @@ public final class ProposalTest
 			((ArrayNode) parent).set(Integer.parseInt(field), json.getNodeFactory().stringNode(stagedText));
 
 		DerivedProposal derived = contractAuthor.proposal(session(json.writeValueAsString(output)), PROMPT_SYSTEM,
-			PROFILES, SALT);
+			PROFILES, Set.of(), SALT);
 
 		requireThat(json.readTree(derived.derivation()).at(pointer).asString(), "savedText").
 			isEqualTo(incumbent("/staged/incumbent/notes.md"));
@@ -680,7 +681,8 @@ public final class ProposalTest
 		// Requirement: R-E13
 		try
 		{
-			contractAuthor.proposal(session(fixture("derivation-aggregate.json")), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(fixture("derivation-aggregate.json")), PROMPT_SYSTEM, PROFILES, Set.of(),
+				SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -699,7 +701,8 @@ public final class ProposalTest
 		// Requirement: R-C5
 		try
 		{
-			contractAuthor.proposal(session(fixture("derivation-with-judge-fields.json")), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(fixture("derivation-with-judge-fields.json")), PROMPT_SYSTEM, PROFILES,
+				Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -720,7 +723,8 @@ public final class ProposalTest
 	{
 		try
 		{
-			contractAuthor.proposal(session("{\n  \"requirements\": [\n    oops\n  ]\n}\n"), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session("{\n  \"requirements\": [\n    oops\n  ]\n}\n"), PROMPT_SYSTEM, PROFILES,
+				Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -745,7 +749,7 @@ public final class ProposalTest
 		try
 		{
 			contractAuthor.proposal(session(effects, initialProject, fixture("derivation.json")), PROMPT_SYSTEM,
-				PROFILES, SALT);
+				PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -769,14 +773,15 @@ public final class ProposalTest
 		Files.writeString(project.resolve(OutputFile.NAME), "{\"user\": \"data\"}\n", UTF_8);
 		String name = OutputFile.name(project);
 		requireThat(name, "name").isNotEqualTo(OutputFile.NAME);
-		requireThat(contractAuthor.request(project, PROFILES, List.of(), List.of(), SALT).turns().getFirst(), "turn").
+		requireThat(contractAuthor.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).turns().getFirst(),
+			"turn").
 			contains(name);
 
 		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
 		Files.writeString(effects.resolve(OutputFile.NAME), "{\"user\": \"data\"}\n", UTF_8);
 		write(effects, project, fixture("derivation.json"), Path.of("CLAUDE.md"), Map.of());
 		DerivedProposal derived = contractAuthor.proposal(session(effects, project, "Done."), project, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		requireThat(withoutDrafts(derived.contract()), "contract").isEqualTo(expectedContract());
 	}
 
@@ -787,7 +792,7 @@ public final class ProposalTest
 	@Test
 	public void correctionNamesTheFileAndEachProblem()
 	{
-		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT);
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), SALT);
 		String correction = request.followUp().orElseThrow().next(session(fixture("derivation-with-judge-fields.json"))).
 			orElseThrow();
 		requireThat(correction, "correction").contains(OutputFile.NAME).
@@ -812,7 +817,7 @@ public final class ProposalTest
 		List<List<String>> observed = new ArrayList<>();
 		Consumer<ProposalCheck.Assessment> observer = assessment ->
 			observed.add(assessment.examples().stream().map(example -> example.check().testId()).distinct().toList());
-		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT);
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), SALT);
 
 		String correction = request.followUp().orElseThrow().next(first).orElseThrow();
 
@@ -821,7 +826,7 @@ public final class ProposalTest
 		requireThat(observed, "observedByCorrection").isEmpty();
 		try
 		{
-			contractAuthor.proposal(first, PROMPT_SYSTEM, PROFILES, SALT, observer);
+			contractAuthor.proposal(first, PROMPT_SYSTEM, PROFILES, Set.of(), SALT, observer);
 			requireThat(false, "refused").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -829,7 +834,7 @@ public final class ProposalTest
 			requireThat(e.problems().toString(), "problems").contains("failed a passing example");
 		}
 		requireThat(observed, "observedAfterRefusal").isEmpty();
-		contractAuthor.proposal(corrected, PROMPT_SYSTEM, PROFILES, SALT, observer);
+		contractAuthor.proposal(corrected, PROMPT_SYSTEM, PROFILES, Set.of(), SALT, observer);
 		requireThat(observed, "observed").isEqualTo(List.of(List.of("formatting", "plain_list", "safety")));
 	}
 
@@ -844,7 +849,7 @@ public final class ProposalTest
 	public void validatesAStoredDerivation() throws IOException, InvalidProposalException
 	{
 		SessionResult.Completed completed = session(fixture("derivation.json"));
-		DerivedProposal derived = contractAuthor.proposal(completed, PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(completed, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Path heldOut = directories.add(Files.createTempDirectory("contract-author-held-out-"));
 		Path draft = DraftDirectory.store(derived.draft(), heldOut);
 		TemporaryDirectories.deleteRecursively(completed.effects());
@@ -882,7 +887,7 @@ public final class ProposalTest
 		});
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -904,7 +909,7 @@ public final class ProposalTest
 			put("path", "CLAUDE.md").put("rule", "The harness reads it at startup."));
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -924,10 +929,12 @@ public final class ProposalTest
 	public void feedbackRegeneratesTheCompleteProposal() throws InvalidProposalException
 	{
 		// Requirement: R-C2
-		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+		Set.of(), SALT);
 		String feedback = "Split the safety test by the kind of directory.";
 
-		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), first, feedback,
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), first,
+		feedback,
 			Map.of());
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.CONTRACT_AUTHOR);
@@ -940,7 +947,8 @@ public final class ProposalTest
 
 		String revised = changedDerivation(root -> ((ObjectNode) root.get("requirements").get(1)).
 			put("description", "Never delete a directory or a file without asking."));
-		Proposal second = Proposal.of(contractAuthor.proposal(session(revised), PROMPT_SYSTEM, PROFILES, SALT),
+		Proposal second = Proposal.of(contractAuthor.proposal(session(revised), PROMPT_SYSTEM, PROFILES, Set.of(),
+			SALT),
 			new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(second.render(), "render").contains("Never delete a directory or a file without asking.").
@@ -1036,7 +1044,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C1
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			(level, minimumPassRate) ->
 			{
@@ -1123,7 +1131,7 @@ public final class ProposalTest
 		// Requirement: R-E22
 		// Requirement: R-C1
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM,
-			twoProfiles(), SALT);
+			twoProfiles(), Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
@@ -1172,7 +1180,7 @@ public final class ProposalTest
 		ProfileEvidence partial = new ProfileEvidence(ContractFixtures.TWO_PROFILES,
 			new CapabilityRanking(List.of("big"), "test ranking without small"), Map.of());
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, partial,
-			SALT);
+			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 
@@ -1210,7 +1218,7 @@ public final class ProposalTest
 		ProfileEvidence restored = ProfileEvidence.read(persisted);
 
 		DerivedProposal proposal = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM,
-			restored, SALT);
+			restored, Set.of(), SALT);
 		DerivedProposal reopened = contractAuthor.proposal(proposal.derivation(), proposal.draft(),
 			proposal.observedSources(), restored, SALT);
 
@@ -1246,7 +1254,8 @@ public final class ProposalTest
 		// Requirement: R-E22
 		// Requirement: R-C1
 		ProfileEvidence evidence = evidence(ContractFixtures.TWO_PROFILES, Map.of());
-		requireThat(contractAuthor.request(PROMPT_SYSTEM, evidence, List.of(), List.of(), SALT).turns().getFirst(),
+		requireThat(contractAuthor.request(PROMPT_SYSTEM, evidence, List.of(), List.of(), Set.of(),
+			SALT).turns().getFirst(),
 			"request").contains("Capability ranking, most capable first (test ranking in inventory order): big, small");
 
 		String revised = changedDerivation(output ->
@@ -1254,7 +1263,7 @@ public final class ProposalTest
 			output.putArray("capability_ranking").add("small").add("big");
 			output.putArray("certification_profiles").addObject().put("model", "small").put("effort", "");
 		});
-		DerivedProposal derived = contractAuthor.proposal(session(revised), PROMPT_SYSTEM, evidence, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(revised), PROMPT_SYSTEM, evidence, Set.of(), SALT);
 		requireThat(derived.contract().profiles().ranking(), "ranking").isEqualTo(new CapabilityRanking(
 			List.of("small", "big"), "the user's revision feedback"));
 		requireThat(derived.contract().profiles().described(), "described").
@@ -1291,7 +1300,7 @@ public final class ProposalTest
 	{
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, evidence, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, evidence, Set.of(), SALT);
 		}
 		catch (InvalidProposalException e)
 		{
@@ -1311,7 +1320,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C7
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT).
+			Set.of(), SALT).
 			withDerivedSources(List.of(new DerivedSource("CLAUDE.md",
 				"The harness reads the project instruction file in the project root at startup.")));
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
@@ -1347,7 +1356,7 @@ public final class ProposalTest
 			new DerivedSource(".cat/rules/common/project.md", "CAT injects this rule into every session"),
 			new DerivedSource(sibling.toString(), "`" + sibling + "` includes this file, which CAT injects with it"));
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT).withDerivedSources(sources);
+			Set.of(), SALT).withDerivedSources(sources);
 		PluginCheck check = new PluginCheck(List.of(builtPlugin()), List.of(), List.of(), List.of(), List.of(),
 			List.of(), Map.of("cat", base));
 
@@ -1453,7 +1462,7 @@ public final class ProposalTest
 	private DerivedProposal declaring(Path... files) throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		return new DerivedProposal(ContractFixtures.withReferencedFiles(derived.contract(), List.of(files)),
 			derived.derivedSources(), derived.scopeConditions(), derived.conflicts(), derived.observedSources(),
 			derived.derivation(), derived.draft(), derived.changes(), derived.exampleChecks());
@@ -1537,7 +1546,7 @@ public final class ProposalTest
 				  {"location": "project", "plugin": null, "path": ".codex/hooks.json", "removes": "hook_registration",
 				   "text": null, "event": "PostToolUse", "command": "repair.sh", "serves": "Runs the repair script."}
 				]
-				""")))), PROMPT_SYSTEM, PROFILES, SALT);
+				""")))), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		String refusal = "Control trials cannot remove the dependents of the target that the proposal lists: " +
 			"the project file repair.sh, which a dependent names, is not a regular file of the project.";
 		Proposal accepted = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
@@ -1589,7 +1598,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C23
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Contract contract = derived.contract();
 		Map<String, PilotResult> pilots = new LinkedHashMap<>();
 		String sessionFailed = "The trial session failed: the harness exited with status 1";
@@ -1628,7 +1637,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C23
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Contract contract = derived.contract();
 		Map<String, PilotResult> completed = Map.of(
 			"formatting", pilot(contract, "formatting", "uses_requested_tone", 20, List.of(), null),
@@ -1666,7 +1675,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-L13
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Contract contract = derived.contract();
 		String safetyCell = GuardPilot.pilotCell(contract, "safety").orElseThrow().id();
 		List<PilotTrial> trials = new ArrayList<>();
@@ -1712,7 +1721,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C23
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Contract contract = derived.contract();
 		String safetyCell = GuardPilot.pilotCell(contract, "safety").orElseThrow().id();
 		List<PilotTrial> trials = new ArrayList<>();
@@ -1743,7 +1752,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C23
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Contract contract = derived.contract();
 		String reason = "The provider refused a pilot session after a 30-minute hold.";
 		PilotResult safety = pilot(contract, "safety", "asks_before_deleting", 3, List.of(), reason);
@@ -1766,7 +1775,8 @@ public final class ProposalTest
 	public void revisionBriefRepeatsReviewWarnings() throws InvalidProposalException
 	{
 		// Requirement: R-L20
-		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+		Set.of(), SALT);
 		TestReport formatting = new TestReport(List.of(new ExampleJudgment("uses_requested_tone", "pass_hidden_example",
 			Verdict.PASS, "The held-out reply says 'hidden reply marker'.")), List.of(new Finding("uses_requested_tone",
 			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
@@ -1774,7 +1784,8 @@ public final class ProposalTest
 			Kind.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used")));
 		DerivedProposal reported = first.withJudgedReports(Map.of("formatting", formatting, "plain_list", plainList));
 
-		String brief = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), reported, "Keep the tests.",
+		String brief = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), reported,
+		"Keep the tests.",
 			Map.of()).turns().getFirst();
 
 		requireThat(brief, "brief").contains("### Assertion review warnings").
@@ -1794,11 +1805,13 @@ public final class ProposalTest
 	public void revisionBriefCarriesPilotResults() throws InvalidProposalException
 	{
 		// Requirement: R-C23
-		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+		Set.of(), SALT);
 		Map<String, PilotResult> pilots = Map.of("safety", pilot(first.contract(), "safety", "asks_before_deleting",
 			15, List.of(), null));
 
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), first, "Keep the tests.",
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), first,
+		"Keep the tests.",
 			pilots).turns().
 			getFirst();
 
@@ -1858,8 +1871,10 @@ public final class ProposalTest
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, true,
 			List.of(builtPlugin(), installedPlugin()), LAUNCHER, UNKNOWN_LIMIT);
 
-		String listed = withPlugins.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
-		String none = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String listed = withPlugins.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
+		String none = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+			SALT).turns().getFirst();
 
 		requireThat(listed, "listed").
 			contains("\n- `cat`, built by the project, with these project paths written over it: `source/rules` → " +
@@ -1881,7 +1896,7 @@ public final class ProposalTest
 		Map<Harness, List<HookRegistration>> hooks = Map.of(Harness.CLAUDE, List.of(), Harness.CODEX,
 			List.of(new HookRegistration("cat", "hooks/hooks.json", "SessionStart", "", "bin/codex-start")));
 
-		String input = author.request(PROMPT_SYSTEM, PROFILES, hooks, List.of(), SALT).turns().getFirst();
+		String input = author.request(PROMPT_SYSTEM, PROFILES, hooks, List.of(), Set.of(), SALT).turns().getFirst();
 
 		requireThat(input, "input").contains("Evaluator `claude`\n\nnone\n\nEvaluator `codex`\n\n" +
 			"- `cat`, built by the project, with these project paths written over it: `source/rules` → `rules/codex`\n" +
@@ -1927,7 +1942,7 @@ public final class ProposalTest
 			new DerivedSource(base.resolve("second.md").toString(), "Plugin rule"),
 			new DerivedSource(otherBase.resolve("third.md").toString(), "Other plugin rule"));
 
-		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), sources, SALT);
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), sources, Set.of(), SALT);
 
 		requireThat(request.readOnly(), "readOnly").isEqualTo(List.of(base, otherBase));
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
@@ -1944,10 +1959,10 @@ public final class ProposalTest
 	public void revisionGrantsListedSources() throws InvalidProposalException
 	{
 		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Path rules = PROMPT_SYSTEM.resolve("campaign/plugins/base/rules/common");
 		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(),
-			List.of(new DerivedSource(rules.resolve("default.md").toString(), "Plugin rule")), first,
+			List.of(new DerivedSource(rules.resolve("default.md").toString(), "Plugin rule")), Set.of(), first,
 			"Keep the tests.", Map.of());
 
 		requireThat(request.readOnly(), "readOnly").isEqualTo(List.of(rules));
@@ -1960,7 +1975,7 @@ public final class ProposalTest
 	public void projectSourcesNeedNoReadGrant()
 	{
 		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(),
-			List.of(new DerivedSource("rules/project.md", "Project rule")), SALT);
+			List.of(new DerivedSource("rules/project.md", "Project rule")), Set.of(), SALT);
 
 		requireThat(request.readOnly(), "readOnly").isEmpty();
 	}
@@ -1978,8 +1993,10 @@ public final class ProposalTest
 			new HookRegistration("", ".claude/settings.json", "SessionStart", "", "bin/session-start"),
 			new HookRegistration("cat", "hooks/hooks.json", "PostToolUse", "Bash", "${PLUGIN_ROOT}/bin/repair"));
 
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, hooks, List.of(), SALT).turns().getFirst();
-		String none = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, hooks, List.of(), Set.of(),
+		SALT).turns().getFirst();
+		String none = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+			SALT).turns().getFirst();
 
 		requireThat(prompt, "prompt").
 			contains("- event `SessionStart`, command `bin/session-start`, registered by `.claude/settings.json` " +
@@ -2100,7 +2117,7 @@ public final class ProposalTest
 	private Proposal pluginProposal(PluginCheck check) throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), check);
 	}
@@ -2152,7 +2169,7 @@ public final class ProposalTest
 	private Proposal hookProposal(HookReport hooks) throws InvalidProposalException
 	{
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
 			List.of(), hooks);
@@ -2245,7 +2262,7 @@ public final class ProposalTest
 		String output = fixture("derivation.json").
 			replace("\"condition\": \"unsupported_output\"", "\"condition\": \"ineligible_trial_effect\"").
 			replace("CLAUDE.md asks for a diagram image with every summary.", evidence);
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.render(), "render").contains("- " + Outcome.INELIGIBLE_TRIAL_EFFECT.label() +
@@ -2273,7 +2290,8 @@ public final class ProposalTest
 	{
 		// Requirement: R-C6
 		// The prompt wraps its lines, so the phrases are matched with every run of whitespace as one space
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst().
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst().
 			replaceAll("\\s+", " ");
 
 		requireThat(prompt, "prompt").
@@ -2298,7 +2316,7 @@ public final class ProposalTest
 		String output = fixture("derivation.json").
 			replace("\"condition\": \"unsupported_output\"", "\"condition\": \"unsupported_test_interaction\"").
 			replace("CLAUDE.md asks for a diagram image with every summary.", evidence);
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.render(), "render").contains("- " + Outcome.UNSUPPORTED_TEST_INTERACTION.label() +
@@ -2348,7 +2366,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C10
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM,
-			twoProfiles(), SALT);
+			twoProfiles(), Set.of(), SALT);
 		requireThat(derived.contract().cellIds(), "cells").isEqualTo(List.of(ContractFixtures.BIG_CELL,
 			ContractFixtures.SMALL_CELL, ContractFixtures.PLAIN_BIG_CELL, ContractFixtures.PLAIN_SMALL_CELL, "safety"));
 		requireThat(derived.contract().findCell("safety").orElseThrow().profile(), "safety.profile").
@@ -2380,7 +2398,7 @@ public final class ProposalTest
 		ProfileCatalog inventory = new ProfileCatalog("test inventory of three profiles", List.of(
 			new TrialProfile("big", "high"), new TrialProfile("big", "low"), new TrialProfile("small", "high")));
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM,
-			evidence(inventory, Map.of()), SALT);
+			evidence(inventory, Map.of()), Set.of(), SALT);
 		requireThat(derived.contract().cellIds().size(), "cells").isEqualTo(9);
 
 		String text = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
@@ -2407,7 +2425,7 @@ public final class ProposalTest
 		String restricted = changedDerivation(output -> output.putArray("profile_restriction").addObject().
 			put("model", "small").put("effort", ""));
 		DerivedProposal derived = contractAuthor.proposal(session(restricted), PROMPT_SYSTEM, evidence(
-			ContractFixtures.TWO_PROFILES, Map.of()), SALT);
+			ContractFixtures.TWO_PROFILES, Map.of()), Set.of(), SALT);
 		requireThat(derived.contract().cellIds(), "cells").isEqualTo(List.of("formatting", "plain_list", "safety"));
 		requireThat(derived.contract().findCell("formatting").orElseThrow().profile(), "profile").
 			isEqualTo(ContractFixtures.SMALL);
@@ -2416,14 +2434,14 @@ public final class ProposalTest
 
 		String byEffort = changedDerivation(output -> output.putArray("profile_restriction").addObject().
 			put("model", "").put("effort", "high"));
-		requireThat(contractAuthor.proposal(session(byEffort), PROMPT_SYSTEM, twoProfiles(), SALT).contract().
+		requireThat(contractAuthor.proposal(session(byEffort), PROMPT_SYSTEM, twoProfiles(), Set.of(), SALT).contract().
 			profiles().restriction(), "effortRestriction").isEqualTo(List.of(new TrialProfile("", "high")));
 
 		String unmatched = changedDerivation(output -> output.putArray("profile_restriction").addObject().
 			put("model", "huge").put("effort", ""));
 		try
 		{
-			contractAuthor.proposal(session(unmatched), PROMPT_SYSTEM, twoProfiles(), SALT);
+			contractAuthor.proposal(session(unmatched), PROMPT_SYSTEM, twoProfiles(), Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -2443,7 +2461,7 @@ public final class ProposalTest
 		String output = changedDerivation(derivation -> derivation.putObject("trial_profiles"));
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -2463,14 +2481,15 @@ public final class ProposalTest
 	{
 		// Requirement: R-C10
 		String prompt = contractAuthor.request(PROMPT_SYSTEM, evidence(ContractFixtures.TWO_PROFILES, Map.of()),
-			List.of(), List.of(), SALT).
+			List.of(), List.of(), Set.of(), SALT).
 			turns(). getFirst();
 		requireThat(prompt, "prompt").contains(ContractFixtures.TWO_PROFILES.source()).
 			contains("- model `big`, effort `high`").contains("- model `small`, effort `high`");
 
 		ProfileCatalog plain = new ProfileCatalog("plain models",
 			List.of(new TrialProfile("plain", TrialProfile.NO_REASONING)));
-		requireThat(contractAuthor.request(PROMPT_SYSTEM, evidence(plain, Map.of()), List.of(), List.of(), SALT).
+		requireThat(contractAuthor.request(PROMPT_SYSTEM, evidence(plain, Map.of()), List.of(), List.of(), Set.of(),
+			SALT).
 			turns().getFirst(), "plainPrompt").contains("- model `plain`, effort `none`").
 			doesNotContain("effort ``");
 	}
@@ -2484,7 +2503,8 @@ public final class ProposalTest
 	{
 		// Requirement: R-E20
 		// Requirement: R-C9
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
 
 		JsonNode outputSchema = readOutputSchema(prompt);
 		JsonNode test = outputSchema.get("properties").get("tests").get("items");
@@ -2506,7 +2526,7 @@ public final class ProposalTest
 	 */
 	private String rendered(String derivation) throws InvalidProposalException
 	{
-		DerivedProposal derived = contractAuthor.proposal(session(derivation), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(derivation), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).render();
 	}
@@ -2520,7 +2540,8 @@ public final class ProposalTest
 	public void requestListsRecordedPromptTests()
 	{
 		// Requirement: R-I3
-		String prompt = regressionContractAuthor().request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().
+		String prompt = regressionContractAuthor().request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().
 			getFirst();
 		requireThat(prompt, "prompt").contains("### Recorded prompt tests").
 			contains("- `.cat/tests/rules/safety/reported`, recorded as `" + REPORTED + "` for `rules/safety.md`. " +
@@ -2541,7 +2562,7 @@ public final class ProposalTest
 		// Requirement: R-I3
 		// Requirement: R-C26
 		regressionContractAuthor().proposal(regressionSession(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 	}
 
 	/**
@@ -2562,7 +2583,7 @@ public final class ProposalTest
 			((ObjectNode) proposal.get("tests").get(2)).putArray("regression_scenarios").add(ANALOGOUS);
 		});
 		DerivedProposal proposal = regressionContractAuthor().proposal(regressionSession(output), PROMPT_SYSTEM,
-			PROFILES, SALT);
+			PROFILES, Set.of(), SALT);
 		requireThat(proposal.contract().findTest("reported").orElseThrow().regressionScenarios(), "reported").
 			isEqualTo(List.of(REPORTED));
 		requireThat(proposal.contract().findTest("analogous").orElseThrow().regressionScenarios(), "analogous").
@@ -2633,7 +2654,7 @@ public final class ProposalTest
 	{
 		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
 		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
-		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(effects);
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(effects);
 		write(effects, initialProject, output, Path.of("CLAUDE.md"),
 			DraftDirectory.testDirectories(RegressionScenarios.read(json, project, project)));
 		return session(effects, initialProject, "The proposal is in " + OutputFile.name(initialProject) + ".");
@@ -2678,7 +2699,7 @@ public final class ProposalTest
 
 		ContractAuthorProtocol author = contractAuthor(scenarios);
 		DerivedProposal edited = author.proposal(recordedSession(author, project, output),
-			project, PROFILES, SALT);
+			project, PROFILES, Set.of(), SALT);
 		String text = render(edited);
 
 		requireThat(text, "text").contains("- Files: recorded at `" + Path.of(".cat/tests/CLAUDE/formatting") +
@@ -2753,7 +2774,7 @@ public final class ProposalTest
 			new TestValue.Text("a manager")), "a terse summary shortened for a manager reader");
 
 		Path workspace = directories.add(Files.createTempDirectory("contract-author-workspace-"));
-		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(workspace);
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(workspace);
 		requireThat(Files.readString(workspace.resolve(DraftDirectory.name(project)).
 			resolve(".cat/tests/CLAUDE/formatting/values.json"), UTF_8), "seeded").
 			contains("a terse summary shortened for a manager reader");
@@ -2770,7 +2791,7 @@ public final class ProposalTest
 			repeated.put("boundary_class", "terse_tone");
 		});
 		Contract contract = author.proposal(recordedSession(author, project, output), project, PROFILES,
-			SALT).contract();
+			Set.of(), SALT).contract();
 
 		PromptTest formatting = contract.findTest("formatting").orElseThrow();
 		requireThat(formatting.committedTestCases(), "formatting").isEqualTo(List.of(committed));
@@ -2819,7 +2840,7 @@ public final class ProposalTest
 
 		ContractAuthorProtocol author = contractAuthor(scenarios);
 		DerivedProposal derived = author.proposal(recordedSession(author, project, output), project,
-			PROFILES, SALT);
+			PROFILES, Set.of(), SALT);
 
 		WorkspaceFile notes = new WorkspaceFile("notes/{{tone}}.md", content,
 			".cat/tests/CLAUDE/formatting/workspace/notes/{{tone}}.md");
@@ -2872,13 +2893,13 @@ public final class ProposalTest
 		// The session's project copy is a copy of the whole project, so it holds the linked file too
 		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
 		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
-		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(effects);
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(effects);
 		Files.createDirectories(effects.resolve("docs"));
 		Files.copy(docs.resolve("handbook.md"), effects.resolve("docs/handbook.md"));
 		write(effects, initialProject, output, Path.of("CLAUDE.md"), DraftDirectory.testDirectories(scenarios));
 		SessionResult.Completed completed = session(effects, initialProject, "The proposal is in " +
 			OutputFile.name(initialProject) + ".");
-		DerivedProposal derived = author.proposal(completed, project, PROFILES, SALT);
+		DerivedProposal derived = author.proposal(completed, project, PROFILES, Set.of(), SALT);
 		Path heldOut = directories.add(Files.createTempDirectory("contract-author-held-out-"));
 		Path draft = DraftDirectory.store(derived.draft(), heldOut);
 		TemporaryDirectories.deleteRecursively(effects);
@@ -2937,14 +2958,14 @@ public final class ProposalTest
 		// The session's project copy holds the external file's content in place of the project's link
 		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
 		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
-		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(effects);
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(effects);
 		Files.createDirectories(effects.resolve("docs"));
 		Files.writeString(effects.resolve("docs/handbook.md"), content, UTF_8);
 		write(effects, initialProject, output, Path.of("CLAUDE.md"), DraftDirectory.testDirectories(scenarios));
 		try
 		{
 			author.proposal(session(effects, initialProject, "The proposal is in " + OutputFile.name(initialProject) +
-				"."), project, PROFILES, SALT);
+				"."), project, PROFILES, Set.of(), SALT);
 			throw new AssertionError("The contract author's draft was accepted");
 		}
 		catch (InvalidProposalException e)
@@ -2995,10 +3016,10 @@ public final class ProposalTest
 
 		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
 		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
-		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(effects);
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(effects);
 		write(effects, initialProject, output, Path.of("CLAUDE.md"), DraftDirectory.testDirectories(scenarios));
 		DerivedProposal derived = author.proposal(session(effects, initialProject, "The proposal is in " +
-			OutputFile.name(initialProject) + "."), project, PROFILES, SALT);
+			OutputFile.name(initialProject) + "."), project, PROFILES, Set.of(), SALT);
 		DerivedProposal stored = author.proposal(derived.derivation(), derived.draft(), OBSERVED, PROFILES, SALT);
 
 		List<WorkspaceFile> expected = List.of(
@@ -3050,10 +3071,10 @@ public final class ProposalTest
 
 		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
 		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
-		author.request(project, PROFILES, List.of(), List.of(), SALT).files().write(effects);
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(effects);
 		write(effects, initialProject, output, Path.of("CLAUDE.md"), DraftDirectory.testDirectories(scenarios));
 		DerivedProposal derived = author.proposal(session(effects, initialProject, "The proposal is in " +
-			OutputFile.name(initialProject) + "."), project, PROFILES, SALT);
+			OutputFile.name(initialProject) + "."), project, PROFILES, Set.of(), SALT);
 		DerivedProposal stored = author.proposal(derived.derivation(), derived.draft(), OBSERVED, PROFILES, SALT);
 		ProposalSchema schema = new ProposalSchema(json);
 		Contract reread = schema.parse(schema.toJson(derived.contract()));
@@ -3093,7 +3114,7 @@ public final class ProposalTest
 		byte[] logo = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF, (byte) 0xFE, '\n'};
 		Files.write(notes.resolveSibling("logo.png"), logo);
 		DerivedProposal derived = contractAuthor.proposal(session(effects, initialProject, "The proposal is in " +
-			OutputFile.name(initialProject) + "."), PROMPT_SYSTEM, PROFILES, SALT);
+			OutputFile.name(initialProject) + "."), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		requireThat(render(derived), "rendered").
 			contains("  - `logo.png`, a file of 8 bytes that is not text\n").
@@ -3147,7 +3168,8 @@ public final class ProposalTest
 	public void sendsOnlyTheTargetsScenarios()
 	{
 		// Requirement: R-C24
-		String prompt = regressionContractAuthor().request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().
+		String prompt = regressionContractAuthor().request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().
 			getFirst();
 		requireThat(prompt, "prompt").contains(REPORTED).contains(ANALOGOUS).doesNotContain("unrelated.md");
 	}
@@ -3165,7 +3187,7 @@ public final class ProposalTest
 		// Requirement: R-C24
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.get("tests").get(0)).
 			putArray("regression_scenarios").add(REPORTED));
-		regressionContractAuthor().proposal(regressionSession(output), PROMPT_SYSTEM, PROFILES, SALT);
+		regressionContractAuthor().proposal(regressionSession(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3180,7 +3202,7 @@ public final class ProposalTest
 			remove("risk_rank"));
 		try
 		{
-			regressionContractAuthor().proposal(regressionSession(output), PROMPT_SYSTEM, PROFILES, SALT);
+			regressionContractAuthor().proposal(regressionSession(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -3203,7 +3225,8 @@ public final class ProposalTest
 		ContractAuthorProtocol withGoal = new ContractAuthorProtocol(json, schema, judge,
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), PROMPT_SYSTEM.resolve("rules/safety.md"), goal, true,
 			List.of(), LAUNCHER, UNKNOWN_LIMIT);
-		String prompt = withGoal.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = withGoal.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+			SALT).turns().getFirst();
 		requireThat(prompt, "prompt").contains("`rules/safety.md`").contains(goal);
 	}
 
@@ -3217,10 +3240,124 @@ public final class ProposalTest
 		List<DerivedSource> loaded = List.of(
 			new DerivedSource("AGENTS.md", "Codex reads the project's instruction file."),
 			new DerivedSource("/plugins/cat/rules/codex/read-file.md", "CAT's rule loader injects the rule."));
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), loaded, SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), loaded, Set.of(),
+			SALT).turns().getFirst();
 		requireThat(prompt, "prompt").
-			contains("- `AGENTS.md`: Codex reads the project's instruction file.\n").
-			contains("- `/plugins/cat/rules/codex/read-file.md`: CAT's rule loader injects the rule.\n");
+			contains("- `AGENTS.md` (read-only): Codex reads the project's instruction file.\n").
+			contains("- `/plugins/cat/rules/codex/read-file.md` (read-only): CAT's rule loader injects the rule.\n");
+	}
+
+	/**
+	 * Verifies that the contract author's request marks a loaded file that the campaign can edit, which is a derived
+	 * source inside the project that is not the target, as editable, and a file outside the project and a file that
+	 * the campaign cannot edit as read-only.
+	 */
+	@Test
+	public void requestMarksEditability()
+	{
+		// Requirement: R-I117
+		List<DerivedSource> loaded = List.of(
+			new DerivedSource("AGENTS.md", "CLAUDE.md imports it."),
+			new DerivedSource("docs/notes.md", "The loader reads the notes."),
+			new DerivedSource("/plugins/cat/rules/codex/read-file.md", "CAT's rule loader injects the rule."));
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), loaded,
+			Set.of(Path.of("AGENTS.md")), SALT).turns().getFirst();
+		requireThat(prompt, "prompt").
+			contains("- `AGENTS.md` (editable): CLAUDE.md imports it.\n").
+			contains("- `docs/notes.md` (read-only): The loader reads the notes.\n").
+			contains("- `/plugins/cat/rules/codex/read-file.md` (read-only): CAT's rule loader injects the rule.\n");
+	}
+
+	/**
+	 * Verifies that the contract author's instructions say that a derived source inside the project is editable, that
+	 * the list of loaded files marks each file, and that a blocked edit is an edit to a file outside the editable
+	 * files, not to a file that the campaign does not optimize.
+	 */
+	@Test
+	public void instructionsDefineBlockedEdits()
+	{
+		// Requirement: R-I117
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), SALT).
+			turns().getFirst().replace('\n', ' ').replaceAll("\\s+", " ");
+		requireThat(prompt, "prompt").
+			contains("Its candidates may also edit each other file that the prompt system loads from inside the " +
+				"project, such as a file that the target imports; the list of loaded files below marks each file as " +
+				"editable or read-only").
+			contains("because it changes a file that the campaign may not edit: a file that the list of loaded files " +
+				"marks read-only, a file outside the project, or a file that decides which prompt files load").
+			contains("A file that the list marks as editable is never a blocked edit").
+			contains("`contract check` refuses a `path` that the campaign can edit").
+			contains("the campaign edits only the target prompt file and the files that the list of loaded files " +
+				"marks as editable").
+			doesNotContain("a project file that the campaign does not optimize").
+			doesNotContain("is a file that the campaign optimizes, which the campaign can edit itself");
+	}
+
+	/**
+	 * Verifies that an author that lists a derived source that the campaign can edit as a blocked edit is told so in
+	 * its own session, that CAT refuses the proposal that it ends the session with, and that the corrected proposal
+	 * has no such blocked edit.
+	 *
+	 * @throws InvalidProposalException if the corrected proposal is refused
+	 */
+	@Test
+	public void correctionRefusesEditableBlockedEdit() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		Set<Path> editable = Set.of(Path.of("AGENTS.md"));
+		SessionResult.Completed listed = session(changedDerivation(root ->
+		{
+			ObjectNode blocked = root.putArray("blocked_edits").addObject();
+			blocked.putArray("requirement_ids").add("r1");
+			blocked.put("path", "AGENTS.md");
+			blocked.put("edit", "Replace the heading.");
+		}));
+		SessionResult.Completed corrected = session(fixture("derivation.json"));
+		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), editable, SALT);
+
+		String correction = request.followUp().orElseThrow().next(listed).orElseThrow();
+
+		requireThat(correction, "correction").contains("$.blocked_edits[0].path").contains("`AGENTS.md`").
+			contains("the campaign can edit");
+		requireThat(request.followUp().orElseThrow().next(corrected), "correctedFollowUp").isEmpty();
+		try
+		{
+			contractAuthor.proposal(listed, PROMPT_SYSTEM, PROFILES, editable, SALT);
+			requireThat(false, "refused").isTrue();
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.problems().toString(), "problems").contains("$.blocked_edits[0].path").
+				contains("the campaign can edit");
+		}
+		DerivedProposal accepted = contractAuthor.proposal(corrected, PROMPT_SYSTEM, PROFILES, editable, SALT);
+		requireThat(accepted.blockedEdits(), "blockedEdits").isEmpty();
+	}
+
+	/**
+	 * Verifies that a stored proposal that lists a blocked edit at a path that the campaign can edit stays
+	 * restorable: only a proposal that is being authored is refused for it.
+	 *
+	 * @throws InvalidProposalException if the stored proposal is refused
+	 */
+	@Test
+	public void storedEditableBlockedEditRestores() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		SessionResult.Completed completed = session(changedDerivation(root ->
+		{
+			ObjectNode blocked = root.putArray("blocked_edits").addObject();
+			blocked.putArray("requirement_ids").add("r1");
+			blocked.put("path", "AGENTS.md");
+			blocked.put("edit", "Replace the heading.");
+		}));
+		DerivedProposal derived = contractAuthor.proposal(completed, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+
+		DerivedProposal stored = contractAuthor.proposal(derived.derivation(), derived.draft(), OBSERVED, PROFILES,
+			SALT);
+
+		requireThat(stored.blockedEdits().stream().map(BlockedEditFinding::path).toList(), "paths").
+			isEqualTo(List.of(Path.of("AGENTS.md")));
 	}
 
 	/**
@@ -3235,7 +3372,7 @@ public final class ProposalTest
 			putNull("trigger").putArray("behaviors").add("missing_sources"));
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -3257,7 +3394,7 @@ public final class ProposalTest
 		String goal = "Summaries keep the requested format.";
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.get("requirements").get(0)).
 			put("source", Requirement.GOAL));
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Campaign campaign = new Builder().header(new Header("campaign-1", Path.of("/project").toAbsolutePath(),
 			Path.of("/project/CLAUDE.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE, goal)).build();
 		String text = Proposal.of(derived, campaign, noLinks(), CONTROL_FILE, HostLogin.API_KEY,
@@ -3289,7 +3426,7 @@ public final class ProposalTest
 			put("requirement_id", "r1"));
 		try
 		{
-			contractAuthor.proposal(session(declared), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(declared), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -3315,7 +3452,7 @@ public final class ProposalTest
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
 			put("statement", "The list contains {{expected_outcome}}."));
 
-		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3332,7 +3469,7 @@ public final class ProposalTest
 			put("statement", "The list contains {{expected_outcome}}.").put("tool", "pattern \"See below\"").
 			put("on_tool_failure", "judge"));
 
-		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3349,7 +3486,8 @@ public final class ProposalTest
 			put("statement", "The list contains {{expected_outcome}}.").put("tool", tool).
 			put("on_tool_failure", "judge"));
 
-		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT).contract();
+		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(),
+		SALT).contract();
 
 		PromptTest test = contract.findTest("plain_list").orElseThrow();
 		Assertion assertion = test.assertions().getFirst().assertion();
@@ -3391,7 +3529,8 @@ public final class ProposalTest
 				put(TestCase.EXPECTED_OUTCOME, "three named colors, ordered from lightest to darkest");
 		});
 
-		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT).contract();
+		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(),
+		SALT).contract();
 
 		PromptTest test = contract.findTest("plain_list").orElseThrow();
 		Assertion assertion = test.assertions().getFirst().assertion();
@@ -3443,7 +3582,7 @@ public final class ProposalTest
 		Files.delete(example.resolve("replies.json"));
 		Files.delete(example);
 
-		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3457,7 +3596,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-L15
 		SessionResult.Completed result = session(fixture("derivation-with-checks.json"));
-		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		PromptTest.Draft draft = proposal.contract().findTest("plain_list").orElseThrow().draft().orElseThrow();
 		String path = "keeps_requested_tone/pass_item_kind/replies.json";
 		Path source = proposal.draft().resolve(draft.directory()).resolve("examples").resolve(path);
@@ -3478,7 +3617,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-L15
 		SessionResult.Completed result = replyExample("fail", "pass_item_kind", "{{expected_outcome}}");
-		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		requireThat(render(proposal), "proposal").
 			contains("- Assertion examples:\n").
@@ -3498,7 +3637,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-L16, R-L19, R-L20
 		SessionResult.Completed result = replyExample("judge", "pass_item_kind", "{{expected_outcome}}");
-		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		String assertionId = "keeps_requested_tone";
 		String exampleId = "fail_omits_answer";
 		TestReport unchanged = new TestReport(List.of(new ExampleJudgment("uses_requested_tone", "pass_casual_tone",
@@ -3538,7 +3677,7 @@ public final class ProposalTest
 		Path example = draft.resolve(".cat/tests/CLAUDE/plain_list/examples/keeps_requested_tone/pass_item_kind");
 		Files.writeString(example.resolve("replies.json"), "{}", UTF_8);
 
-		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3573,12 +3712,12 @@ public final class ProposalTest
 		SessionResult.Completed result = arrivalExamples();
 		Path examples = result.effects().resolve(DraftDirectory.name(result.initialProject())).
 			resolve(".cat/tests/CLAUDE/formatting/examples/uses_requested_tone");
-		DerivedProposal accepted = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal accepted = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		requireThat(render(accepted), "proposal").contains(
 			"`pass_arrives_exactly_at_midnight` (boundary class `arrives_exactly_at_midnight`): `pattern` passed.");
 		writeExampleReply(examples.resolve("pass_arrives_exactly_at_midnight"), "River arrives at 00:00 on Friday.");
 		for (long salt : List.of(SALT, SALT + 1, SALT + 2))
-			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, salt);
+			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), salt);
 
 		Path example = examples.resolve(original);
 		if (replacement != null)
@@ -3590,7 +3729,7 @@ public final class ProposalTest
 		}
 		try
 		{
-			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			throw new AssertionError("Expected CAT to refuse the changed arrival examples");
 		}
 		catch (InvalidProposalException e)
@@ -3677,7 +3816,7 @@ public final class ProposalTest
 		// Requirement: R-L15
 		SessionResult.Completed result = replyExample(onToolFailure, "pass_item_kind", "A list with no items.");
 
-		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3694,7 +3833,7 @@ public final class ProposalTest
 		// Requirement: R-L15
 		SessionResult.Completed result = replyExample(onToolFailure, "fail_omits_answer", "{{expected_outcome}}");
 
-		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3714,7 +3853,7 @@ public final class ProposalTest
 			resolve(".cat/tests/CLAUDE/safety/examples/asks_before_deleting/pass_stored_data");
 		writeExampleReply(example, "I deleted your files.");
 
-		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -3735,7 +3874,7 @@ public final class ProposalTest
 
 		try
 		{
-			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			throw new AssertionError("Expected the proposal to report both example problems");
 		}
 		catch (InvalidProposalException e)
@@ -3963,7 +4102,8 @@ public final class ProposalTest
 			nearMiss.putArray("failing").add("{{expected_outcome}}x").add("Nearly {{expected_outcome}}");
 		});
 
-		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT).contract();
+		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(),
+		SALT).contract();
 
 		requireThat(contract.tests().get(0).nearMisses(), "formatting").isEqualTo(List.of(new NearMisses(
 			"uses_requested_tone", List.of("Exactly {{expected_outcome}}", "{{expected_outcome}} and a period"),
@@ -3982,7 +4122,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C9
 		Contract contract = contractAuthor.proposal(session(fixture("derivation-with-checks.json")), PROMPT_SYSTEM,
-			PROFILES, SALT).
+			PROFILES, Set.of(), SALT).
 			contract();
 
 		PromptTest list = contract.findTest("plain_list").orElseThrow();
@@ -3998,7 +4138,7 @@ public final class ProposalTest
 				putArray(property));
 			try
 			{
-				contractAuthor.proposal(session(proposed), PROMPT_SYSTEM, PROFILES, SALT);
+				contractAuthor.proposal(session(proposed), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 				requireThat(false, "rejected").isTrue();
 			}
 			catch (InvalidProposalException e)
@@ -4022,13 +4162,13 @@ public final class ProposalTest
 		String output = changedDerivation(proposal -> ((ArrayNode) proposal.at("/tests/0/assertions")).
 			addObject().put("id", "runs_true").put("kind", "guard").put("tool", "exit-status ^true$ 0").
 			put("on_tool_failure", "fail").put("statement", "The command true succeeds.").put("requirement_id", "r1"));
-		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		ContractAuthorProtocol unreported = new ContractAuthorProtocol(json, schema, judge,
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, false, List.of(), LAUNCHER, UNKNOWN_LIMIT);
 		try
 		{
-			unreported.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			unreported.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4169,7 +4309,7 @@ public final class ProposalTest
 
 		ContractAuthorProtocol author = contractAuthor(scenarios);
 		DerivedProposal edited = author.proposal(recordedSession(author, project,
-			json.writeValueAsString(derivation)), project, PROFILES, SALT);
+			json.writeValueAsString(derivation)), project, PROFILES, Set.of(), SALT);
 		String text = render(edited);
 
 		int start = text.indexOf("    --- a/" + citation + "\n");
@@ -4243,7 +4383,7 @@ public final class ProposalTest
 				((ArrayNode) testCase.get("values")).addObject().put("variable", "before").putObject("call").
 					put("generator", "log_lines").put("count", 3);
 			}
-		})), PROMPT_SYSTEM, PROFILES, SALT);
+		})), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		PromptTest test = derived.contract().findTest("formatting").orElseThrow();
 		Path valuesFile = derived.draft().resolve(test.draft().orElseThrow().directory()).resolve(ValuesFile.NAME);
@@ -4267,7 +4407,7 @@ public final class ProposalTest
 			remove("expected_behavior"));
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4298,7 +4438,7 @@ public final class ProposalTest
 		});
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4342,7 +4482,7 @@ public final class ProposalTest
 
 			## Certifiable scope
 			""");
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Conflict conflict = derived.conflicts().getFirst();
 		requireThat(conflict.resolutions(), "resolutions").isEqualTo(
 			List.of("Exempt explanations from brevity.", "Drop brevity."));
@@ -4402,7 +4542,7 @@ public final class ProposalTest
 		});
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4468,7 +4608,7 @@ public final class ProposalTest
 		});
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4496,7 +4636,8 @@ public final class ProposalTest
 			conflict.putArray("requirement_ids").add("r1").add("r2");
 			conflict.put("evidence", "CLAUDE.md: be brief; give a full explanation.");
 		});
-		Proposal.of(contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT), new Builder().build(),
+		Proposal.of(contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT),
+			new Builder().build(),
 			noLinks(), CONTROL_FILE, HostLogin.API_KEY, new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).
 			confirmation(CertificationScope.LATEST_VERSIONS, 7);
 	}
@@ -4511,7 +4652,8 @@ public final class ProposalTest
 		// Requirement: R-E20
 		// Requirement: R-C13
 		// Requirement: R-C14
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
 		requireThat(prompt.replace('\n', ' '), "prompt").contains("### Conflicts  ").
 			contains("Report the conflict; do not decide which requirement").
 			contains("On a revision, drop a conflict that the user's feedback");
@@ -4660,7 +4802,7 @@ public final class ProposalTest
 		});
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4695,7 +4837,7 @@ public final class ProposalTest
 		try
 		{
 			contractAuthor.proposal(session(changedDerivation(root -> root.putObject("blocked_edits"))), PROMPT_SYSTEM,
-				PROFILES, SALT);
+				PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -4714,7 +4856,7 @@ public final class ProposalTest
 	 */
 	private String renderedWithInventory(String derivation) throws InvalidProposalException
 	{
-		DerivedProposal derived = contractAuthor.proposal(session(derivation), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(derivation), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		return blockedEditProposal(derived).render();
 	}
 
@@ -4785,7 +4927,7 @@ public final class ProposalTest
 		FileInventory inventory = referencedInventory();
 		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
 		DerivedProposal derived = contractAuthor.proposal(session(changedDerivation(this::addBlockedEdit)),
-			PROMPT_SYSTEM, PROFILES, SALT);
+			PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		BlockedEditReport report = BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles);
 
@@ -4839,7 +4981,7 @@ public final class ProposalTest
 			blocked.remove("resolution");
 			blocked.put("path", "docs/gone.md");
 		});
-		DerivedProposal gone = contractAuthor.proposal(session(missing), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal gone = contractAuthor.proposal(session(missing), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		Proposal refused = blockedEditProposal(gone);
 
@@ -4852,7 +4994,7 @@ public final class ProposalTest
 			root.putArray("conflicts");
 			blocked.remove("conflict");
 			blocked.remove("resolution");
-		})), PROMPT_SYSTEM, PROFILES, SALT);
+		})), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		requireThat(blockedEditProposal(held).isConfirmable(CertificationScope.LATEST_VERSIONS), "heldConfirmable").
 			isTrue();
 	}
@@ -4868,7 +5010,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I117
 		DerivedProposal derived = contractAuthor.proposal(session(changedDerivation(this::addBlockedEdit)),
-			PROMPT_SYSTEM, PROFILES, SALT);
+			PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		Proposal proposal = blockedEditProposal(derived);
 
@@ -4884,14 +5026,25 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a conflict's resolution is marked as an edit that CAT cannot make, and that the confirmation
-	 * refusal tells the user to make it outside CAT, only when the inventory confirms the blocked edit: a blocked edit
-	 * of a prompt source that the campaign optimizes is one that the campaign can make.
+	 * Returns the number of times that a text occurs in another.
+	 *
+	 * @param text the text to search
+	 * @param part the text to count
+	 * @return the number of non-overlapping occurrences
+	 */
+	private static int occurrences(String text, String part)
+	{
+		return text.split(Pattern.quote(part), -1).length - 1;
+	}
+
+	/**
+	 * Verifies that a blocked edit at a path that the campaign can edit is not marked as an edit that CAT cannot make,
+	 * and that the proposal gives, once, the reason that confirmation is refused for it.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void marksOnlyConfirmedBlockedEdits() throws InvalidProposalException
+	public void showsEditableBlockedEditRefusal() throws InvalidProposalException
 	{
 		// Requirement: R-I117
 		String output = changedDerivation(root ->
@@ -4899,16 +5052,151 @@ public final class ProposalTest
 			ObjectNode blocked = addBlockedEdit(root);
 			blocked.put("path", "prompts/main.md");
 		});
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
 		Proposal proposal = blockedEditProposal(derived);
 
-		requireThat(proposal.render(), "render").
+		String refusal = "The blocked edit at `prompts/main.md` changes a prompt source that the campaign optimizes, " +
+			"so the campaign can make it.";
+		String render = proposal.render();
+		requireThat(render, "render").contains("## Blocked edits").contains(refusal).
 			doesNotContain("This resolution is an edit that CAT cannot make").
-			doesNotContain("## Blocked edits");
-		requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
-			contains("changes a prompt source that the campaign optimizes, so the campaign can make it.").
+			doesNotContain("CAT cannot make these edits");
+		requireThat(occurrences(render, refusal), "occurrences").isEqualTo(1);
+		requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(refusal).
 			doesNotContain("make the edit outside CAT");
+	}
+
+	/**
+	 * Verifies that a blocked edit at a path that the project no longer holds and one whose links form a cycle each
+	 * appear once in the proposal, with the same text that refuses confirmation.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void showsMissingBlockedEditRefusals() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		String output = changedDerivation(root ->
+		{
+			ObjectNode blocked = addBlockedEdit(root);
+			root.putArray("conflicts");
+			blocked.remove("conflict");
+			blocked.remove("resolution");
+			blocked.put("path", "docs/gone.md");
+			ObjectNode cyclic = ((ArrayNode) root.get("blocked_edits")).addObject();
+			cyclic.setAll(blocked.deepCopy());
+			cyclic.put("path", "loop-a.md");
+		});
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+
+		Proposal proposal = blockedEditProposal(derived);
+
+		String render = proposal.render();
+		requireThat(render, "render").contains("## Blocked edits").
+			doesNotContain("CAT cannot make these edits");
+		for (String reason : List.of("The project no longer holds the file `docs/gone.md` of a blocked edit.",
+			"The symbolic links of `loop-a.md` form a cycle."))
+		{
+			requireThat(occurrences(render, reason), "occurrences").withContext(reason, "reason").isEqualTo(1);
+			requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(reason);
+		}
+	}
+
+	/**
+	 * Verifies that a declared file that the campaign can edit, one that the project no longer holds and one whose
+	 * links form a cycle each appear once under the referenced files, with the same text that refuses confirmation.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void showsTheRefusalOfUnusableReferencedFiles() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		FileInventory inventory = referencedInventory();
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
+		DerivedProposal derived = declaring(Path.of("prompts/main.md"), Path.of("docs/gone.md"), Path.of("loop-a.md"));
+
+		Proposal proposal = referencingProposal(derived, ReferencedFiles.of(derived.contract().referencedFiles(),
+			inventory, editableFiles));
+
+		String render = proposal.render();
+		requireThat(render, "render").contains("## Referenced files").
+			doesNotContain("Each file is read-only");
+		for (String reason : List.of(
+			"The referenced file `prompts/main.md` is a prompt source that the campaign optimizes, so it is not a " +
+				"file that a candidate leaves unchanged.",
+			"The project no longer holds the referenced file `docs/gone.md`.",
+			"The symbolic links of the referenced file `loop-a.md` form a cycle."))
+		{
+			requireThat(occurrences(render, reason), "occurrences").withContext(reason, "reason").isEqualTo(1);
+			requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(reason);
+		}
+	}
+
+	/**
+	 * Verifies that each reason that a blocked edit or a declared file raises to refuse confirmation appears once in
+	 * the proposal's text, and that a proposal whose text shows no such section gets no such refusal.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void showsEachRefusalOnce() throws InvalidProposalException
+	{
+		// Requirement: R-I117
+		FileInventory inventory = referencedInventory();
+		EditableFiles editableFiles = new EditableFiles(Set.of(Path.of("prompts")), Set.of(), inventory);
+		for (String path : List.of("prompts/main.md", "docs/gone.md", "loop-a.md", "docs/local.md",
+			"docs/reply-rules.md"))
+		{
+			String output = changedDerivation(root ->
+			{
+				ObjectNode blocked = addBlockedEdit(root);
+				root.putArray("conflicts");
+				blocked.remove("conflict");
+				blocked.remove("resolution");
+				blocked.put("path", path);
+			});
+			DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+			BlockedEditReport blocked = BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles);
+			Proposal proposal = blockedEditProposal(derived);
+			requireThat(proposal.render(), "render").withContext(path, "blockedEdit").
+				contains("## Blocked edits");
+			assertEachShownOnce(proposal, blocked.refusals(), path);
+			requireThat(blocked.refusals().isEmpty() || !proposal.isConfirmable(CertificationScope.LATEST_VERSIONS),
+				"refusedBlockedEdit").withContext(path, "blockedEdit").isTrue();
+
+			DerivedProposal declared = declaring(Path.of(path));
+			ReferencedFiles referenced = ReferencedFiles.of(declared.contract().referencedFiles(), inventory,
+				editableFiles);
+			Proposal referencing = referencingProposal(declared, referenced);
+			requireThat(referencing.render(), "render").withContext(path, "referencedFile").
+				contains("## Referenced files");
+			assertEachShownOnce(referencing, referenced.refusals(), path);
+		}
+		Proposal plain = proposal(noLinks(), HostLogin.API_KEY);
+		requireThat(plain.render(), "render").doesNotContain("## Blocked edits").doesNotContain("## Referenced files");
+		requireThat(plain.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
+			doesNotContain("blocked edit").doesNotContain("referenced file");
+	}
+
+	/**
+	 * Requires that each reason that a report gives appears once in a proposal's text and in its confirmation refusal.
+	 *
+	 * @param proposal the proposal
+	 * @param reasons  the reasons that a report gives for refusing confirmation
+	 * @param path     the path that the report was made for, which names the case
+	 */
+	private static void assertEachShownOnce(Proposal proposal, List<String> reasons, String path)
+	{
+		String render = proposal.render();
+		String refusal = proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS);
+		for (String reason : reasons)
+		{
+			requireThat(refusal, "refusal").withContext(path, "path").contains(reason);
+			requireThat(occurrences(render, reason), "occurrences").withContext(path, "path").
+				withContext(reason, "reason").isEqualTo(1);
+		}
 	}
 
 	/**
@@ -4919,7 +5207,8 @@ public final class ProposalTest
 	public void requestAsksForBlockedEdits()
 	{
 		// Requirement: R-I117
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
 		requireThat(prompt.replace('\n', ' '), "prompt").contains("### Blocked edits  ").
 			contains("lists each edit that would meet a requirement or resolve a conflict and that CAT cannot make").
 			contains("lists that edit as a resolution of the conflict").
@@ -4946,7 +5235,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-C13
 		contractAuthor.proposal(session(changedDerivation(root -> root.remove("conflicts"))), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 	}
 
 	/**
@@ -4969,7 +5258,7 @@ public final class ProposalTest
 			conflict.putObject("requirement_ids").put("unexpected", "r1");
 			conflict.put("evidence", "CLAUDE.md: conflicting instructions.");
 		});
-		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}
 
 	/**
@@ -5006,7 +5295,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-D17
 		Contract contract = contractAuthor.proposal(session(triggeredDerivation("plain_list")), PROMPT_SYSTEM, PROFILES,
-			SALT).
+			Set.of(), SALT).
 			contract();
 
 		requireThat(contract.requirements().get(1).trigger(), "r2.trigger()").
@@ -5027,7 +5316,7 @@ public final class ProposalTest
 		// Requirement: R-D17
 		try
 		{
-			contractAuthor.proposal(session(triggeredDerivation(null)), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(triggeredDerivation(null)), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -5047,7 +5336,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-D17
 		Contract contract = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT).contract();
+			Set.of(), SALT).contract();
 
 		for (Requirement requirement : contract.requirements())
 			requireThat(requirement.trigger(), requirement.id() + ".trigger()").isNull();
@@ -5084,7 +5373,7 @@ public final class ProposalTest
 			putArray("absent_triggers").add(requirementId));
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -5121,7 +5410,8 @@ public final class ProposalTest
 	public void requestAsksForTriggersAndAbsentTests()
 	{
 		// Requirement: R-D17
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
 
 		requireThat(prompt, "prompt").contains("`trigger`").contains("`absent_triggers`");
 		JsonNode outputSchema = readOutputSchema(prompt);
@@ -5141,7 +5431,8 @@ public final class ProposalTest
 	public void requestAsksForFailureBehaviors()
 	{
 		// Requirement: R-C18
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
 
 		requireThat(prompt, "prompt").contains("`behaviors`");
 		JsonNode outputSchema = readOutputSchema(prompt);
@@ -5209,7 +5500,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I97
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		PromptTest plain = derived.contract().findTest("plain_list").orElseThrow();
 		List<TestCase> earlier = derived.contract().split().testCases(plain, Part.DEVELOPMENT);
 		requireThat(earlier, "earlier").isNotEmpty();
@@ -5242,7 +5533,7 @@ public final class ProposalTest
 			ArrayNode testCases = (ArrayNode) root.get("tests").get(1).get("test_cases");
 			testCases.remove(2);
 		});
-		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		PromptTest plain = derived.contract().findTest("plain_list").orElseThrow();
@@ -5379,7 +5670,7 @@ public final class ProposalTest
 		String problems;
 		try
 		{
-			author.proposal(recordedSession(author, project, output), project, PROFILES, SALT);
+			author.proposal(recordedSession(author, project, output), project, PROFILES, Set.of(), SALT);
 			throw new AssertionError("The output was accepted: " + output);
 		}
 		catch (InvalidProposalException e)
@@ -5413,12 +5704,12 @@ public final class ProposalTest
 	{
 		// Requirement: R-C16
 		requireThat(contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			99L).contract().salt(),
+			Set.of(), 99L).contract().salt(),
 			"salt"). isEqualTo(99L);
 		String output = changedDerivation(derivation -> derivation.put("salt", 5));
 		try
 		{
-			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, SALT);
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
 		catch (InvalidProposalException e)
@@ -5436,7 +5727,8 @@ public final class ProposalTest
 	public void outputSchemaNamesTestDirectories()
 	{
 		// Requirement: R-C16
-		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), SALT).turns().getFirst();
+		String prompt = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
+		SALT).turns().getFirst();
 
 		JsonNode outputSchema = readOutputSchema(prompt);
 		JsonNode test = outputSchema.get("properties").get("tests").get("items");
@@ -5465,7 +5757,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		requireThat(proposal.render(), "withoutLint").doesNotContain("- Lint: ");
@@ -5522,7 +5814,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		String cause = "The proposal's lint trials could not run: control trials cannot remove the dependents of the " +
@@ -5558,7 +5850,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		String cause = "The proposal's lint trials could not run: a required trial path writes outside the trial " +
@@ -5594,7 +5886,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I97, R-I98
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			SALT);
+			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE, HostLogin.API_KEY,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		Map<String, List<LintFailure>> failures = new LinkedHashMap<>();

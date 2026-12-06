@@ -114,7 +114,7 @@ public final class FreshHeldOutProtocol
 		{
 			throw new UncheckedIOException(e);
 		}
-		ContractAuthorFiles files = contractAuthor.files(promptSystem, fresh.profiles(), draft ->
+		ContractAuthorFiles files = contractAuthor.files(promptSystem, fresh.profiles(), Set.of(), draft ->
 		{
 			for (Path directory : directories)
 				DraftDirectory.copyTestForRevision(currentDraft, directory, draft);

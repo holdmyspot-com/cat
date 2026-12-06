@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.proposal;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -73,15 +74,19 @@ final class Findings
 	private static final String CONDITION_NAMES = CONDITIONS.stream().map(Findings::conditionName).
 		collect(Collectors.joining(", "));
 	private final List<String> problems;
+	private final Set<Path> editablePaths;
 
 	/**
 	 * Creates a reader that appends violations to the supplied list.
 	 *
-	 * @param problems receives one message per violation
+	 * @param problems      receives one message per violation
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit, which a blocked edit may
+	 *                      not name
 	 */
-	Findings(List<String> problems)
+	Findings(List<String> problems, Set<Path> editablePaths)
 	{
 		this.problems = problems;
+		this.editablePaths = editablePaths;
 	}
 
 	/**
@@ -286,6 +291,13 @@ final class Findings
 			Optional<List<String>> requirementIds = strings(item.get("requirement_ids"),
 				itemLocation + ".requirement_ids", 1, true, "requirement identifier");
 			Path path = inventoryPath(item, "path", itemLocation);
+			if (path != null && editablePaths.contains(path))
+			{
+				problems.add(itemLocation + ".path: `" + PortablePaths.text(path) + "` is a file that the campaign " +
+					"can edit, so an edit to it is not one that CAT cannot make. Leave it out of " + BLOCKED_EDITS +
+					" and state the edit as a requirement or as a resolution that the campaign makes");
+				path = null;
+			}
 			String edit = text(item, "edit", itemLocation);
 			ConflictResolution resolves = resolves(item, itemLocation, conflicts);
 			boolean referencesConflict = item.has("conflict") || item.has("resolution");

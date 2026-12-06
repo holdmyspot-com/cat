@@ -21,11 +21,14 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -50,12 +53,14 @@ import tools.jackson.databind.node.ObjectNode;
  * @param toolOutputBytes   the number of bytes of each tool output that a trial receives whole, for each profile of
  *                          the inventory whose limit the harness states
  * @param recorded          the recorded prompt tests of the target
+ * @param editablePaths     the paths, relative to the project, that the campaign can edit, which no blocked edit or
+ *                          referenced file of a proposal may name; empty for a session that does not write a proposal
  * @param revision          the confirmed contract whose prompt tests a test revision session or a lint repair round
  *                          examines, or empty for a session that writes a proposal
  */
 public record ContractContext(String proposalFile, String draft, Path target, boolean reportsExitStatus,
 	TrialProfile role, ProfileEvidence profiles, Map<TrialProfile, Long> toolOutputBytes, List<RecordedTest> recorded,
-	Optional<Revision> revision)
+	Set<Path> editablePaths, Optional<Revision> revision)
 {
 	/**
 	 * The name of the file when the session's project does not already hold a file by that name.
@@ -68,7 +73,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	/**
 	 * The version of the file's layout.
 	 */
-	private static final int FORMAT_VERSION = 1;
+	private static final int FORMAT_VERSION = 2;
 
 	/**
 	 * Creates a context.
@@ -82,6 +87,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	 * @param toolOutputBytes   the number of bytes of each tool output that a trial receives whole, for each profile
 	 *                          of the inventory whose limit the harness states
 	 * @param recorded          the recorded prompt tests of the target
+	 * @param editablePaths     the paths, relative to the project, that the campaign can edit
 	 * @param revision          the confirmed contract whose prompt tests a test revision session or a lint repair
 	 *                          round examines, or empty for a session that writes a proposal
 	 * @throws NullPointerException     if any of the arguments are null
@@ -97,6 +103,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 		requireThat(profiles, "profiles").isNotNull();
 		toolOutputBytes = Map.copyOf(toolOutputBytes);
 		recorded = List.copyOf(recorded);
+		editablePaths = Set.copyOf(editablePaths);
 		requireThat(revision, "revision").isNotNull();
 	}
 
@@ -277,6 +284,10 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 					testCaseNode.put(ValuesFile.BOUNDARY_CLASS, testCase.boundaryClass());
 			}
 		}
+		ArrayNode editableNodes = root.putArray("editable_paths");
+		// Paths in order keep the file the same for the same editable files
+		for (Path path : new TreeSet<>(editablePaths))
+			editableNodes.add(PortablePaths.text(path));
 		if (revision.isPresent())
 		{
 			ObjectNode revisionNode = root.putObject("revision");
@@ -357,6 +368,9 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 					profile = profile.withToolOutputTokenLimit(tokens);
 				toolOutputBytes.put(profile, limit.path("bytes").asLong());
 			}
+			Set<Path> editablePaths = new HashSet<>();
+			for (JsonNode editable : root.path("editable_paths"))
+				editablePaths.add(Path.of(editable.asString()));
 			JsonNode role = root.path("role");
 			Optional<Revision> revision = Optional.empty();
 			JsonNode revisionNode = root.get("revision");
@@ -391,7 +405,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 			return new ContractContext(root.path("proposal_file").asString(), root.path("draft").asString(),
 				Path.of(root.path("target").asString()), root.path("reports_exit_status").asBoolean(),
 				TrialProfile.stored(role.path("model").asString(), role.path("effort").asString()),
-				ProfileEvidence.read(root.path("profiles")), toolOutputBytes, recorded, revision);
+				ProfileEvidence.read(root.path("profiles")), toolOutputBytes, recorded, editablePaths, revision);
 		}
 		catch (IllegalArgumentException | NullPointerException e)
 		{

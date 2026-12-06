@@ -219,7 +219,7 @@ public final class LintRepairProtocol
 		{
 			throw new UncheckedIOException(e);
 		}
-		ContractAuthorFiles files = contractAuthor.files(promptSystem, repair.profiles(), draft ->
+		ContractAuthorFiles files = contractAuthor.files(promptSystem, repair.profiles(), Set.of(), draft ->
 		{
 			for (Path directory : directories)
 				DraftDirectory.copyTestForRevision(currentDraft, directory, draft);

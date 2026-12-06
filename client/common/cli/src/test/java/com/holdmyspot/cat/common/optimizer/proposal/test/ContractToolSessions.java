@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -145,7 +146,27 @@ public final class ContractToolSessions
 	public static Path write(JsonMapper json, ContractAuthorProtocol author, ProfileEvidence profiles,
 		String output, Path project) throws IOException
 	{
-		author.request(PROMPT_SYSTEM, profiles, List.of(), List.of(), 0).files().write(project);
+		return write(json, author, profiles, Set.of(), output, project);
+	}
+
+	/**
+	 * Writes a contract author session's project for a campaign that can edit some of the project's files: the files
+	 * that CAT writes when the session starts, then the session's proposal file and draft directory, which hold a
+	 * contract author output.
+	 *
+	 * @param json          the JSON mapper
+	 * @param author        the contract author
+	 * @param profiles      the profile evidence of the session
+	 * @param editablePaths the paths, relative to the project, that the campaign can edit
+	 * @param output        the contract author output, whose prompt tests hold their scenarios inline
+	 * @param project       the session's project
+	 * @return the context file
+	 * @throws IOException if a file cannot be written
+	 */
+	public static Path write(JsonMapper json, ContractAuthorProtocol author, ProfileEvidence profiles,
+		Set<Path> editablePaths, String output, Path project) throws IOException
+	{
+		author.request(PROMPT_SYSTEM, profiles, List.of(), List.of(), editablePaths, 0).files().write(project);
 		String proposalFile = DraftFixtures.write(json, output, project.resolve(DraftDirectory.name(PROMPT_SYSTEM)),
 			Path.of("CLAUDE.md"), Map.of());
 		Files.writeString(project.resolve(OutputFile.name(PROMPT_SYSTEM)), proposalFile, UTF_8);
