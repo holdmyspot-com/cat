@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Create;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Delete;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Edit;
@@ -142,7 +143,7 @@ public final class DeliveryPlan
 		requireThat(additionalFiles, "additionalFiles").isNotNull();
 		requireProjectChanges(candidate);
 		for (Path path : additionalFiles.keySet())
-			requireThat(path.isAbsolute(), "additionalFiles.isAbsolute(path)").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(path), "additionalFiles.isAbsolute(path)").withContext(path, "path").isFalse();
 		FileInventory fork = candidate.fork();
 		Map<Path, OverlayEntry> overlay = candidate.entries();
 		Map<Path, FileContent> additions = new TreeMap<>(additionalFiles);
@@ -272,7 +273,7 @@ public final class DeliveryPlan
 		requireThat(candidate, "candidate").isNotNull();
 		for (Path target : candidate.entries().keySet())
 		{
-			if (target.isAbsolute())
+			if (PortablePaths.isRooted(target))
 			{
 				throw new IllegalArgumentException("The candidate changes " + target + ", which lies outside the " +
 					"project. External files are read-only and delivery writes only files inside the project. Select a " +

@@ -189,7 +189,7 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 		for (Entry<Path, FileEntry> entry : snapshot.entries().entrySet())
 		{
 			Path path = entry.getKey();
-			if (!path.isAbsolute() && entry.getValue() instanceof RegularFile file &&
+			if (!PortablePaths.isRooted(path) && entry.getValue() instanceof RegularFile file &&
 				promptSources.stream().anyMatch(path::startsWith))
 			{
 				promptFiles.put(path, file.contentHash());

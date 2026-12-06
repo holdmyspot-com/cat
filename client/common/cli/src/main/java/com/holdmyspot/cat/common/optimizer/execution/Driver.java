@@ -3543,7 +3543,7 @@ public final class Driver implements AutoCloseable
 		Set<Path> promptSources = new HashSet<>(context.promptSources());
 		for (Path path : selected.fork().entries().keySet())
 		{
-			if (path.isAbsolute())
+			if (PortablePaths.isRooted(path))
 				promptSources.add(path);
 		}
 		CertificationRecord record = null;

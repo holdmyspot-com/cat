@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SpecialFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
@@ -207,7 +208,7 @@ public sealed interface DeliveryChange
 			if (before.isPresent())
 				requireThat(before.get(), "before").isNotInstanceOf(SpecialFile.class);
 			requireThat(linkTarget, "linkTarget").isNotNull();
-			requireThat(linkTarget.isAbsolute(), "linkTarget.isAbsolute()").isFalse();
+			requireThat(PortablePaths.isRooted(linkTarget), "linkTarget.isAbsolute()").isFalse();
 		}
 
 		@Override

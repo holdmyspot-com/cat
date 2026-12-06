@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.inventory;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit.Choice;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
@@ -46,7 +47,7 @@ public final class EditableFiles
 	 */
 	public static boolean isExternal(Path target)
 	{
-		return target.getRoot() != null;
+		return PortablePaths.isRooted(target);
 	}
 
 	private final Set<Path> promptSources;

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
@@ -94,7 +95,7 @@ final class LinkedTree
 		this.readOnly = readOnly;
 		for (Path key : inventory.entries().keySet())
 		{
-			if (!key.isAbsolute() && !InventoryScanner.isOmitted(key) && kept.test(key))
+			if (!PortablePaths.isRooted(key) && !InventoryScanner.isOmitted(key) && kept.test(key))
 				stageKey(key);
 		}
 	}
@@ -133,7 +134,7 @@ final class LinkedTree
 		if (!visited.add(key))
 			return;
 		FileEntry entry = inventory.entries().get(key);
-		boolean copy = !key.isAbsolute() && readOnly.contains(key);
+		boolean copy = !PortablePaths.isRooted(key) && readOnly.contains(key);
 		switch (entry)
 		{
 			case RegularFile file ->
@@ -149,7 +150,7 @@ final class LinkedTree
 				if (resolved.isEmpty())
 					return;
 				Path target = resolved.get();
-				if (!target.isAbsolute() && !holdsAny(target) && !copy)
+				if (!PortablePaths.isRooted(target) && !holdsAny(target) && !copy)
 				{
 					// Nothing at the target is in the tree, so the link's own path holds what the target held
 					copyContent(key, target);
@@ -179,7 +180,7 @@ final class LinkedTree
 	private void place(Path key, RegularFile file)
 	{
 		Path location = location(key);
-		if (key.isAbsolute())
+		if (PortablePaths.isRooted(key))
 			copyFiles.put(copies.relativize(location), new Placed(key, file));
 		else
 			projectFiles.put(project.relativize(location), new Placed(key, file));
@@ -195,7 +196,7 @@ final class LinkedTree
 	private void copyOf(Path path, Path source, RegularFile file)
 	{
 		Path copy;
-		if (source.isAbsolute())
+		if (PortablePaths.isRooted(source))
 		{
 			place(source, file);
 			copy = location(source);
@@ -218,7 +219,7 @@ final class LinkedTree
 	{
 		for (Path key : inventory.entries().keySet())
 		{
-			if (!key.isAbsolute() && key.startsWith(path) && !InventoryScanner.isOmitted(key) && kept.test(key))
+			if (!PortablePaths.isRooted(key) && key.startsWith(path) && !InventoryScanner.isOmitted(key) && kept.test(key))
 				return true;
 		}
 		return false;
@@ -239,7 +240,7 @@ final class LinkedTree
 		for (Map.Entry<Path, FileEntry> entry : inventory.entries().entrySet())
 		{
 			Path key = entry.getKey();
-			if (key.isAbsolute() || !key.startsWith(target) || InventoryScanner.isOmitted(key))
+			if (PortablePaths.isRooted(key) || !key.startsWith(target) || InventoryScanner.isOmitted(key))
 				continue;
 			Path source = key;
 			if (entry.getValue() instanceof SymbolicLink)
@@ -270,8 +271,8 @@ final class LinkedTree
 		boolean found = false;
 		for (Path key : inventory.entries().keySet())
 		{
-			if (!key.startsWith(target) || key.isAbsolute() != target.isAbsolute() ||
-				(!key.isAbsolute() && (InventoryScanner.isOmitted(key) || !kept.test(key))))
+			if (!key.startsWith(target) || PortablePaths.isRooted(key) != PortablePaths.isRooted(target) ||
+				(!PortablePaths.isRooted(key) && (InventoryScanner.isOmitted(key) || !kept.test(key))))
 			{
 				continue;
 			}
@@ -291,7 +292,7 @@ final class LinkedTree
 	 */
 	private Path location(Path key)
 	{
-		if (key.isAbsolute())
+		if (PortablePaths.isRooted(key))
 			return copies.resolve(EXTERNAL).resolve(key.getRoot().relativize(key));
 		return project.resolve(key);
 	}

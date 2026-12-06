@@ -134,7 +134,7 @@ public final class DraftDirectory
 		for (RegressionScenarios.Scenario scenario : scenarios.scenarios())
 		{
 			Path citation = Path.of(scenario.citation());
-			if (!citation.isAbsolute() && isCaseScenario(citation))
+			if (!PortablePaths.isRooted(citation) && isCaseScenario(citation))
 			{
 				directories.put(scenario.citation(), citation.getParent());
 				taken.add(citation.getParent());
@@ -144,7 +144,7 @@ public final class DraftDirectory
 		for (RegressionScenarios.Scenario scenario : scenarios.scenarios())
 		{
 			Path citation = Path.of(scenario.citation());
-			if (citation.isAbsolute())
+			if (PortablePaths.isRooted(citation))
 				continue;
 			Path directory = directories.get(scenario.citation());
 			if (directory == null)

@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
@@ -109,7 +110,7 @@ final class PromptAuthorDelta
 			return null;
 		for (Path path : working.snapshot().entries().keySet())
 		{
-			if (path.isAbsolute() || !working.snapshot().resolve(path).orElse(path).equals(target))
+			if (PortablePaths.isRooted(path) || !working.snapshot().resolve(path).orElse(path).equals(target))
 				continue;
 			Path source = copy.resolve(path);
 			if (!Files.isRegularFile(source))

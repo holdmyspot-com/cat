@@ -369,7 +369,7 @@ final class Findings
 			problems.add(valueLocation + ": is not a valid path");
 			return null;
 		}
-		if (!path.equals(path.normalize()) || (!path.isAbsolute() && path.getName(0).toString().equals("..")))
+		if (!path.equals(path.normalize()) || (!PortablePaths.isRooted(path) && path.getName(0).toString().equals("..")))
 		{
 			problems.add(valueLocation + ": must be normalized and must not start with `..`");
 			return null;

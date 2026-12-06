@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
@@ -133,7 +134,7 @@ public final class WorktreeCheck
 		Map<Path, FileEntry> entries = new HashMap<>();
 		for (Entry<Path, FileEntry> entry : inventory.entries().entrySet())
 		{
-			if (!entry.getKey().isAbsolute())
+			if (!PortablePaths.isRooted(entry.getKey()))
 				entries.put(entry.getKey(), entry.getValue());
 		}
 		return entries;

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -47,7 +48,7 @@ public final class StagedTarget
 		requireThat(staged, "staged").isAbsolute();
 		requireThat(inventory, "inventory").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
-		requireThat(target.isAbsolute(), "target.isAbsolute()").isFalse();
+		requireThat(PortablePaths.isRooted(target), "target.isAbsolute()").isFalse();
 
 		Path file = staged.resolve(target);
 		BasicFileAttributes attributes;

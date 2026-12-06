@@ -609,7 +609,7 @@ public final class Delivery
 		Map<Path, FileEntry> entries = new HashMap<>();
 		for (Entry<Path, FileEntry> entry : inventory.entries().entrySet())
 		{
-			if (!entry.getKey().isAbsolute())
+			if (!PortablePaths.isRooted(entry.getKey()))
 				entries.put(entry.getKey(), entry.getValue());
 		}
 		return entries;
@@ -627,7 +627,7 @@ public final class Delivery
 		Set<Path> paths = new TreeSet<>();
 		for (Path path : selected.fork().entries().keySet())
 		{
-			if (path.isAbsolute())
+			if (PortablePaths.isRooted(path))
 				paths.add(path);
 		}
 		return paths;

@@ -1313,7 +1313,7 @@ public final class ProposalCheck
 			for (RecordedTest test : recorded.values())
 			{
 				Path citation = Path.of(test.citation()).normalize();
-				if (citation.isAbsolute())
+				if (PortablePaths.isRooted(citation))
 					continue;
 				Path parent = citation.getParent();
 				if (parent == null || !citation.getFileName().toString().equals(PromptTestFiles.SCENARIO))

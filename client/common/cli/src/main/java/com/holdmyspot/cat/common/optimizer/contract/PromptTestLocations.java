@@ -200,7 +200,7 @@ public final class PromptTestLocations
 			{
 				String citation = test.regressionScenarios().getFirst();
 				Path scenario = Path.of(citation);
-				if (!scenario.isAbsolute() && citers.get(citation) == 1 &&
+				if (!PortablePaths.isRooted(scenario) && citers.get(citation) == 1 &&
 					scenario.getFileName().toString().equals(PromptTestFiles.SCENARIO) &&
 					scenario.getParent() != null && scenarioDirectory.equals(scenario.getParent().getParent()))
 				{
@@ -259,13 +259,13 @@ public final class PromptTestLocations
 		{
 			for (WorkspaceFile workspaceFile : test.workspaceFiles())
 			{
-				if (!workspaceFile.source().isEmpty() && !Path.of(workspaceFile.source()).isAbsolute())
+				if (!workspaceFile.source().isEmpty() && !PortablePaths.isRooted(Path.of(workspaceFile.source())))
 					excluded.add(Path.of(workspaceFile.source()).normalize());
 			}
 			for (String citation : test.regressionScenarios())
 			{
 				Path scenario = Path.of(citation).normalize();
-				if (scenario.isAbsolute())
+				if (PortablePaths.isRooted(scenario))
 					continue;
 				if (scenario.getFileName().toString().equals(PromptTestFiles.SCENARIO) && scenario.getParent() != null)
 				{

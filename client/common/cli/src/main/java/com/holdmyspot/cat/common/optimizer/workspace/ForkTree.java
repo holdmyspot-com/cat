@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
@@ -282,7 +283,7 @@ public final class ForkTree
 	private static Path requireExists(Path base, Path path) throws WorkspaceException
 	{
 		Path source;
-		if (path.isAbsolute())
+		if (PortablePaths.isRooted(path))
 			source = path;
 		else
 			source = base.resolve(path);
@@ -395,7 +396,7 @@ public final class ForkTree
 			if (resolved.isEmpty())
 				continue;
 			Path target = resolved.get();
-			if (!target.isAbsolute() || base.startsWith(target) || unreadable.contains(target) ||
+			if (!PortablePaths.isRooted(target) || base.startsWith(target) || unreadable.contains(target) ||
 				roots.stream().anyMatch(target::startsWith) || previous.stream().anyMatch(key -> key.startsWith(target)))
 			{
 				continue;
@@ -417,7 +418,7 @@ public final class ForkTree
 		requireThat(path, "path").isNotNull();
 		requireThat(path, "path").isEqualTo(path.normalize(), "normalized");
 		requireThat(path.toString(), "path").isNotEmpty();
-		if (path.isAbsolute())
+		if (PortablePaths.isRooted(path))
 		{
 			if (path.startsWith(base))
 			{

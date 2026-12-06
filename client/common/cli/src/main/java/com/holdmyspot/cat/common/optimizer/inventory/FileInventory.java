@@ -52,7 +52,7 @@ public final class FileInventory
 		{
 			Path path = entry.getKey();
 			requireInventoryPath(path, "path");
-			if (path.isAbsolute())
+			if (PortablePaths.isRooted(path))
 				requireThat(path.startsWith(root), "path.startsWith(root)").isFalse();
 			requireThat(entry.getValue(), "entries.get(path)").withContext(path, "path").isNotNull();
 			sorted.put(path, entry.getValue());
@@ -73,7 +73,7 @@ public final class FileInventory
 	{
 		requireThat(path, name).isEqualTo(path.normalize(), "normalized");
 		requireThat(path.toString(), name).isNotEmpty();
-		if (!path.isAbsolute())
+		if (!PortablePaths.isRooted(path))
 			requireThat(path.getName(0).toString(), name + ".getName(0)").isNotEqualTo("..");
 	}
 
@@ -200,7 +200,7 @@ public final class FileInventory
 		for (int i = 1; i <= path.getNameCount(); ++i)
 		{
 			Path prefix = path.subpath(0, i);
-			if (path.isAbsolute())
+			if (PortablePaths.isRooted(path))
 				prefix = path.getRoot().resolve(prefix);
 			if (entries.get(prefix) instanceof SymbolicLink)
 				return Optional.of(prefix);

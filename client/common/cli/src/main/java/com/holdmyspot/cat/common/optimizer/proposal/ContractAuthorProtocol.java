@@ -482,7 +482,7 @@ public final class ContractAuthorProtocol
 		for (DerivedSource file : files)
 		{
 			Path path = Path.of(file.path());
-			if (path.isAbsolute())
+			if (PortablePaths.isRooted(path))
 				directories.add(path.normalize().getParent());
 		}
 		return List.copyOf(directories);
@@ -544,7 +544,7 @@ public final class ContractAuthorProtocol
 		{
 			Path path = Path.of(file.path());
 			String mark = READ_ONLY;
-			if (!path.isAbsolute() && editablePaths.contains(path.normalize()))
+			if (!PortablePaths.isRooted(path) && editablePaths.contains(path.normalize()))
 				mark = EDITABLE;
 			list.add("- `" + file.path() + "` (" + mark + "): " + file.rule());
 		}

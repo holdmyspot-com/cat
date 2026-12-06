@@ -771,7 +771,7 @@ final class TestRevisionCheck
 			}
 		}
 		Path test = null;
-		if (path != null && !path.isAbsolute() && !path.startsWith(".."))
+		if (path != null && !PortablePaths.isRooted(path) && !path.startsWith(".."))
 		{
 			for (Path directory : confirmed.keySet())
 			{

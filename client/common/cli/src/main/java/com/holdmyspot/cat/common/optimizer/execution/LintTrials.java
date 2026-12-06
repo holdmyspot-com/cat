@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -115,7 +116,7 @@ public final class LintTrials
 		requireThat(evaluators, "evaluators").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
-		requireThat(target.isAbsolute(), "target.isAbsolute()").isFalse();
+		requireThat(PortablePaths.isRooted(target), "target.isAbsolute()").isFalse();
 		requireThat(judge, "judge").isNotNull();
 		requireThat(verdicts, "verdicts").isNotNull();
 		requireThat(json, "json").isNotNull();

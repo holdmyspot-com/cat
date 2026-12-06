@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
@@ -170,7 +171,7 @@ public final class LinkReport
 		 */
 		public boolean isInsideProject()
 		{
-			return target.isPresent() && !target.get().isAbsolute();
+			return target.isPresent() && !PortablePaths.isRooted(target.get());
 		}
 	}
 }

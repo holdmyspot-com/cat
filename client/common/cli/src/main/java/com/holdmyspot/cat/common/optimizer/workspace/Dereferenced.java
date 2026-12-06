@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.workspace;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SpecialFile;
@@ -111,7 +112,7 @@ final class Dereferenced
 			if (parent == null)
 			{
 				// The file system root has no parent, and a single name lies directly in the project directory
-				if (child.isAbsolute())
+				if (PortablePaths.isRooted(child))
 					return;
 				parent = PROJECT;
 			}

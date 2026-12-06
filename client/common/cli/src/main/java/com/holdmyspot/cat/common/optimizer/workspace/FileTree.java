@@ -4,6 +4,7 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
@@ -156,7 +157,7 @@ public final class FileTree
 	 */
 	static Path locate(Path project, Path external, Path key)
 	{
-		if (key.isAbsolute())
+		if (PortablePaths.isRooted(key))
 			return external.resolve(key.getRoot().relativize(key));
 		return project.resolve(key);
 	}

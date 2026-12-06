@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.proposal;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -59,7 +60,7 @@ public final class PluginMapping
 		SortedMap<Path, List<Path>> byDirectory = new TreeMap<>();
 		for (Path file : promptFiles)
 		{
-			if (file.isAbsolute() || loadsFromProject.contains(file))
+			if (PortablePaths.isRooted(file) || loadsFromProject.contains(file))
 				continue;
 			Path directory = file.getParent();
 			if (directory == null)
@@ -120,7 +121,7 @@ public final class PluginMapping
 		List<Path> uncovered = new ArrayList<>();
 		for (Path file : new TreeSet<>(promptFiles))
 		{
-			if (file.isAbsolute() || loadsFromProject.contains(file))
+			if (PortablePaths.isRooted(file) || loadsFromProject.contains(file))
 				continue;
 			boolean mapped = false;
 			for (TrialPlugin plugin : plugins)
@@ -190,7 +191,8 @@ public final class PluginMapping
 		for (Map.Entry<Path, FileEntry> entry : inventory.entries().entrySet())
 		{
 			Path file = entry.getKey();
-			if (!file.isAbsolute() && file.startsWith(path) && entry.getValue() instanceof FileEntry.RegularFile regular)
+			if (!PortablePaths.isRooted(file) && file.startsWith(path) &&
+				entry.getValue() instanceof FileEntry.RegularFile regular)
 				files.put(path.relativize(file), regular);
 		}
 		return files;
@@ -208,7 +210,7 @@ public final class PluginMapping
 		directories.add(Path.of(""));
 		for (Path file : inventory.entries().keySet())
 		{
-			if (file.isAbsolute())
+			if (PortablePaths.isRooted(file))
 				continue;
 			for (Path directory = file.getParent(); directory != null; directory = directory.getParent())
 				directories.add(directory);
@@ -269,7 +271,7 @@ public final class PluginMapping
 		Map<Path, FileEntry> sorted = new TreeMap<>(base.entries());
 		for (Map.Entry<Path, FileEntry> entry : sorted.entrySet())
 		{
-			if (!entry.getKey().isAbsolute() && entry.getValue() instanceof FileEntry.RegularFile inBase &&
+			if (!PortablePaths.isRooted(entry.getKey()) && entry.getValue() instanceof FileEntry.RegularFile inBase &&
 				inBase.contentHash().equals(regular.contentHash()))
 			{
 				return Optional.of(entry.getKey());

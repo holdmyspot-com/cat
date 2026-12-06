@@ -6800,6 +6800,8 @@ public final class OptimizerCore implements Core
 	private static Path relativeTarget(Campaign campaign)
 	{
 		Path target = campaign.header().target();
+		// The store records the target as a path on a real file system, so an absolute target has a drive on Windows,
+		// and a path with a root and no drive is not a target to relativize against the project root
 		if (target.isAbsolute())
 			return campaign.header().root().relativize(target);
 		return target;

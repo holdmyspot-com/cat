@@ -678,7 +678,7 @@ public abstract class RunnerSessions implements SessionPort
 		for (DerivedSource source : sources)
 		{
 			Path file = Path.of(source.path());
-			if (!file.isAbsolute())
+			if (!PortablePaths.isRooted(file))
 				continue;
 			Path directory = file.normalize().getParent().toRealPath();
 			for (Path location : heldOut)

@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.inventory;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.nio.file.Path;
@@ -54,20 +55,21 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 		for (Path path : deletedFiles)
 		{
 			FileInventory.requireInventoryPath(path, "deletedFiles");
-			requireThat(path.isAbsolute(), "deletedFiles.isAbsolute(path)").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(path), "deletedFiles.isAbsolute(path)").withContext(path, "path").isFalse();
 		}
 		for (Path path : files.keySet())
-			requireThat(path.isAbsolute(), "files.isAbsolute(path)").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(path), "files.isAbsolute(path)").withContext(path, "path").isFalse();
 		for (Map.Entry<Path, Path> link : links.entrySet())
 		{
 			Path path = link.getKey();
-			requireThat(path.isAbsolute(), "links.isAbsolute(path)").withContext(path, "path").isFalse();
-			requireThat(link.getValue().isAbsolute(), "links.isAbsolute(target)").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(path), "links.isAbsolute(path)").withContext(path, "path").isFalse();
+			requireThat(PortablePaths.isRooted(link.getValue()), "links.isAbsolute(target)").withContext(path, "path").
+				isFalse();
 			requireThat(files.containsKey(path), "files.containsKey(path)").withContext(path, "path").isFalse();
 		}
 		for (Path directory : createdDirectories)
 		{
-			requireThat(directory.isAbsolute(), "createdDirectories.isAbsolute(directory)").
+			requireThat(PortablePaths.isRooted(directory), "createdDirectories.isAbsolute(directory)").
 				withContext(directory, "directory").isFalse();
 			if (files.keySet().stream().noneMatch(path -> path.startsWith(directory)) &&
 				links.keySet().stream().noneMatch(path -> path.startsWith(directory)))
@@ -78,7 +80,7 @@ public record TestFiles(Map<Path, FileContent> files, Map<Path, Path> links, Set
 		}
 		for (Path link : expandedLinks)
 		{
-			requireThat(link.isAbsolute(), "expandedLinks.isAbsolute(link)").withContext(link, "link").isFalse();
+			requireThat(PortablePaths.isRooted(link), "expandedLinks.isAbsolute(link)").withContext(link, "link").isFalse();
 			requireThat(files.containsKey(link), "files.containsKey(link)").withContext(link, "link").isFalse();
 			requireThat(links.containsKey(link), "links.containsKey(link)").withContext(link, "link").isFalse();
 			if (files.keySet().stream().noneMatch(path -> path.startsWith(link)))
