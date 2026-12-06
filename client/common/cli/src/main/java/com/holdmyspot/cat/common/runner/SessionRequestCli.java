@@ -510,7 +510,7 @@ public final class SessionRequestCli
 			id = UUID.randomUUID().toString();
 			stampProbe(request, requests, id, limits, json);
 			JsonNode result = SessionRequestForwarder.converse(json, request, requests, id, conversation, nullDevice,
-				limits, pause, OutputStream.nullOutputStream(), null, (_, _) ->
+				limits, clock, pause, OutputStream.nullOutputStream(), null, (_, _) ->
 				{
 				});
 			output.println(responseFile(requests, id));

@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -63,9 +64,10 @@ public final class SessionRequestForwarder
 	 */
 	public static final Duration RESPONSE_POLL = Duration.ofMillis(100);
 	/**
-	 * The number of checks at which a response that stays unreadable is reported instead of waited for.
+	 * How long a response that stays unreadable is waited for before it is reported. The wait is measured by the
+	 * launch's clock, so it does not depend on how often the launch checks.
 	 */
-	private static final int MAXIMUM_UNREADABLE_RESPONSE_CHECKS = 600;
+	private static final Duration UNREADABLE_RESPONSE_WAIT = Duration.ofMinutes(1);
 	/**
 	 * Options that the parent runner chooses for the sessions it requests inside a nested session, and their manifest
 	 * fields.
@@ -190,7 +192,7 @@ public final class SessionRequestForwarder
 	 * @param requests             the directory into which the launch writes its request
 	 * @param defaultResultsFolder the results folder of a launch that names no {@code --results} outside a nested
 	 *                             session, or {@code null} inside one
-	 * @param clock                times a copy of the session's results
+	 * @param clock                times a copy of the session's results and how long its response stays unreadable
 	 * @param mover                renames the files and directories of the session's results into the launch's
 	 *                             results folder
 	 * @param pause                paces checks for the session's progress
@@ -248,7 +250,7 @@ public final class SessionRequestForwarder
 			{
 				RequestArchive.pack(json, requests.toAbsolutePath().resolve(id + RequestArchive.EXTENSION), request,
 					prompts, RequestArchive.NULL_DEVICE, route.limits());
-				response = awaitTranscript(json, responses(requests, id), pause, output, launch.transcript(),
+				response = awaitTranscript(json, responses(requests, id), clock, pause, output, launch.transcript(),
 					Function.identity(), (answer, records) -> incomplete.set(collect(route, harness, launch,
 						defaultResultsFolder, requests, id, answer, clock, mover, records, errors)));
 			}
@@ -258,7 +260,7 @@ public final class SessionRequestForwarder
 			// The conversation ends after the launch has what it keeps, so the asking session that reads its last line
 			// finds the copy of its nested session in place
 			response = converse(json, request, requests, id, launch.conversation(), RequestArchive.NULL_DEVICE,
-				route.limits(), pause, output, launch.transcript(),
+				route.limits(), clock, pause, output, launch.transcript(),
 				(answer, records) -> incomplete.set(collect(route, harness, launch, defaultResultsFolder, requests, id,
 					answer, clock, mover, records, errors)));
 		}
@@ -528,7 +530,7 @@ public final class SessionRequestForwarder
 	 *                    results that takes long enough to report its progress
 	 * @param requests    the request directory
 	 * @param pause       paces progress checks
-	 * @param clock       times a copy of the session's results
+	 * @param clock       times a copy of the session's results and how long its response stays unreadable
 	 * @param mover       renames the session's results out of the response outside a nested session
 	 * @param retained    the checkpoint and original project of a guarded resume
 	 * @throws IOException if forwarding fails
@@ -598,7 +600,7 @@ public final class SessionRequestForwarder
 					sender.send(next.get());
 				pause.pause();
 			};
-			response = await(json, responses, sending, copy);
+			response = await(json, responses, clock, sending, copy);
 			// The nested session's copy replaces the copies of the turns, which the copy of the nested session would
 			// otherwise collide with
 			copy.deleteTurnCopies();
@@ -685,7 +687,7 @@ public final class SessionRequestForwarder
 	 * @param output      receives the session's records, one per line, and the progress of a copy that takes long
 	 * @param requests    the directory into which the command writes its request
 	 * @param pause       paces checks for the session's progress
-	 * @param clock       times a copy of the session's results
+	 * @param clock       times a copy of the session's results and how long its response stays unreadable
 	 * @param mover       renames the files and directories of the session's results into the launch's results folder
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the session did not complete or its files cannot be read or written
@@ -1039,6 +1041,7 @@ public final class SessionRequestForwarder
 	 * @param folder     the conversation's folder
 	 * @param nullDevice the null device, which a sandbox mounts over each file that the session may not read
 	 * @param limits     the bounds that the request's archive must stay within
+	 * @param clock      measures how long the response stays unreadable
 	 * @param pause      paces checks for progress
 	 * @param output     receives the transcript when {@code transcript} is null
 	 * @param transcript the file that receives the transcript, or null
@@ -1049,7 +1052,7 @@ public final class SessionRequestForwarder
 	 *                                  {@code afterResponse} fails
 	 */
 	static JsonNode converse(JsonMapper json, ObjectNode request, Path requests, String id, Path folder,
-		Path nullDevice, RequestLimits limits, Pause pause, OutputStream output, Path transcript,
+		Path nullDevice, RequestLimits limits, InstantSource clock, Pause pause, OutputStream output, Path transcript,
 		ResponseAction afterResponse) throws IOException
 	{
 		try (Conversation messages = Conversation.open(folder);
@@ -1071,7 +1074,7 @@ public final class SessionRequestForwarder
 				AtomicReference<String> responseStatus = new AtomicReference<>(status);
 				try
 				{
-					return awaitTranscript(json, responses(requests, id), sending, output, transcript,
+					return awaitTranscript(json, responses(requests, id), clock, sending, output, transcript,
 						messages::childOutput, (response, records) ->
 						{
 							responseStatus.set(response.path("status").asString(responseStatus.get()));
@@ -1112,6 +1115,7 @@ public final class SessionRequestForwarder
 	 *
 	 * @param json          the response mapper
 	 * @param directory     the request's response directory
+	 * @param clock         measures how long the response stays unreadable
 	 * @param pause         paces checks for progress
 	 * @param output        receives the transcript when {@code transcript} is null
 	 * @param transcript    the file that {@code --output} names, or null
@@ -1121,16 +1125,17 @@ public final class SessionRequestForwarder
 	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, or
 	 *                     {@code afterResponse} fails
 	 */
-	private static JsonNode awaitTranscript(JsonMapper json, Path directory, Pause pause, OutputStream output,
-		Path transcript, Function<OutputStream, OutputStream> wrap, ResponseAction afterResponse) throws IOException
+	private static JsonNode awaitTranscript(JsonMapper json, Path directory, InstantSource clock, Pause pause,
+		OutputStream output, Path transcript, Function<OutputStream, OutputStream> wrap, ResponseAction afterResponse)
+		throws IOException
 	{
 		if (transcript == null)
-			return awaitAndAct(json, directory, pause, wrap.apply(output), afterResponse);
+			return awaitAndAct(json, directory, clock, pause, wrap.apply(output), afterResponse);
 		Path parent = transcript.toAbsolutePath().getParent();
 		Files.createDirectories(parent);
 		try (OutputStream file = Files.newOutputStream(transcript))
 		{
-			return awaitAndAct(json, directory, pause, wrap.apply(file), afterResponse);
+			return awaitAndAct(json, directory, clock, pause, wrap.apply(file), afterResponse);
 		}
 	}
 
@@ -1140,6 +1145,7 @@ public final class SessionRequestForwarder
 	 *
 	 * @param json          the response mapper
 	 * @param directory     the request's response directory
+	 * @param clock         measures how long the response stays unreadable
 	 * @param pause         paces checks for progress
 	 * @param records       receives the transcript, then the records of {@code afterResponse}
 	 * @param afterResponse acts on the response
@@ -1147,10 +1153,10 @@ public final class SessionRequestForwarder
 	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, or
 	 *                     {@code afterResponse} fails
 	 */
-	private static JsonNode awaitAndAct(JsonMapper json, Path directory, Pause pause, OutputStream records,
-		ResponseAction afterResponse) throws IOException
+	private static JsonNode awaitAndAct(JsonMapper json, Path directory, InstantSource clock, Pause pause,
+		OutputStream records, ResponseAction afterResponse) throws IOException
 	{
-		JsonNode response = await(json, directory, pause, records);
+		JsonNode response = await(json, directory, clock, pause, records);
 		afterResponse.accept(response, records);
 		return response;
 	}
@@ -1203,18 +1209,20 @@ public final class SessionRequestForwarder
 	 *
 	 * @param json      the response mapper
 	 * @param directory the request's response directory
+	 * @param clock     measures how long the response stays unreadable
 	 * @param pause     paces checks for progress
 	 * @param output    receives the transcript
 	 * @return the response
-	 * @throws IOException if the transcript or response cannot be read, or the output cannot be written
+	 * @throws IOException if the transcript cannot be read, the response stays unreadable for
+	 *                     {@link #UNREADABLE_RESPONSE_WAIT}, or the output cannot be written
 	 */
-	private static JsonNode await(JsonMapper json, Path directory, Pause pause, OutputStream output)
-		throws IOException
+	private static JsonNode await(JsonMapper json, Path directory, InstantSource clock, Pause pause,
+		OutputStream output) throws IOException
 	{
 		Path transcript = directory.resolve("transcript.jsonl");
 		Path response = directory.resolve("response.json");
 		long copied = 0;
-		int unreadable = 0;
+		Instant unreadableSince = null;
 		while (true)
 		{
 			// The parent publishes the response after the session's last record, so a final copy after it appears
@@ -1240,9 +1248,12 @@ public final class SessionRequestForwarder
 					// Right after the parent moves the response into place, Windows can refuse to open it while another
 					// process, such as an indexer or antivirus, still holds it, and some file systems can briefly show
 					// an incomplete document. Both end by themselves, so the read is retried, but a response that stays
-					// unreadable is reported instead of waited for.
-					++unreadable;
-					if (unreadable >= MAXIMUM_UNREADABLE_RESPONSE_CHECKS)
+					// unreadable for a minute is reported instead of waited for. The minute is measured rather than
+					// counted in checks, because a pause that does not wait would otherwise spend it in moments.
+					Instant now = clock.instant();
+					if (unreadableSince == null)
+						unreadableSince = now;
+					else if (!now.isBefore(unreadableSince.plus(UNREADABLE_RESPONSE_WAIT)))
 						throw e;
 				}
 			}

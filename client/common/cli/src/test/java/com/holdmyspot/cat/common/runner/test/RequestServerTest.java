@@ -931,10 +931,7 @@ public final class RequestServerTest
 			Path results = fixture.root.resolve("results");
 			Path receipt = fixture.root.resolve("evidence/receipt.json");
 			AtomicBoolean endSent = new AtomicBoolean();
-			// Each read of the launcher's clock moves it forward, so that the copy of a few files lasts long enough to
-			// report its progress
-			AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
-			InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
+			HandOnClock clock = new HandOnClock();
 			try (Fixture.Running server = fixture.start())
 			{
 				StringWriter errors = new StringWriter();
@@ -943,7 +940,8 @@ public final class RequestServerTest
 					new String[]{"--project", fixture.project.toString(), "--results", results.toString(),
 						"--model", "haiku", "--effort", "low", "--conversation", folder.toString(), "--receipt",
 						receipt.toString()},
-					new StringReader(""), server.requests(), results, clock, RequestServerTest::renameAcrossFileSystems,
+					new StringReader(""), server.requests(), results, clock,
+					clock.watch(RequestServerTest::renameAcrossFileSystems),
 					() ->
 					{
 						if (!served.isEmpty() && !endSent.get())
@@ -1006,14 +1004,13 @@ public final class RequestServerTest
 			Path results = fixture.root.resolve("results");
 			Path receipt = fixture.root.resolve("evidence/receipt.json");
 			AtomicBoolean endSent = new AtomicBoolean();
-			AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
-			InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
+			HandOnClock clock = new HandOnClock();
 			List<Path> renamed = new CopyOnWriteArrayList<>();
-			ResultsCopy.Mover mover = (source, target) ->
+			ResultsCopy.Mover mover = clock.watch((source, target) ->
 			{
 				ResultsCopy.Mover.rename().move(source, target);
 				renamed.add(source);
-			};
+			});
 			try (Fixture.Running server = fixture.start())
 			{
 				StringWriter errors = new StringWriter();
@@ -1191,8 +1188,8 @@ public final class RequestServerTest
 
 	/**
 	 * Serves a CAT command's session whose results hold 40 files in {@code artifacts/many}, with a launcher that cannot
-	 * rename the results out of the response and whose clock moves forward on every read, so that the copy lasts long
-	 * enough to report its progress.
+	 * rename the results out of the response and whose clock moves forward on every read once it hands the results
+	 * on, so that the copy lasts long enough to report its progress.
 	 *
 	 * @param fixture       the server and its runner
 	 * @param resultsFolder the command's results folder
@@ -1203,8 +1200,7 @@ public final class RequestServerTest
 	{
 		fixture.child = slotChild(fixture, new CopyOnWriteArrayList<>(), 40);
 		Path ownArtifact = Files.createDirectories(fixture.root.resolve("artifact"));
-		AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
-		InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
+		HandOnClock clock = new HandOnClock();
 		try (Fixture.Running server = fixture.start())
 		{
 			SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, UUID.randomUUID(),
@@ -1212,7 +1208,7 @@ public final class RequestServerTest
 				List.of("--project", fixture.project.toString(), "--results", resultsFolder.toString(),
 					"--model", "haiku", "--effort", "low"),
 				new StringReader("{\"type\":\"turn\",\"prompt\":\"hello\"}\n{\"type\":\"complete\"}\n"),
-				output, server.requests(), server.pause(), clock, RequestServerTest::renameAcrossFileSystems);
+				output, server.requests(), server.pause(), clock, clock.watch(RequestServerTest::renameAcrossFileSystems));
 		}
 	}
 
@@ -3224,6 +3220,42 @@ public final class RequestServerTest
 		@Override
 		public void close()
 		{
+		}
+	}
+
+	/**
+	 * A launcher's clock that stands still until the launcher first hands a session's results on, and from then on
+	 * moves forward by two seconds each time it is read. The copy of a few files then lasts long enough to report its
+	 * progress, while the launcher's wait for a response that it cannot read yet sees no time pass.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 */
+	private static final class HandOnClock implements InstantSource
+	{
+		private final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+		private final AtomicBoolean handingOn = new AtomicBoolean();
+
+		@Override
+		public Instant instant()
+		{
+			if (!handingOn.get())
+				return now.get();
+			return now.getAndUpdate(time -> time.plusSeconds(2));
+		}
+
+		/**
+		 * Returns a mover that starts this clock before it moves.
+		 *
+		 * @param mover the mover that moves the results
+		 * @return the mover that starts this clock
+		 */
+		ResultsCopy.Mover watch(ResultsCopy.Mover mover)
+		{
+			return (source, target) ->
+			{
+				handingOn.set(true);
+				mover.move(source, target);
+			};
 		}
 	}
 

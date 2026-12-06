@@ -41,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -57,6 +58,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -168,6 +170,100 @@ public final class SessionRequestForwarderTest
 
 			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
 			requireThat(output.toString(StandardCharsets.UTF_8), "transcript").isEqualTo(Fixture.TRANSCRIPT);
+		}
+	}
+
+	/**
+	 * Verifies that a launch keeps waiting for a response that stays unreadable for many checks while its clock shows
+	 * that no time has passed, so that the bound on the wait does not depend on how fast the launch checks.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void waitsOnUnreadableAtAnyCheckRate() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			int[] pauses = {0};
+			// The response stays unreadable for more checks than a minute of production's polling holds
+			int unreadableChecks = 700;
+
+			int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.RUN, "harness-a",
+				new String[]{"--project", fixture.project.toString(), "--model", "model-a", "--effort", "effort-a"},
+				new StringReader(RECORDS), fixture.requests, null, InstantSource.fixed(Instant.EPOCH),
+				ResultsCopy.Mover.rename(), () ->
+				{
+					pauses[0] += 1;
+					Path response = fixture.responseDirectory();
+					if (pauses[0] == 1)
+					{
+						fixture.readRequest();
+						Files.createDirectories(response);
+						Files.writeString(response.resolve("transcript.jsonl"), Fixture.TRANSCRIPT);
+						Files.writeString(response.resolve("response.json"), "{\"status\":");
+					}
+					else if (pauses[0] == unreadableChecks + 1)
+					{
+						Files.writeString(response.resolve("response.json"),
+							"{\"status\":\"completed\",\"reason\":\"\"}");
+					}
+					else if (pauses[0] > unreadableChecks + 1)
+						throw new AssertionError("The response was readable, but the forwarder kept waiting");
+				}, output, new PrintWriter(fixture.errors, true));
+
+			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
+			requireThat(output.toString(StandardCharsets.UTF_8), "transcript").isEqualTo(Fixture.TRANSCRIPT);
+		}
+	}
+
+	/**
+	 * Verifies that a launch reports a response that stays unreadable once its clock shows that a minute has passed,
+	 * however few checks that took.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void reportsResponseUnreadableForAMinute() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			int[] pauses = {0};
+			// Each reading of the clock shows that another second has passed once the response exists
+			AtomicReference<Instant> unreadableSince = new AtomicReference<>();
+			AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+			InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(1));
+
+			expectThrows(JacksonException.class, () -> SessionRequestForwarder.forward(
+				SessionRequestForwarder.Route.RUN, "harness-a",
+				new String[]{"--project", fixture.project.toString(), "--model", "model-a", "--effort", "effort-a"},
+				new StringReader(RECORDS), fixture.requests, null, clock, ResultsCopy.Mover.rename(), () ->
+				{
+					pauses[0] += 1;
+					if (pauses[0] == 1)
+					{
+						fixture.readRequest();
+						Path response = Files.createDirectories(fixture.responseDirectory());
+						Files.writeString(response.resolve("transcript.jsonl"), Fixture.TRANSCRIPT);
+						Files.writeString(response.resolve("response.json"), "{\"status\":");
+						unreadableSince.set(now.get());
+					}
+					// A minute of checks every second ends well before this
+					else if (pauses[0] > 100)
+					{
+						throw new AssertionError("The response stayed unreadable for a minute, but the forwarder kept " +
+							"waiting");
+					}
+				}, output, new PrintWriter(fixture.errors, true)));
+
+			requireThat(now.get(), "now").isGreaterThanOrEqualTo(unreadableSince.get().plus(Duration.ofMinutes(1)));
 		}
 	}
 
