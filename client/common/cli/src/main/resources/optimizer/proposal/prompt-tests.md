@@ -149,6 +149,11 @@ path below `workspace/`, and no other file of the project. CAT writes those file
 placeholders in each one's path and content. Each is a workspace file: use one when a turn needs a file whose content
 the test case decides, or a file of the project that the turn works on.
 
+CAT makes the trial's project a new Git repository and commits its files, workspace files included, in one baseline
+commit before the first turn. So a Git worktree created from that commit, such as a child agent's, holds the workspace
+files too. A file that a `.gitignore` among the trial's files ignores stays out of the commit. No turn needs to commit a
+workspace file.
+
 - To give a trial a file or directory that lies elsewhere in the project, including one that Git ignores, put a
 	symbolic link in `workspace/` whose target, relative to the link's directory, is that file or directory. The trial
 	receives a copy of the target at the link's path. Write the target as it resolves from the test's path in the

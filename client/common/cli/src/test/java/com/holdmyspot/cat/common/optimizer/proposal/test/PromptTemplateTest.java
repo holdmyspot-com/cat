@@ -157,6 +157,27 @@ public final class PromptTemplateTest
 	}
 
 	/**
+	 * Verifies that the shared prompt test rules, which the contract author, a test revision and a lint repair receive,
+	 * tell the author that a trial's workspace files are in the baseline commit of the trial's own Git repository, so
+	 * that a Git worktree created from it, such as a child agent's, holds them, and that a file that a
+	 * {@code .gitignore} ignores stays out of that commit. An author that does not know this hedges about uncommitted
+	 * workspace files or has a turn commit them.
+	 */
+	@Test
+	public void workspaceRulesStateBaselineCommit()
+	{
+		// Requirement: R-I122
+		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
+		String workspace = section(rules, "### The workspace").replaceAll("\\s+", " ");
+		requireThat(workspace, "workspace").
+			contains("CAT makes the trial's project a new Git repository and commits its files, workspace files " +
+				"included, in one baseline commit before the first turn").
+			contains("a Git worktree created from that commit, such as a child agent's, holds the workspace files too").
+			contains("A file that a `.gitignore` among the trial's files ignores stays out of the commit").
+			contains("No turn needs to commit a workspace file");
+	}
+
+	/**
 	 * Verifies that no instruction that CAT sends to an author cites a design, plan or requirement identifier.
 	 */
 	@Test

@@ -8,6 +8,7 @@ import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionRole;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
@@ -42,7 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Starts Claude Code sessions in a harness home of the caller's choice through {@link ClaudeRunner#start}, with a
  * stand-in for the {@code claude} program, and shows that the runner leaves the folder as it was: the login, the
- * settings, the key file's name and a marker that the user keeps there, however the session ends.
+ * settings, the key file's name and a marker that the user keeps there, however the session ends. It also shows that
+ * the project that such a launch prepares commits the workspace's files in its baseline commit.
  */
 public final class ClaudeHarnessHomeLaunchTest
 {
@@ -227,6 +229,35 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session started with a workspace holds the workspace's files in its project's baseline commit,
+	 * because the runner copies them before it commits, so that a worktree added from that commit, as a child agent's
+	 * is, holds them too.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I122
+	@Test
+	public void baselineCommitHoldsWorkspace() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path queues = Files.createDirectories(workspace.resolve("queues"));
+			Files.writeString(queues.resolve("alpha.md"), "alpha queue\n");
+
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				Path project = session.nestedSession().directory().resolve("project");
+				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+					isEqualTo(List.of("README.md", "queues/alpha.md"));
+				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
+				requireThat(Files.readString(child.resolve("queues/alpha.md")), "childCopy").isEqualTo("alpha queue\n");
+			}
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code projects} directory, which the session's Claude
 	 * Code writes, and a marker for every directory and link.
 	 *
@@ -325,6 +356,19 @@ public final class ClaudeHarnessHomeLaunchTest
 		 */
 		LiveNestedSession start(String executable) throws IOException
 		{
+			return start(executable, null);
+		}
+
+		/**
+		 * Starts a session in the harness home whose project receives a workspace's files.
+		 *
+		 * @param executable the Claude program
+		 * @param workspace  the directory whose files are copied into the project, or {@code null} for none
+		 * @return the live session
+		 * @throws IOException if the launch fails
+		 */
+		LiveNestedSession start(String executable, Path workspace) throws IOException
+		{
 			Map<String, String> environment = new HashMap<>();
 			environment.put("PATH", System.getenv("PATH"));
 			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
@@ -339,8 +383,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				authentication = ClaudeAuthentication.ofHarnessHome(scope.json(), home, Platform.current());
 			}
 			return new ClaudeRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
-				null, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(), List.of(),
-				"", false, 0, bound, _ ->
+				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
+				List.of(), "", false, 0, bound, _ ->
 				{
 				}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, authentication, false, home);
 		}

@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.git.Git;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Creates Git work trees for tests whose outcome depends on what Git ignores.
@@ -61,6 +62,33 @@ public final class GitWorkTrees
 		git.run("-c", "user.name=CAT Test", "-c", "user.email=cat-test@example.com", "-c", "commit.gpgsign=false",
 			"commit", "--quiet", "--no-verify", "--allow-empty", "--message", "Recorded files");
 		return project;
+	}
+
+	/**
+	 * Returns the path of every file that a work tree's {@code HEAD} commit holds.
+	 *
+	 * @param workTree the work tree
+	 * @return the paths relative to the work tree, with {@code /} separators, in Git's order
+	 * @throws IOException if Git fails
+	 */
+	public static List<String> committedFiles(Path workTree) throws IOException
+	{
+		return new Git(workTree).lines("ls-tree", "-r", "--name-only", "HEAD");
+	}
+
+	/**
+	 * Adds a linked work tree at the commit that a work tree's {@code HEAD} names, as an agent does when it gives a
+	 * child agent a worktree of its own.
+	 *
+	 * @param workTree the work tree whose repository holds the commit
+	 * @param linked   the new work tree's directory, which must not exist
+	 * @return {@code linked}
+	 * @throws IOException if Git fails
+	 */
+	public static Path addLinkedWorkTree(Path workTree, Path linked) throws IOException
+	{
+		new Git(workTree).run("worktree", "add", "--quiet", "--detach", linked.toString());
+		return linked;
 	}
 
 	/**

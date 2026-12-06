@@ -8,6 +8,7 @@ import com.holdmyspot.cat.codex.runner.CodexRunnerCli;
 import com.holdmyspot.cat.codex.runner.CodexSessionLogin;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
@@ -39,7 +40,8 @@ import org.testng.annotations.Test;
 /**
  * Starts Codex sessions in a harness home of the caller's choice through {@link CodexRunner#start}, with a stand-in for
  * the Codex app-server, and shows that the runner leaves the folder as it was: the login, the configuration, the key
- * file's name and a marker that the user keeps there, however the session ends.
+ * file's name and a marker that the user keeps there, however the session ends. It also shows that the project that
+ * such a launch prepares commits the workspace's files in its baseline commit.
  */
 public final class CodexHarnessHomeLaunchTest
 {
@@ -195,6 +197,34 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session started with a workspace holds the workspace's files in its project's baseline commit,
+	 * because the runner copies them before it commits, so that a worktree added from that commit, as a child agent's
+	 * is, holds them too.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	// Requirement: R-I122
+	@Test(timeOut = 60_000)
+	public void baselineCommitHoldsWorkspace() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path queues = Files.createDirectories(workspace.resolve("queues"));
+			Files.writeString(queues.resolve("alpha.md"), "alpha queue\n");
+
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				Path project = session.nestedSession().directory().resolve("project");
+				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+					isEqualTo(List.of("README.md", "queues/alpha.md"));
+				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
+				requireThat(Files.readString(child.resolve("queues/alpha.md")), "childCopy").isEqualTo("alpha queue\n");
+			}
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -307,6 +337,19 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		LiveNestedSession start(String executable) throws IOException
 		{
+			return start(executable, null);
+		}
+
+		/**
+		 * Starts a session in the harness home whose project receives a workspace's files.
+		 *
+		 * @param executable the Codex program
+		 * @param workspace  the directory whose files are copied into the project, or {@code null} for none
+		 * @return the live session
+		 * @throws IOException if the launch fails
+		 */
+		LiveNestedSession start(String executable, Path workspace) throws IOException
+		{
 			Map<String, String> environment = environment();
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
 				Yielding.fileReplacer());
@@ -314,7 +357,7 @@ public final class CodexHarnessHomeLaunchTest
 				unsandboxed();
 			login = CodexAuthentication.ofHarnessHome(home).open(environment);
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
-				null, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
+				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
 				List.of(), 0, false, 0, bound, _ ->
 				{
 				}, ExtraPermissions.NONE, null, login, false, home);
