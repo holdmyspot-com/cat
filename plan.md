@@ -2937,6 +2937,7 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I120 | (User rulings, 2026-12-05 and 2026-12-06.) A parent chooses the tier of each agent by one set of ordered questions that both harnesses ship as the same text, in a common rule file for each family (`executor-tier-questions.md`, `reviewer-tier-questions.md`, `planner-tier-questions.md`, `research-tier-questions.md`); each harness's rule for the family holds only a table of each tier's path, model, effort and one example, whose bindings are those of the agent definitions. Executors have four tiers and every other family has three; the paths are mutually exclusive, the first yes selects its tier and the last tier is "otherwise". A reviewer's tier, including a requirements review of an executor's commits, follows from the review brief alone and never from the executor's tier; the rule gives the independence example. The subject, the importance, an estimate of the difficulty, a previous attempt's tier and another agent's tier select nothing, a failed attempt alone selects no other tier (the parent clarifies the brief and answers again), and a choice that a user or a documented interface can observe goes to the parent or a planner. Claude's `executor-xhigh` binds `fable` at `high` effort, which is also the optimizer role profile, with the Claude judge version raised. | D251 | WI-255 | U: `BundledRuleAudienceTest` (the shipped tables, the shared question text and its order), `AgentBindingsTest`, `ClaudeProfileInventoryTest`, `ClaudeJudgeVersionTest` |
 | R-I118 | No CAT command distinguishes a subscription login from an API-key login. The contract proposal always states the minimum session count, with no warning about a subscription login and no recommendation of an API key. No runner launcher, `request-session` or `prompt-optimizer` command takes `--gateway-login-class`: it is an unknown option, refused with status 2 even inside a nested session. No session environment holds `CAT_HOST_LOGIN`. A launch from a source home whose credential uses a base URL starts without any class declaration, for either harness. `--home` is unchanged. The authentication evidence of `session.json`, the receipt and each response record, the metadata report, the trial records and the reports of `claude-credential` state no login class; a stored campaign that holds one loads, the value ignored; the credential file's token prefix is still checked. | D248 | WI-252 | U: `ProposalTest`, `ClaudeRunnerCliTest`, `CodexRunnerCliTest`, `ClaudeRunnerTest`, `CodexRunnerTest`, `RunnerLaunchersTest`, `SessionRequestCliTest`, `PromptOptimizerCliTest`, `ClaudeCredentialFileTest`, `ClaudeCredentialCliTest`, the optimizer and store tests that hold a class; E: E1 and one live launch from a gateway source home with no class option |
 | R-I119 | An inventory model whose family the capability ranking does not list does not block confirmation. The proposal warns, naming each unranked family and its models and saying that CAT leaves them out, then shows the certification choices and the minimum session count computed from the ranked families only; no unranked model's profile is a cell, a scope's cell, a weakest cell or part of the claim; confirmation succeeds; a family that the user ranks in revision feedback is included in the next proposal. A prompt test with one profile keeps its model, and the warning names the unranked models that stay as cells. A test whose several profiles all belong to unranked families is dropped from the cells, the scopes and the minimum count, and the warning names it; only when no test has a ranked cell (every family unranked) does the proposal show no certification choice and no minimum count, and confirmation is refused, naming the tests. | D250 | WI-254 | U: `ProposalTest` (one unranked family: warning, minimum count, confirmation; a one-profile test keeps its unranked model; a fully unranked test is dropped; a ranked family joins the next proposal; every family unranked: refusal), `ProfileSetTest`, `CellTierTest`, `CapabilityRankingTest` |
+| R-I121 | At a session's end, both hand-ons of its results move them rather than copy them: the runner's, from the slot into the response (request server or nested session's runner), once every process of the session has stopped and the slot does not keep its session, and the launcher's, from the response into its results folder, outside a nested session. A move takes exactly what a copy takes and leaves the rest, with a copy of the manifest, in the slot. A rename that fails, such as across file systems, leaves its entry in place and copies it, so a move that fails part-way still hands on the whole results; a slot that keeps its session or whose processes do not all stop, and a launch inside a nested session, copy. Only a copy reports progress: it writes a `results_copy` record with its copier, files, bytes, seconds and `done` once it has run for 5 seconds, then at most one every 30 seconds, and one with `"done": true` when it ends; a copy that ends within 5 seconds, and a move, write none and change no response or receipt. The runner's records follow the session's records in the response's transcript on lines of their own, and the launcher's go to `--output` or its standard output and, in a conversation, to `from-child.jsonl` before the `ended` line, and, for a CAT command's session that the server serves, to the command's record stream after the session's records. The response carries the runner's summary as `results_copy_progress`; the receipt that `--receipt` names lists the summaries of the copies that reported progress, the runner's first, as `results_copies`, and the receipt reader accepts and checks that list. A record that cannot be written stops the copy's records but not the copy; the runner adds the reason to the response's `reason` and the launcher prints it on its standard error. A malformed `results_copy_progress` in a response is ignored, its reason is printed on the launcher's standard error, and the results are still handed on and the response removed. The runner hands on the results outside the monitor that guards its requests, so another request's scan or end does not wait for a move or a copy. | §8 "Moving the results, and the progress of a copy", D252 | WI-256 | U: `ResultsCopyTest` (a move keeps each file and leaves the slot's own files; a rename that fails is copied with progress); `CopyProgressTest`; `SessionRequestBrokerTest` (an ended session's results move; a copy's records, response summary and an unwritable record; a scan and a stop that complete while a move is blocked; no move, and whole results, while a recorded process is alive, while the slot keeps its session and while startup is unsettled); `SessionRequestForwarderTest` (a copy inside a nested session, its records after the transcript, the receipt's list, a broken records stream, and a malformed summary in the response); `RequestServerTest` (a conversation's move without records, a copy's records before `ended`, a served command's move without records, a served command's records of a slow copy and a served command's broken record stream); `NestedSessionReceiptTest` (the receipt's list read and checked); E: the owner's end in E5 in Claude Code |
 | R-I122 | A trial's workspace files are in its project's baseline Git commit: each runner copies the project, adds the workspace files and then commits, so a Git worktree that the trial creates holds them, except a file that a `.gitignore` among the trial's files ignores; the workspace text that the contract author, a test revision and a lint repair receive says so. | D253 | WI-257 | U: a test of that text, and a runner test for each harness that starts a session with a workspace and finds its files in the baseline commit and in a worktree added from it; E: none, since the runner's behaviour is unchanged |
 | R-I124 | Before a parent sends follow-up work to an existing subagent, the delegation rule has it answer that agent family's tier questions again for the follow-up alone. Follow-up work is a fix round, a re-review, more research or a revised plan. The parent sends the work to the subagent when the answer is the subagent's tier; otherwise it stops the subagent and launches the tier that the questions give, with the contract or brief, the commits or the earlier report that the new agent needs, and the follow-up. When the subagent can no longer receive a message, the parent launches a new agent of the re-answered tier. This covers the `executor-*`, reviewer, `planner-*` and `research-*` families: the delegation rule's passages on an accepted finding and on added work, the four tier-question files and each harness's `research-agents.md` agree, and no shipped rule sends follow-up work to the same agent without this check. Partly supersedes R-I101 where it sends an accepted finding to the same executor. | D255 | WI-259 | U: `BundledRuleAudienceTest`, `FollowUpTierRecheckTest`; E: none, since the change is rule text |
 | R-I87 | A trial of Claude Code whose project holds a symbolic link to a read-only copy outside it, such as a declared referenced file or an external file, reads the copy through the link with Claude Code's file tools: the session's settings allow reading the project's paths as well as each outside target, because Claude Code refuses a read that resolves through a link to a path outside its working directories unless a rule allows the link's own path too; deny rules still win, and a project with no outside link gets no such rule. A Codex trial reads the copy through its read grant and read-only mount. Every message that says what trials hold in place of a symbolic link, the status report's limitation on results and the link report's staging consequence, says that each link stays a link, with a read-only copy of each target outside the project, and not that trials hold a regular copy instead of the link. | D203, WI-221. |
@@ -10401,6 +10402,105 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 	shows its status, its cell-tier report and its stored form.
 - **Tier and dependencies:** `executor-medium`, in its own clone, after WI-252 (the same `Proposal` and `Markdown` text).
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves.
+
+### WI-256 — A session's end moves its results instead of copying them twice, and a copy that replaces a move reports its progress (E5 run, 2026-12-06)
+
+- **Problem:** in gate 4 run E5 on Claude, the owner session's conversation wrote its `ended` line 23 minutes after
+	`{"end": true}` and nothing in between. The runner had ended and written its receipt within 16 s. The request server
+	then copied the owner's nested session into the response for 10 min 36 s, 431,766 files and 7.6 GB, most of them the
+	copies of its 5,950 requested sessions; the launcher copied the response's copy into its results folder for 11 min
+	35 s and deleted the response in 48 s. Neither copy wrote anything while it ran. The user ruled "Move both, copy
+	fallback" on 2026-12-06 (D252).
+- **Scope:** `ResultsCopy` (the move, its rename seam and the copy that replaces a failed rename, counting each copied
+	file), `SessionSlots` (stopping a slot's processes before its results are handed on), a new progress class shared by
+	both copiers, `SessionRequestBroker.finish` and the response it publishes, `SessionRequestForwarder` (the launcher's
+	move or copy, on the served-command path too, the receipt it keeps and the response action that runs before a
+	conversation's last line),
+	`NestedSessionReceipt` (the `results_copies` list), `SessionRequestCli` (its conversation call), the shipped rule
+	`harness-runners.md` (when a copy replaces the move, the `results_copy` records and the receipt's `results_copies`), and their tests. Both harnesses
+	get the change (the code is common). Closes R-I121.
+- **Change:** as D252 and "Moving the results, and the progress of a copy" in the design define it:
+	1. A progress object, made with the copier's name, a clock and a sink, counts each file that a copy writes and
+		writes a `results_copy` record to the sink once 5 seconds have passed since the hand-on started, then when 30
+		seconds have passed since its last record, and a `"done": true` record when the hand-on ends, if it wrote any.
+		Its summary is empty for a hand-on that wrote no record. A sink failure stops the records and is kept for the
+		copier to report.
+	2. A move walks the session folder once, depth first. Each directory whose contents all move and whose place in the
+		target does not exist is renamed whole by its parent; any other directory is created in the target and its
+		entries are renamed one at a time. What a copy leaves out stays; the manifest is copied, not counted as
+		progress. A rename goes through a seam whose default is the file system's atomic rename; any rename that fails
+		leaves its entry, which is then copied with progress, a directory through an ordinary copy of its tree.
+	3. The broker, once the child runner has exited, asks the slot's recorded processes to stop under the slot's
+		startup lock, and moves the results into the response only when the slot's startup has settled, no nested
+		session is stuck, every recorded process has ended and the slot does not keep its session; otherwise it copies.
+		It does the stop wait, the move or copy and the progress records outside the broker's monitor, which it takes
+		only to read and change its maps and to check, before and after, that no stop or cancel arrived; a stop that
+		arrives meanwhile answers `stopped` and names no results, and the hand-on is not interrupted. It records the
+		request's result-project links in the response before the results leave the slot. Its records
+		go to the response's `transcript.jsonl`, adding a line break first when the transcript's last line has none,
+		and it publishes the summary as `results_copy_progress`. A record failure adds its reason to the response's
+		`reason` and does not make the hand-on incomplete. The broker reads the time from the site's clock.
+	4. The launcher moves the response's results outside a nested session and copies them inside one. It runs its
+		action on the response while the transcript's stream is still open, so that its records follow the transcript
+		and reach a conversation before `ended`; a conversation's `ended` status stays the response's status when the
+		action fails. It writes the receipt with `results_copies` before its own hand-on when the response carries a
+		summary, and again after it when its own copy reported its progress; otherwise it copies the session's receipt
+		byte for byte. A record failure is printed on its standard error. A malformed summary in the response is left out
+		of the receipt and its reason is printed on the standard error; the results are still handed on. The path that
+		serves a CAT command's session writes the launcher's records to the command's record stream, after the
+		session's records, through the same clock and mover seams, and a record that cannot be written ends the
+		command's session with an error that gives the reason, after the copy completes.
+	5. The receipt reader accepts `results_copies` and checks each entry's fields, copier and counts.
+- **Tests, written first and failing before the change** (each carries `// Requirement: R-I121`):
+	- `ResultsCopyTest`: a move on one file system keeps a moved file's file key, renames a directory whole, removes
+		what it took from the source, leaves the home, links, private slots and private snapshot in the source, copies
+		the manifest and writes no progress; a move whose renames fail for one directory copies that directory, leaves
+		it in the source, reports progress for its files alone and still moves the rest.
+	- `CopyProgressTest`: no record and no summary for a copy that ends within 5 seconds; records at 5 s and 35 s and
+		a `done` record at the end, with the counts; a sink failure stops the records and is reported; a summary reads
+		back from its JSON form and one with an unknown field is refused.
+	- `SessionRequestBrokerTest`: once the session's processes have ended, its results reach the response through the
+		mover with the slot's file key and no record or summary; with a mover that fails as across file systems and a
+		clock that moves 10 seconds at each read, the response transcript holds the session's record and then `server`
+		records ending with `done`, and `results_copy_progress` equals the last record's counts; with a transcript that
+		cannot be written, the request still completes, its results are whole and its `reason` names the failure; a scan
+		completes within 5 seconds while a move is blocked in a gated mover, and a stop answers `stopped`, names no
+		results and leaves the response unchanged when the move ends; with a mover that fails the test if used, each of
+		a recorded process that is alive, a slot that keeps its session (a manifest with a harness session ID and the
+		state `running`) and a startup that has not settled leaves the slot's files where they are and the response's
+		results whole.
+	- `SessionRequestForwarderTest`: inside a nested session, with a mover that fails the test if used, a clock that
+		moves at each read and a response that carries a server summary, the launcher's output is the transcript
+		followed by `launcher` records, the receipt lists the server's and the launcher's summaries in that order and
+		passes `NestedSessionReceipt.read`, and the response keeps its results; with a records stream that breaks after
+		the transcript, the launch completes, its copy is whole and its standard error names the failure; with a response
+		whose `results_copy_progress` is malformed, the results arrive, the response is removed and the reason is on the
+		standard error.
+	- `RequestServerTest`: a conversation outside a nested session whose launcher's clock moves at each read moves the
+		results through the mover, writes no `results_copy` record and no `results_copies`, and leaves no response; with a
+		mover that fails as across file systems, it gets `launcher` records in `from-child.jsonl` before its last line,
+		`{"ended": "completed"}`, and a receipt whose `results_copies` holds the launcher's summary; a served command's
+		move writes no launcher record; with a mover that fails as across file systems and a clock that moves at each
+		read, a served command's output holds the session's records and then `launcher` records ending with `done`, and
+		its results are whole; with a record stream that cannot take a `results_copy` record, the results are whole and
+		the command's session ends with an error that gives the reason.
+	- `NestedSessionReceiptTest`: a receipt with a valid `results_copies` is read; one whose `results_copies` is not a
+		list, or holds an entry with a negative count or an unknown copier, is refused with the reason.
+- **Verification:** the failing-first tests above; a clean uncached verify, `client/mvnw -f client/pom.xml clean
+	verify` with the build cache off; the gate-1 Bats files; the test-runtime report that
+	`.cat/rules/include/build.md` describes; a hosted Build on all five platforms.
+- **Tier and dependencies:** `executor-xhigh`, in its own clone. The design settles the hand-ons, the condition for a
+	move, the records, fields and thresholds; what is left is the walk and the plumbing through the two copiers.
+	Nothing else must land first.
+- **Limits:** the move's walk visits every entry of the results once and writes no record while it does, which is the
+	end's remaining silent step; for E5's owner, 431,766 entries. A stop that arrives while a move or copy runs does not
+	interrupt it.
+- **Exit:** the tests pass and failed first; gate 1 passes; gate 4 reruns E5 on the release that carries it, and the
+	owner's end in that run reports the time between `{"end": true}` and `ended` against E5's 23 minutes, with no
+	`results_copy` record where the slot, the response and the results folder lie on one file system, and otherwise
+	`results_copy` records between the two lines and the copies' summaries in its receipt. Per D222, the rerun is in
+	Claude Code only. No design or plan ID appears in code, comments, tests or commit messages, except the
+	`Requirement: R-I121` tags.
 
 ### WI-257 — The prompt test authors learn that workspace files are committed (E5 run, 2026-12-06)
 
