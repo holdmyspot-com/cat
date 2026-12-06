@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import org.testng.annotations.Test;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -18,6 +17,10 @@ import tools.jackson.databind.node.ObjectNode;
 public final class AuthenticationEvidenceTest
 {
 	private final JsonMapper json = JsonMapper.builder().build();
+	/**
+	 * A home that is absolute on every platform, because a path with a root but no drive is not absolute on Windows.
+	 */
+	private final Path home = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve("login-home");
 
 	/**
 	 * Verifies that evidence is written with its home and parts and no class of login, and reads back unchanged.
@@ -28,7 +31,7 @@ public final class AuthenticationEvidenceTest
 	public void writesNoClass() throws IOException
 	{
 		// Requirement: R-I118
-		AuthenticationEvidence evidence = new AuthenticationEvidence(Path.of("/home/user"),
+		AuthenticationEvidence evidence = new AuthenticationEvidence(home,
 			List.of(".claude/settings.json"));
 
 		ObjectNode written = evidence.toJson(json);
@@ -46,11 +49,13 @@ public final class AuthenticationEvidenceTest
 	public void ignoresClassOfEarlierRecord() throws IOException
 	{
 		// Requirement: R-I118
-		JsonNode record = json.readTree("{\"home\": \"/home/user\", \"parts\": [\"a\"], \"" + RetiredNames.RECORD_FIELD +
-			"\": \"api_key\"}");
+		ObjectNode record = json.createObjectNode();
+		record.put("home", home.toString());
+		record.putArray("parts").add("a");
+		record.put(RetiredNames.RECORD_FIELD, "api_key");
 
 		AuthenticationEvidence evidence = AuthenticationEvidence.fromJson(record);
 
-		requireThat(evidence, "evidence").isEqualTo(new AuthenticationEvidence(Path.of("/home/user"), List.of("a")));
+		requireThat(evidence, "evidence").isEqualTo(new AuthenticationEvidence(home, List.of("a")));
 	}
 }
