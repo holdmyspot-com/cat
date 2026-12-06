@@ -1190,9 +1190,9 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Serves a CAT command's session whose results hold many files, with a launcher that cannot rename the results out
-	 * of the response and whose clock moves forward on every read, so that the copy lasts long enough to report its
-	 * progress.
+	 * Serves a CAT command's session whose results hold 40 files in {@code artifacts/many}, with a launcher that cannot
+	 * rename the results out of the response and whose clock moves forward on every read, so that the copy lasts long
+	 * enough to report its progress.
 	 *
 	 * @param fixture       the server and its runner
 	 * @param resultsFolder the command's results folder
@@ -1201,31 +1201,18 @@ public final class RequestServerTest
 	 */
 	private static void serveSlowCopy(Fixture fixture, Path resultsFolder, Writer output) throws IOException
 	{
-		List<ServedNestedSession> served = new CopyOnWriteArrayList<>();
-		fixture.child = slotChild(fixture, served);
+		fixture.child = slotChild(fixture, new CopyOnWriteArrayList<>(), 40);
 		Path ownArtifact = Files.createDirectories(fixture.root.resolve("artifact"));
-		AtomicBoolean filled = new AtomicBoolean();
 		AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
 		InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
 		try (Fixture.Running server = fixture.start())
 		{
-			Pause bounded = server.pause();
 			SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, UUID.randomUUID(),
 				"The prompt optimizer", "claude", ownArtifact,
 				List.of("--project", fixture.project.toString(), "--results", resultsFolder.toString(),
 					"--model", "haiku", "--effort", "low"),
 				new StringReader("{\"type\":\"turn\",\"prompt\":\"hello\"}\n{\"type\":\"complete\"}\n"),
-				output, server.requests(), () ->
-				{
-					if (!served.isEmpty() && filled.compareAndSet(false, true))
-					{
-						Path many = Files.createDirectories(served.getFirst().nestedSession().directory().
-							resolve("artifacts/many"));
-						for (int i = 0; i < 40; ++i)
-							Files.writeString(many.resolve("file-" + i), "content");
-					}
-					bounded.pause();
-				}, clock, RequestServerTest::renameAcrossFileSystems);
+				output, server.requests(), server.pause(), clock, RequestServerTest::renameAcrossFileSystems);
 		}
 	}
 
@@ -1600,6 +1587,20 @@ public final class RequestServerTest
 	 */
 	private static Child slotChild(Fixture fixture, List<ServedNestedSession> served)
 	{
+		return slotChild(fixture, served, 0);
+	}
+
+	/**
+	 * Returns a double of a requested runner as {@link #slotChild(Fixture, List)} does, whose session also leaves files
+	 * in its artifacts, each named {@code artifacts/many/file-<n>} and holding {@code content}.
+	 *
+	 * @param fixture       the session that runs the server
+	 * @param served        receives what each session finds in its slot and builds there
+	 * @param artifactFiles the number of files that each session leaves in its artifacts
+	 * @return the double
+	 */
+	private static Child slotChild(Fixture fixture, List<ServedNestedSession> served, int artifactFiles)
+	{
 		FileLocks fileLocks = new FileLocks();
 		return arguments ->
 		{
@@ -1619,6 +1620,13 @@ public final class RequestServerTest
 			served.add(new ServedNestedSession(resultsFolder, nestedSession, entries));
 			Files.writeString(nestedSession.directory().resolve("result.txt"), String.valueOf(served.size()));
 			Files.writeString(nestedSession.directory().resolve("left-behind"), "left behind");
+			// The session's files exist before it can end, so the server hands all of them on with its results
+			if (artifactFiles > 0)
+			{
+				Path many = Files.createDirectories(nestedSession.directory().resolve("artifacts/many"));
+				for (int i = 0; i < artifactFiles; ++i)
+					Files.writeString(many.resolve("file-" + i), "content");
+			}
 			Path output = Path.of(option(arguments, "--output"));
 			Files.writeString(output, fixture.json.createObjectNode().put("type", "started") + "\n" +
 				fixture.json.createObjectNode().put("type", "session_id").put("session_id", sessionId) + "\n");
