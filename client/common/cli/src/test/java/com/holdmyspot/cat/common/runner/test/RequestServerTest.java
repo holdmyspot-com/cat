@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
 import com.holdmyspot.cat.common.release.fakes.test.FakeRelease;
 import com.holdmyspot.cat.common.runner.ArchiveLinkTarget;
+import com.holdmyspot.cat.common.runner.CopyProgress;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
@@ -29,6 +30,7 @@ import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
 import com.holdmyspot.cat.common.runner.RequestServer;
 import com.holdmyspot.cat.common.runner.RequestedRunner;
+import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.runner.RuntimeBinding;
 import com.holdmyspot.cat.common.runner.SandboxCheckClient;
 import com.holdmyspot.cat.common.runner.SandboxStatusCli;
@@ -60,15 +62,19 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -901,6 +907,338 @@ public final class RequestServerTest
 				}
 			}
 		}
+	}
+
+	/**
+	 * Verifies that when the launcher of a conversation cannot move its session's results, as between two file systems,
+	 * and copies them for long enough to report the copy's progress, the conversation receives the progress records
+	 * before its last line and the receipt states how long the copy took, so that an asking session that waits for the
+	 * conversation's end sees why it waits.
+	 *
+	 * @throws IOException if the fixture cannot be created or the request cannot be served
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 60_000)
+	public void conversationReportsSlowCopyBeforeEnd() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			List<ServedNestedSession> served = new CopyOnWriteArrayList<>();
+			fixture.child = slotChild(fixture, served);
+			Path folder = fixture.root.resolve("conversation");
+			Path toChild = folder.resolve("to-child.jsonl");
+			Path fromChild = folder.resolve("from-child.jsonl");
+			Path results = fixture.root.resolve("results");
+			Path receipt = fixture.root.resolve("evidence/receipt.json");
+			AtomicBoolean endSent = new AtomicBoolean();
+			// Each read of the launcher's clock moves it forward, so that the copy of a few files lasts long enough to
+			// report its progress
+			AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+			InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
+			try (Fixture.Running server = fixture.start())
+			{
+				StringWriter errors = new StringWriter();
+				Pause bounded = server.pause();
+				int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "claude",
+					new String[]{"--project", fixture.project.toString(), "--results", results.toString(),
+						"--model", "haiku", "--effort", "low", "--conversation", folder.toString(), "--receipt",
+						receipt.toString()},
+					new StringReader(""), server.requests(), results, clock, RequestServerTest::renameAcrossFileSystems,
+					() ->
+					{
+						if (!served.isEmpty() && !endSent.get())
+						{
+							Path many = Files.createDirectories(served.getFirst().nestedSession().directory().
+								resolve("artifacts/many"));
+							for (int i = 0; i < 40; ++i)
+								Files.writeString(many.resolve("file-" + i), "content");
+							Files.writeString(toChild, "{\"end\": true}\n", StandardOpenOption.CREATE,
+								StandardOpenOption.APPEND);
+							endSent.set(true);
+						}
+						bounded.pause();
+					}, OutputStream.nullOutputStream(), new PrintWriter(errors, true));
+
+				requireThat(status, "status").withContext(errors, "errors").isEqualTo(0);
+			}
+
+			List<JsonNode> records = new ArrayList<>();
+			for (String line : Files.readAllLines(fromChild))
+				records.add(fixture.json.readTree(line));
+			requireThat(records.getLast().path("ended").asString(), "ended").isEqualTo("completed");
+			List<JsonNode> progress = new ArrayList<>();
+			for (JsonNode record : records)
+			{
+				if (record.path("type").asString().equals(CopyProgress.RECORD_TYPE))
+					progress.add(record);
+			}
+			requireThat(progress, "progress").withContext(records, "records").isNotEmpty();
+			for (JsonNode record : progress)
+				requireThat(record.path("copier").asString(), "copier").isEqualTo(CopyProgress.LAUNCHER);
+			JsonNode last = progress.getLast();
+			requireThat(last.path("done").asBoolean(false), "done").isTrue();
+			JsonNode copies = fixture.json.readTree(receipt.toFile()).path(NestedSessionReceipt.RESULTS_COPIES);
+			requireThat(copies.size(), "copies").isEqualTo(1);
+			requireThat(CopyProgress.Summary.fromJson(copies.get(0)), "copy").isEqualTo(new CopyProgress.Summary(
+				CopyProgress.LAUNCHER, last.path("files").asLong(), last.path("bytes").asLong(),
+				last.path("seconds").asLong()));
+		}
+	}
+
+	/**
+	 * Verifies that the launcher of a conversation outside a nested session moves its session's results out of the
+	 * response rather than copying them: the results reach the launch's results folder, the response is removed, and
+	 * the conversation receives no copy's progress, while a copy as long as the move would report it.
+	 *
+	 * @throws IOException if the fixture cannot be created or the request cannot be served
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 60_000)
+	public void conversationMovesResultsOutOfTheResponse() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			List<ServedNestedSession> served = new CopyOnWriteArrayList<>();
+			fixture.child = slotChild(fixture, served);
+			Path folder = fixture.root.resolve("conversation");
+			Path toChild = folder.resolve("to-child.jsonl");
+			Path fromChild = folder.resolve("from-child.jsonl");
+			Path results = fixture.root.resolve("results");
+			Path receipt = fixture.root.resolve("evidence/receipt.json");
+			AtomicBoolean endSent = new AtomicBoolean();
+			AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+			InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
+			List<Path> renamed = new CopyOnWriteArrayList<>();
+			ResultsCopy.Mover mover = (source, target) ->
+			{
+				ResultsCopy.Mover.rename().move(source, target);
+				renamed.add(source);
+			};
+			try (Fixture.Running server = fixture.start())
+			{
+				StringWriter errors = new StringWriter();
+				Pause bounded = server.pause();
+				int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "claude",
+					new String[]{"--project", fixture.project.toString(), "--results", results.toString(),
+						"--model", "haiku", "--effort", "low", "--conversation", folder.toString(), "--receipt",
+						receipt.toString()},
+					new StringReader(""), server.requests(), results, clock, mover, () ->
+					{
+						if (!served.isEmpty() && !endSent.get())
+						{
+							Path many = Files.createDirectories(served.getFirst().nestedSession().directory().
+								resolve("artifacts/many"));
+							for (int i = 0; i < 40; ++i)
+								Files.writeString(many.resolve("file-" + i), "content " + i);
+							Files.writeString(toChild, "{\"end\": true}\n", StandardOpenOption.CREATE,
+								StandardOpenOption.APPEND);
+							endSent.set(true);
+						}
+						bounded.pause();
+					}, OutputStream.nullOutputStream(), new PrintWriter(errors, true));
+
+				requireThat(status, "status").withContext(errors, "errors").isEqualTo(0);
+				requireThat(errors.toString(), "errors").isEmpty();
+			}
+
+			List<JsonNode> records = new ArrayList<>();
+			for (String line : Files.readAllLines(fromChild))
+				records.add(fixture.json.readTree(line));
+			requireThat(records.getLast().path("ended").asString(), "ended").isEqualTo("completed");
+			for (JsonNode record : records)
+			{
+				requireThat(record.path("type").asString(), "type").withContext(records, "records").
+					isNotEqualTo(CopyProgress.RECORD_TYPE);
+			}
+			requireThat(renamed, "renamed").isNotEmpty();
+			String sessionId = records.stream().filter(record -> record.path("type").asString().equals("session_id")).
+				findFirst().orElseThrow().path("session_id").asString();
+			Path many = results.resolve("claude").resolve(sessionId).resolve("artifacts/many");
+			for (int i = 0; i < 40; ++i)
+				requireThat(Files.readString(many.resolve("file-" + i)), "movedFile").isEqualTo("content " + i);
+			requireThat(fixture.json.readTree(receipt.toFile()).has(NestedSessionReceipt.RESULTS_COPIES), "copies").
+				isFalse();
+			try (Stream<Path> responses = Files.list(fixture.sessionDirectory().resolve("responses")))
+			{
+				requireThat(responses.toList(), "responses").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a CAT command that starts sessions receives its session's records as the session wrote them, and
+	 * that a move of the session's results out of the response writes no record of its own.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 60_000)
+	public void servedCommandGetsNoLauncherRecords() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			List<ServedNestedSession> served = new CopyOnWriteArrayList<>();
+			fixture.child = slotChild(fixture, served);
+			Path resultsFolder = fixture.root.resolve("optimizer-nested-sessions");
+			Path ownArtifact = Files.createDirectories(fixture.root.resolve("artifact"));
+			StringWriter output = new StringWriter();
+			try (Fixture.Running server = fixture.start())
+			{
+				SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, "The prompt optimizer", "claude",
+					ownArtifact, List.of("--project", fixture.project.toString(), "--results", resultsFolder.toString(),
+						"--model", "haiku", "--effort", "low"),
+					new StringReader("{\"type\":\"turn\",\"prompt\":\"hello\"}\n{\"type\":\"complete\"}\n"),
+					output, server.requests(), server.pause());
+			}
+
+			List<String> types = output.toString().lines().map(line -> fixture.json.readTree(line).path("type").
+				asString()).toList();
+			requireThat(types, "types").withContext(output, "output").
+				isEqualTo(List.of("started", "session_id", "completed"));
+		}
+	}
+
+	/**
+	 * Verifies that when the launcher of a CAT command's session cannot move the session's results, as between two file
+	 * systems, and copies them for long enough to report the copy's progress, the command's record stream receives the
+	 * progress records after the session's own records, and the results arrive whole.
+	 *
+	 * @throws IOException if the fixture cannot be created or the request cannot be served
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 60_000)
+	public void servedCommandSeesSlowCopyProgress() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Path resultsFolder = fixture.root.resolve("optimizer-nested-sessions");
+			StringWriter output = new StringWriter();
+
+			serveSlowCopy(fixture, resultsFolder, output);
+
+			List<JsonNode> records = new ArrayList<>();
+			for (String line : output.toString().lines().toList())
+				records.add(fixture.json.readTree(line));
+			List<JsonNode> progress = records.stream().
+				filter(record -> record.path("type").asString().equals(CopyProgress.RECORD_TYPE)).toList();
+			requireThat(progress, "progress").withContext(output, "output").isNotEmpty();
+			for (JsonNode record : progress)
+				requireThat(record.path("copier").asString(), "copier").isEqualTo(CopyProgress.LAUNCHER);
+			requireThat(records.getLast(), "last").isEqualTo(progress.getLast());
+			requireThat(progress.getLast().path("done").asBoolean(false), "done").isTrue();
+			requireThat(records.getFirst().path("type").asString(), "first").isEqualTo("started");
+			try (Stream<Path> copied = Files.walk(resultsFolder.resolve("claude")))
+			{
+				requireThat(copied.filter(path -> path.getFileName().toString().startsWith("file-")).count(),
+					"copiedFiles").isEqualTo(40L);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that when the record stream of a CAT command's session cannot take the progress of a slow copy of the
+	 * session's results, the copy still completes and the command's session reports why the progress stopped.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 60_000)
+	public void servedCommandReportsBrokenProgress() throws IOException
+	{
+		StringBuilder written = new StringBuilder();
+		try (Fixture fixture = new Fixture();
+			Writer output = new Writer()
+			{
+				@Override
+				public void write(char[] characters, int offset, int length) throws IOException
+				{
+					written.append(characters, offset, length);
+					if (written.indexOf(CopyProgress.RECORD_TYPE) >= 0)
+						throw new IOException("The records stream is closed");
+				}
+
+				@Override
+				public void flush()
+				{
+				}
+
+				@Override
+				public void close()
+				{
+				}
+			})
+		{
+			Path resultsFolder = fixture.root.resolve("optimizer-nested-sessions");
+
+			try
+			{
+				serveSlowCopy(fixture, resultsFolder, output);
+				throw new AssertionError("The broken progress was not reported");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").
+					isEqualTo("The progress of the results copy could not be written: The records stream is closed");
+			}
+
+			try (Stream<Path> copied = Files.walk(resultsFolder.resolve("claude")))
+			{
+				requireThat(copied.filter(path -> path.getFileName().toString().startsWith("file-")).count(),
+					"copiedFiles").isEqualTo(40L);
+			}
+		}
+	}
+
+	/**
+	 * Serves a CAT command's session whose results hold many files, with a launcher that cannot rename the results out
+	 * of the response and whose clock moves forward on every read, so that the copy lasts long enough to report its
+	 * progress.
+	 *
+	 * @param fixture       the server and its runner
+	 * @param resultsFolder the command's results folder
+	 * @param output        receives the session's records and the progress of the copy
+	 * @throws IOException if the session cannot be served
+	 */
+	private static void serveSlowCopy(Fixture fixture, Path resultsFolder, Writer output) throws IOException
+	{
+		List<ServedNestedSession> served = new CopyOnWriteArrayList<>();
+		fixture.child = slotChild(fixture, served);
+		Path ownArtifact = Files.createDirectories(fixture.root.resolve("artifact"));
+		AtomicBoolean filled = new AtomicBoolean();
+		AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+		InstantSource clock = () -> now.getAndUpdate(time -> time.plusSeconds(2));
+		try (Fixture.Running server = fixture.start())
+		{
+			Pause bounded = server.pause();
+			SessionRequestForwarder.serve(SessionRequestForwarder.Route.SERVER, UUID.randomUUID(),
+				"The prompt optimizer", "claude", ownArtifact,
+				List.of("--project", fixture.project.toString(), "--results", resultsFolder.toString(),
+					"--model", "haiku", "--effort", "low"),
+				new StringReader("{\"type\":\"turn\",\"prompt\":\"hello\"}\n{\"type\":\"complete\"}\n"),
+				output, server.requests(), () ->
+				{
+					if (!served.isEmpty() && filled.compareAndSet(false, true))
+					{
+						Path many = Files.createDirectories(served.getFirst().nestedSession().directory().
+							resolve("artifacts/many"));
+						for (int i = 0; i < 40; ++i)
+							Files.writeString(many.resolve("file-" + i), "content");
+					}
+					bounded.pause();
+				}, clock, RequestServerTest::renameAcrossFileSystems);
+		}
+	}
+
+	/**
+	 * Fails to rename as a rename between two file systems does, so that the results are copied instead.
+	 *
+	 * @param source the file or directory
+	 * @param target its new path
+	 * @throws AtomicMoveNotSupportedException always
+	 */
+	private static void renameAcrossFileSystems(Path source, Path target) throws AtomicMoveNotSupportedException
+	{
+		throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "Invalid cross-device link");
 	}
 
 	/**

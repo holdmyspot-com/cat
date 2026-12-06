@@ -126,6 +126,15 @@ transcript to `--output`, or prints it, and copies its receipt to `--receipt`. I
 completed, `75` when no capacity was free, `2` when this nested session's runner refused the launch, and `1`
 otherwise, with the reason.
 
+When the session ends, its results are moved to where you read them. They are copied instead when the move cannot
+rename them, which is the case when the results and the place you read them from are on different file systems. They are
+also copied when you launch from inside a nested session, where the launcher always copies from the response, and when
+the nested session's slot is retained or still has a running process, so that the slot keeps its files. A copy that takes
+at least 5 seconds adds a `results_copy` record after the session's records, then one every 30 seconds, and a last one
+with `"done": true`, all before the end of the transcript or the `ended` line. Each record names its `copier`, `server`
+or `launcher`, and the `files`, `bytes` and `seconds` so far. The receipt's `results_copies` field then lists the last
+record of each such copy, without `type` and `done`, to show why the end waited. A move writes no such record.
+
 For a session request made with the `request-session` launcher, write each turn's prompt into its own file inside your
 project, and pass the model and the effort as above:
 
@@ -183,7 +192,7 @@ launch takes this argument list, wrapped here to fit:
 --model <model> --effort <effort> --output <transcript> --receipt <receipt>
 ```
 
-The launcher always copies the session's results, its project, artifacts and receipt, into the results folder, which is
+The launcher always puts the session's results, its project, artifacts and receipt, into the results folder, which is
 `nested-sessions` in CAT_TEMP when you pass no `--results`. This results copy is the folder `<harness>/<session ID>`
 there, named by the ID that the `session_id` record reports (see "Resuming a session"). Delete that results copy once
 nothing needs it.
@@ -286,7 +295,8 @@ When a turn uses an existing prompt, have code read the prompt and serialize the
 The session's records go to `<folder>/from-child.jsonl` as they arrive, except the harness's own events, which go to
 `<folder>/events.jsonl`. `from-child.jsonl` holds only what you need to drive the conversation: the
 `turn_completed` and `turn_failed` records, one line for each turn's end, `waiting` records that repeat while a turn
-is quiet, `refused` lines, and the `ended` line. `events.jsonl` holds one `harness_event` record for each event of the
+is quiet, `refused` lines, the `results_copy` records of a slow copy of the session's results, which come before the
+`ended` line, and the `ended` line. `events.jsonl` holds one `harness_event` record for each event of the
 harness, tens of thousands in a long conversation; never read it to find a reply or to follow a turn, and open it only
 to look into one particular event, with a search of that file. When turn `<n>` ends, the line
 `{"turn_end": <n>, "status": "<status>"}` follows its records in `from-child.jsonl`, with the status `completed`,

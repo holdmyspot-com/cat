@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
@@ -383,6 +384,71 @@ public final class NestedSessionReceiptTest
 
 			requireThat(result.retainedProject(), "retainedProject").isEqualTo(project.toAbsolutePath().normalize());
 			requireThat(result.rawResult(), "rawResult").isEqualTo(response.toAbsolutePath().normalize());
+		}
+	}
+
+	/**
+	 * Verifies that a receipt that lists the copies of the session's results that reported their progress is read, and
+	 * that the list does not change the evidence that an evaluator receives.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	// Requirement: R-I121
+	@Test
+	public void readsReceiptThatListsResultsCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("nested-session-receipt-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path response = Files.writeString(root.resolve("response.txt"), "completed response");
+			ObjectNode fields = portableReceipt(scope.json(), "response.txt");
+			fields.putArray(NestedSessionReceipt.RESULTS_COPIES).add(scope.json().createObjectNode().
+				put("copier", "launcher").put("files", 3).put("bytes", 30).put("seconds", 6));
+
+			HarnessEvaluationResult result = NestedSessionReceipt.fromReceipt(fields, root.resolve("receipt.json"),
+				project);
+
+			requireThat(result.retainedProject(), "retainedProject").isEqualTo(project.toAbsolutePath().normalize());
+			requireThat(result.rawResult(), "rawResult").isEqualTo(response.toAbsolutePath().normalize());
+		}
+	}
+
+	/**
+	 * Verifies that the reader rejects a receipt whose list of the copies of the session's results is not a list, or
+	 * holds an entry that is not a copy's summary.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	// Requirement: R-I121
+	@Test
+	public void rejectsMalformedResultsCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("nested-session-receipt-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Files.writeString(root.resolve("response.txt"), "completed response");
+			ObjectNode notAList = portableReceipt(scope.json(), "response.txt");
+			notAList.putObject(NestedSessionReceipt.RESULTS_COPIES).put("copier", "launcher").put("files", 3).
+				put("bytes", 30).put("seconds", 6);
+			IOException notAListFailure = expectThrows(IOException.class, () ->
+				NestedSessionReceipt.fromReceipt(notAList, root.resolve("receipt.json"), project));
+			requireThat(notAListFailure.getMessage(), "notAList").contains("results_copies must be an array");
+
+			ObjectNode malformedEntry = portableReceipt(scope.json(), "response.txt");
+			malformedEntry.putArray(NestedSessionReceipt.RESULTS_COPIES).add(scope.json().createObjectNode().
+				put("copier", "launcher").put("files", -1).put("bytes", 30).put("seconds", 6));
+			IOException malformedFailure = expectThrows(IOException.class, () ->
+				NestedSessionReceipt.fromReceipt(malformedEntry, root.resolve("receipt.json"), project));
+			requireThat(malformedFailure.getMessage(), "malformedEntry").contains("files is not a count");
+
+			ObjectNode unknownCopier = portableReceipt(scope.json(), "response.txt");
+			unknownCopier.putArray(NestedSessionReceipt.RESULTS_COPIES).add(scope.json().createObjectNode().
+				put("copier", "evaluator").put("files", 3).put("bytes", 30).put("seconds", 6));
+			IOException unknownCopierFailure = expectThrows(IOException.class, () ->
+				NestedSessionReceipt.fromReceipt(unknownCopier, root.resolve("receipt.json"), project));
+			requireThat(unknownCopierFailure.getMessage(), "unknownCopier").contains("names an unknown copier");
 		}
 	}
 

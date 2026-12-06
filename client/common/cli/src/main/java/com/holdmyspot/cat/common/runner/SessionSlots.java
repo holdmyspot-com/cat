@@ -289,6 +289,31 @@ public final class SessionSlots
 	}
 
 	/**
+	 * Asks every process that the manifests of a slot's nested sessions record to end, waits a while for them to, and
+	 * tells whether the slot's contents can be handed on: the slot's startup has settled, none of its nested sessions is
+	 * stuck, and no process that they record remains alive. These are the conditions under which the slot is emptied.
+	 *
+	 * @param slot the slot that {@link #acquire(boolean)} or {@link #acquireRetained(String, String)} returned
+	 * @return {@code true} if no process of the slot's nested sessions can change the slot's contents
+	 * @throws NullPointerException if {@code slot} is null
+	 * @throws IOException          if a nested session's manifest cannot be read or does not match its nested session
+	 * @throws InterruptedException if the thread is interrupted while it waits
+	 */
+	public boolean stopProcesses(Slot slot) throws IOException, InterruptedException
+	{
+		requireThat(slot, "slot").isNotNull();
+		Optional<ExclusiveFileLock> locked = SlotStartup.tryLock(fileLocks, slot.root());
+		if (locked.isEmpty())
+			return false;
+		try (ExclusiveFileLock _ = locked.get())
+		{
+			List<RecordedNestedSession> records = manifests(slot.root());
+			return startupSettled(readPermit(slot)) && !isStuck(records) &&
+				stopRecordedProcesses(records, STOP_WAIT_MILLIS);
+		}
+	}
+
+	/**
 	 * Gives a slot back without emptying it, once its session was interrupted. The slot stays retained while its nested
 	 * session records its harness session and no end; a slot whose nested session does not is emptied by the next session
 	 * to take it.

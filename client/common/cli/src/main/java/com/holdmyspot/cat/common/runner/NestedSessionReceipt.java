@@ -29,6 +29,11 @@ public final class NestedSessionReceipt
 	 * ignores it.
 	 */
 	public static final String SKIPPED_COPY_PATHS = "skipped_copy_paths";
+	/**
+	 * The receipt's list of the copies of the session's results that took long enough to report their progress, which
+	 * a launcher adds to the receipt that it keeps as the reason why the session's end waited for them.
+	 */
+	public static final String RESULTS_COPIES = "results_copies";
 	private static final String FORMAT_VERSION = "format_version";
 	private static final String PATH_BASE = "path_base";
 	private static final String RETAINED_PROJECT = "retained_project";
@@ -218,6 +223,7 @@ public final class NestedSessionReceipt
 		supported.add(REQUESTED_SESSIONS);
 		supported.add(SKIPPED_COPY_PATHS);
 		supported.add(AuthenticationEvidence.FIELD);
+		supported.add(RESULTS_COPIES);
 		Set<String> unsupported = new HashSet<>(names);
 		unsupported.removeAll(supported);
 		if (!names.containsAll(required) || !unsupported.isEmpty())
@@ -245,6 +251,14 @@ public final class NestedSessionReceipt
 				throw new IOException("Harness receipt skipped_copy_paths must be an array: " + source);
 			for (JsonNode element : skipped)
 				portablePath(element, SKIPPED_COPY_PATHS, base, source);
+		}
+		if (receipt.has(RESULTS_COPIES))
+		{
+			JsonNode copies = receipt.path(RESULTS_COPIES);
+			if (!copies.isArray())
+				throw new IOException("Harness receipt results_copies must be an array: " + source);
+			for (JsonNode element : copies)
+				CopyProgress.Summary.fromJson(element);
 		}
 		Path rawResult = portablePath(receipt.path(RAW_RESULT), RAW_RESULT, base, source);
 		return HarnessEvaluationResult.retained(project, rawResult, sessionTranscripts);

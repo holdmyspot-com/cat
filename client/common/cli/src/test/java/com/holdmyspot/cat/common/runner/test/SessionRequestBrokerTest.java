@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.test;
 import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -13,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.ArchiveLinkTarget;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
+import com.holdmyspot.cat.common.runner.CopyProgress;
 import com.holdmyspot.cat.common.runner.HarnessEvaluationResult;
 import com.holdmyspot.cat.common.runner.HarnessProcessLiveness;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
@@ -66,11 +68,23 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -88,6 +102,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.LongPredicate;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -3233,6 +3248,432 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that once every process of a requested session has ended, the broker moves the session's results out of
+	 * its slot on one file system rather than copying them: the response's results hold the slot's own files, and the
+	 * response reports no copy's progress, while a copy as long as the move would report it.
+	 *
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void endedSessionResultsMoveOutOfTheSlot() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture(new TickingClock(Duration.ofSeconds(10)), "--session-requests", "1"))
+		{
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			ScriptedLiveness liveness = new ScriptedLiveness();
+			// The requested runner ends before the broker hands on its results, and it recorded no other process
+			liveness.end();
+			List<Path> renamed = new CopyOnWriteArrayList<>();
+			ResultsCopy.Mover mover = (source, target) ->
+			{
+				ResultsCopy.Mover.rename().move(source, target);
+				renamed.add(source);
+			};
+			AtomicReference<Object> slotFileKey = new AtomicReference<>();
+			JsonNode response;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					FakeHarnessCli process = inSlotWithReceipt(fixture, fileLocks, options, nestedSessions, "moved");
+					Path marker = nestedSessions.getLast().nestedSession().directory().resolve("project/session.txt");
+					slotFileKey.set(Files.readAttributes(marker, BasicFileAttributes.class).fileKey());
+					return process;
+				}, RequestLimits.IN_NESTED_SESSION, liveness, mover))
+			{
+				fixture.writeRequest("moved", fixture.document());
+				broker.scan();
+				response = fixture.await("moved");
+			}
+
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").
+				isEqualTo("completed");
+			requireThat(renamed, "renamed").isNotEmpty();
+			requireThat(Files.readAllLines(Path.of(response.path("transcript").asString())), "transcript").
+				isEqualTo(List.of("moved response bytes"));
+			requireThat(response.has("results_copy_progress"), "progressSummary").isFalse();
+			Path marker = Path.of(response.path("results_copy").asString()).resolve("project/session.txt");
+			requireThat(Files.readString(marker), "marker").isEqualTo("moved");
+			if (slotFileKey.get() != null)
+			{
+				requireThat(Files.readAttributes(marker, BasicFileAttributes.class).fileKey(), "movedFileKey").
+					isEqualTo(slotFileKey.get());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that results that cannot be moved out of their slot, such as results on another file system, are copied
+	 * instead, and that a copy that lasts long enough reports its progress in the response's transcript, after the
+	 * session's records, and states in the response how long it took, so that a requester that waits for the copy sees
+	 * why the session's end waits.
+	 *
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void slowResultsCopyReportsProgress() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture(new TickingClock(Duration.ofSeconds(10)), "--session-requests", "1"))
+		{
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			ScriptedLiveness liveness = new ScriptedLiveness();
+			liveness.end();
+			JsonNode response;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) -> inSlotWithReceipt(fixture, fileLocks, options, nestedSessions,
+					"slow"), RequestLimits.IN_NESTED_SESSION, liveness, SessionRequestBrokerTest::renameAcrossFileSystems))
+			{
+				fixture.writeRequest("slow", fixture.document());
+				broker.scan();
+				response = fixture.await("slow");
+			}
+
+			requireThat(response.path("status").asString(), "status").isEqualTo("completed");
+			List<String> lines = Files.readAllLines(Path.of(response.path("transcript").asString()));
+			requireThat(lines.getFirst(), "sessionRecords").isEqualTo("slow response bytes");
+			List<JsonNode> progress = new ArrayList<>();
+			for (String line : lines.subList(1, lines.size()))
+				progress.add(fixture.json.readTree(line));
+			requireThat(progress, "progress").isNotEmpty();
+			for (JsonNode record : progress)
+			{
+				requireThat(record.path("type").asString(), "type").isEqualTo(CopyProgress.RECORD_TYPE);
+				requireThat(record.path("copier").asString(), "copier").isEqualTo(CopyProgress.SERVER);
+			}
+			JsonNode last = progress.getLast();
+			requireThat(last.path("done").asBoolean(false), "done").isTrue();
+			CopyProgress.Summary summary = CopyProgress.Summary.fromJson(response.path("results_copy_progress"));
+			requireThat(summary, "summary").isEqualTo(new CopyProgress.Summary(CopyProgress.SERVER,
+				last.path("files").asLong(), last.path("bytes").asLong(), last.path("seconds").asLong()));
+			requireThat(summary.files(), "files").isPositive();
+		}
+	}
+
+	/**
+	 * Verifies that a copy of a requested session's results whose progress cannot be written to the response's
+	 * transcript still completes, and that the response's reason states why the progress records stopped.
+	 *
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void unwritableProgressLeavesTheCopyComplete() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture(new TickingClock(Duration.ofSeconds(10)), "--session-requests", "1"))
+		{
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			ScriptedLiveness liveness = new ScriptedLiveness();
+			liveness.end();
+			JsonNode response;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					FakeHarnessCli process = inSlotWithReceipt(fixture, fileLocks, options, nestedSessions, "unwritable");
+					denyWriting(Path.of(option(options, "--output")));
+					return process;
+				}, RequestLimits.IN_NESTED_SESSION, liveness, SessionRequestBrokerTest::renameAcrossFileSystems))
+			{
+				fixture.writeRequest("unwritable", fixture.document());
+				broker.scan();
+				response = fixture.await("unwritable");
+			}
+
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").
+				isEqualTo("completed");
+			requireThat(response.path("reason").asString(), "reason").
+				contains("The progress of the results copy could not be written to " +
+					response.path("transcript").asString());
+			Path marker = Path.of(response.path("results_copy").asString()).resolve("project/session.txt");
+			requireThat(Files.readString(marker), "marker").isEqualTo("unwritable");
+			requireThat(Files.readAllLines(Path.of(response.path("transcript").asString())), "transcript").
+				isEqualTo(List.of("unwritable response bytes"));
+		}
+	}
+
+	/**
+	 * Verifies that other operations of the broker complete while a request's results move out of its slot: a scan
+	 * that runs while the move waits is not blocked behind it.
+	 *
+	 * @throws IOException          if fixture, broker or retained evidence I/O fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void scanCompletesWhileResultsMove() throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture("--session-requests", "1"))
+		{
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			ScriptedLiveness liveness = new ScriptedLiveness();
+			liveness.end();
+			CountDownLatch moving = new CountDownLatch(1);
+			CountDownLatch release = new CountDownLatch(1);
+			ResultsCopy.Mover mover = (source, target) ->
+			{
+				moving.countDown();
+				awaitStarted(release);
+				ResultsCopy.Mover.rename().move(source, target);
+			};
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) -> inSlotWithReceipt(fixture, fileLocks, options, nestedSessions,
+					"gated"), RequestLimits.IN_NESTED_SESSION, liveness, mover))
+			{
+				fixture.writeRequest("gated", fixture.document());
+				broker.scan();
+				awaitStarted(moving);
+				CountDownLatch scanned = new CountDownLatch(1);
+				AtomicReference<IOException> scanFailure = new AtomicReference<>();
+				Thread.ofVirtual().start(() ->
+				{
+					try
+					{
+						broker.scan();
+					}
+					catch (IOException e)
+					{
+						scanFailure.set(e);
+					}
+					finally
+					{
+						scanned.countDown();
+					}
+				});
+				boolean scanCompleted = scanned.await(5, TimeUnit.SECONDS);
+				release.countDown();
+
+				requireThat(scanCompleted, "scanCompletedWhileMoving").isTrue();
+				requireThat(scanFailure.get(), "scanFailure").isNull();
+				JsonNode response = fixture.await("gated");
+				requireThat(response.path("status").asString(), "status").isEqualTo("completed");
+				Path marker = Path.of(response.path("results_copy").asString()).resolve("project/session.txt");
+				requireThat(Files.readString(marker), "marker").isEqualTo("gated");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a stop that arrives while a request's results move out of its slot is not blocked behind the move,
+	 * answers the request as stopped without naming the results that are incomplete, and that the request's own
+	 * completion afterwards neither replaces that answer nor fails the broker.
+	 *
+	 * @throws IOException          if fixture, broker or retained evidence I/O fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void stopWhileResultsMoveAnswersStopped() throws IOException, InterruptedException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture("--session-requests", "1"))
+		{
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			ScriptedLiveness liveness = new ScriptedLiveness();
+			liveness.end();
+			CountDownLatch moving = new CountDownLatch(1);
+			CountDownLatch release = new CountDownLatch(1);
+			ResultsCopy.Mover mover = (source, target) ->
+			{
+				moving.countDown();
+				awaitStarted(release);
+				ResultsCopy.Mover.rename().move(source, target);
+			};
+			JsonNode answered;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) -> inSlotWithReceipt(fixture, fileLocks, options, nestedSessions,
+					"stopped"), RequestLimits.IN_NESTED_SESSION, liveness, mover))
+			{
+				fixture.writeRequest("stopped", fixture.document());
+				broker.scan();
+				awaitStarted(moving);
+				CountDownLatch stoppedChildren = new CountDownLatch(1);
+				AtomicReference<IOException> stopFailure = new AtomicReference<>();
+				Thread.ofVirtual().start(() ->
+				{
+					try
+					{
+						broker.stopChildren(_ ->
+						{
+						});
+					}
+					catch (IOException e)
+					{
+						stopFailure.set(e);
+					}
+					finally
+					{
+						stoppedChildren.countDown();
+					}
+				});
+				boolean stopCompleted = stoppedChildren.await(5, TimeUnit.SECONDS);
+				release.countDown();
+				requireThat(stopCompleted, "stopCompletedWhileMoving").isTrue();
+				requireThat(stopFailure.get(), "stopFailure").isNull();
+				answered = fixture.await("stopped");
+				requireThat(answered.path("status").asString(), "status").isEqualTo("stopped");
+				requireThat(answered.has("results_copy"), "namesResults").isFalse();
+			}
+
+			// The request's completion found the stop and published nothing more, and closing the broker found no failure
+			JsonNode last = fixture.json.readTree(fixture.responses.resolve("stopped/response.json").toFile());
+			requireThat(last, "response").isEqualTo(answered);
+		}
+	}
+
+	/**
+	 * Verifies that results are copied and not moved while a process that the session recorded is still alive, which
+	 * could still change them: the response's results are whole and the slot keeps its files.
+	 *
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void copiesWhileARecordedProcessLives() throws IOException
+	{
+		copiesWithoutMoving("alive", (manager, nestedSession) ->
+		{
+			manager.markHarnessStarting(nestedSession);
+			manager.recordHarnessProcess(nestedSession, 4242, "0f1e2d3c4b5a69788796a5b4c3d2e1f0t5125");
+			manager.recordHarnessSession(nestedSession, UUID.randomUUID().toString());
+			manager.markCompleted(nestedSession);
+		}, pid -> pid == 4242, true);
+	}
+
+	/**
+	 * Verifies that results are copied and not moved while the slot keeps its session, which can continue: the
+	 * response's results are whole and the slot keeps its files.
+	 *
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void copiesWhileTheSlotKeepsItsSession() throws IOException
+	{
+		copiesWithoutMoving("retained", (manager, nestedSession) ->
+			manager.recordHarnessSession(nestedSession, UUID.randomUUID().toString()), _ -> false, true);
+	}
+
+	/**
+	 * Verifies that results are copied and not moved while the slot's startup has not settled, so that the processes
+	 * of the slot cannot be asked to stop: the response's results are whole.
+	 *
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	// Requirement: R-I121
+	@Test(timeOut = 30_000)
+	public void copiesWhileStartupIsUnsettled() throws IOException
+	{
+		long brokerPid = ProcessHandle.current().pid();
+		copiesWithoutMoving("unsettled", (manager, nestedSession) ->
+		{
+			manager.recordHarnessSession(nestedSession, UUID.randomUUID().toString());
+			manager.markCompleted(nestedSession);
+		}, pid -> pid == brokerPid, false);
+	}
+
+	/**
+	 * Runs a request whose results must not be moved out of its slot, and checks that the mover is never called and
+	 * that the response's results hold what the session left.
+	 *
+	 * @param marker         the content that the session leaves in its project
+	 * @param state          records the state of the session's nested session
+	 * @param alive          tells which process identifiers live
+	 * @param slotKeepsFiles {@code true} if the slot keeps what the session left, once the broker has closed; a slot
+	 *                       whose startup the broker cancels is emptied when the broker releases it
+	 * @throws IOException if fixture, broker or retained evidence I/O fails
+	 */
+	private static void copiesWithoutMoving(String marker, NestedSessionState state, LongPredicate alive,
+		boolean slotKeepsFiles) throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (Fixture fixture = new Fixture("--session-requests", "1"))
+		{
+			List<SlotNestedSession> nestedSessions = new CopyOnWriteArrayList<>();
+			HarnessProcessLiveness liveness = new HarnessProcessLiveness()
+			{
+				@Override
+				public boolean isAlive(long pid, String start)
+				{
+					return alive.test(pid);
+				}
+
+				@Override
+				public boolean terminate(long pid, String start)
+				{
+					return false;
+				}
+			};
+			List<Path> moved = new CopyOnWriteArrayList<>();
+			ResultsCopy.Mover mover = (source, _) -> moved.add(source);
+			JsonNode response;
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) -> inSlotWithReceipt(fixture, fileLocks, options, nestedSessions, marker,
+					state), RequestLimits.IN_NESTED_SESSION, liveness, mover))
+			{
+				fixture.writeRequest(marker, fixture.document());
+				broker.scan();
+				response = fixture.await(marker);
+			}
+
+			requireThat(response.path("status").asString(), "status").withContext(response, "response").
+				isEqualTo("completed");
+			requireThat(moved, "moved").isEmpty();
+			Path results = Path.of(response.path("results_copy").asString());
+			requireThat(Files.readString(results.resolve("project/session.txt")), "resultsMarker").isEqualTo(marker);
+			requireThat(Files.readString(results.resolve("result.txt")), "resultsResult").isEqualTo("1");
+			Path slotSession = nestedSessions.getLast().nestedSession().directory();
+			if (slotKeepsFiles)
+			{
+				requireThat(Files.readString(slotSession.resolve("project/session.txt")), "slotMarker").
+					isEqualTo(marker);
+				requireThat(Files.readString(slotSession.resolve("result.txt")), "slotResult").isEqualTo("1");
+			}
+		}
+	}
+
+	/**
+	 * Fails to rename as a rename between two file systems does, so that the results are copied instead.
+	 *
+	 * @param source the file or directory
+	 * @param target its new path
+	 * @throws AtomicMoveNotSupportedException always
+	 */
+	private static void renameAcrossFileSystems(Path source, Path target) throws AtomicMoveNotSupportedException
+	{
+		throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "Invalid cross-device link");
+	}
+
+	/**
+	 * Takes away the permission to write a file. A file system without POSIX permissions gets an access-control entry
+	 * that denies the current user the writing instead.
+	 *
+	 * @param file a file
+	 * @throws IOException if the file's permissions cannot be changed
+	 */
+	private static void denyWriting(Path file) throws IOException
+	{
+		if (PortableFiles.hasModes(file))
+		{
+			Files.setPosixFilePermissions(file, Set.of(PosixFilePermission.OWNER_READ));
+			return;
+		}
+		// The test created the file, so its owner is the user that runs the test
+		UserPrincipal user = Files.getOwner(file);
+		AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
+		List<AclEntry> entries = new ArrayList<>(view.getAcl());
+		entries.addFirst(AclEntry.newBuilder().
+			setType(AclEntryType.DENY).
+			setPrincipal(user).
+			setPermissions(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA).
+			build());
+		view.setAcl(entries);
+	}
+
+	/**
 	 * Verifies kept receipts remain readable after a second request reuses their slot and the broker closes.
 	 *
 	 * @throws IOException if fixture, broker or retained evidence I/O fails
@@ -3928,7 +4369,32 @@ public final class SessionRequestBrokerTest
 	private static FakeHarnessCli inSlotWithReceipt(Fixture fixture, FileLocks fileLocks, List<String> options,
 		List<SlotNestedSession> nestedSessions, String marker) throws IOException
 	{
-		FakeHarnessCli process = inSlot(fixture, fileLocks, options, nestedSessions, 0);
+		return inSlotWithReceipt(fixture, fileLocks, options, nestedSessions, marker, (manager, nestedSession) ->
+		{
+			// The session ends normally, so its harness reported its identifier and its nested session is complete
+			manager.recordHarnessSession(nestedSession, UUID.randomUUID().toString());
+			manager.markCompleted(nestedSession);
+		});
+	}
+
+	/**
+	 * Adds distinct requested-session evidence to the current slot, as
+	 * {@link #inSlotWithReceipt(Fixture, FileLocks, List, List, String)} does, in a nested session whose state the
+	 * caller records.
+	 *
+	 * @param fixture        the requesting nested session
+	 * @param fileLocks      the requesting nested session's file locks
+	 * @param options        the requested runner's options
+	 * @param nestedSessions receives the nested session built in its slot
+	 * @param marker         the request identity and retained project content
+	 * @param state          records the nested session's state
+	 * @return the fake runner
+	 * @throws IOException if the nested session's evidence cannot be written
+	 */
+	private static FakeHarnessCli inSlotWithReceipt(Fixture fixture, FileLocks fileLocks, List<String> options,
+		List<SlotNestedSession> nestedSessions, String marker, NestedSessionState state) throws IOException
+	{
+		FakeHarnessCli process = inSlot(fixture, fileLocks, options, nestedSessions, state);
 		NestedSession nestedSession = nestedSessions.getLast().nestedSession();
 		Files.writeString(nestedSession.directory().resolve("project/session.txt"), marker);
 		Path nativeTranscript = Files.writeString(Files.createDirectories(
@@ -4642,6 +5108,46 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * A clock that moves forward by a fixed step each time it is read, so that work that reads it a few times appears to
+	 * last long.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 */
+	private static final class TickingClock extends Clock
+	{
+		private final Duration step;
+		private final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+
+		/**
+		 * Creates a clock that starts at the epoch.
+		 *
+		 * @param step how far the clock moves each time it is read
+		 */
+		private TickingClock(Duration step)
+		{
+			this.step = step;
+		}
+
+		@Override
+		public ZoneId getZone()
+		{
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone)
+		{
+			throw new UnsupportedOperationException("A ticking clock has no other zone");
+		}
+
+		@Override
+		public Instant instant()
+		{
+			return now.getAndUpdate(time -> time.plus(step));
+		}
+	}
+
+	/**
 	 * Owns one isolated requesting nested session and removes it after its broker and assertions finish.
 	 */
 	private static final class Fixture implements AutoCloseable
@@ -4677,12 +5183,24 @@ public final class SessionRequestBrokerTest
 		 */
 	private Fixture(String... requestOptions) throws IOException
 		{
+			this(Clock.systemUTC(), requestOptions);
+		}
+
+		/**
+		 * Creates a requesting nested session whose runtime reads the time from a clock.
+		 *
+		 * @param clock          the clock of the requesting nested session's runtime
+		 * @param requestOptions the runner's options that govern session requests, such as
+		 *                       {@code --session-requests}
+		 * @throws IOException if setup fails
+		 */
+		private Fixture(Clock clock, String... requestOptions) throws IOException
+		{
 			try (TestJvmScope jvm = new TestJvmScope())
 			{
 				root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "broker-"));
 				fileLocks = jvm.fileLocks();
-				manager = new NestedSessionManager(fileLocks, root.resolve("results"), Clock.systemUTC(),
-					Yielding.fileReplacer());
+				manager = new NestedSessionManager(fileLocks, root.resolve("results"), clock, Yielding.fileReplacer());
 				nestedSession = manager.create("claude");
 				project = nestedSession.directory().resolve("project");
 				denied = Files.createDirectory(root.resolve("denied"));

@@ -18,6 +18,8 @@ import java.io.BufferedReader;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
@@ -25,6 +27,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -97,6 +101,11 @@ public final class SessionRequestBroker implements Closeable
 	 * The response's field that holds the path of the {@link #RESULTS_COPY}, present only when the copy exists.
 	 */
 	static final String RESULTS_COPY_FIELD = "results_copy";
+	/**
+	 * The response's field that summarizes the copy of the {@link #RESULTS_COPY} when the copy took long enough to report
+	 * its progress, absent otherwise.
+	 */
+	static final String RESULTS_COPY_PROGRESS_FIELD = "results_copy_progress";
 	/**
 	 * The response's field that holds the identifier that the harness gave the requested session, or an empty string if
 	 * the harness reported none.
@@ -274,6 +283,12 @@ public final class SessionRequestBroker implements Closeable
 	private final Map<String, SessionSlots.Slot> slots = new HashMap<>();
 	private final Set<String> cancelled = new HashSet<>();
 	/**
+	 * The requests whose child's results are being handed on from its slot to its response outside this instance's
+	 * monitor, guarded by this instance's monitor. A response written meanwhile, because the request was stopped, names
+	 * no results, which are incomplete until the hand-on ends.
+	 */
+	private final Set<String> handingOn = new HashSet<>();
+	/**
 	 * The records of each accepted request whose records follow it, by request identifier, until its child ends.
 	 */
 	private final Map<String, Streamed> streams = new HashMap<>();
@@ -371,7 +386,7 @@ public final class SessionRequestBroker implements Closeable
 		Path catPlugin, Map<String, String> environment, RequestedSessionStarter starter)
 	{
 		this(nestedSession, manager, options, catPlugin, null, environment, starter, RequestLimits.IN_NESTED_SESSION,
-			new ProcessHandleLiveness());
+			new ProcessHandleLiveness(), ResultsCopy.Mover.rename());
 	}
 
 	/**
@@ -392,7 +407,7 @@ public final class SessionRequestBroker implements Closeable
 		Path catPlugin, ParentPolicy ownerPolicy, RequestedSessionStarter starter)
 	{
 		this(nestedSession, manager, options, catPlugin, ownerPolicy, hostEnvironment(), starter,
-			RequestLimits.IN_NESTED_SESSION, new ProcessHandleLiveness());
+			RequestLimits.IN_NESTED_SESSION, new ProcessHandleLiveness(), ResultsCopy.Mover.rename());
 	}
 
 	/**
@@ -427,7 +442,27 @@ public final class SessionRequestBroker implements Closeable
 	public SessionRequestBroker(NestedSession nestedSession, NestedSessionManager manager, HarnessRunnerOptions options,
 		RequestedSessionStarter starter, RequestLimits limits, HarnessProcessLiveness liveness)
 	{
-		this(nestedSession, manager, options, null, null, hostEnvironment(), starter, limits, liveness);
+		this(nestedSession, manager, options, starter, limits, liveness, ResultsCopy.Mover.rename());
+	}
+
+	/**
+	 * Creates a broker for an already prepared nested session whose request archives must stay within the given bounds,
+	 * and which moves its requested sessions' results out of their slots with a given mover.
+	 *
+	 * @param nestedSession the requesting nested session
+	 * @param manager       records the nested session's lifecycle in its manifest, including how many requests the broker
+	 *                      has accepted; the broker keeps it
+	 * @param options       the requesting runner's options
+	 * @param starter       resolves and starts child runners
+	 * @param limits        the bounds that each request's archive must stay within
+	 * @param liveness      checks and stops the processes that a slot's previous session left
+	 * @param mover         renames the files and directories of a requested session's results into its response
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public SessionRequestBroker(NestedSession nestedSession, NestedSessionManager manager, HarnessRunnerOptions options,
+		RequestedSessionStarter starter, RequestLimits limits, HarnessProcessLiveness liveness, ResultsCopy.Mover mover)
+	{
+		this(nestedSession, manager, options, null, null, hostEnvironment(), starter, limits, liveness, mover);
 	}
 
 	/**
@@ -447,14 +482,15 @@ public final class SessionRequestBroker implements Closeable
 	 * @param starter       resolves and starts child runners
 	 * @param limits        the bounds that each request's archive must stay within
 	 * @param liveness      checks and stops the processes that a slot's previous session left
+	 * @param mover         renames the files and directories of a requested session's results into its response
 	 */
 	private SessionRequestBroker(NestedSession nestedSession, NestedSessionManager manager, HarnessRunnerOptions options,
 		Path catPlugin, ParentPolicy ownerPolicy, Map<String, String> environment, RequestedSessionStarter starter,
-		RequestLimits limits, HarnessProcessLiveness liveness)
+		RequestLimits limits, HarnessProcessLiveness liveness, ResultsCopy.Mover mover)
 	{
 		this(new NestedSessionSite(nestedSession, manager, options, catPlugin, ownerPolicy, environment, limits,
 			new SessionSlots(SessionRequestAccess.requestedSlotsDirectory(nestedSession), options.maximumConcurrency(),
-				liveness, manager.fileLocks()), starter));
+				liveness, manager.fileLocks()), starter, mover));
 	}
 
 	/**
@@ -1842,20 +1878,30 @@ public final class SessionRequestBroker implements Closeable
 	}
 
 	/**
-	 * Publishes a child's result after copying transcripts from its retained nested session and the nested session
-	 * itself, without its home, into the response directory's {@link #RESULTS_COPY}. A nested session that cannot be
-	 * copied in full makes a completed child fail, with the reason that names the file.
+	 * Publishes a child's result after copying transcripts from its retained nested session and moving the nested
+	 * session itself, without its home, into the response directory's {@link #RESULTS_COPY}. A nested session that
+	 * cannot be moved or copied in full makes a completed child fail, with the reason that names the file.
+	 * <p>
+	 * The stop of the slot's processes and the move or copy of the results, which take as long as the results are
+	 * large, run outside this instance's monitor, so that other requests, scans and stops are not blocked while they
+	 * run. A request that is stopped or cancelled meanwhile is answered by whoever stopped it, as stopped and without
+	 * results, and this method then publishes nothing.
 	 *
 	 * @param id the request id
 	 * @param request the verified launch request
 	 * @param status the terminal classification
 	 * @param reason the diagnostic
 	 * @param directory the private response directory
-	 * @throws IOException if evidence cannot be read or copied
+	 * @throws IOException          if evidence cannot be read or copied
+	 * @throws InterruptedException if the thread is interrupted while it waits for the slot's processes to end
 	 */
 	private void finish(String id, LaunchRequest request, String status, String reason, Path directory)
-		throws IOException
+		throws IOException, InterruptedException
 	{
+		boolean succeeded = status.equals("completed") || status.equals(SUSPENDED);
+		String sessionId = "";
+		Path child;
+		SessionSlots.Slot slot;
 		synchronized (this)
 		{
 			// The child has ended, so the end of its request's sender no longer stops it
@@ -1864,42 +1910,161 @@ public final class SessionRequestBroker implements Closeable
 			if (stopped || cancelled.contains(id))
 				return;
 			String childSlotId = copyChildEvidence(id, directory);
-			boolean succeeded = status.equals("completed") || status.equals(SUSPENDED);
 			if (succeeded && !Files.isRegularFile(directory.resolve("receipt.json")))
 				throw new IOException("Requested runner completed without a retained-evidence receipt");
-			String outcome = status;
-			String diagnostic = reason;
-			String sessionId = "";
+			child = null;
 			if (!childSlotId.isEmpty())
-				sessionId = NestedSessionManager.harnessSessionId(childRoots.get(id).resolve(childSlotId)).orElse("");
-			// A nested session whose session could not continue stays retained, so it has no copy. Before the harness reports
-			// the session's identifier, nothing names a copy.
-			if (!sessionId.isEmpty() && !status.equals(UNRESUMABLE))
 			{
-				// The requester cannot read the requested nested sessions, whose homes hold their logins, so it reads a copy
-				Path child = childRoots.get(id).resolve(childSlotId);
-				Path results = directory.resolve(RESULTS_COPY);
-				Optional<String> incomplete = ResultsCopy.copy(child, results).incomplete();
-				if (incomplete.isPresent())
-				{
-					if (diagnostic.isEmpty())
-						diagnostic = incomplete.get();
-					else
-						diagnostic += "\n" + incomplete.get();
-				if (succeeded)
-						outcome = "failed";
-				}
-			else if (succeeded)
-				{
-					NestedSessionReceipt.read(json, directory.resolve("receipt.json"), results.resolve("project"));
-					Optional<Path> links = request.resultProjectLinks();
-					if (request.resume().isPresent())
-						links = NestedSessionLaunch.resultProjectLinks(json, child);
-					if (links.isPresent())
-						ResultProjectLinks.capture(child, results, links.get());
-				}
+				child = childRoots.get(id).resolve(childSlotId);
+				sessionId = NestedSessionManager.harnessSessionId(child).orElse("");
 			}
-			respond(id, request.harness(), outcome, diagnostic, sessionId, directory);
+			// A nested session whose session could not continue stays retained, so it has no copy. Before the harness
+			// reports the session's identifier, nothing names a copy.
+			if (sessionId.isEmpty() || status.equals(UNRESUMABLE))
+			{
+				respond(id, request.harness(), status, reason, sessionId, directory);
+				return;
+			}
+			slot = slots.get(id);
+			handingOn.add(id);
+		}
+		HandedOn handedOn;
+		try
+		{
+			handedOn = handOn(request, succeeded, slot, child, directory);
+		}
+		finally
+		{
+			synchronized (this)
+			{
+				handingOn.remove(id);
+			}
+		}
+		synchronized (this)
+		{
+			if (stopped || cancelled.contains(id))
+				return;
+			String outcome = status;
+			List<String> diagnostics = new ArrayList<>();
+			if (!reason.isEmpty())
+				diagnostics.add(reason);
+			diagnostics.addAll(handedOn.diagnostics());
+			if (handedOn.incomplete().isPresent() && succeeded)
+				outcome = "failed";
+			respond(id, request.harness(), outcome, String.join("\n", diagnostics), sessionId, directory,
+				handedOn.copyTime());
+		}
+	}
+
+	/**
+	 * Hands a requested session's results on from its slot to its response, without holding this instance's monitor:
+	 * the requester cannot read the requested nested sessions, whose homes hold their logins, so it reads the results
+	 * that the broker takes out of the slot.
+	 * <p>
+	 * The results move only once every process of the session has ended and the slot does not keep its session. A slot
+	 * whose session can continue keeps the session, and a process of the session that is still alive could change the
+	 * results after they were handed on, so the results of such a slot are copied.
+	 *
+	 * @param request   the verified launch request
+	 * @param succeeded indicates whether the child completed or suspended
+	 * @param slot      the child's slot, or {@code null} if the child holds none
+	 * @param child     the child's nested session in its slot
+	 * @param directory the private response directory
+	 * @return what was handed on
+	 * @throws IOException          if the links of the result project cannot be recorded, the results cannot be read, or
+	 *                              the receipt does not match the results
+	 * @throws InterruptedException if the thread is interrupted while it waits for the slot's processes to end
+	 */
+	private HandedOn handOn(LaunchRequest request, boolean succeeded, SessionSlots.Slot slot, Path child,
+		Path directory) throws IOException, InterruptedException
+	{
+		Path results = directory.resolve(RESULTS_COPY);
+		if (succeeded)
+			captureResultProjectLinks(request, child, results);
+		// The requester waits for these results. A copy of a session that requested thousands of sessions takes
+		// minutes, so the copy's progress follows the session's last record in the transcript that the requester
+		// relays
+		Path transcript = directory.resolve("transcript.jsonl");
+		CopyProgress progress = new CopyProgress(json, CopyProgress.SERVER, site.clock(), line ->
+			appendRecord(transcript, line));
+		Optional<String> incomplete;
+		if (slot != null && !SessionSlots.isRetained(slot) && site.slots().stopProcesses(slot))
+			incomplete = ResultsCopy.move(child, results, site.mover(), progress).incomplete();
+		else
+			incomplete = ResultsCopy.copy(child, results, progress).incomplete();
+		Optional<CopyProgress.Summary> copyTime = progress.finish();
+		List<String> diagnostics = new ArrayList<>();
+		if (progress.failure().isPresent())
+		{
+			diagnostics.add("The progress of the results copy could not be written to " + transcript + ": " +
+				progress.failure().get().getMessage());
+		}
+		if (incomplete.isPresent())
+			diagnostics.add(incomplete.get());
+		else if (succeeded)
+			NestedSessionReceipt.read(json, directory.resolve("receipt.json"), results.resolve("project"));
+		return new HandedOn(incomplete, copyTime, diagnostics);
+	}
+
+	/**
+	 * What the hand-on of a requested session's results left to report.
+	 *
+	 * @param incomplete  why the results in the response are incomplete, or empty if they are complete
+	 * @param copyTime    the summary of the copy that reported its progress, or empty if none did
+	 * @param diagnostics the reasons that the response states, in order
+	 */
+	private record HandedOn(Optional<String> incomplete, Optional<CopyProgress.Summary> copyTime,
+		List<String> diagnostics)
+	{
+	}
+
+	/**
+	 * Records, in a requested session's results, the symbolic links of the project directory whose links the request
+	 * returns. The links stay in the slot when the results move, and a resumed session's launch, which names the
+	 * directory, moves with the results, so the links are recorded before the results leave the slot.
+	 *
+	 * @param request the verified launch request
+	 * @param child   the requested session's nested session in its slot
+	 * @param results the requested session's results in its response
+	 * @throws IOException if the launch or the links cannot be read, or the record cannot be written
+	 */
+	private void captureResultProjectLinks(LaunchRequest request, Path child, Path results) throws IOException
+	{
+		Optional<Path> links = request.resultProjectLinks();
+		if (request.resume().isPresent())
+			links = NestedSessionLaunch.resultProjectLinks(json, child);
+		if (links.isPresent())
+		{
+			Files.createDirectories(results);
+			ResultProjectLinks.capture(child, results, links.get());
+		}
+	}
+
+	/**
+	 * Appends a record to a transcript on a line of its own, even if the transcript's last line has no line terminator.
+	 *
+	 * @param transcript the transcript, which need not exist
+	 * @param record     the record, without its line terminator
+	 * @throws IOException if the transcript cannot be read or written
+	 */
+	private static void appendRecord(Path transcript, String record) throws IOException
+	{
+		String line = record + "\n";
+		try (FileChannel file = FileChannel.open(transcript, StandardOpenOption.CREATE, StandardOpenOption.READ,
+			StandardOpenOption.WRITE))
+		{
+			long size = file.size();
+			if (size > 0)
+			{
+				ByteBuffer last = ByteBuffer.allocate(1);
+				file.read(last, size - 1);
+				if (last.get(0) != '\n')
+					line = "\n" + line;
+			}
+			ByteBuffer bytes = ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8));
+			long position = size;
+			while (bytes.hasRemaining())
+				position += file.write(bytes, position);
 		}
 	}
 
@@ -1999,9 +2164,28 @@ public final class SessionRequestBroker implements Closeable
 	private void respond(String id, String harness, String status, String reason, String sessionId, Path directory)
 		throws IOException
 	{
+		respond(id, harness, status, reason, sessionId, directory, Optional.empty());
+	}
+
+	/**
+	 * Publishes a terminal response as {@link #respond(String, String, String, String, String, Path)} does, with the
+	 * summary of a results copy that reported its progress.
+	 *
+	 * @param id        the request id
+	 * @param harness   the requested harness, empty for an unparsed request
+	 * @param status    the terminal classification
+	 * @param reason    the diagnostic
+	 * @param sessionId the identifier that the harness gave the child's session, empty if unavailable
+	 * @param directory the private response directory
+	 * @param copyTime  the summary of the results copy, or empty if the copy reported no progress or none was made
+	 * @throws IOException if publication fails
+	 */
+	private void respond(String id, String harness, String status, String reason, String sessionId, Path directory,
+		Optional<CopyProgress.Summary> copyTime) throws IOException
+	{
 		try
 		{
-			publish(id, harness, status, reason, sessionId, directory);
+			publish(id, harness, status, reason, sessionId, directory, copyTime);
 		}
 		catch (IOException e)
 		{
@@ -2024,6 +2208,25 @@ public final class SessionRequestBroker implements Closeable
 	private void publish(String id, String harness, String status, String reason, String sessionId, Path directory)
 		throws IOException
 	{
+		publish(id, harness, status, reason, sessionId, directory, Optional.empty());
+	}
+
+	/**
+	 * Writes a terminal response as {@link #publish(String, String, String, String, String, Path)} does, with the summary
+	 * of a results copy that reported its progress.
+	 *
+	 * @param id        the request id
+	 * @param harness   the requested harness, empty for an unparsed request
+	 * @param status    the terminal classification
+	 * @param reason    the diagnostic
+	 * @param sessionId the identifier that the harness gave the child's session, empty if unavailable
+	 * @param directory the private response directory
+	 * @param copyTime  the summary of the results copy, or empty if the copy reported no progress or none was made
+	 * @throws IOException if publication fails
+	 */
+	private void publish(String id, String harness, String status, String reason, String sessionId, Path directory,
+		Optional<CopyProgress.Summary> copyTime) throws IOException
+	{
 		ObjectNode response = json.createObjectNode().put("format_version", 1).put("id", id).put("harness", harness).
 			put("status", status).put("reason", reason).put(SESSION_ID, sessionId);
 		for (String name : List.of("transcript.jsonl", "receipt.json"))
@@ -2033,8 +2236,14 @@ public final class SessionRequestBroker implements Closeable
 		authentication.ifPresent(evidence -> response.set(AuthenticationEvidence.FIELD, evidence));
 		if (Files.isDirectory(directory.resolve("session-transcripts")))
 			response.put("session_transcripts", directory.resolve("session-transcripts").toString());
-		if (Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS))
+		boolean resultsAreComplete;
+		synchronized (this)
+		{
+			resultsAreComplete = !handingOn.contains(id);
+		}
+		if (resultsAreComplete && Files.isDirectory(directory.resolve(RESULTS_COPY), LinkOption.NOFOLLOW_LINKS))
 			response.put(RESULTS_COPY_FIELD, directory.resolve(RESULTS_COPY).toString());
+		copyTime.ifPresent(summary -> response.set(RESULTS_COPY_PROGRESS_FIELD, summary.toJson(json)));
 		SessionRequestCli.write(json, directory.resolve("response.json"), response);
 	}
 
@@ -2823,6 +3032,27 @@ public final class SessionRequestBroker implements Closeable
 		}
 
 		/**
+		 * Returns the clock that times the copies of the site's requested sessions' results.
+		 *
+		 * @return the clock; by default the system's
+		 */
+		default InstantSource clock()
+		{
+			return InstantSource.system();
+		}
+
+		/**
+		 * Returns the mover that renames the files and directories of the site's requested sessions' results into their
+		 * responses.
+		 *
+		 * @return the mover; by default the file system's atomic rename
+		 */
+		default ResultsCopy.Mover mover()
+		{
+			return ResultsCopy.Mover.rename();
+		}
+
+		/**
 		 * Releases a request's archive once the broker has copied it, or answered the request without reading it.
 		 *
 		 * @param file the request archive
@@ -2868,10 +3098,12 @@ public final class SessionRequestBroker implements Closeable
 	 * @param limits        the bounds that each request's archive must stay within
 	 * @param slots         the slots, each a results folder, that the nested session's requested sessions take
 	 * @param starter       resolves and starts child runners
+	 * @param mover         renames the files and directories of a requested session's results into its response
 	 */
 	private record NestedSessionSite(NestedSession nestedSession, NestedSessionManager manager,
 		HarnessRunnerOptions options, Path catPlugin, ParentPolicy ownerPolicy, Map<String, String> environment,
-		RequestLimits limits, SessionSlots slots, RequestedSessionStarter starter) implements Site
+		RequestLimits limits, SessionSlots slots, RequestedSessionStarter starter, ResultsCopy.Mover mover)
+		implements Site
 	{
 		/**
 		 * Carries out the nested session's worktree requests.
@@ -2893,6 +3125,7 @@ public final class SessionRequestBroker implements Closeable
 		 * @param limits        the bounds that each request's archive must stay within
 		 * @param slots         the slots, each a results folder, that the nested session's requested sessions take
 		 * @param starter       resolves and starts child runners
+		 * @param mover         renames the files and directories of a requested session's results into its response
 		 * @throws NullPointerException if any of the arguments other than {@code catPlugin} and {@code ownerPolicy} are
 		 *                              null
 		 */
@@ -2905,6 +3138,7 @@ public final class SessionRequestBroker implements Closeable
 			requireThat(limits, "limits").isNotNull();
 			requireThat(slots, "slots").isNotNull();
 			requireThat(starter, "starter").isNotNull();
+			requireThat(mover, "mover").isNotNull();
 		}
 
 		@Override
@@ -2965,6 +3199,12 @@ public final class SessionRequestBroker implements Closeable
 				put("requests_allowed", options.sessionRequests()).put("requests_used", accepted).
 				put("depth_remaining", options.requestDepth());
 			SessionRequestCli.write(json, responses().resolve(SessionRequestAccess.LIMITS_FILE), limits);
+		}
+
+		@Override
+		public InstantSource clock()
+		{
+			return manager.clock();
 		}
 
 		@Override

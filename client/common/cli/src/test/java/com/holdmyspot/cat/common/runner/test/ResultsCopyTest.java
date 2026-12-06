@@ -8,25 +8,35 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.CopyProgress;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests the turn-evidence and final results copy boundaries.
@@ -359,6 +369,171 @@ public final class ResultsCopyTest
 			requireThat(Files.exists(publishedHome), "publishedRuntime").isFalse();
 			requireThat(Files.isDirectory(unpublishedHome), "unpublishedRuntimeAfterSuccess").isTrue();
 			requireThat(Files.readString(published.resolve("project/file")), "publishedPayload").isEqualTo("content");
+		}
+	}
+
+	/**
+	 * Verifies that a move of a session folder on one file system renames what a copy would copy, keeping each file
+	 * itself rather than a copy of it, and writes no progress, while the isolated home, the links, the private slots and
+	 * the private snapshot stay in the session folder, which also keeps its manifest.
+	 *
+	 * @throws IOException if fixture files cannot be created or moved
+	 */
+	// Requirement: R-I121
+	@Test
+	public void moveRenamesWhatACopyWouldCopy() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "moved-results-"));
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("runtime"),
+				Clock.systemUTC(), Yielding.fileReplacer()).withFixedSlotId("s-1");
+			NestedSession session = manager.create("harness");
+			Path source = session.directory();
+			Path projectFile = Files.writeString(Files.createDirectories(source.resolve("project")).resolve("file"),
+				"results");
+			Path many = Files.createDirectories(source.resolve("artifacts/many"));
+			for (int i = 0; i < 3; ++i)
+				Files.writeString(many.resolve("file-" + i), "content " + i);
+			Files.writeString(Files.createDirectories(source.resolve("home")).resolve("login"), "private login");
+			Files.writeString(Files.createDirectories(source.resolve("slots/d1/codex/s-1/home")).resolve("login"),
+				"private file");
+			Files.writeString(Files.createDirectories(source.resolve("retained-turn")).resolve("snapshot.json"), "{}");
+			Optional<Path> link = symbolicLink(source.resolve("project/link"), Path.of("file"));
+			manager.markCompleted(session);
+			Object projectFileKey = Files.readAttributes(projectFile, BasicFileAttributes.class).fileKey();
+			Path target = root.resolve("moved");
+			List<Path> renamed = new ArrayList<>();
+			ResultsCopy.Mover mover = (from, to) ->
+			{
+				ResultsCopy.Mover.rename().move(from, to);
+				renamed.add(source.relativize(from));
+			};
+			List<String> records = new ArrayList<>();
+			CopyProgress progress = new CopyProgress(JsonMapper.builder().build(), CopyProgress.SERVER, tickingClock(),
+				records::add);
+
+			ResultsCopy.Result moved = ResultsCopy.move(source, target, mover, progress);
+
+			requireThat(moved.incomplete(), "incomplete").isEmpty();
+			requireThat(progress.finish(), "summary").isEmpty();
+			requireThat(records, "records").isEmpty();
+			requireThat(renamed, "renamed").contains(Path.of("artifacts"));
+			requireThat(Files.readString(target.resolve("project/file")), "projectFile").isEqualTo("results");
+			if (projectFileKey != null)
+			{
+				requireThat(Files.readAttributes(target.resolve("project/file"), BasicFileAttributes.class).fileKey(),
+					"movedFileKey").isEqualTo(projectFileKey);
+			}
+			requireThat(Files.exists(projectFile), "projectFileInSource").isFalse();
+			requireThat(Files.exists(source.resolve("artifacts")), "artifactsInSource").isFalse();
+			for (int i = 0; i < 3; ++i)
+			{
+				requireThat(Files.readString(target.resolve("artifacts/many/file-" + i)), "movedArtifact").
+					isEqualTo("content " + i);
+			}
+			requireThat(Files.readString(source.resolve("home/login")), "home").isEqualTo("private login");
+			requireThat(Files.exists(target.resolve("home")), "movedHome").isFalse();
+			requireThat(Files.isRegularFile(source.resolve("slots/d1/codex/s-1/home/login")), "privateSlots").isTrue();
+			requireThat(Files.exists(target.resolve("slots")), "movedPrivateSlots").isFalse();
+			requireThat(Files.isRegularFile(source.resolve("retained-turn/snapshot.json")), "privateSnapshot").isTrue();
+			requireThat(Files.exists(target.resolve("retained-turn")), "movedPrivateSnapshot").isFalse();
+			if (link.isPresent())
+			{
+				requireThat(Files.isSymbolicLink(link.get()), "link").isTrue();
+				requireThat(Files.exists(target.resolve("project/link"), LinkOption.NOFOLLOW_LINKS), "movedLink").isFalse();
+			}
+			Path manifest = NestedSessionManager.manifestFile(source);
+			requireThat(Files.readString(NestedSessionManager.manifestFile(target)), "copiedManifest").
+				isEqualTo(Files.readString(manifest));
+		}
+	}
+
+	/**
+	 * Verifies that a move whose renames fail, as a rename between two file systems does, copies what it cannot rename,
+	 * leaves it in the session folder, and reports the progress of that copy alone, while what it can rename still moves,
+	 * so that the results are whole.
+	 *
+	 * @throws IOException if fixture files cannot be created, moved or copied
+	 */
+	// Requirement: R-I121
+	@Test
+	public void moveCopiesWhatCannotBeRenamed() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("moved-across-"));
+			Path source = Files.createDirectory(root.resolve("source"));
+			Path projectFile = Files.writeString(Files.createDirectories(source.resolve("project")).resolve("file"),
+				"results");
+			Path many = Files.createDirectories(source.resolve("artifacts/many"));
+			for (int i = 0; i < 3; ++i)
+				Files.writeString(many.resolve("file-" + i), "content " + i);
+			Path target = root.resolve("moved");
+			// The artifacts lie on another file system, so they cannot be renamed into the copy
+			ResultsCopy.Mover mover = (from, to) ->
+			{
+				if (source.relativize(from).startsWith("artifacts"))
+					throw new AtomicMoveNotSupportedException(from.toString(), to.toString(), "Invalid cross-device link");
+				ResultsCopy.Mover.rename().move(from, to);
+			};
+			JsonMapper json = JsonMapper.builder().build();
+			List<String> records = new ArrayList<>();
+			CopyProgress progress = new CopyProgress(json, CopyProgress.SERVER, tickingClock(), records::add);
+
+			ResultsCopy.Result moved = ResultsCopy.move(source, target, mover, progress);
+
+			requireThat(moved.incomplete(), "incomplete").isEmpty();
+			Optional<CopyProgress.Summary> summary = progress.finish();
+			requireThat(summary, "summary").isPresent();
+			requireThat(summary.get().files(), "copiedFiles").isEqualTo(3L);
+			requireThat(records, "records").isNotEmpty();
+			for (String record : records)
+			{
+				JsonNode parsed = json.readTree(record);
+				requireThat(parsed.path("type").asString(), "type").isEqualTo(CopyProgress.RECORD_TYPE);
+				requireThat(parsed.path("copier").asString(), "copier").isEqualTo(CopyProgress.SERVER);
+			}
+			requireThat(Files.exists(projectFile), "projectFileInSource").isFalse();
+			requireThat(Files.readString(target.resolve("project/file")), "projectFile").isEqualTo("results");
+			for (int i = 0; i < 3; ++i)
+			{
+				requireThat(Files.readString(target.resolve("artifacts/many/file-" + i)), "copiedArtifact").
+					isEqualTo("content " + i);
+				requireThat(Files.readString(many.resolve("file-" + i)), "artifactInSource").isEqualTo("content " + i);
+			}
+		}
+	}
+
+	/**
+	 * Returns a clock that moves ten seconds forward each time it is read, so that a copy of a few files lasts long
+	 * enough to report its progress.
+	 *
+	 * @return the clock
+	 */
+	private static InstantSource tickingClock()
+	{
+		AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+		return () -> now.getAndUpdate(time -> time.plusSeconds(10));
+	}
+
+	/**
+	 * Creates a symbolic link where the file system supports one.
+	 *
+	 * @param link   the link
+	 * @param target the path that the link names
+	 * @return the link, or empty if the file system or the user cannot create it
+	 * @throws IOException if the link cannot be created for another reason
+	 */
+	private static Optional<Path> symbolicLink(Path link, Path target) throws IOException
+	{
+		try
+		{
+			return Optional.of(Files.createSymbolicLink(link, target));
+		}
+		catch (UnsupportedOperationException | FileSystemException _)
+		{
+			return Optional.empty();
 		}
 	}
 

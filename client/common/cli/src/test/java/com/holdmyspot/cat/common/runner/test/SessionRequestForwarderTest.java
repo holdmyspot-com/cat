@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
+import com.holdmyspot.cat.common.runner.CopyProgress;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessEvaluationResult;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
@@ -27,6 +28,7 @@ import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -39,6 +41,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -47,6 +51,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -504,6 +509,235 @@ public final class SessionRequestForwarderTest
 			requireThat(Files.isDirectory(copies.getFirst().resolve("project")), "copiedProject").isTrue();
 			requireThat(Files.isDirectory(response[0].resolve("results-copy")), "responseCopy").isTrue();
 		}
+	}
+
+	/**
+	 * Verifies that when the copies of a session's results last long enough to report their progress, the launcher's
+	 * progress records follow the session's transcript, and the receipt that the launch keeps lists how long the
+	 * runner's copy and the launcher's copy took, in a form that the receipt's readers accept. A launch inside a nested
+	 * session copies the results rather than moving them, since the nested session keeps the response with its results.
+	 *
+	 * @throws IOException if the launch or its copy fails
+	 */
+	// Requirement: R-I121
+	@Test
+	public void receiptKeepsSlowResultsCopies() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path results = fixture.root.resolve("results");
+			Path receipt = fixture.root.resolve("evidence/receipt.json");
+			JsonMapper json = JsonMapper.builder().build();
+			CopyProgress.Summary serverCopy = new CopyProgress.Summary(CopyProgress.SERVER, 431_766, 7_652_225_962L, 636);
+			Path[] response = new Path[1];
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+			int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.RUN, "harnessa",
+				new String[]{"--project", fixture.project.toString(), "--results", results.toString(), "--model",
+					"model-a", "--effort", "effort-a", "--receipt", receipt.toString()}, new StringReader(RECORDS),
+				fixture.requests, null, tickingClock(), (_, _) ->
+				{
+					throw new AssertionError("A launch inside a nested session moved the results that its response keeps");
+				}, publishResults(jvm, fixture, json, Optional.of(serverCopy), response), output,
+				new PrintWriter(fixture.errors, true));
+
+			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
+			String written = output.toString(StandardCharsets.UTF_8);
+			requireThat(written, "output").startsWith(Fixture.TRANSCRIPT);
+			List<JsonNode> progress = new ArrayList<>();
+			for (String line : written.substring(Fixture.TRANSCRIPT.length()).lines().toList())
+				progress.add(json.readTree(line));
+			requireThat(progress, "progress").withContext(written, "output").isNotEmpty();
+			for (JsonNode record : progress)
+			{
+				requireThat(record.path("type").asString(), "type").isEqualTo(CopyProgress.RECORD_TYPE);
+				requireThat(record.path("copier").asString(), "copier").isEqualTo(CopyProgress.LAUNCHER);
+			}
+			JsonNode last = progress.getLast();
+			requireThat(last.path("done").asBoolean(false), "done").isTrue();
+			CopyProgress.Summary launcherCopy = new CopyProgress.Summary(CopyProgress.LAUNCHER,
+				last.path("files").asLong(), last.path("bytes").asLong(), last.path("seconds").asLong());
+			List<CopyProgress.Summary> copies = new ArrayList<>();
+			for (JsonNode copy : json.readTree(receipt.toFile()).path(NestedSessionReceipt.RESULTS_COPIES))
+				copies.add(CopyProgress.Summary.fromJson(copy));
+			requireThat(copies, "copies").isEqualTo(List.of(serverCopy, launcherCopy));
+			Path copiedProject = results.resolve("harnessa").resolve(SESSION_ID).resolve("project");
+			requireThat(NestedSessionReceipt.read(json, receipt, copiedProject).retainedProject(), "retainedProject").
+				isEqualTo(copiedProject);
+			requireThat(Files.isRegularFile(NestedSessionManager.manifestFile(response[0].resolve("results-copy"))),
+				"keptResults").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose progress records cannot be written still copies the session's results in full and
+	 * completes, and that it reports why the progress records stopped.
+	 *
+	 * @throws IOException if the launch or its copy fails
+	 */
+	// Requirement: R-I121
+	@Test
+	public void brokenRecordsStreamLeavesCopyComplete() throws IOException
+	{
+		// The stream that receives the session's records breaks once the session's transcript has passed
+		ByteArrayOutputStream transcript = new ByteArrayOutputStream();
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			OutputStream output = new OutputStream()
+			{
+				@Override
+				public void write(int value) throws IOException
+				{
+					if (transcript.size() >= Fixture.TRANSCRIPT.length())
+						throw new IOException("The records stream is closed");
+					transcript.write(value);
+				}
+			})
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path results = fixture.root.resolve("results");
+			JsonMapper json = JsonMapper.builder().build();
+			Path[] response = new Path[1];
+
+			int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.RUN, "harnessa",
+				new String[]{"--project", fixture.project.toString(), "--results", results.toString(), "--model",
+					"model-a", "--effort", "effort-a"}, new StringReader(RECORDS), fixture.requests, null, tickingClock(),
+				ResultsCopy.Mover.rename(), publishResults(jvm, fixture, json, Optional.empty(), response), output,
+				new PrintWriter(fixture.errors, true));
+
+			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
+			requireThat(transcript.toString(StandardCharsets.UTF_8), "transcript").isEqualTo(Fixture.TRANSCRIPT);
+			requireThat(fixture.errors.toString(), "errors").
+				contains("The progress of the results copy could not be written: The records stream is closed");
+			Path copy = results.resolve("harnessa").resolve(SESSION_ID);
+			requireThat(regularFiles(copy), "copiedFiles").isEqualTo(regularFiles(response[0].resolve("results-copy")));
+		}
+	}
+
+	/**
+	 * Verifies that a response whose summary of the runner's copy is malformed does not keep the session's results from
+	 * the launch: the summary is left out, its reason is reported on the launch's standard error, the results arrive in
+	 * the launch's results folder, and the response is removed.
+	 *
+	 * @throws IOException if the launch or its copy fails
+	 */
+	// Requirement: R-I121
+	@Test
+	public void malformedCopySummaryIsReported() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			Path results = fixture.root.resolve("results");
+			JsonMapper json = JsonMapper.builder().build();
+			ObjectNode malformed = json.createObjectNode().put("copier", "nobody").put("files", 1).put("bytes", 2).
+				put("seconds", 3);
+			Path[] response = new Path[1];
+
+			int status = SessionRequestForwarder.forward(SessionRequestForwarder.Route.SERVER, "harnessa",
+				new String[]{"--project", fixture.project.toString(), "--results", results.toString(), "--model",
+					"model-a", "--effort", "effort-a"}, new StringReader(RECORDS), fixture.requests, results,
+				InstantSource.system(), ResultsCopy.Mover.rename(),
+				publishResultsWithProgress(jvm, fixture, json, Optional.of(malformed), response),
+				OutputStream.nullOutputStream(), new PrintWriter(fixture.errors, true));
+
+			requireThat(status, "status").withContext(fixture.errors, "errors").isEqualTo(0);
+			requireThat(fixture.errors.toString(), "errors").
+				contains("A results copy summary names an unknown copier");
+			requireThat(regularFiles(results.resolve("harnessa").resolve(SESSION_ID)), "copiedFiles").isNotEmpty();
+			requireThat(Files.exists(response[0]), "responseKept").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the regular files below a directory.
+	 *
+	 * @param directory the directory
+	 * @return the paths of the files relative to {@code directory}, in order
+	 * @throws IOException if the directory cannot be listed
+	 */
+	private static List<Path> regularFiles(Path directory) throws IOException
+	{
+		try (Stream<Path> files = Files.walk(directory))
+		{
+			return files.filter(Files::isRegularFile).map(directory::relativize).sorted().toList();
+		}
+	}
+
+	/**
+	 * Returns a clock that moves ten seconds forward each time it is read, so that a copy of a few files lasts long
+	 * enough to report its progress.
+	 *
+	 * @return the clock
+	 */
+	private static InstantSource tickingClock()
+	{
+		AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+		return () -> now.getAndUpdate(time -> time.plusSeconds(10));
+	}
+
+	/**
+	 * Returns a pause that publishes the completed response of the launch's request, with its receipt and the results
+	 * of a nested session, the first time that the forwarder waits for it.
+	 *
+	 * @param jvm        the test's JVM scope
+	 * @param fixture    the launch's requests directory
+	 * @param json       writes the response
+	 * @param serverCopy the summary of the runner's copy of the results, or empty if the copy reported no progress
+	 * @param response   receives the response's directory
+	 * @return the pause
+	 */
+	private static Pause publishResults(TestJvmScope jvm, Fixture fixture, JsonMapper json,
+		Optional<CopyProgress.Summary> serverCopy, Path[] response)
+	{
+		return publishResultsWithProgress(jvm, fixture, json, serverCopy.map(summary -> summary.toJson(json)),
+			response);
+	}
+
+	/**
+	 * Returns a pause that publishes the completed response of the launch's request, as
+	 * {@link #publishResults(TestJvmScope, Fixture, JsonMapper, Optional, Path[])} does, with any value as the
+	 * response's summary of the runner's copy.
+	 *
+	 * @param jvm      the test's JVM scope
+	 * @param fixture  the launch's requests directory
+	 * @param json     writes the response
+	 * @param progress the response's {@code results_copy_progress}, or empty if the response has none
+	 * @param response receives the response's directory
+	 * @return the pause
+	 */
+	private static Pause publishResultsWithProgress(TestJvmScope jvm, Fixture fixture, JsonMapper json,
+		Optional<JsonNode> progress, Path[] response)
+	{
+		return () ->
+		{
+			if (response[0] != null)
+				throw new AssertionError("The response was published, but the forwarder kept waiting");
+			response[0] = Files.createDirectories(fixture.responseDirectory());
+			Path artifact = Files.createDirectories(fixture.root.resolve("artifact"));
+			NestedSessionManager slot = new NestedSessionManager(jvm.fileLocks(), fixture.root.resolve("slot"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+			NestedSession child = slot.create("harnessa");
+			slot.initialize(child, artifact, fixture.project, "fixture", List.of("fixture"));
+			slot.markCompleted(child);
+			Path transcript = Files.writeString(response[0].resolve("transcript.jsonl"), Fixture.TRANSCRIPT);
+			NestedSessionReceipt.write(json, Yielding.fileReplacer(), response[0].resolve("receipt.json"), child,
+				transcript, List.of());
+			Path kept = response[0].resolve("results-copy");
+			requireThat(ResultsCopy.copy(child.directory(), kept).incomplete(), "resultsCopy").isEmpty();
+			ObjectNode published = json.createObjectNode().put("format_version", 1).
+				put("id", response[0].getFileName().toString()).put("harness", "harnessa").
+				put("status", "completed").put("reason", "").put("session_id", SESSION_ID).
+				put("transcript", transcript.toString()).put("results_copy", kept.toString());
+			progress.ifPresent(summary -> published.set("results_copy_progress", summary));
+			json.writeValue(response[0].resolve("response.json").toFile(), published);
+		};
 	}
 
 	/**

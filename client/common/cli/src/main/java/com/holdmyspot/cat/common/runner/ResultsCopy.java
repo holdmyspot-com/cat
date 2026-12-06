@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
@@ -16,7 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -26,8 +29,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Copies a session folder to where its requester reads it, leaving out links, private session storage, and the
- * project files that the child's sandbox kept it from changing.
+ * Copies or moves a session folder to where its requester reads it, leaving out links, private session storage, and
+ * the project files that the child's sandbox kept it from changing.
  */
 public final class ResultsCopy
 {
@@ -92,6 +95,34 @@ public final class ResultsCopy
 	}
 
 	/**
+	 * Renames a file or a directory to a path that does not exist yet, in one step of the file system.
+	 */
+	@FunctionalInterface
+	public interface Mover
+	{
+		/**
+		 * Renames a file or a directory to a path that does not exist yet. A rename that fails leaves the file or directory
+		 * where it was.
+		 *
+		 * @param source the file or directory
+		 * @param target its new path, whose parent exists
+		 * @throws AtomicMoveNotSupportedException if {@code source} and {@code target} are on different file systems
+		 * @throws IOException                     if the file or directory cannot be renamed
+		 */
+		void move(Path source, Path target) throws IOException;
+
+		/**
+		 * Returns the mover that renames with the file system's atomic rename.
+		 *
+		 * @return the mover
+		 */
+		static Mover rename()
+		{
+			return (source, target) -> Files.move(source, target, ATOMIC_MOVE);
+		}
+	}
+
+	/**
 	 * Copies a session folder into {@code target}, leaving out links, the isolated home, private slots and project files
 	 * that the child's sandbox kept it from changing. A file or folder that the copier's sandbox refuses to write is
 	 * skipped without a message and listed in the result. Any other file or folder that cannot be copied is left out and
@@ -107,9 +138,51 @@ public final class ResultsCopy
 	 */
 	public static Result copy(Path source, Path target)
 	{
+		return copy(source, target, CopyProgress.silent());
+	}
+
+	/**
+	 * Copies a session folder as {@link #copy(Path, Path)} does and counts each file that it copies in a progress.
+	 *
+	 * @param source   the session folder
+	 * @param target   the copy, which need not exist
+	 * @param progress counts each file that the copy writes
+	 * @return how the copy ended
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Result copy(Path source, Path target, CopyProgress progress)
+	{
 		requireThat(source, "source").isNotNull();
 		requireThat(target, "target").isNotNull();
-		return copy(source, target, _ -> true, -1);
+		requireThat(progress, "progress").isNotNull();
+		return transfer(source, target, _ -> true, -1, Optional.empty(), progress);
+	}
+
+	/**
+	 * Moves a session folder into {@code target}: it takes what {@link #copy(Path, Path)} would copy and leaves the rest,
+	 * such as the isolated home, the links and the nested session's manifest, in the session folder. The manifest is
+	 * copied, so that the session folder keeps the record of its processes until it is deleted. Each directory whose
+	 * contents all move, and whose place in {@code target} does not exist yet, is renamed whole in one step; the other
+	 * directories are created in {@code target}, and each of their files and directories is renamed on its own. A rename
+	 * that fails, such as one between two file systems, leaves its file or directory where it was, and the move copies
+	 * it instead, counting each copied file in a progress, as {@link #copy(Path, Path)} does, so that what the move
+	 * renamed and what it copied together hold the whole copy. The caller makes sure that no process changes the session
+	 * folder while the move runs.
+	 *
+	 * @param source   the session folder
+	 * @param target   the place of its contents, which need not exist
+	 * @param mover    renames a file or directory
+	 * @param progress counts each file that the move copies instead of renaming
+	 * @return how the move ended
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Result move(Path source, Path target, Mover mover, CopyProgress progress)
+	{
+		requireThat(source, "source").isNotNull();
+		requireThat(target, "target").isNotNull();
+		requireThat(mover, "mover").isNotNull();
+		requireThat(progress, "progress").isNotNull();
+		return transfer(source, target, _ -> true, -1, Optional.of(mover), progress);
 	}
 
 	/**
@@ -132,28 +205,76 @@ public final class ResultsCopy
 	 */
 	public static Result copy(Path source, Path target, String id, Path project) throws IOException
 	{
-		return copyResumed(source, target, id, project, -1);
+		return copy(source, target, id, project, CopyProgress.silent());
 	}
 
 	/**
-	 * Publishes a guarded resume's results at the original session identifiers. The completed prefix's immutable
-	 * evidence can already be present, and the turn checkpoint and bridge transcript advance to the resumed phase.
+	 * Copies a session folder as {@link #copy(Path, Path, String, Path)} does and counts each file that it copies in a
+	 * progress.
 	 *
-	 * @param source the broker's settled results copy
-	 * @param target the copy in the requester's results directory
-	 * @param id the original harness session identifier
-	 * @param project the project named by the request
+	 * @param source   the session folder
+	 * @param target   the copy, which need not exist
+	 * @param id       the identifier under which the copy is kept
+	 * @param project  the project that the requester named
+	 * @param progress counts each file that the copy writes
+	 * @return how the copy ended
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code id} is not a slot ID
+	 * @throws IOException              if the nested session's manifest is malformed or cannot be written
+	 */
+	public static Result copy(Path source, Path target, String id, Path project, CopyProgress progress)
+		throws IOException
+	{
+		requireThat(progress, "progress").isNotNull();
+		return transferResumed(source, target, id, project, -1, Optional.empty(), progress);
+	}
+
+	/**
+	 * Moves a session folder as {@link #move(Path, Path, Mover, CopyProgress)} does, and writes the manifest that
+	 * {@link #copy(Path, Path, String, Path)} writes, naming {@code id} and {@code project}, after everything else.
+	 *
+	 * @param source   the session folder
+	 * @param target   the place of its contents, which need not exist
+	 * @param id       the identifier under which the session's results are kept
+	 * @param project  the project that the requester named
+	 * @param mover    renames a file or directory
+	 * @param progress counts each file that the move copies instead of renaming
+	 * @return how the move ended
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code id} is not a slot ID
+	 * @throws IOException              if the nested session's manifest is malformed or cannot be written
+	 */
+	public static Result move(Path source, Path target, String id, Path project, Mover mover, CopyProgress progress)
+		throws IOException
+	{
+		requireThat(mover, "mover").isNotNull();
+		requireThat(progress, "progress").isNotNull();
+		return transferResumed(source, target, id, project, -1, Optional.of(mover), progress);
+	}
+
+	/**
+	 * Publishes a session's results under the identifier and project of its requester. A guarded resume's completed
+	 * prefix's immutable evidence can already be present, and the turn checkpoint and bridge transcript advance to the
+	 * resumed phase.
+	 *
+	 * @param source        the broker's settled results copy
+	 * @param target        the copy in the requester's results directory
+	 * @param id            the original harness session identifier
+	 * @param project       the project named by the request
 	 * @param previousTurns the number of turns in the validated claim, or -1 for an ordinary copy
+	 * @param mover         renames each file or directory that moves, or empty to copy them
+	 * @param progress      counts each file that the copy writes
 	 * @return how the copy ended
 	 * @throws IOException if the manifest is malformed or cannot be written
 	 */
-	static Result copyResumed(Path source, Path target, String id, Path project, int previousTurns) throws IOException
+	static Result transferResumed(Path source, Path target, String id, Path project, int previousTurns,
+		Optional<Mover> mover, CopyProgress progress) throws IOException
 	{
 		requireThat(source, "source").isNotNull();
 		requireThat(target, "target").isNotNull();
 		requireThat(id, "id").isNotNull();
 		requireThat(project, "project").isNotNull();
-		Result result = copy(source, target, relative -> !relative.equals(MANIFEST), previousTurns);
+		Result result = transfer(source, target, relative -> !relative.equals(MANIFEST), previousTurns, mover, progress);
 		NestedSessionManager.copyManifest(source, target, id, project);
 		return result;
 	}
@@ -175,7 +296,7 @@ public final class ResultsCopy
 		requireThat(target, "target").isNotNull();
 		deleteTurnCopies(target);
 		ResultsCopier copier = new ResultsCopier(source, target, ResultsCopy::includesTurnPath,
-			ResultsCopy::isRequiredTurnPath, false, -1);
+			ResultsCopy::isRequiredTurnPath, false, -1, Optional.empty(), CopyProgress.silent());
 		Files.walkFileTree(source, copier);
 		return List.copyOf(copier.skipped);
 	}
@@ -247,18 +368,21 @@ public final class ResultsCopy
 	}
 
 	/**
-	 * Copies the directories of a session folder that a filter accepts.
+	 * Copies or moves the directories of a session folder that a filter accepts.
 	 *
-	 * @param source   the session folder
-	 * @param target   the copy, which need not exist
-	 * @param included accepts the name of each directory directly below the nested session that the copy includes
+	 * @param source        the session folder
+	 * @param target        the copy, which need not exist
+	 * @param included      accepts the name of each directory directly below the nested session that the copy includes
 	 * @param previousTurns the turn count of a guarded resume, or -1 for an ordinary copy
+	 * @param mover         renames each file or directory that moves, or empty to copy them
+	 * @param progress      counts each file that the copy writes
 	 * @return how the copy ended
 	 */
-	private static Result copy(Path source, Path target, Predicate<Path> included, int previousTurns)
+	private static Result transfer(Path source, Path target, Predicate<Path> included, int previousTurns,
+		Optional<Mover> mover, CopyProgress progress)
 	{
 		ResultsCopier copier = new ResultsCopier(source, target, included,
-			relative -> relative.startsWith(ResultProjectLinks.DIRECTORY), true, previousTurns);
+			relative -> relative.startsWith(ResultProjectLinks.DIRECTORY), true, previousTurns, mover, progress);
 		try
 		{
 			Files.walkFileTree(source, copier);
@@ -310,9 +434,13 @@ public final class ResultsCopy
 	}
 
 	/**
-	 * Copies a session folder's directories and regular files, skips what the copier's sandbox refuses to write, and
-	 * remembers which copy it attempted last. A copier that goes on past failures leaves out each other file or folder
-	 * that cannot be copied and remembers why; any other copier stops at the first.
+	 * Copies or moves a session folder's directories and regular files, skips what the copier's sandbox refuses to
+	 * write, and remembers which copy it attempted last. A copier that goes on past failures leaves out each other file
+	 * or folder that cannot be copied and remembers why; any other copier stops at the first.
+	 * <p>
+	 * A copier that moves visits each directory before it acts on it: it learns whether anything in the directory stays
+	 * in the session folder, and only then renames the directory whole or creates it in the copy and moves its contents
+	 * one by one.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is not thread-safe.
 	 */
@@ -348,6 +476,14 @@ public final class ResultsCopy
 		private final boolean goesOnPastFailures;
 		private final int previousTurns;
 		/**
+		 * Renames each file or directory that moves, or empty if the copier copies.
+		 */
+		private final Optional<Mover> mover;
+		/**
+		 * Counts each file that the copy writes.
+		 */
+		private final CopyProgress progress;
+		/**
 		 * The paths, relative to the nested session, that the copier's sandbox refused to let the copy write.
 		 */
 		private final List<String> skipped = new ArrayList<>();
@@ -355,6 +491,10 @@ public final class ResultsCopy
 		 * The description of each file or folder that was left out because it could not be copied.
 		 */
 		private final List<String> failures = new ArrayList<>();
+		/**
+		 * The directories that a copier that moves has entered and not yet left, the innermost first.
+		 */
+		private final Deque<VisitedDirectory> visiting = new ArrayDeque<>();
 		/**
 		 * The file or directory of the copy that the visitor last tried to write.
 		 */
@@ -370,9 +510,11 @@ public final class ResultsCopy
 		 * @param goesOnPastFailures indicates whether a file or folder that cannot be copied is left out, rather than
 		 *                           ending the copy, unless {@code required} accepts it
 		 * @param previousTurns the turn count of a guarded resume, or -1 for an ordinary copy
+		 * @param mover renames each file or directory that moves, or empty to copy them
+		 * @param progress counts each file that the copy writes
 		 */
 		ResultsCopier(Path source, Path target, Predicate<Path> included, Predicate<Path> required,
-			boolean goesOnPastFailures, int previousTurns)
+			boolean goesOnPastFailures, int previousTurns, Optional<Mover> mover, CopyProgress progress)
 		{
 			this.source = source;
 			this.target = target;
@@ -380,6 +522,8 @@ public final class ResultsCopy
 			this.required = required;
 			this.goesOnPastFailures = goesOnPastFailures;
 			this.previousTurns = previousTurns;
+			this.mover = mover;
+			this.progress = progress;
 			this.attempted = target;
 		}
 
@@ -437,12 +581,46 @@ public final class ResultsCopy
 			failures.add(failure(copyOf(file), failure));
 		}
 
+		/**
+		 * Records that something in the directory that a copier that moves visits stays in the session folder, so that
+		 * the directory is not renamed whole.
+		 */
+		private void keepInSource()
+		{
+			VisitedDirectory directory = visiting.peek();
+			if (directory != null)
+				directory.keepsContents = true;
+		}
+
 		@Override
 		public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) throws IOException
 		{
 			Path relative = source.relativize(directory);
 			if (relative.equals(Path.of(SESSION_HOME)) || UNCHANGED.contains(relative) || !includes(relative))
+			{
+				keepInSource();
 				return FileVisitResult.SKIP_SUBTREE;
+			}
+			// A copier that moves creates the copy's own folder before anything moves into it, so that a move whose folder
+			// cannot be created ends at once
+			if ((mover.isEmpty() || relative.toString().isEmpty()) && !createDirectory(directory))
+				return FileVisitResult.SKIP_SUBTREE;
+			if (mover.isPresent())
+				visiting.push(new VisitedDirectory());
+			return FileVisitResult.CONTINUE;
+		}
+
+		/**
+		 * Creates a directory of the session folder in the copy.
+		 *
+		 * @param directory the directory of the session folder
+		 * @return {@code true} if the directory exists in the copy, or {@code false} if the copy leaves it out
+		 * @throws IOException if the copy's own folder cannot be created, or the directory cannot be created and the copier
+		 *                     stops at failures
+		 */
+		private boolean createDirectory(Path directory) throws IOException
+		{
+			Path relative = source.relativize(directory);
 			attempted = copyOf(directory);
 			try
 			{
@@ -456,29 +634,102 @@ public final class ResultsCopy
 					throw e;
 				if (!skips(directory, e))
 					leaveOut(directory, e);
-				return FileVisitResult.SKIP_SUBTREE;
+				return false;
 			}
-			return FileVisitResult.CONTINUE;
+			return true;
 		}
 
 		@Override
 		public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException
 		{
-			if (attributes.isRegularFile() && !UNCHANGED.contains(source.relativize(file)) &&
-				includes(source.relativize(file)))
+			Path relative = source.relativize(file);
+			if (!attributes.isRegularFile() || UNCHANGED.contains(relative) || !includes(relative))
 			{
-				attempted = copyOf(file);
+				keepInSource();
+				return FileVisitResult.CONTINUE;
+			}
+			VisitedDirectory directory = visiting.peek();
+			if (directory == null)
+			{
+				if (copyRegularFile(file))
+					progress.copied(attributes.size());
+			}
+			else if (relative.equals(MANIFEST))
+			{
+				// The session folder keeps the record of its processes until it is deleted. This one small file is not a
+				// copy that replaces a move, so its progress is not reported.
+				directory.keepsContents = true;
+				directory.copied.add(new Entry(file, false, attributes.size()));
+			}
+			else
+				directory.moved.add(new Entry(file, false, attributes.size()));
+			return FileVisitResult.CONTINUE;
+		}
+
+		/**
+		 * Copies a regular file of the session folder into the copy.
+		 *
+		 * @param file the file
+		 * @return {@code true} if the file was copied, or {@code false} if the copy leaves it out
+		 * @throws IOException if the file cannot be copied and the copier stops at failures
+		 */
+		private boolean copyRegularFile(Path file) throws IOException
+		{
+			attempted = copyOf(file);
+			try
+			{
+				copyFile(file, source.relativize(file));
+				return true;
+			}
+			catch (IOException e)
+			{
+				if (!skips(file, e))
+					leaveOut(file, e);
+				return false;
+			}
+		}
+
+		/**
+		 * Moves a file or directory of the session folder into the copy. A file whose place in the copy is taken, or a
+		 * file or directory that cannot be renamed, is copied instead.
+		 *
+		 * @param entry the file or directory
+		 * @throws IOException if the copy that replaces the rename fails and the copier stops at failures
+		 */
+		private void move(Entry entry) throws IOException
+		{
+			attempted = copyOf(entry.path());
+			if (Files.notExists(attempted, NOFOLLOW_LINKS))
+			{
 				try
 				{
-					copyFile(file, source.relativize(file));
+					mover.orElseThrow().move(entry.path(), attempted);
+					return;
 				}
-				catch (IOException e)
+				catch (IOException _)
 				{
-					if (!skips(file, e))
-						leaveOut(file, e);
+					// A rename that fails, such as one between two file systems, leaves the entry where it was, so the entry
+					// is copied instead
 				}
 			}
-			return FileVisitResult.CONTINUE;
+			if (!entry.directory())
+			{
+				if (copyRegularFile(entry.path()))
+					progress.copied(entry.size());
+				return;
+			}
+			ResultsCopier copier = new ResultsCopier(source, target, included, required, goesOnPastFailures,
+				previousTurns, Optional.empty(), progress);
+			try
+			{
+				Files.walkFileTree(entry.path(), copier);
+			}
+			finally
+			{
+				skipped.addAll(copier.skipped);
+				failures.addAll(copier.failures);
+				attempted = copier.attempted;
+			}
 		}
 
 		/**
@@ -568,6 +819,7 @@ public final class ResultsCopy
 		@Override
 		public FileVisitResult visitFileFailed(Path file, IOException failure) throws IOException
 		{
+			keepInSource();
 			// A directory can be rejected before preVisitDirectory has a chance to prune it.
 			if (source.relativize(file).equals(PRIVATE_SLOTS))
 				return FileVisitResult.CONTINUE;
@@ -581,6 +833,27 @@ public final class ResultsCopy
 		@Override
 		public FileVisitResult postVisitDirectory(Path directory, IOException failure) throws IOException
 		{
+			if (mover.isPresent())
+			{
+				VisitedDirectory visited = visiting.pop();
+				boolean root = directory.equals(source);
+				if (failure != null)
+					visited.keepsContents = true;
+				if (!root && !visited.keepsContents && Files.notExists(copyOf(directory), NOFOLLOW_LINKS))
+				{
+					// The directory moves whole with its parent's other contents
+					visiting.element().moved.add(new Entry(directory, true, 0));
+					return FileVisitResult.CONTINUE;
+				}
+				keepInSource();
+				if (root || createDirectory(directory))
+				{
+					for (Entry entry : visited.moved)
+						move(entry);
+					for (Entry entry : visited.copied)
+						copyRegularFile(entry.path());
+				}
+			}
 			if (failure != null)
 			{
 				attempted = copyOf(directory);
@@ -590,6 +863,40 @@ public final class ResultsCopy
 			}
 			return FileVisitResult.CONTINUE;
 		}
+	}
+
+	/**
+	 * A file or directory of a session folder that a copier that moves acts on once it has visited the directory that
+	 * holds it.
+	 *
+	 * @param path      the file or directory
+	 * @param directory {@code true} for a directory, {@code false} for a regular file
+	 * @param size      the size of a file in bytes, or 0 for a directory
+	 */
+	private record Entry(Path path, boolean directory, long size)
+	{
+	}
+
+	/**
+	 * What a copier that moves learned about a directory of the session folder while it visited the directory.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is not thread-safe.
+	 */
+	private static final class VisitedDirectory
+	{
+		/**
+		 * The files, and the directories that move whole, that the directory holds and that move.
+		 */
+		private final List<Entry> moved = new ArrayList<>();
+		/**
+		 * The files that the directory holds and that are copied, so that the session folder keeps them.
+		 */
+		private final List<Entry> copied = new ArrayList<>();
+		/**
+		 * Indicates whether anything in the directory stays in the session folder, so that the directory is not renamed
+		 * whole.
+		 */
+		private boolean keepsContents;
 	}
 
 	/**

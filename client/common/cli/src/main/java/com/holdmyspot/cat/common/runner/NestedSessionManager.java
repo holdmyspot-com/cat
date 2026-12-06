@@ -365,6 +365,16 @@ public final class NestedSessionManager
 	}
 
 	/**
+	 * Returns the clock that the manager uses for generated identifiers.
+	 *
+	 * @return the clock
+	 */
+	Clock clock()
+	{
+		return clock;
+	}
+
+	/**
 	 * Returns the process-wide file lock coordinator shared by slot users.
 	 *
 	 * @return the coordinator

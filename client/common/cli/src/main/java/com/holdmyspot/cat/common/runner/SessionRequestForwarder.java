@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -29,6 +30,7 @@ import java.util.function.Function;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -171,6 +173,44 @@ public final class SessionRequestForwarder
 	public static int forward(Route route, String harness, String[] args, Reader input, Path requests,
 		Path defaultResultsFolder, Pause pause, OutputStream output, PrintWriter errors) throws IOException
 	{
+		return forward(route, harness, args, input, requests, defaultResultsFolder, InstantSource.system(),
+			ResultsCopy.Mover.rename(), pause, output, errors);
+	}
+
+	/**
+	 * Forwards one launch as {@link #forward(Route, String, String[], Reader, Path, Path, Pause, OutputStream,
+	 * PrintWriter)} does, moving the session's results out of the response with a mover and timing a copy that replaces
+	 * a move by a clock.
+	 *
+	 * @param route                the runner that serves the request
+	 * @param harness              the harness of the runner launcher
+	 * @param args                 the runner launcher's options
+	 * @param input                the launch's {@code turn} and {@code complete} records when neither {@code --input} nor
+	 *                             {@code --conversation} is given
+	 * @param requests             the directory into which the launch writes its request
+	 * @param defaultResultsFolder the results folder of a launch that names no {@code --results} outside a nested
+	 *                             session, or {@code null} inside one
+	 * @param clock                times a copy of the session's results
+	 * @param mover                renames the files and directories of the session's results into the launch's
+	 *                             results folder
+	 * @param pause                paces checks for the session's progress
+	 * @param output               receives the session's transcript when {@code --output} is absent
+	 * @param errors               receives the reason when the session does not complete
+	 * @return {@code 0} if the session completed, {@code 75} if it found no capacity, {@code 2} if the session was
+	 *         refused, or {@code 1} otherwise
+	 * @throws NullPointerException     if any argument other than {@code defaultResultsFolder} is null, or if
+	 *                                  {@code defaultResultsFolder} is null outside a nested session
+	 * @throws IllegalArgumentException if an option is unknown, incomplete, repeated or, inside a nested session,
+	 *                                  chosen by the parent runner, if {@code --input} and {@code --conversation} are
+	 *                                  both given, or if the launch names no {@code --model} or no {@code --effort}
+	 * @throws IOException              if the records are invalid, a file or directory that the launch names cannot be
+	 *                                  read, the request or response cannot be read or written, or the session's
+	 *                                  nested session cannot be copied
+	 */
+	public static int forward(Route route, String harness, String[] args, Reader input, Path requests,
+		Path defaultResultsFolder, InstantSource clock, ResultsCopy.Mover mover, Pause pause, OutputStream output,
+		PrintWriter errors) throws IOException
+	{
 		requireThat(route, "route").isNotNull();
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(args, "args").isNotNull();
@@ -178,6 +218,8 @@ public final class SessionRequestForwarder
 		requireThat(requests, "requests").isDirectory();
 		if (route == Route.SERVER)
 			requireThat(defaultResultsFolder, "defaultResultsFolder").isNotNull();
+		requireThat(clock, "clock").isNotNull();
+		requireThat(mover, "mover").isNotNull();
 		requireThat(pause, "pause").isNotNull();
 		requireThat(output, "output").isNotNull();
 		requireThat(errors, "errors").isNotNull();
@@ -207,8 +249,8 @@ public final class SessionRequestForwarder
 				RequestArchive.pack(json, requests.toAbsolutePath().resolve(id + RequestArchive.EXTENSION), request,
 					prompts, RequestArchive.NULL_DEVICE, route.limits());
 				response = awaitTranscript(json, responses(requests, id), pause, output, launch.transcript(),
-					Function.identity());
-				incomplete.set(collect(route, harness, launch, defaultResultsFolder, requests, id, response));
+					Function.identity(), (answer, records) -> incomplete.set(collect(route, harness, launch,
+						defaultResultsFolder, requests, id, answer, clock, mover, records, errors)));
 			}
 		}
 		else
@@ -217,7 +259,8 @@ public final class SessionRequestForwarder
 			// finds the copy of its nested session in place
 			response = converse(json, request, requests, id, launch.conversation(), RequestArchive.NULL_DEVICE,
 				route.limits(), pause, output, launch.transcript(),
-				answer -> incomplete.set(collect(route, harness, launch, defaultResultsFolder, requests, id, answer)));
+				(answer, records) -> incomplete.set(collect(route, harness, launch, defaultResultsFolder, requests, id,
+					answer, clock, mover, records, errors)));
 		}
 		String status = response.path("status").asString();
 		if (incomplete.get().isPresent() && status.equals("completed"))
@@ -257,10 +300,14 @@ public final class SessionRequestForwarder
 	}
 
 	/**
-	 * Keeps what a launch takes from its session's response: the receipt that {@code --receipt} names and the copy of
-	 * the session's nested session, which is copied into the launch's results folder outside a nested session, and inside
-	 * a nested session when the launch names one. The response is removed once the launch has copied what it needs,
-	 * outside a nested session.
+	 * Keeps what a launch takes from its session's response: the receipt that {@code --receipt} names and the session's
+	 * results, which go into the launch's results folder outside a nested session, and inside a nested session when the
+	 * launch names one. Outside a nested session, the results move out of the response, which is removed once the launch
+	 * has taken what it needs; inside one, the response keeps its results for as long as the nested session lasts, so
+	 * they are copied. A copy that takes long enough to report its progress, including one that replaces a move that
+	 * cannot rename, writes its progress records to {@code records}, and the receipt lists the summary of each such copy,
+	 * its runner's and the launch's, as the reason why the session's end waited. A summary of the runner's copy that
+	 * is malformed is left out of the receipt, and its reason goes to {@code errors}.
 	 *
 	 * @param route                the runner that serves the request
 	 * @param harness              the harness of the runner launcher
@@ -270,19 +317,38 @@ public final class SessionRequestForwarder
 	 * @param requests             the directory into which the launch wrote its request
 	 * @param id                   the request identifier
 	 * @param response             the response
+	 * @param clock                times a copy of the session's results
+	 * @param mover                renames the files and directories of the session's results outside a nested session
+	 * @param records              receives the copy's progress records, where the session's transcript goes
+	 * @param errors               receives the reason why the copy's progress records stopped, and why the response's
+	 *                             summary of its runner's copy was ignored
 	 * @return the reason why the copy of the session's nested session is incomplete, or empty if it is complete or the
 	 *   launch copies none
 	 * @throws IOException if the receipt or the session's nested session cannot be copied
 	 */
 	private static Optional<String> collect(Route route, String harness, Launch launch, Path defaultResultsFolder,
-		Path requests, String id, JsonNode response) throws IOException
+		Path requests, String id, JsonNode response, InstantSource clock, ResultsCopy.Mover mover, OutputStream records,
+		PrintWriter errors) throws IOException
 	{
-		Path childReceipt = responses(requests, id).resolve("receipt.json");
-		if (launch.receipt() != null && Files.isRegularFile(childReceipt))
+		JsonMapper json = JsonMapper.builder().build();
+		List<CopyProgress.Summary> copyTimes = new ArrayList<>();
+		JsonNode serverCopyTime = response.path(SessionRequestBroker.RESULTS_COPY_PROGRESS_FIELD);
+		if (!serverCopyTime.isMissingNode())
 		{
-			Files.createDirectories(launch.receipt().toAbsolutePath().getParent());
-			Files.copy(childReceipt, launch.receipt(), StandardCopyOption.REPLACE_EXISTING);
+			// A summary that cannot be read must not keep the session's results from the launch
+			try
+			{
+				copyTimes.add(CopyProgress.Summary.fromJson(serverCopyTime));
+			}
+			catch (IOException e)
+			{
+				errors.println("The runner's results copy summary was ignored: " + e.getMessage());
+			}
 		}
+		Path childReceipt = responses(requests, id).resolve("receipt.json");
+		boolean keepsReceipt = launch.receipt() != null && Files.isRegularFile(childReceipt);
+		if (keepsReceipt)
+			keepReceipt(json, childReceipt, launch.receipt(), copyTimes);
 		Path resultsFolder = launch.resultsFolder();
 		if (resultsFolder == null)
 		{
@@ -292,28 +358,77 @@ public final class SessionRequestForwarder
 				return Optional.empty();
 			resultsFolder = defaultResultsFolder;
 		}
+		CopyProgress progress = new CopyProgress(json, CopyProgress.LAUNCHER, clock, line ->
+		{
+			records.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+			records.flush();
+		});
+		Optional<ResultsCopy.Mover> moves = Optional.empty();
+		if (route == Route.SERVER)
+			moves = Optional.of(mover);
 		Optional<String> incomplete = copyResults(response, resultsFolder.resolve(harness), launch.project(),
-			Optional.empty());
+			Optional.empty(), moves, progress);
+		Optional<CopyProgress.Summary> copyTime = progress.finish();
+		if (progress.failure().isPresent())
+		{
+			errors.println("The progress of the results copy could not be written: " +
+				progress.failure().get().getMessage());
+		}
+		if (copyTime.isPresent() && keepsReceipt)
+		{
+			copyTimes.add(copyTime.get());
+			keepReceipt(json, childReceipt, launch.receipt(), copyTimes);
+		}
 		if (route == Route.SERVER)
 			TemporaryDirectories.deleteRecursively(responses(requests, id));
 		return incomplete;
 	}
 
 	/**
-	 * Copies the session's results that a response names into a harness's results folder, under the identifier that the
-	 * harness gave the session. The session ran in a slot, whose name every session of the slot shares, so the copy takes
-	 * the session's own identifier, which no other session has.
+	 * Writes the receipt that {@code --receipt} names: a copy of the session's receipt, which also lists the summary of
+	 * each copy of the session's results that took long enough to report its progress.
+	 *
+	 * @param json         writes the receipt
+	 * @param childReceipt the session's receipt
+	 * @param receipt      the file that {@code --receipt} names
+	 * @param copyTimes    the summaries of the copies that reported their progress, in the order of the copies
+	 * @throws IOException if the session's receipt cannot be read or is not a JSON object, or the receipt cannot be
+	 *                     written
+	 */
+	private static void keepReceipt(JsonMapper json, Path childReceipt, Path receipt,
+		List<CopyProgress.Summary> copyTimes) throws IOException
+	{
+		Files.createDirectories(receipt.toAbsolutePath().getParent());
+		if (copyTimes.isEmpty())
+		{
+			Files.copy(childReceipt, receipt, StandardCopyOption.REPLACE_EXISTING);
+			return;
+		}
+		if (!(json.readTree(childReceipt.toFile()) instanceof ObjectNode copy))
+			throw new IOException("The session's receipt is not a JSON object: " + childReceipt);
+		ArrayNode summaries = copy.putArray(NestedSessionReceipt.RESULTS_COPIES);
+		for (CopyProgress.Summary copyTime : copyTimes)
+			summaries.add(copyTime.toJson(json));
+		SessionRequestCli.write(json, receipt, copy);
+	}
+
+	/**
+	 * Copies or moves the session's results that a response names into a harness's results folder, under the identifier
+	 * that the harness gave the session. The session ran in a slot, whose name every session of the slot shares, so the
+	 * copy takes the session's own identifier, which no other session has.
 	 *
 	 * @param response       the response
 	 * @param harnessResults the directory that holds the harness's results copies in the launch's results folder
 	 * @param project        the project that the launch named, which the copy's manifest names
-	 * @param retained the guarded checkpoint that the request resumed, or empty
+	 * @param retained       the guarded checkpoint that the request resumed, or empty
+	 * @param mover          renames the results' files and directories out of the response, or empty to copy them
+	 * @param progress       reports the copy's progress
 	 * @return the reason why the copy is incomplete, or empty if the response names no results or the copy is
 	 *   complete
 	 * @throws IOException if the nested session cannot be copied
 	 */
 	private static Optional<String> copyResults(JsonNode response, Path harnessResults, Path project,
-		Optional<RetainedTrialClaim> retained)
+		Optional<RetainedTrialClaim> retained, Optional<ResultsCopy.Mover> mover, CopyProgress progress)
 		throws IOException
 	{
 		String resultsCopy = response.path(SessionRequestBroker.RESULTS_COPY_FIELD).asString("");
@@ -325,10 +440,11 @@ public final class SessionRequestForwarder
 			RetainedTrialClaim claim = retained.get();
 			if (!claim.identity().session().orElseThrow().sessionId().equals(sessionId))
 				throw new IOException("The resumed results name a different session");
-			return ResultsCopy.copyResumed(Path.of(resultsCopy), harnessResults.resolve(sessionId), sessionId, project,
-				claim.completedTurns()).incomplete();
+			return ResultsCopy.transferResumed(Path.of(resultsCopy), harnessResults.resolve(sessionId), sessionId,
+				project, claim.completedTurns(), mover, progress).incomplete();
 		}
-		return ResultsCopy.copy(Path.of(resultsCopy), harnessResults.resolve(sessionId), sessionId, project).incomplete();
+		return ResultsCopy.transferResumed(Path.of(resultsCopy), harnessResults.resolve(sessionId), sessionId, project,
+			-1, mover, progress).incomplete();
 	}
 
 	/**
@@ -350,7 +466,7 @@ public final class SessionRequestForwarder
 	 * @param ownArtifact the CAT artifact that the command runs from
 	 * @param arguments   the runner's options, which name {@code --results}
 	 * @param input       the {@code turn}, {@code interrupt} and {@code complete} records, one per line
-	 * @param output      receives the session's records, one per line
+	 * @param output      receives the session's records, one per line, and the progress of a copy that takes long
 	 * @param requests    the nested session's requests directory
 	 * @param pause       paces checks for the session's progress, and throws once the calling thread is
 	 *                    interrupted, which ends the request and stops the session
@@ -379,7 +495,7 @@ public final class SessionRequestForwarder
 	 * @param ownArtifact the CAT artifact that the command runs from
 	 * @param arguments   the runner's options, which name {@code --results}
 	 * @param input       the {@code turn}, {@code interrupt} and {@code complete} records, one per line
-	 * @param output      receives the session's records, one per line
+	 * @param output      receives the session's records, one per line, and the progress of a copy that takes long
 	 * @param requests    the directory into which the command writes its request
 	 * @param pause       paces checks for the session's progress, and throws once the calling thread is
 	 *                    interrupted, which ends the request and stops the session
@@ -408,15 +524,18 @@ public final class SessionRequestForwarder
 	 * @param ownArtifact the CAT artifact that the command runs from
 	 * @param arguments   the runner's options
 	 * @param input       the streamed records
-	 * @param output      receives the session's records
+	 * @param output      receives the session's records, followed by the progress records of a copy of the session's
+	 *                    results that takes long enough to report its progress
 	 * @param requests    the request directory
 	 * @param pause       paces progress checks
+	 * @param clock       times a copy of the session's results
+	 * @param mover       renames the session's results out of the response outside a nested session
 	 * @param retained    the checkpoint and original project of a guarded resume
 	 * @throws IOException if forwarding fails
 	 */
 	private static void serveInternal(Route route, UUID requestId, String command, String harness, Path ownArtifact,
-		List<String> arguments, Reader input, Writer output, Path requests, Pause pause,
-		Optional<RetainedLaunch> retained) throws IOException
+		List<String> arguments, Reader input, Writer output, Path requests, Pause pause, InstantSource clock,
+		ResultsCopy.Mover mover, Optional<RetainedLaunch> retained) throws IOException
 	{
 		requireThat(route, "route").isNotNull();
 		requireThat(requestId, "requestId").isNotNull();
@@ -428,6 +547,8 @@ public final class SessionRequestForwarder
 		requireThat(output, "output").isNotNull();
 		requireThat(requests, "requests").isNotNull();
 		requireThat(pause, "pause").isNotNull();
+		requireThat(clock, "clock").isNotNull();
+		requireThat(mover, "mover").isNotNull();
 		JsonMapper json = JsonMapper.builder().build();
 		Launch launch = parse(json, route, harness, arguments.toArray(String[]::new));
 		if (launch.records() != null || launch.conversation() != null)
@@ -487,8 +608,21 @@ public final class SessionRequestForwarder
 		boolean kept = !response.path(SessionRequestBroker.RESULTS_COPY_FIELD).asString("").isEmpty() &&
 			RecordCopy.isSessionId(response.path(SessionRequestBroker.SESSION_ID).asString(""));
 		Path project = retained.map(RetainedLaunch::project).orElse(launch.project());
+		// Outside a nested session the response is removed next, so its results move. A copy that replaces the move, or
+		// that takes long enough to report its progress, writes its progress records to the command's record stream,
+		// which ignores them
+		Optional<ResultsCopy.Mover> moves = Optional.empty();
+		if (route == Route.SERVER)
+			moves = Optional.of(mover);
+		CopyProgress progress = new CopyProgress(json, CopyProgress.LAUNCHER, clock, line ->
+		{
+			output.write(line);
+			output.write('\n');
+			output.flush();
+		});
 		Optional<String> incomplete = copyResults(response, launch.resultsFolder().resolve(harness), project,
-			retained.map(RetainedLaunch::claim));
+			retained.map(RetainedLaunch::claim), moves, progress);
+		progress.finish();
 		if (route == Route.SERVER)
 			TemporaryDirectories.deleteRecursively(responses(requests, id));
 		boolean succeeded = status.equals("completed") || status.equals(SessionRequestBroker.SUSPENDED);
@@ -506,6 +640,11 @@ public final class SessionRequestForwarder
 			throw new RetainedTrialUnresumableException(reason);
 		if (!succeeded)
 			throw new IOException("The requested session ended with status " + status + ": " + reason);
+		if (progress.failure().isPresent())
+		{
+			throw new IOException("The progress of the results copy could not be written: " +
+				progress.failure().get().getMessage(), progress.failure().get());
+		}
 	}
 
 	/**
@@ -519,7 +658,7 @@ public final class SessionRequestForwarder
 	 * @param ownArtifact the CAT artifact that the command runs from
 	 * @param arguments   the runner's options, which name {@code --results}
 	 * @param input       the {@code turn}, {@code interrupt} and {@code complete} records, one per line
-	 * @param output      receives the session's records, one per line
+	 * @param output      receives the session's records, one per line, and the progress of a copy that takes long
 	 * @param requests    the directory into which the command writes its request
 	 * @param pause       paces checks for the session's progress
 	 * @throws NullPointerException if any argument is null
@@ -528,8 +667,35 @@ public final class SessionRequestForwarder
 	public static void serve(Route route, UUID requestId, String command, String harness, Path ownArtifact,
 		List<String> arguments, Reader input, Writer output, Path requests, Pause pause) throws IOException
 	{
+		serve(route, requestId, command, harness, ownArtifact, arguments, input, output, requests, pause,
+			InstantSource.system(), ResultsCopy.Mover.rename());
+	}
+
+	/**
+	 * Serves one session as {@link #serve(Route, UUID, String, String, Path, List, Reader, Writer, Path, Pause)} does,
+	 * moving the session's results out of the response with a mover and timing a copy that replaces a move by a clock.
+	 *
+	 * @param route       the runner that serves the request
+	 * @param requestId   the caller-allocated identifier of this request
+	 * @param command     names the command in a refusal
+	 * @param harness     the harness of the session
+	 * @param ownArtifact the CAT artifact that the command runs from
+	 * @param arguments   the runner's options, which name {@code --results}
+	 * @param input       the {@code turn}, {@code interrupt} and {@code complete} records, one per line
+	 * @param output      receives the session's records, one per line, and the progress of a copy that takes long
+	 * @param requests    the directory into which the command writes its request
+	 * @param pause       paces checks for the session's progress
+	 * @param clock       times a copy of the session's results
+	 * @param mover       renames the files and directories of the session's results into the launch's results folder
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the session did not complete or its files cannot be read or written
+	 */
+	public static void serve(Route route, UUID requestId, String command, String harness, Path ownArtifact,
+		List<String> arguments, Reader input, Writer output, Path requests, Pause pause, InstantSource clock,
+		ResultsCopy.Mover mover) throws IOException
+	{
 		serveInternal(route, requestId, command, harness, ownArtifact, arguments, input, output, requests, pause,
-			Optional.empty());
+			clock, mover, Optional.empty());
 	}
 
 	/**
@@ -556,7 +722,7 @@ public final class SessionRequestForwarder
 		requireThat(claim, "claim").isNotNull();
 		requireThat(project, "project").isNotNull();
 		serveInternal(route, UUID.randomUUID(), command, harness, ownArtifact, arguments, input, output, requests,
-			pause, Optional.of(new RetainedLaunch(claim, project)));
+			pause, InstantSource.system(), ResultsCopy.Mover.rename(), Optional.of(new RetainedLaunch(claim, project)));
 	}
 
 	/**
@@ -864,7 +1030,7 @@ public final class SessionRequestForwarder
 	 * appears until this method returns, however it returns, so the parent runner stops a session whose requester
 	 * ended. The conversation's last line names the response's status, or {@code failed} when the request cannot be
 	 * followed to its response, and follows {@code afterResponse}, so that what that action leaves behind is in place
-	 * when the asking session reads it.
+	 * when the asking session reads it, and what that action writes as records reaches the conversation before it.
 	 *
 	 * @param json       the manifest mapper
 	 * @param request    the request's manifest, without its records
@@ -902,11 +1068,20 @@ public final class SessionRequestForwarder
 						sender.send(next.get());
 					pause.pause();
 				};
-				JsonNode response = awaitTranscript(json, responses(requests, id), sending, output, transcript,
-					messages::childOutput);
-				status = response.path("status").asString(status);
-				afterResponse.accept(response);
-				return response;
+				AtomicReference<String> responseStatus = new AtomicReference<>(status);
+				try
+				{
+					return awaitTranscript(json, responses(requests, id), sending, output, transcript,
+						messages::childOutput, (response, records) ->
+						{
+							responseStatus.set(response.path("status").asString(responseStatus.get()));
+							afterResponse.accept(response, records);
+						});
+				}
+				finally
+				{
+					status = responseStatus.get();
+				}
 			}
 			finally
 			{
@@ -925,35 +1100,59 @@ public final class SessionRequestForwarder
 		 * Acts on the response.
 		 *
 		 * @param response the response
+		 * @param records  receives the records that the action writes, one per line, where the session's transcript goes
 		 * @throws IOException if the action fails
 		 */
-		void accept(JsonNode response) throws IOException;
+		void accept(JsonNode response, OutputStream records) throws IOException;
 	}
 
 	/**
 	 * Copies the requested session's transcript to {@code --output}, or to {@code output}, until the parent runner
-	 * publishes its response.
+	 * publishes its response, then follows {@code afterResponse} while the transcript's stream is still open.
 	 *
-	 * @param json         the response mapper
-	 * @param directory    the request's response directory
-	 * @param pause        paces checks for progress
-	 * @param output       receives the transcript when {@code transcript} is null
-	 * @param transcript   the file that {@code --output} names, or null
-	 * @param wrap         wraps the transcript's stream, so that a conversation also receives the records
+	 * @param json          the response mapper
+	 * @param directory     the request's response directory
+	 * @param pause         paces checks for progress
+	 * @param output        receives the transcript when {@code transcript} is null
+	 * @param transcript    the file that {@code --output} names, or null
+	 * @param wrap          wraps the transcript's stream, so that a conversation also receives the records
+	 * @param afterResponse acts on the response, writing its records after the transcript's
 	 * @return the response
-	 * @throws IOException if the transcript or response cannot be read, or the output cannot be written
+	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, or
+	 *                     {@code afterResponse} fails
 	 */
 	private static JsonNode awaitTranscript(JsonMapper json, Path directory, Pause pause, OutputStream output,
-		Path transcript, Function<OutputStream, OutputStream> wrap) throws IOException
+		Path transcript, Function<OutputStream, OutputStream> wrap, ResponseAction afterResponse) throws IOException
 	{
 		if (transcript == null)
-			return await(json, directory, pause, wrap.apply(output));
+			return awaitAndAct(json, directory, pause, wrap.apply(output), afterResponse);
 		Path parent = transcript.toAbsolutePath().getParent();
 		Files.createDirectories(parent);
 		try (OutputStream file = Files.newOutputStream(transcript))
 		{
-			return await(json, directory, pause, wrap.apply(file));
+			return awaitAndAct(json, directory, pause, wrap.apply(file), afterResponse);
 		}
+	}
+
+	/**
+	 * Copies the requested session's transcript until the parent runner publishes its response, then acts on the
+	 * response.
+	 *
+	 * @param json          the response mapper
+	 * @param directory     the request's response directory
+	 * @param pause         paces checks for progress
+	 * @param records       receives the transcript, then the records of {@code afterResponse}
+	 * @param afterResponse acts on the response
+	 * @return the response
+	 * @throws IOException if the transcript or response cannot be read, the output cannot be written, or
+	 *                     {@code afterResponse} fails
+	 */
+	private static JsonNode awaitAndAct(JsonMapper json, Path directory, Pause pause, OutputStream records,
+		ResponseAction afterResponse) throws IOException
+	{
+		JsonNode response = await(json, directory, pause, records);
+		afterResponse.accept(response, records);
+		return response;
 	}
 
 	/**
