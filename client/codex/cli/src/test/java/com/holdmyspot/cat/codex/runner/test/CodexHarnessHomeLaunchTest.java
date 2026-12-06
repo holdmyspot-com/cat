@@ -199,7 +199,8 @@ public final class CodexHarnessHomeLaunchTest
 	/**
 	 * Verifies that a session started with a workspace holds the workspace's files in its project's baseline commit,
 	 * because the runner copies them before it commits, so that a worktree added from that commit, as a child agent's
-	 * is, holds them too.
+	 * is, holds them too. A workspace file that the workspace's {@code .gitignore} ignores reaches the project but
+	 * stays out of the commit and so out of the worktree.
 	 *
 	 * @throws IOException if a fixture cannot be created
 	 */
@@ -212,14 +213,19 @@ public final class CodexHarnessHomeLaunchTest
 			Path workspace = launch.root.resolve("workspace");
 			Path queues = Files.createDirectories(workspace.resolve("queues"));
 			Files.writeString(queues.resolve("alpha.md"), "alpha queue\n");
+			Files.writeString(workspace.resolve(".gitignore"), "scratch.log\n");
+			Files.writeString(workspace.resolve("scratch.log"), "ignored\n");
 
 			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
 			{
 				Path project = session.nestedSession().directory().resolve("project");
 				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
-					isEqualTo(List.of("README.md", "queues/alpha.md"));
+					isEqualTo(List.of(".gitignore", "README.md", "queues/alpha.md"));
+				requireThat(Files.readString(project.resolve("scratch.log")), "ignoredInProject").
+					isEqualTo("ignored\n");
 				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
 				requireThat(Files.readString(child.resolve("queues/alpha.md")), "childCopy").isEqualTo("alpha queue\n");
+				requireThat(Files.exists(child.resolve("scratch.log")), "ignoredInChild").isFalse();
 			}
 		}
 	}
