@@ -2485,7 +2485,7 @@ public final class OptimizerCore implements Core
 		for (DerivedSource source : loaded)
 		{
 			Path path = Path.of(source.path());
-			if (!path.isAbsolute())
+			if (!EditableFiles.isExternal(path))
 				paths.add(path);
 		}
 		Path projectRules = ProjectRuleLoader.rulesDirectory(Path.of(""));
@@ -3550,7 +3550,8 @@ public final class OptimizerCore implements Core
 				if (workspaceFile.source().isEmpty())
 					continue;
 				Path source = Path.of(workspaceFile.source()).normalize();
-				if (source.isAbsolute() || PromptTestLocations.rootOf(source).isPresent() || !selection.selects(source))
+				if (EditableFiles.isExternal(source) || PromptTestLocations.rootOf(source).isPresent() ||
+					!selection.selects(source))
 					continue;
 				copies.add("`" + test.id() + "` copies `" + workspaceFile.source() + "` to `" + workspaceFile.path() + "`");
 			}
@@ -4613,7 +4614,7 @@ public final class OptimizerCore implements Core
 		sources.add(relativeTarget(campaign));
 		for (Path path : derivedPaths(root, loaded))
 		{
-			if (!path.isAbsolute())
+			if (!EditableFiles.isExternal(path))
 				sources.add(path);
 		}
 		Set<Path> loaders = new HashSet<>(scope.loaderConfiguration());
@@ -6670,14 +6671,14 @@ public final class OptimizerCore implements Core
 		Map<Path, Path> targets = new HashMap<>();
 		for (Path path : derivedPaths(root, loaded))
 		{
-			if (path.isAbsolute())
+			if (EditableFiles.isExternal(path))
 				continue;
 			Optional<Path> resolved = resolvedOnDisk(realRoot, path);
 			if (resolved.isEmpty())
 				continue;
 			if (resolved.get().equals(path))
 				extra.add(path);
-			else if (!resolved.get().isAbsolute())
+			else if (!EditableFiles.isExternal(resolved.get()))
 			{
 				extra.add(resolved.get());
 				targets.put(path, resolved.get());
@@ -6783,7 +6784,7 @@ public final class OptimizerCore implements Core
 		sources.add(relativeTarget(campaign));
 		for (Path path : derivedPaths(root, derived))
 		{
-			if (!path.isAbsolute())
+			if (!EditableFiles.isExternal(path))
 				sources.add(path);
 		}
 		return TrialSelection.promptSources(sources, sourcePlugins(campaign));

@@ -41,12 +41,12 @@ public final class EditableFiles
 	 *
 	 * @param target the path that symbolic links resolve to: relative to the project directory, or absolute for an
 	 *               external file
-	 * @return {@code true} if {@code target} is absolute
+	 * @return {@code true} if {@code target} has a root, which includes a Windows path with a root and no drive
 	 * @throws NullPointerException if {@code target} is null
 	 */
 	public static boolean isExternal(Path target)
 	{
-		return target.isAbsolute();
+		return target.getRoot() != null;
 	}
 
 	private final Set<Path> promptSources;
@@ -95,7 +95,7 @@ public final class EditableFiles
 		for (Entry<Path, FileEntry> entry : fork.entries().entrySet())
 		{
 			Path link = entry.getKey();
-			if (!(entry.getValue() instanceof SymbolicLink) || link.isAbsolute() || !isPromptSource(link))
+			if (!(entry.getValue() instanceof SymbolicLink) || isExternal(link) || !isPromptSource(link))
 				continue;
 			Optional<Path> target = fork.resolve(link);
 			if (target.isPresent() && !isExternal(target.get()) && !target.get().toString().isEmpty())
@@ -162,7 +162,7 @@ public final class EditableFiles
 	 * the project, or whose links form a cycle is not among the result.
 	 *
 	 * @param inventory the files recorded at the fork
-	 * @param extra     paths to judge besides the inventory's; an absolute path is ignored
+	 * @param extra     paths to judge besides the inventory's; a path with a root is outside the project and ignored
 	 * @return the paths relative to the project directory, in path order
 	 * @throws NullPointerException if any of the arguments are null
 	 */
@@ -173,14 +173,14 @@ public final class EditableFiles
 		Set<Path> held = new HashSet<>();
 		for (Path path : inventory.entries().keySet())
 		{
-			if (path.isAbsolute())
+			if (isExternal(path))
 				continue;
 			for (Path prefix = path; prefix != null; prefix = prefix.getParent())
 				held.add(prefix);
 		}
 		for (Path path : extra)
 		{
-			if (!path.isAbsolute())
+			if (!isExternal(path))
 				held.add(path);
 		}
 		SortedSet<Path> editable = new TreeSet<>();
