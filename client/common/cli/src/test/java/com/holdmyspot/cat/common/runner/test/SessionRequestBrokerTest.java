@@ -99,6 +99,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -1100,6 +1101,233 @@ public final class SessionRequestBrokerTest
 				requireThat(admissions.get(), "admissions").isEqualTo(2);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a stop of a round of admissions that ends while the runner of a session that the round admitted is
+	 * starting stops that runner once it has started and tells the stop's listener of it once, as for a runner that had
+	 * already started.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void reportsStopDuringRunnerStart() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (Fixture fixture = new Fixture();
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			AtomicReference<SessionRequestBroker> owner = new AtomicReference<>();
+			AtomicReference<IOException> stopFailure = new AtomicReference<>();
+			AtomicBoolean stopEndedBeforeStartEnded = new AtomicBoolean();
+			CountDownLatch told = new CountDownLatch(1);
+			List<String> stopped = new CopyOnWriteArrayList<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					// The requesting turn is interrupted while the runner starts. The start ends only once the stop has
+					// ended, which shows that the stop does not wait for the start.
+					long round = owner.get().stopAdmissions();
+					Thread stop = Thread.ofPlatform().daemon().start(() ->
+					{
+						try
+						{
+							owner.get().stopChildren(round, requestId ->
+							{
+								stopped.add(requestId);
+								told.countDown();
+							});
+						}
+						catch (IOException e)
+						{
+							stopFailure.set(e);
+						}
+					});
+					try
+					{
+						stop.join(Duration.ofSeconds(10));
+					}
+					catch (InterruptedException e)
+					{
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted while the stop ran", e);
+					}
+					stopEndedBeforeStartEnded.set(!stop.isAlive());
+					return child;
+				}))
+			{
+				owner.set(broker);
+				fixture.request("running");
+				broker.scan();
+				requireThat(told.await(20, TimeUnit.SECONDS), "told").isTrue();
+			}
+			requireThat(stopEndedBeforeStartEnded.get(), "stopEndedBeforeStartEnded").isTrue();
+			requireThat(stopFailure.get(), "stopFailure").isNull();
+			requireThat(stopped, "stopped").isEqualTo(List.of("running"));
+			requireThat(child.isAlive(), "childAlive").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a stop of all requested sessions returns while the runner of a session is still starting, and that
+	 * the stop's listener is told of the session once the start returns.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void stopDoesNotWaitForRunnerToStart() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (Fixture fixture = new Fixture();
+			FakeHarnessCli child = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			CountDownLatch starting = new CountDownLatch(1);
+			CountDownLatch release = new CountDownLatch(1);
+			CountDownLatch told = new CountDownLatch(1);
+			AtomicReference<IOException> stopFailure = new AtomicReference<>();
+			List<String> stopped = new CopyOnWriteArrayList<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					starting.countDown();
+					try
+					{
+						if (!release.await(20, TimeUnit.SECONDS))
+							throw new IOException("The test did not release the launch");
+					}
+					catch (InterruptedException e)
+					{
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted while the start was blocked", e);
+					}
+					return child;
+				}))
+			{
+				try
+				{
+					fixture.request("running");
+					broker.scan();
+					requireThat(starting.await(10, TimeUnit.SECONDS), "starting").isTrue();
+
+					Thread stop = Thread.ofPlatform().daemon().start(() ->
+					{
+						try
+						{
+							broker.stopChildren(requestId ->
+							{
+								stopped.add(requestId);
+								told.countDown();
+							});
+						}
+						catch (IOException e)
+						{
+							stopFailure.set(e);
+						}
+					});
+					stop.join(Duration.ofSeconds(10));
+
+					requireThat(stop.isAlive(), "stopRunning").isFalse();
+					requireThat(stopFailure.get(), "stopFailure").isNull();
+					requireThat(stopped, "stoppedBeforeStartReturned").isEmpty();
+				}
+				finally
+				{
+					release.countDown();
+				}
+				requireThat(told.await(20, TimeUnit.SECONDS), "told").isTrue();
+			}
+			requireThat(stopped, "stopped").isEqualTo(List.of("running"));
+			requireThat(child.isAlive(), "childAlive").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a start that fails after a stop was recorded for it tells the stop's listener of nothing, because
+	 * no runner exists to stop, and that a later stop finds nothing of that request to wait for or report.
+	 *
+	 * @throws IOException          if fixture or broker I/O fails
+	 * @throws InterruptedException if the test is interrupted while it waits
+	 */
+	@Test(timeOut = 30_000)
+	public void failedStartIsNotReportedAsStopped() throws IOException, InterruptedException
+	{
+		// Requirement: R-E26
+		try (Fixture fixture = new Fixture())
+		{
+			CountDownLatch starting = new CountDownLatch(1);
+			CountDownLatch release = new CountDownLatch(1);
+			CountDownLatch failed = new CountDownLatch(1);
+			AtomicReference<IOException> stopFailure = new AtomicReference<>();
+			List<String> stopped = new CopyOnWriteArrayList<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, _, _) ->
+				{
+					starting.countDown();
+					try
+					{
+						if (!release.await(20, TimeUnit.SECONDS))
+							throw new IOException("The test did not release the launch");
+					}
+					catch (InterruptedException e)
+					{
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted while the start was blocked", e);
+					}
+					failed.countDown();
+					throw new IOException("The runner cannot start");
+				}))
+			{
+				try
+				{
+					fixture.request("running");
+					broker.scan();
+					requireThat(starting.await(10, TimeUnit.SECONDS), "starting").isTrue();
+					stopRequested(broker, stopped, stopFailure);
+					requireThat(stopped, "stoppedBeforeStartFailed").isEmpty();
+				}
+				finally
+				{
+					release.countDown();
+				}
+				requireThat(failed.await(10, TimeUnit.SECONDS), "failed").isTrue();
+				stopRequested(broker, stopped, stopFailure);
+			}
+			requireThat(stopFailure.get(), "stopFailure").isNull();
+			requireThat(stopped, "stopped").isEmpty();
+			requireThat(fixture.await("running").path("status").asString(), "status").isEqualTo("stopped");
+		}
+	}
+
+	/**
+	 * Stops all requested sessions of a broker on another thread, and requires that the stop ends.
+	 *
+	 * @param broker      the broker whose requested sessions to stop
+	 * @param stopped     collects the identifier of each request that the stop reports
+	 * @param stopFailure receives the failure of the stop, if any
+	 * @throws InterruptedException if the test is interrupted while it waits for the stop
+	 */
+	private static void stopRequested(SessionRequestBroker broker, List<String> stopped,
+		AtomicReference<IOException> stopFailure) throws InterruptedException
+	{
+		Thread stop = Thread.ofPlatform().daemon().start(() ->
+		{
+			try
+			{
+				broker.stopChildren(stopped::add);
+			}
+			catch (IOException e)
+			{
+				stopFailure.set(e);
+			}
+		});
+		stop.join(Duration.ofSeconds(10));
+		requireThat(stop.isAlive(), "stopRunning").isFalse();
 	}
 
 	/**

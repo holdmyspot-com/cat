@@ -35,6 +35,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -281,6 +282,12 @@ public final class SessionRequestBroker implements Closeable
 	 * The slot of each request whose child sessions in it, by request identifier, until the child has ended.
 	 */
 	private final Map<String, SessionSlots.Slot> slots = new HashMap<>();
+	/**
+	 * The listeners of the stops that ran while a request's runner was starting, by request identifier, for each request
+	 * whose runner is starting outside this instance's monitor and is not yet in {@link #processes processes}. Guarded by
+	 * this instance's monitor.
+	 */
+	private final Map<String, Set<StopListener>> starting = new HashMap<>();
 	private final Set<String> cancelled = new HashSet<>();
 	/**
 	 * The requests whose child's results are being handed on from its slot to its response outside this instance's
@@ -1620,16 +1627,30 @@ public final class SessionRequestBroker implements Closeable
 					return;
 				childRoots.put(id, slot.root().resolve(request.harness()));
 				slots.put(id, slot);
+				starting.put(id, new LinkedHashSet<>());
 			}
 			process = launch.run(options, directory);
+			Set<StopListener> listeners;
+			boolean stoppedDuringStart;
 			synchronized (this)
 			{
 				processes.put(id, process);
-				if (stopped || cancelled.contains(id))
+				listeners = starting.remove(id);
+				stoppedDuringStart = stopped || cancelled.contains(id);
+				if (stoppedDuringStart)
 				{
+					boolean running = process.isAlive();
 					HarnessProcessTermination.stopRunner(process);
-					return;
+					// As for a runner that a stop finds among the processes, only one that was still running is reported
+					if (!running)
+						listeners = Set.of();
 				}
+			}
+			if (stoppedDuringStart)
+			{
+				// The listeners may write to the requester, so they do not run while holding this instance's monitor
+				tellStopped(id, listeners);
+				return;
 			}
 			try (OutputStream input = process.getOutputStream())
 			{
@@ -1712,6 +1733,8 @@ public final class SessionRequestBroker implements Closeable
 				streams.remove(id);
 				held.remove(id);
 				slots.remove(id);
+				// A runner that failed to start leaves the stops recorded for it with nothing to report
+				starting.remove(id);
 			}
 			if (slot != null)
 			{
@@ -1731,6 +1754,32 @@ public final class SessionRequestBroker implements Closeable
 					// The request has its answer, and the slot is free again. The next request to take the slot checks it
 					// again and fails with this reason if it still holds; kept as the broker's failure, it would end the
 					// broker's service of every later request.
+				}
+			}
+		}
+	}
+
+	/**
+	 * Tells the listeners of the stops that ran while a request's runner was starting that the runner has been stopped.
+	 * A listener that fails does not prevent the others from being told: the failure is kept for {@link #close()},
+	 * because the stop that the listener was recorded by has already returned.
+	 *
+	 * @param id        the identifier of the request whose runner has been stopped
+	 * @param listeners the listeners of the stops that ran while the runner was starting
+	 */
+	private void tellStopped(String id, Set<StopListener> listeners)
+	{
+		for (StopListener listener : listeners)
+		{
+			try
+			{
+				listener.stopped(id);
+			}
+			catch (IOException e)
+			{
+				synchronized (this)
+				{
+					recordFailure(e);
 				}
 			}
 		}
@@ -2379,8 +2428,15 @@ public final class SessionRequestBroker implements Closeable
 	 * Stops children and pending requests on a turn interruption. Later turns may submit new requests against the
 	 * nested session's remaining count. The children's runners are stopped at the same time, each on its own thread, so
 	 * that a runner that is slow to stop does not delay the others.
+	 * <p>
+	 * The stop never waits for a runner to start. A runner that is still starting is reported when its start returns:
+	 * the launch that starts it stops it then, and tells the listener from its own thread, after this method has
+	 * returned. If the start fails, no runner exists, so the listener is not told of that request, as for a request that
+	 * never started a runner. A failure of the listener for a runner that was still starting is kept for
+	 * {@link #close()}.
 	 *
-	 * @param listener told of each runner that was still running when it was stopped, from the thread that stopped it
+	 * @param listener told once of each runner that was still running when it was stopped, from the thread that stopped
+	 *                 it, or from the thread that started it if the runner was still starting
 	 * @throws NullPointerException if {@code listener} is null
 	 * @throws IOException          if termination or response publication fails
 	 */
@@ -2408,9 +2464,16 @@ public final class SessionRequestBroker implements Closeable
 	 * leaves those that a later round admitted. A stop that runs late, after admissions resumed, therefore does not
 	 * stop the sessions that the next turn requested. Unlike {@link #stopChildren(StopListener)}, it does not refuse the
 	 * requests that it discovers: {@link #stopAdmissions()} refuses them for as long as the round lasts.
+	 * <p>
+	 * The stop never waits for a runner to start. A runner of those rounds that is still starting is reported when its
+	 * start returns: the launch that starts it stops it then, and tells the listener from its own thread, after this
+	 * method has returned. If the start fails, no runner exists, so the listener is not told of that request, as for a
+	 * request that never started a runner. A failure of the listener for a runner that was still starting is kept for
+	 * {@link #close()}.
 	 *
 	 * @param round    the round that {@link #stopAdmissions()} returned
-	 * @param listener told of each runner that was still running when it was stopped, from the thread that stopped it
+	 * @param listener told once of each runner that was still running when it was stopped, from the thread that stopped
+	 *                 it, or from the thread that started it if the runner was still starting
 	 * @throws NullPointerException if {@code listener} is null
 	 * @throws IOException          if termination or response publication fails
 	 * @see #stopChildren(StopListener)
@@ -2452,15 +2515,28 @@ public final class SessionRequestBroker implements Closeable
 
 	/**
 	 * Stops the runners that a round of admissions or an earlier one admitted at the same time, each on its own thread,
-	 * and waits until all have ended. Call it while holding this instance's monitor.
+	 * and waits until all have ended. It never waits for a runner to start. A runner of those rounds that is still
+	 * starting is not among the processes: it records the listener with the request, and the launch that is starting the
+	 * runner stops it as soon as the start returns and tells the listener then, once, from the thread of the launch. If
+	 * the start fails, no runner exists, so the listener is not told, as it is not for a request that never started a
+	 * runner. A failure of the listener in that case is kept for {@link #close()}. Call it while holding this instance's
+	 * monitor.
 	 *
 	 * @param round    the last round whose launches it stops
 	 * @param listener told of each runner that was still running when it was stopped
-	 * @throws IOException if a runner cannot be stopped, or the listener fails
+	 * @throws IOException if a runner cannot be stopped, or the listener fails for a runner that it stops
 	 */
 	@SuppressWarnings("PMD.CloseResource")
 	private void stopRunners(long round, StopListener listener) throws IOException
 	{
+		// A runner that is starting is not yet among the processes. The launch stops it when the start returns, and
+		// tells the listeners recorded here, so that the bridge still records the stop of the session. Waiting for the
+		// start here would stall the caller for as long as the start lasts.
+		for (Map.Entry<String, Set<StopListener>> entry : starting.entrySet())
+		{
+			if (admittedRounds.getOrDefault(entry.getKey(), 0L) <= round)
+				entry.getValue().add(listener);
+		}
 		try (ExecutorService stoppers = Executors.newThreadPerTaskExecutor(
 			Thread.ofPlatform().name("stop-runner-", 0).factory()))
 		{
