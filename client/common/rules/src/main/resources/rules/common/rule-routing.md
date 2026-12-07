@@ -99,6 +99,11 @@ including a question to the user, a report to a delegating agent or a document, 
 `../include/common/write-clearly/questions.md`. Do not load these routes merely because a task mentions prose that the
 reader will not receive.
 
+Before writing or reviewing labels for user-facing dates, estimates, metrics, or statuses, lazy load
+`../include/common/write-clearly/value-labels.md`. Before writing or reviewing two or more names, labels, headings or terms that a reader will see together or that name
+members of one category, in any text, interface or code, such as scenarios, stages, levels, options, columns, flags
+or identifiers, lazy load `../include/common/write-clearly/related-terms.md`.
+
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
 user only asks whether to adopt it, lazy load `../include/common/backward-design.md`, then
