@@ -3586,9 +3586,16 @@ that the strong judge judges is stated as "judged by the strong judge X, because
 **Judge setting.** The contract records each judged assertion's **judge setting** in each harness. For the cheapest
 profile, it holds the profile, the frozen statement, the number of rewrites and validation attempts, N, the voided and
 replaced cases, and whether the strong expected answers came from two harnesses or from two sessions of one. For the strong judge,
-it holds the profile, the reason and the evidence for that reason. The tuning and validation cases and their verdicts
-live in the campaign's held-out directory ([§4.1](#41-storage)), reach no session that shapes a candidate, and go with
-the campaign. The judge setting is part of the judge identity ([§5](#5-measurement-identity-and-applicability)). A
+it holds the profile, the reason and the evidence for that reason. The tuning cases belong to one judged assertion of one
+prompt test, and every later campaign of that test shares them: no case is shared between prompt tests, because the
+generator writes each case from its assertion's requirement, evidence scope and the test's own fixtures. Delivery writes
+them beside the scenario, in `calibration/<assertion id>/` next to `lint.json`, with each case's expected answer and its
+class. They hold development content only, since the generator reads no held-out test case. A later campaign reuses
+them while the assertion's identity (its requirement, evidence scope, boundary classes and the digests of the test
+cases' fixtures) is unchanged, and the generator writes new cases only for a changed identity (provisional, awaiting
+user ruling). A validation set serves one frozen statement once and is never reused: it and its verdicts live in the
+campaign's held-out directory ([§4.1](#41-storage)), reach no session that shapes a candidate, and go with the
+campaign. The judge setting is part of the judge identity ([§5](#5-measurement-identity-and-applicability)). A
 harness declares its cheapest profile and its strong judge, and fixes no other judge profile.
 
 **Strong-judge share.** Status and the report show, for each harness, the share of judged assertions whose certified
