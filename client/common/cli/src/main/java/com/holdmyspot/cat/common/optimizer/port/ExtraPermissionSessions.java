@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.port;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -13,12 +14,13 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A {@link SessionPort} that starts every session with the same extra permissions, such as the permissions that a
- * campaign's user asked for. It answers every other question as the port it wraps answers it.
+ * A {@link SessionPort} that applies a campaign's extra permissions and configured optimizer support profiles. A
+ * trial or judge uses the profile in its request. Other operations delegate to the wrapped port.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if the wrapped port is.
  */
@@ -26,6 +28,7 @@ public final class ExtraPermissionSessions implements SessionPort
 {
 	private final SessionPort delegate;
 	private final ExtraPermissions extraPermissions;
+	private final Map<SessionRole, TrialProfile> supportProfiles;
 
 	/**
 	 * Creates a port.
@@ -36,16 +39,38 @@ public final class ExtraPermissionSessions implements SessionPort
 	 */
 	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions)
 	{
+		this(delegate, extraPermissions, Map.of());
+	}
+
+	/**
+	 * Creates a port that selects a profile for each configured support role.
+	 *
+	 * @param delegate the port that starts sessions
+	 * @param extraPermissions the additional writes and hosts available to each session
+	 * @param supportProfiles the profiles selected for support roles
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if a supplied profile is incomplete or is for a trial or judge
+	 */
+	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions,
+		Map<SessionRole, TrialProfile> supportProfiles)
+	{
 		requireThat(delegate, "delegate").isNotNull();
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
+		requireThat(supportProfiles, "supportProfiles").isNotNull();
+		for (Map.Entry<SessionRole, TrialProfile> entry : supportProfiles.entrySet())
+		{
+			requireThat(entry.getKey(), "supportRole").isNotEqualTo(SessionRole.TRIAL).isNotEqualTo(SessionRole.JUDGE);
+			requireThat(entry.getValue().isComplete(), "profile.isComplete()").isTrue();
+		}
 		this.delegate = delegate;
 		this.extraPermissions = extraPermissions;
+		this.supportProfiles = Map.copyOf(supportProfiles);
 	}
 
 	@Override
 	public SessionHandle start(SessionRequest request) throws IOException
 	{
-		return delegate.start(request.withExtraPermissions(extraPermissions));
+		return delegate.start(configured(request));
 	}
 
 	@Override
@@ -65,7 +90,19 @@ public final class ExtraPermissionSessions implements SessionPort
 	public SessionHandle startContractAuthor(SessionRequest request, UUID requestId, Optional<RetainedTrialClaim> claim)
 		throws IOException
 	{
-		return delegate.startContractAuthor(request.withExtraPermissions(extraPermissions), requestId, claim);
+		return delegate.startContractAuthor(configured(request), requestId, claim);
+	}
+
+	/**
+	 * Applies the campaign's settings to a new session request.
+	 *
+	 * @param request the original request
+	 * @return the request with its selected profile and extra permissions
+	 */
+	private SessionRequest configured(SessionRequest request)
+	{
+		TrialProfile profile = supportProfiles.getOrDefault(request.role(), request.profile());
+		return request.withProfile(profile).withExtraPermissions(extraPermissions);
 	}
 
 	@Override

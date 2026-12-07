@@ -335,6 +335,11 @@ passing example and any tool that passes a failing example, under either `on_too
 
 ### Near misses
 
+For each assertion the judge can decide, state the pass condition and make failure its complement. If the
+requirement permits extra material, state what makes it permissible. When a plausible reply falls outside the
+listed passing and failing examples, apply the decision rule to it. If the rule leaves its verdict open or permits
+both verdicts, revise the rule before writing the near misses. Include that reply on the side the revised rule selects.
+
 CAT judges development trials with a cheaper judge when one agrees with the frozen judge closely enough. It first tests
 each candidate on near misses: replies that sit just on either side of an assertion's boundary. Write them in
 `near_misses` for every assertion that the judge can decide. Give each such assertion an item with:

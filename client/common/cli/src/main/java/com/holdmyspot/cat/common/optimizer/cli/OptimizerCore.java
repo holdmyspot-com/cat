@@ -1693,7 +1693,8 @@ public final class OptimizerCore implements Core
 	 */
 	private SessionPort sessions(Campaign campaign) throws IOException
 	{
-		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions());
+		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(),
+			scope.profiles().supportProfiles());
 	}
 
 	/**
@@ -5839,7 +5840,7 @@ public final class OptimizerCore implements Core
 		JudgedAssertionChecks checks = new JudgedAssertionChecks(scope.json(), new JudgePrompt(scope.json(),
 			directory), store, id, request -> assertionJudge(port, request, slice));
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
-			assertionAttempts(campaign));
+			assertionAttempts(campaign), scope.profiles().assertionReviewProfile());
 	}
 
 	/**
@@ -5978,7 +5979,7 @@ public final class OptimizerCore implements Core
 	 * Runs an author and keeps the result across retries of its held-out checks.
 	 *
 	 * @param port the campaign's session port
-	 * @param request the author request with its draft validator
+	 * @param original the author request with its draft validator
 	 * @param file the campaign's private author checkpoint
 	 * @param operation the logical derivation or test revision
 	 * @param salt the fixed generator seed of this operation
@@ -5987,9 +5988,11 @@ public final class OptimizerCore implements Core
 	 * @throws IOException if the checkpoint or session could not be read or written
 	 * @throws InterruptedException if a session or the command is interrupted
 	 */
-	private SessionResult author(SessionPort port, SessionRequest request, AuthorDraftFile file, Sha256 operation,
+	private SessionResult author(SessionPort port, SessionRequest original, AuthorDraftFile file, Sha256 operation,
 		long salt, String feedback) throws IOException, InterruptedException
 	{
+		SessionRequest request = original.withProfile(scope.profiles().supportProfiles().
+			getOrDefault(SessionRole.CONTRACT_AUTHOR, original.profile()));
 		Sha256 binding = Sha256.of(scope.json().writeValueAsBytes(List.of(request.source(),
 			request.turns(), request.profile(), request.timeLimit(), request.readOnly())));
 		AuthorDraftFile.Saved previous = file.read().orElse(null);

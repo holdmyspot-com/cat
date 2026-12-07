@@ -3,9 +3,11 @@ package com.holdmyspot.cat.common.optimizer.cli;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
@@ -51,6 +53,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	private final Path directory;
 	private final Sha256 base;
 	private final AssertionAttemptFile attempts;
+	private final TrialProfile reviewProfile;
 	private final Map<String, TestReport> reports = new LinkedHashMap<>();
 	private Assessment observed;
 
@@ -64,9 +67,10 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 * @param directory the private judge directory
 	 * @param base the snapshot of the default project
 	 * @param attempts persists failures across slices
+	 * @param reviewProfile the model and effort for assertion review
 	 */
 	AssertionCheckRun(JsonMapper json, ProposalSchema schema, JudgedAssertionChecks checks, Path project,
-		Path directory, Sha256 base, AssertionAttemptFile attempts)
+		Path directory, Sha256 base, AssertionAttemptFile attempts, TrialProfile reviewProfile)
 	{
 		this.json = json;
 		this.schema = schema;
@@ -75,6 +79,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 		this.directory = directory;
 		this.base = base;
 		this.attempts = attempts;
+		this.reviewProfile = reviewProfile;
 	}
 
 	/**
@@ -191,10 +196,12 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 			judgments.add(ExampleJudgment.of(result));
 		}
 
-		Sha256 key = Sha256.of(("review\n" + definition).getBytes(StandardCharsets.UTF_8));
+		JudgeProfile reviewer = inputs.judge().withProfile(reviewProfile);
+		String reviewDefinition = schema.judgedCheckDefinition(test, inputs.requirements(), reviewer);
+		Sha256 key = Sha256.of(("review\n" + reviewDefinition).getBytes(StandardCharsets.UTF_8));
 		for (int count = attempts.failures(key); count < ATTEMPTS; ++count)
 		{
-			Optional<List<Finding>> review = checks.review(key, inputs.judge(), test, inputs.requirements(), directory);
+			Optional<List<Finding>> review = checks.review(key, reviewer, test, inputs.requirements(), directory);
 			if (review.isPresent())
 			{
 				attempts.decided(key);

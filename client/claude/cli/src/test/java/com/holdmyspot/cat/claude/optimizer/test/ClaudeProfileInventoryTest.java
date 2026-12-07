@@ -429,12 +429,12 @@ public final class ClaudeProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile is the one that the artifact's {@code executor-xhigh} definition binds.
+	 * Verifies that editing the strongest executor's model leaves the frozen judge's profile intact.
 	 *
 	 * @throws IOException if the artifact cannot be written
 	 */
 	@Test
-	public void roleProfileComesFromTheInstalledAgent() throws IOException
+	public void frozenJudgeIsIndependentOfExecutor() throws IOException
 	{
 		// Requirement: R-E17
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -443,7 +443,7 @@ public final class ClaudeProfileInventoryTest
 			writeAgent(artifact, "model: sonnet\neffort: xhigh\n");
 
 			requireThat(new ClaudeProfileInventory(artifact).roleProfile(), "roleProfile").
-				isEqualTo(new TrialProfile("sonnet", "xhigh"));
+				isEqualTo(new TrialProfile("fable", "high"));
 		}
 	}
 
@@ -478,7 +478,7 @@ public final class ClaudeProfileInventoryTest
 			writeAgent(artifact, "model: opus\neffort: high\n");
 			writeAgent(artifact, "executor-low", "model: haiku\neffort: low\n");
 			writeAgent(artifact, "executor-medium", "model: haiku\neffort: low\n");
-			writeAgent(artifact, "executor-high", "model: opus\neffort: high\n");
+			writeAgent(artifact, "executor-high", "model: fable\neffort: high\n");
 
 			requireThat(new ClaudeProfileInventory(artifact).candidateJudgeProfiles(), "candidates").
 				isEqualTo(List.of(new TrialProfile("haiku", "low")));
@@ -497,31 +497,6 @@ public final class ClaudeProfileInventoryTest
 		{
 			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).
 				candidatesAreDistinctAndCheaper();
-		}
-	}
-
-	/**
-	 * Verifies that a missing {@code executor-xhigh} definition is reported rather than replaced by a default.
-	 *
-	 * @throws IOException if the artifact cannot be created
-	 */
-	@Test
-	public void missingRoleAgentIsReported() throws IOException
-	{
-		// Requirement: R-E17
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			try
-			{
-				new ClaudeProfileInventory(artifact).roleProfile();
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "message").contains("executor-xhigh").doesNotContain("plan-" + "executor");
-				return;
-			}
-			throw new AssertionError("A missing role agent must be reported");
 		}
 	}
 

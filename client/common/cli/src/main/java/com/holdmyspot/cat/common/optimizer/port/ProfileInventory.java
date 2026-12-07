@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 
 /**
@@ -18,10 +19,6 @@ import java.util.OptionalLong;
  */
 public interface ProfileInventory
 {
-	/**
-	 * The installed agent definition whose binding supplies the role profile: CAT's highest implementer tier.
-	 */
-	String ROLE_AGENT = "executor-xhigh";
 	/**
 	 * The installed agent definitions of CAT's cheaper implementer tiers, cheapest first. The profiles that they bind
 	 * are the candidates for a prompt test's development judge.
@@ -75,13 +72,33 @@ public interface ProfileInventory
 	boolean supportsModel(String model);
 
 	/**
-	 * Returns the harness's role profile, which the contract author, judge and prompt author sessions run under: the
-	 * profile that the installed definition of CAT's highest implementer tier, {@code executor-xhigh}, binds.
+	 * Returns the harness's frozen judge profile.
 	 *
-	 * @return the role profile
-	 * @throws IOException if the installed agent definition is missing or binds no profile
+	 * @return the frozen judge profile
+	 * @throws IOException if the profile cannot be read
 	 */
 	TrialProfile roleProfile() throws IOException;
+
+	/**
+	 * Returns the configured profiles for optimizer support roles. Trials and judges carry their own profiles.
+	 *
+	 * @return support profiles by session role
+	 */
+	default Map<SessionRole, TrialProfile> supportProfiles()
+	{
+		return Map.of();
+	}
+
+	/**
+	 * Returns the profile for reviewing assertion definitions. Assertion examples still use the frozen judge.
+	 *
+	 * @return the assertion review profile
+	 * @throws IOException if the profile cannot be read
+	 */
+	default TrialProfile assertionReviewProfile() throws IOException
+	{
+		return roleProfile();
+	}
 
 	/**
 	 * Returns the candidates for a prompt test's development judge: the profiles that the installed definitions of

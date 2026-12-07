@@ -285,6 +285,19 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 			controlSource, permissions, turnObserver, evidencePrompt, pluginInputs);
 	}
 
+	/**
+	 * Returns this request with the profile selected for its role.
+	 *
+	 * @param selectedProfile the selected model and effort
+	 * @return the updated request
+	 * @throws NullPointerException if {@code selectedProfile} is null
+	 */
+	public SessionRequest withProfile(TrialProfile selectedProfile)
+	{
+		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, selectedProfile, files, followUp,
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs);
+	}
+
 	/** Returns this request with a completed-turn observer. */
 	public SessionRequest withTurnObserver(TurnObserver observer)
 	{

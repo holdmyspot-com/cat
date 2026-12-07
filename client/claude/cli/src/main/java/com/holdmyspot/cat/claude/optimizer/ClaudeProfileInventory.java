@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.claude.secrets.ClaudeProfileInventoryAccess;
 import com.holdmyspot.cat.claude.secrets.ClaudeProfileInventorySecrets;
 
@@ -18,6 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -37,8 +39,8 @@ import tools.jackson.databind.json.JsonMapper;
  * is {@code none}, so that its sessions run without reasoning.
  * <p>
  * A binding is the {@code model} and {@code effort} frontmatter of a skill's {@code SKILL.md} or of a subagent's
- * {@code .md} file below an {@code agents} directory; {@code inherit} binds nothing. The role profile is the binding of
- * the artifact's {@code executor-xhigh} agent definition. CAT does not know how many bytes of a tool output Claude
+ * {@code .md} file below an {@code agents} directory; {@code inherit} binds nothing. The frozen judge profile is
+ * independent of these bindings. CAT does not know how many bytes of a tool output Claude
  * Code keeps whole, so the inventory states no tool-output limit.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
@@ -254,10 +256,24 @@ public final class ClaudeProfileInventory implements ProfileInventory
 	}
 
 	@Override
-	public TrialProfile roleProfile() throws IOException
+	public TrialProfile roleProfile()
 	{
-		ClaudeAgentDefinition definition = ClaudeAgentDefinition.load(artifact, ROLE_AGENT);
-		return new TrialProfile(definition.model(), definition.effort());
+		return new TrialProfile("fable", "high");
+	}
+
+	@Override
+	public Map<SessionRole, TrialProfile> supportProfiles()
+	{
+		TrialProfile classification = new TrialProfile("haiku", "medium");
+		TrialProfile authoring = new TrialProfile("sonnet", "high");
+		return Map.of(SessionRole.TRIAGE, classification, SessionRole.APPROACH_RANKER, classification,
+			SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring);
+	}
+
+	@Override
+	public TrialProfile assertionReviewProfile()
+	{
+		return new TrialProfile("sonnet", "medium");
 	}
 
 	@Override

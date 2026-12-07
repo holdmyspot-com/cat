@@ -10,12 +10,14 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,9 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
  * reasoning plus automatic task delegation, which changes what the agent does rather than how deeply it reasons, so
  * a model's highest effort is the one below it. A binding is the
  * top-level {@code model} and {@code model_reasoning_effort} of a custom agent's {@code .toml} file below an
- * {@code agents} directory. The role profile is the binding of the artifact's {@code executor-xhigh} agent
- * definition, which must name a model of version 6 or later. A trial's {@code config.toml} sets
- * {@code tool_output_token_limit} only from its profile, so the tool-output limit depends on the profile alone.
+ * {@code agents} directory. The frozen judge profile is independent of these bindings. The trial's profile supplies
+ * the {@code tool_output_token_limit} in its {@code config.toml}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -274,22 +275,25 @@ public final class CodexProfileInventory implements ProfileInventory
 		return CodexModelVersions.isSixOrLater(model);
 	}
 
-	/**
-	 * {@inheritDoc}
-	 *
-	 * @throws IOException if the installed agent definition is missing or binds no profile, or binds a model that is
-	 *   not of version 6 or later
-	 */
 	@Override
-	public TrialProfile roleProfile() throws IOException
+	public TrialProfile roleProfile()
 	{
-		CodexAgentDefinition definition = CodexAgentDefinition.load(artifact, ROLE_AGENT);
-		if (!CodexModelVersions.isSixOrLater(definition.model()))
-		{
-			throw new IOException("The role profile " + artifact.resolve("agents").resolve(ROLE_AGENT + ".toml") +
-				" binds the model " + definition.model() + ", which is not of version 6 or later.");
-		}
-		return new TrialProfile(definition.model(), definition.effort());
+		return new TrialProfile("gpt-6.2-astra", "high");
+	}
+
+	@Override
+	public Map<SessionRole, TrialProfile> supportProfiles()
+	{
+		TrialProfile classification = new TrialProfile("gpt-6-luna", "low");
+		TrialProfile authoring = new TrialProfile("gpt-6.2-sol", "high");
+		return Map.of(SessionRole.TRIAGE, classification, SessionRole.APPROACH_RANKER, classification,
+			SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring);
+	}
+
+	@Override
+	public TrialProfile assertionReviewProfile()
+	{
+		return new TrialProfile("gpt-6.2-sol", "medium");
 	}
 
 	/**

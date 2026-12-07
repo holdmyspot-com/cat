@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.testng.annotations.Test;
 
@@ -82,5 +83,29 @@ public final class ExtraPermissionSessionsTest
 
 		requireThat(wrapped.sessions().getFirst().request().extraPermissions(), "extraPermissions").
 			isEqualTo(ExtraPermissions.NONE);
+	}
+
+	/**
+	 * Verifies that support work uses its selected profile while trial and judge requests retain their profiles.
+	 *
+	 * @throws IOException if a session fails to start
+	 */
+	@Test
+	public void startsSupportRolesWithTheirOwnProfiles() throws IOException
+	{
+		FakeSessionPort wrapped = new FakeSessionPort();
+		TrialProfile support = new TrialProfile("model-b", "low");
+		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
+			Map.of(SessionRole.TRIAGE, support, SessionRole.CONTRACT_AUTHOR, support));
+		SessionRequest judge = request(SessionRole.JUDGE, Part.HELD_OUT);
+		SessionRequest trial = request(SessionRole.TRIAL, Part.DEVELOPMENT);
+
+		port.start(request(SessionRole.TRIAGE, Part.DEVELOPMENT));
+		port.start(request(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT));
+		port.start(judge);
+		port.start(trial);
+
+		requireThat(wrapped.sessions().stream().map(session -> session.request().profile()).toList(), "profiles").
+			isEqualTo(List.of(support, support, judge.profile(), trial.profile()));
 	}
 }

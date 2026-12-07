@@ -747,7 +747,7 @@ whether it was rejected early, so the benefit of several attempts can be measure
 never counted.
 
 **Approaches.** Each cell's attempts in one round follow different approaches. Before reserving any attempt for
-that cell, CAT starts one short ranking session under the role profile. It receives the prompt authors' failure
+that cell, CAT starts one short session under the approach-ranking profile. It receives the prompt authors' failure
 records without their evidence sections, the compact earlier-attempt table, every approach's name and full instruction,
 and each approach's promotion and attempt counts in this campaign and cell. It returns every approach exactly once,
 from most to least likely to fix the failures, with a one-sentence reason and ascending fit groups that may tie
@@ -1008,7 +1008,7 @@ The campaign's starting harness handles contract authoring, prompt authoring, tr
 | Contract author | Read-only prompt system, the prompt tests already in it, user feedback and the latest guard pilot results; after a failed attempt, each failed prompt test with its development test cases only, its formal failures' cells, failed assertions and behaviors, and the reproduction counts of the test cases it tried | Complete contract proposal in a strict schema, including every prompt test it creates or edits and every test case's values and expected outcome; after a failed attempt, new development test cases for each failed test ([§6.3](#63-prompt-tests-and-test-cases)) |
 | Trial agent | Staged candidate project or control source with the test case's workspace files, the assigned turn sequence and its cell's trial profile | Transcript, the reply to each turn, project effects |
 | Judge | Frozen rubric, the test case, that trial's evidence section and the assertions it decides | `pass` or `fail` with rationale per assertion, in a strict schema |
-| Assertion reviewer | Under the judge's role profile, one prompt test's assertions with their tools, and each judged assertion's evidence scope and requirement | For each judged assertion, whether its evidence scope or its split draws one of the three findings, with rationales, in a strict schema ([§6.3](#63-prompt-tests-and-test-cases), assertion examples) |
+| Assertion reviewer | One prompt test's assertions with their tools, and each judged assertion's evidence scope and requirement | For each judged assertion, whether its evidence scope or its split draws one of the three findings, with rationales, in a strict schema ([§6.3](#63-prompt-tests-and-test-cases), assertion examples) |
 | Triage | A failed development trial's test case, reply, evidence section, built-in tool results and failure record | `blocking` or `self-recovering` with rationale, in a strict schema ([§2.7](#27-development-commit-gate-and-edit-or-continue)) |
 | Approach ranker | The cell’s failure records without evidence sections, compact earlier-attempt table, every approach’s name and full instruction, and per-approach promotion counts | Every approach exactly once in fit order, with fit groups and one-sentence reasons, in a strict schema |
 | Prompt author | Copy of the working candidate and the failure evidence, including each failing trial's evidence section | Edited prompt files in its copy, and the evidence manifest ([§2.7](#27-development-commit-gate-and-edit-or-continue)) |
@@ -1024,11 +1024,37 @@ harness configuration may use defaults; present unreadable, nonregular or malfor
 and parser location when available and prevents session admission. This is CAT's preflight policy, including where
 a native harness mode would skip an invalid file.
 
-Each trial runs on its cell's harness under its trial profile ([§6.6](#66-trial-profiles)). The judge runs on that same
-harness. The contract author, triage, approach ranker and prompt author run on the starting harness. Each of these
-roles uses its harness's **role profile**, the model and effort bound by the `executor-xhigh` agent definition. During
-development, a judge may use a cheaper profile qualified against that harness's frozen judge. Every judgment that
-enters a claim uses the frozen profile for its cell.
+Each trial runs on its cell's harness under its trial profile ([§6.6](#66-trial-profiles)). Its judge runs on the same
+harness. The contract author, assertion reviewer, triage, approach ranker and prompt author run on the starting harness.
+
+**Optimizer profiles.** Select the cheapest profile with evidence that it meets the role's own acceptance checks.
+Keep separate profile selections for judging, assertion review, triage, approach ranking, contract authoring and prompt
+authoring. Triage and ranking classify supplied material. Contract and prompt authoring produce artifacts that must pass
+their respective validation checks. Evaluate them on those tasks before changing their profiles. Reuse the same selection
+for entry points that perform the same work, including test revision, contract correction and lint repair. The agent
+definitions used for interactive delegation have their own tier rules. An edit to one of those definitions does not select
+an optimizer profile or change the judge version.
+
+Before publishing a cheaper frozen judge, check it on independently labelled cases for each evidence scope it will
+judge. Include ambiguous-looking boundary cases and outputs that try to direct the judge. Record accuracy against the
+expected labels and compare disagreements with the incumbent. Agreement with the incumbent alone cannot establish
+correctness when the incumbent mislabels a case. Keep the current frozen profile until the replacement meets the
+published acceptance checks and CAT can version the change.
+
+A verdict counts toward a certification, incumbent baseline or control comparison when CAT uses it to compute a
+reported rate, confidence bound or comparison. A model verdict used in those results must come from the frozen judge
+for the trial's evaluator. A development verdict can guide edits and decide whether to attempt certification. A shadow
+verdict can qualify a development judge. Neither contributes to those reported results. Built-in tool decisions require
+no model call. A change to the frozen profile requires the judge-version transition in §6.4.
+
+**Benchmark reporting.** Report xhigh sessions as a count and share of the sessions started by the benchmark, broken
+down by harness and role. Count each harness session ID once, including sessions started by retries. Record the
+harness's xhigh binding alongside the benchmark results. Show sessions that lack the model or effort needed for
+classification separately and report the denominator used to compute the share.
+
+After an interruption, use the configured concurrency and token limits. A resume
+continues outstanding work within the remaining limits. Duplicate requests to resume the same campaign do not queue
+additional work. Observed usage from sessions already admitted is recorded against that campaign's token budget.
 
 **Reusable session slots (user rulings, 2026-11-12):** every nested session that the optimizer starts, in every role,
 runs in a **slot**: one of a fixed set of session folders, one per session that may run at once, at paths that stay the
@@ -2381,7 +2407,7 @@ Every result is a point-in-time observation. CAT records the conditions needed t
 - for each cell, its configured trial profile and the model and reasoning configuration **observed in harness events**.
 	The observed values decide comparability, never the configured alias, because the observed model can differ
 	([§11](#11-harness-evidence));
-- the role profile that the contract author, judge and prompt author sessions use;
+- the selected profile for each optimizer role. The frozen judge's profile is part of the judge identity;
 - the harness and its version for each cell;
 - the session environment version, which CAT declares and changes only in a release that changes what a session's
 	model receives or how its actions take effect: injected content, hooks, the settings and limits the runner applies,
@@ -3467,12 +3493,10 @@ requirement that it checks ([§6.3](#63-prompt-tests-and-test-cases), assertion 
 reply's result matches the outcome as a whole, and a result that no requirement asks for is not checked (user rulings,
 2026-11-23).
 
-**Development judge (user ruling, 2026-11-11).** Development may judge a prompt test's trials with a cheaper profile
-than the frozen judge's role profile, while every certification attempt, incumbent baseline and control comparison
-keeps the frozen judge. The development judge is a cost control like the commit gate: its errors can misdirect an edit
-or send a weak candidate to an attempt that then fails, but they never enter a claim, so choosing it changes neither
-the judge version nor any certification's currency. The candidates are the profiles that the agent definitions of
-CAT's cheaper implementation agents bind in the harness, cheapest first, excluding any equal to the role profile.
+**Development judge.** Development may judge a prompt test's trials with a cheaper qualified profile. The frozen
+judge supplies the model verdicts used for certification attempts, incumbent baselines and control comparisons.
+Selecting a development judge changes neither the judge version nor the currency of a certification. Evaluate the
+harness's published judge candidates in increasing cost order, excluding the frozen profile from the candidates.
 A judge may use the same model as the trials it judges, but it is always a session distinct from the trial session
 whose reply it judges (user ruling, 2026-11-19).
 
@@ -3483,10 +3507,12 @@ one early (step 2):
 
 1. **Near misses.** The contract author writes, for each judged assertion, two replies that only just satisfy it and
 	two that only just fail it, as part of the proposal. The frozen judge labels them once, when development starts, since confirmation starts no session,
-	each with the prompt of its assertion's evidence scope. A candidate
-	that passes a reply that the frozen judge fails, or fails one that it passes, is rejected without shadowing.
-2. **Shadowing.** The test's development trials are judged by both the frozen judge and the candidate; the frozen
-	judge's verdict counts. A *lenient disagreement* is an assertion that the candidate passes and the frozen judge
+	each with the prompt of its assertion's evidence scope. Each decision rule defines a pass condition and assigns
+	its complement to fail. Resolve plausible cases that fall outside the listed examples and use them in the near misses.
+	Reject a candidate without shadowing when it disagrees with the frozen judge on any near miss.
+2. **Paired verdicts.** First replay stored evidence with a matching frozen verdict. During live shadowing the test's
+	development trials are judged by both the frozen judge and the candidate. The frozen judge's verdict counts for
+	the trial. A *lenient disagreement* is an assertion that the candidate passes and the frozen judge
 	fails; a *strict disagreement* is the reverse. The candidate qualifies when the one-sided 95% Clopper–Pearson upper
 	bound on its lenient-disagreement rate is at most 1% and that on its strict-disagreement rate is at most 5%,
 	counted per shadowed trial: with no disagreement, 299 trials qualify. A trial whose sessions of both scopes the
@@ -3506,10 +3532,16 @@ one early (step 2):
 		qualify within 400), the current candidate keeps shadowing, because it can still qualify first at a fraction of
 		the backup's price. Both share each trial's frozen verdict. The first to qualify takes over the
 		test and every other candidate of the test stops.
-	- **Only when it can pay off (user ruling, 2026-11-12).** CAT starts live shadowing of a candidate only when the
-		development trials the test is expected to run before the next certification attempt, estimated from the
-		campaign's trials per round so far, can bring it to qualification; otherwise the test keeps the frozen judge for
-		now, and the shadowing of held-out trials, which costs only the candidate, still runs.
+	- **Replay eligibility.** Match the test contract, evidence scope, judge input and frozen judge identity before
+		counting a pair. Count each eligible logical trial once. Skip an entry if the necessary evidence is gone.
+		Run held-out replay inside the held-out boundary and expose no replies, verdicts or counts to authoring.
+		Replay records qualification evidence separately and leaves trial outcomes and published results intact.
+	- **Live shadowing budget.** Schedule additional paired calls only when scheduled development work can supply
+		both the remaining qualification pairs and enough later uses to recover their cost. Compare the cost of the
+		added calls with the savings from the later uses after allowing for spot checks. Use observed input and output
+		usage and the campaign's cost schedule. Reject candidates at the existing statistical rejection boundary.
+		When workload or cost data is missing, defer extra live calls and continue using eligible pairs whose frozen
+		verdict was already needed. Report the added calls and cost separately from ordinary judging.
 3. **Spot checks.** After a candidate qualifies, the frozen judge also judges a random one in ten of the test's
 	development trials, and its verdict counts for those. Each spot check is added to the counts of step 2; once
 	either bound exceeds its limit, the test returns to the frozen judge for the rest of the campaign. Judgings already
@@ -3680,7 +3712,7 @@ as before. The one-time assertion review checks each scope when the test is writ
 scope that has an assertion to decide. An `actions` session receives the judge prompt as before. A `response` session
 receives the frozen judge's **response prompt**, which is that prompt without the evidence section, the built-in tool
 results and the paths of the project directory and the transcript, with the same rubric, decision rule, result schema
-and role profile. It names no path, and CAT grants it no evidence root, so that it judges from what its verdict key
+and judge profile. It names no path, and CAT grants it no evidence root, so that it judges from what its verdict key
 holds (consistent verdicts, below). A `response` assertion whose tool failed under `judge` is decided
 from its statement and the replies, which hold everything that its reply tool observes. A test with judged assertions of
 both scopes therefore costs two judge sessions in each trial that has assertions of both scopes to decide; the
@@ -3765,7 +3797,7 @@ and it is de-duplicated: streaming fragments, telemetry and the prompt text inje
 because the judge decides the trial's behaviour, not the prompt system that the candidate snapshot already identifies
 (H32).
 
-**Judge.** The contract freezes the judge run by the campaign's owning harness, including its role profile
+**Judge.** The contract freezes the judge for each evaluator, including its selected profile
 ([§3.1](#31-nested-sessions)), its prompt and its response prompt (evidence scope, above), and its version. That judge
 uses the same rubric, decision rule and result schema for trials from every selected harness. The judge decides every
 assertion without a `tool` key, and every assertion whose built-in tool failed under `on_tool_failure: judge`, with the
@@ -3783,7 +3815,7 @@ offered only Read, Grep and Glob; its permission rules retain the denied paths a
 command or writing tool. It returns `pass` or `fail` with a rationale for each assertion it decides.
 
 The judge is identified by its **judge version**, a number that CAT declares per harness and increments in every
-release that changes a property that can change a verdict: the role profile, the prompt, the rubric, the decision rule,
+release that changes a property that can change a verdict: the frozen judge's profile, the prompt, the rubric, the decision rule,
 the result schema, or the evidence the judge receives for the same harness events. A test ties the version to the
 judge profile, both of its prompts and the rendered evidence section, so adding the response prompt increments it in
 both harnesses. A new judge version is a judge
@@ -3863,7 +3895,7 @@ effort fixes that dimension and leaves the other open. A binding to a value outs
 and the proposal says so. When no inventory profile matches such a binding and the files leave the other dimension open,
 CAT refuses the proposal, naming the test and its open dimension, because a trial profile names both. CAT also refuses
 a proposal in which a Codex prompt file binds a model below version 6, naming the file and the model, and refuses a
-Codex role profile that binds such a model (D41).
+Codex optimizer profile that binds such a model (D41).
 
 **Profile set.** CAT computes each prompt test's profile set from the requirements that the proposal maps to its
 assertions, each of which names one ([§6.3](#63-prompt-tests-and-test-cases), assertion examples):
@@ -5836,7 +5868,7 @@ and launchers live in `client/claude/cli` and `client/codex/cli`.
 
 The core owns these ports; adapters implement them at the edges:
 
-- **`SessionPort`** starts a nested session for a role ([§3.1](#31-nested-sessions)) under a trial or role profile, from
+- **`SessionPort`** starts a nested session for a role ([§3.1](#31-nested-sessions)) under its assigned profile, from
 	a source directory and its inputs. The returned handle can await completion, delivering the transcript, project
 	effects, observed model and token usage, and can interrupt the session. It also reports rate-limit observations. The
 	Claude and Codex implementations wrap the existing runners.

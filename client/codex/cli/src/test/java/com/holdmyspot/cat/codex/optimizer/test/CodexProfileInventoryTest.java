@@ -548,12 +548,12 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile is the one that the artifact's {@code executor-xhigh} definition binds.
+	 * Verifies that editing the strongest executor's model leaves the frozen judge's profile intact.
 	 *
 	 * @throws IOException if the artifact cannot be written
 	 */
 	@Test
-	public void roleProfileComesFromTheInstalledAgent() throws IOException
+	public void frozenJudgeIsIndependentOfExecutor() throws IOException
 	{
 		// Requirement: R-E17
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -562,7 +562,7 @@ public final class CodexProfileInventoryTest
 			writeAgent(artifact, "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"xhigh\"\n");
 
 			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
-				roleProfile(), "roleProfile").isEqualTo(new TrialProfile("gpt-6-sol", "xhigh"));
+				roleProfile(), "roleProfile").isEqualTo(new TrialProfile("gpt-6.2-astra", "high"));
 		}
 	}
 
@@ -581,7 +581,7 @@ public final class CodexProfileInventoryTest
 			writeAgent(artifact, "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
 			writeAgent(artifact, "executor-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
 			writeAgent(artifact, "executor-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
-			writeAgent(artifact, "executor-high", "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
+			writeAgent(artifact, "executor-high", "model = \"gpt-6.2-astra\"\nmodel_reasoning_effort = \"high\"\n");
 
 			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
 				candidateJudgeProfiles(), "candidates").isEqualTo(List.of(new TrialProfile("gpt-6-luna", "low")));
@@ -667,55 +667,6 @@ public final class CodexProfileInventoryTest
 				return;
 			}
 			throw new AssertionError("A model list without a model of version 6 or later must be reported");
-		}
-	}
-
-	/**
-	 * Verifies that the role profile is refused, naming the agent file and its model, when the
-	 * {@code executor-xhigh} definition binds a model earlier than version 6.
-	 *
-	 * @throws IOException if the artifact cannot be written
-	 */
-	@Test
-	public void refusesRoleProfileOfAnEarlierVersion() throws IOException
-	{
-		// Requirement: R-D18
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			writeAgent(artifact, "model = \"gpt-5.6-luna\"\nmodel_reasoning_effort = \"xhigh\"\n");
-			CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
-				launcher("", new CopyOnWriteArrayList<>()));
-			try
-			{
-				port.roleProfile();
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "message").contains("executor-xhigh.toml").doesNotContain("plan-" + "executor").
-					contains("gpt-5.6-luna");
-				return;
-			}
-			throw new AssertionError("A role profile of an earlier version must be refused");
-		}
-	}
-
-	/**
-	 * Verifies that a role profile that binds a model of version 6 or later is accepted.
-	 *
-	 * @throws IOException if the artifact cannot be written
-	 */
-	@Test
-	public void acceptsRoleProfileOfVersionSixOrLater() throws IOException
-	{
-		// Requirement: R-D18
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			writeAgent(artifact, "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\n");
-
-			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
-				roleProfile(), "roleProfile").isEqualTo(new TrialProfile("gpt-6-luna", "high"));
 		}
 	}
 
