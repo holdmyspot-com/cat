@@ -104,6 +104,10 @@ Before writing or reviewing labels for user-facing dates, estimates, metrics, or
 members of one category, in any text, interface or code, such as scenarios, stages, levels, options, columns, flags
 or identifiers, lazy load `../include/common/write-clearly/related-terms.md`.
 
+Before proposing, choosing or reviewing a number that sets how much evidence a check collects or how large a problem it
+can miss, such as a sample size, a trial count, an audit count, a tolerance, a detection rate or a confidence level, lazy
+load `../include/common/evidence-size.md`.
+
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
 user only asks whether to adopt it, lazy load `../include/common/backward-design.md`, then
