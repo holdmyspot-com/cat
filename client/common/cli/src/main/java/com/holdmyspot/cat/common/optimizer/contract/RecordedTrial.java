@@ -54,6 +54,22 @@ public class RecordedTrial implements TrialRecord
 	}
 
 	/**
+	 * Creates a record of a trial that was written rather than run, such as a made-up trial.
+	 *
+	 * @param responses      the ordered messages of each turn
+	 * @param activity       the normalized activity
+	 * @param initialProject the project before the first turn
+	 * @param effects        the final project
+	 * @return the record
+	 * @throws NullPointerException if an argument, a response list or a message is null
+	 */
+	public static RecordedTrial written(List<List<String>> responses, SessionEvidence activity, Path initialProject,
+		Path effects)
+	{
+		return new RecordedTrial(responses, activity, initialProject, effects);
+	}
+
+	/**
 	 * Returns the normalized activity available to the judge.
 	 *
 	 * @return the normalized activity

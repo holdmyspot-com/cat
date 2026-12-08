@@ -1,0 +1,12 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Assertion rewrite",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["assertion_text", "measurable_conditions", "settlements"],
+	"properties": {
+		"assertion_text": {"description": "The rewritten text, or null when no settlement is rewrite.", "type": ["string", "null"], "pattern": "\\S"},
+		"measurable_conditions": {"description": "Each measurable condition that the text puts in place of a degree word, empty when the text is null.", "type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["degree_word", "condition"], "properties": {"degree_word": {"type": "string", "pattern": "\\S"}, "condition": {"type": "string", "pattern": "\\S"}}}},
+		"settlements": {"description": "Exactly one settlement for each disagreement and none for any other trial.", "type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["trial_id", "settlement", "reason"], "properties": {"trial_id": {"type": "string", "pattern": "\\S"}, "settlement": {"enum": ["rewrite", "change_expected_verdict", "void"]}, "reason": {"type": "string", "pattern": "\\S"}}}}
+	}
+}

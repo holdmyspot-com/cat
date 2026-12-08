@@ -112,7 +112,7 @@ public final class AssertionExamples
 	 * @throws IOException if an entry names an agent that is neither the main agent nor the child of a child event, a
 	 *                     main-agent assistant entry has text, or a shell command's input is a JSON object
 	 */
-	private static void requireCatForm(JsonMapper json, SessionEvidence activity) throws IOException
+	public static void requireCatForm(JsonMapper json, SessionEvidence activity) throws IOException
 	{
 		Set<String> children = new HashSet<>();
 		for (SessionEvidence.Entry entry : activity.entries())

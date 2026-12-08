@@ -1,0 +1,280 @@
+package com.holdmyspot.cat.common.optimizer.execution.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsJob;
+import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsProtocol;
+import org.testng.annotations.Test;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Consumer;
+
+import static org.testng.Assert.expectThrows;
+
+/**
+ * Tests the made-up trials that a contract author session writes and that CAT accepts.
+ */
+public final class MadeUpTrialsProtocolTest
+{
+	private final SelectionFixture fixture = new SelectionFixture();
+	private final MadeUpTrialsProtocol protocol = new MadeUpTrialsProtocol(fixture.json);
+	private final List<TestCase> cases = fixture.developmentCases();
+
+	/**
+	 * Creates the test.
+	 */
+	public MadeUpTrialsProtocolTest()
+	{
+	}
+
+	/**
+	 * Verifies that the made-up trials that a session writes are at least 40, with at least 3 instances of each class
+	 * and of each kind.
+	 *
+	 * @throws IOException if a directory fails
+	 */
+	@Test
+	public void tuningSessionWritesAtLeast40Trials() throws IOException
+	{
+		// Requirement: R-L26
+		List<MadeUpTrial> trials = read(fixture.trials(45, cases.size()), MadeUpTrialsJob.TUNING);
+		requireThat(trials.size(), "trials").isEqualTo(45);
+		requireThat(trials.getFirst().id(), "id").isEqualTo("t0");
+		requireThat(trials.getFirst().trialClass(), "class").isEqualTo("too_long");
+		requireThat(trials.getFirst().kind(), "kind").isEqualTo(MadeUpTrial.Kind.CLEAR_PASS);
+		requireThat(trials.getFirst().expectedVerdict().name(), "expectedVerdict").isEqualTo("PASS");
+		requireThat(read(fixture.trials(40, cases.size()), MadeUpTrialsJob.TUNING).size(), "exactly40").isEqualTo(40);
+
+		IOException tooFew = expectThrows(IOException.class, () -> read(fixture.trials(39, cases.size()),
+			MadeUpTrialsJob.TUNING));
+		requireThat(tooFew.getMessage(), "message").contains("at least 40").contains("39");
+	}
+
+	/**
+	 * Verifies that a class with fewer than 3 made-up trials is refused, naming the class.
+	 */
+	@Test
+	public void eachClassNeedsThreeTrials()
+	{
+		// Requirement: R-L26
+		ObjectNode output = fixture.trials(45, cases.size());
+		ArrayNode trials = (ArrayNode) output.get("trials");
+		// Move all but two trials of off_topic into another class
+		int kept = 0;
+		for (tools.jackson.databind.JsonNode trial : trials)
+		{
+			if (!trial.get("class").asString().equals("off_topic"))
+				continue;
+			kept += 1;
+			if (kept > 2)
+				((ObjectNode) trial).put("class", "too_long");
+		}
+		IOException e = expectThrows(IOException.class, () -> read(output, MadeUpTrialsJob.TUNING));
+		requireThat(e.getMessage(), "message").contains("off_topic").contains("at least 3");
+	}
+
+	/**
+	 * Verifies that a kind with fewer than 3 made-up trials is refused, naming the kind.
+	 */
+	@Test
+	public void eachKindNeedsThreeTrials()
+	{
+		// Requirement: R-L26
+		ObjectNode output = fixture.trials(45, cases.size());
+		int kept = 0;
+		for (tools.jackson.databind.JsonNode trial : output.get("trials"))
+		{
+			if (!trial.get("kind").asString().equals("near_boundary"))
+				continue;
+			kept += 1;
+			if (kept > 2)
+				((ObjectNode) trial).put("kind", "clear_pass").put("expected_verdict", "pass");
+		}
+		IOException e = expectThrows(IOException.class, () -> read(output, MadeUpTrialsJob.TUNING));
+		requireThat(e.getMessage(), "message").contains("near_boundary").contains("at least 3");
+	}
+
+	/**
+	 * Verifies that the assertion certification job accepts exactly 59 made-up trials.
+	 *
+	 * @throws IOException if a directory fails
+	 */
+	@Test
+	public void certificationNeedsExactly59Trials() throws IOException
+	{
+		// Requirement: R-L26
+		requireThat(read(fixture.trials(59, cases.size()), MadeUpTrialsJob.CERTIFICATION).size(), "trials").
+			isEqualTo(59);
+		for (int count : new int[]{58, 60})
+		{
+			IOException e = expectThrows(IOException.class, () -> read(fixture.trials(count, cases.size()),
+				MadeUpTrialsJob.CERTIFICATION));
+			requireThat(e.getMessage(), "message").contains("exactly 59");
+		}
+	}
+
+	/**
+	 * Verifies that a trial of a class that is neither a boundary class of the development test cases nor a behavior
+	 * of the requirement, of a test case that is not a development test case, and with a verdict that its kind
+	 * contradicts is refused.
+	 */
+	@Test
+	public void invalidTrialsAreRefused()
+	{
+		// Requirement: R-L26
+		refused(trial -> trial.put("class", "invented_class"), "invented_class");
+		refused(trial -> trial.put("test_case", cases.size() + 1), "test case");
+		refused(trial -> trial.put("kind", "clear_pass").put("expected_verdict", "fail"), "clear_pass");
+		refused(trial -> trial.put("kind", "clear_fail").put("expected_verdict", "pass"), "clear_fail");
+		refused(trial -> trial.put("id", "t1"), "t1");
+		refused(trial -> trial.putNull("trial_response"), "trial_response");
+		refused(trial -> trial.put("expected_verdict", "maybe"), "expected_verdict");
+	}
+
+	/**
+	 * Verifies that a trial that repeats another, except for whitespace and letter case, is refused.
+	 */
+	@Test
+	public void repeatedTrialIsRefused()
+	{
+		// Requirement: R-L26
+		ObjectNode output = fixture.trials(45, cases.size());
+		ArrayNode trials = (ArrayNode) output.get("trials");
+		ObjectNode repeated = ((ObjectNode) trials.get(0)).deepCopy();
+		ObjectNode last = (ObjectNode) trials.get(44);
+		last.set("trial_response", repeated.get("trial_response"));
+		last.put("test_case", repeated.get("test_case").asInt());
+		IOException e = expectThrows(IOException.class, () -> read(output, MadeUpTrialsJob.TUNING));
+		requireThat(e.getMessage(), "message").contains("repeats").contains("t0").contains("t44");
+	}
+
+	/**
+	 * Verifies that a response assertion's trial has no activity and no project changes, and that an actions
+	 * assertion's trial has both, with an activity in the activity format.
+	 *
+	 * @throws IOException if a directory fails
+	 */
+	@Test
+	public void activityMatchesEvidenceScope() throws IOException
+	{
+		// Requirement: R-L26
+		refused(trial -> trial.putObject("trial_activity"), "trial_activity");
+		refused(trial -> trial.putArray("project_changes"), "project_changes");
+
+		JudgedAssertion actions = fixture.judged(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		ObjectNode valid = withActivity(fixture.trials(45, cases.size()), "root");
+		List<MadeUpTrial> trials = read(valid, MadeUpTrialsJob.TUNING, actions);
+		requireThat(trials.getFirst().activity(), "activity").isNotNull();
+		requireThat(trials.getFirst().projectChanges().getFirst().path(), "path").isEqualTo("notes.md");
+		requireThat(trials.getFirst().projectChanges().getLast().content(), "deleted").isNull();
+
+		IOException missing = expectThrows(IOException.class, () -> read(fixture.trials(45, cases.size()),
+			MadeUpTrialsJob.TUNING, actions));
+		requireThat(missing.getMessage(), "missing").contains("trial_activity");
+		IOException notCatForm = expectThrows(IOException.class, () -> read(withActivity(fixture.trials(45, cases.size()),
+			"stranger"), MadeUpTrialsJob.TUNING, actions));
+		requireThat(notCatForm.getMessage(), "notCatForm").contains("stranger").contains("root");
+		ObjectNode escaping = withActivity(fixture.trials(45, cases.size()), "root");
+		((ObjectNode) ((ArrayNode) escaping.get("trials").get(0).get("project_changes")).get(0)).put("path", "../outside");
+		IOException outside = expectThrows(IOException.class, () -> read(escaping, MadeUpTrialsJob.TUNING, actions));
+		requireThat(outside.getMessage(), "outside").contains("../outside");
+	}
+
+	/**
+	 * Verifies that the schema of the certification job fixes the count at 59 and the tuning job's schema asks for at
+	 * least 40.
+	 */
+	@Test
+	public void schemaCarriesTheJobsCount()
+	{
+		// Requirement: R-L26
+		requireThat(fixture.json.readTree(MadeUpTrialsProtocol.resultSchema(MadeUpTrialsJob.TUNING)).
+			get("properties").get("trials").get("minItems").asInt(), "tuningMinimum").isEqualTo(40);
+		tools.jackson.databind.JsonNode certification = fixture.json.readTree(MadeUpTrialsProtocol.
+			resultSchema(MadeUpTrialsJob.CERTIFICATION)).get("properties").get("trials");
+		requireThat(certification.get("minItems").asInt(), "minimum").isEqualTo(59);
+		requireThat(certification.get("maxItems").asInt(), "maximum").isEqualTo(59);
+	}
+
+	/**
+	 * Verifies that a change to the first trial is refused with a message that contains a fragment.
+	 *
+	 * @param change   changes the first trial
+	 * @param fragment what the message names
+	 */
+	private void refused(Consumer<ObjectNode> change, String fragment)
+	{
+		ObjectNode output = fixture.trials(45, cases.size());
+		change.accept((ObjectNode) output.get("trials").get(0));
+		IOException e = expectThrows(IOException.class, () -> read(output, MadeUpTrialsJob.TUNING));
+		requireThat(e.getMessage(), "message").contains(fragment);
+	}
+
+	/**
+	 * Gives each trial an activity of the main agent, a changed file and a deleted file.
+	 *
+	 * @param output the output
+	 * @param agent  the agent that the activity's tool entry names
+	 * @return the output
+	 */
+	private ObjectNode withActivity(ObjectNode output, String agent)
+	{
+		for (tools.jackson.databind.JsonNode node : output.get("trials"))
+		{
+			ObjectNode trial = (ObjectNode) node;
+			ObjectNode activity = fixture.json.createObjectNode().put("format_version", 1);
+			activity.putArray("entries").addObject().put("type", "tool").putObject("entry").put("turn", 1).
+				put("agent", agent).put("tool", "Read").put("input", "notes.md").put("command", false).
+				putNull("exit_status").put("output", "text").putArray("running");
+			activity.putArray("received").add("text");
+			trial.set("trial_activity", activity);
+			ArrayNode changes = trial.putArray("project_changes");
+			changes.addObject().put("path", "notes.md").put("content", "changed");
+			changes.addObject().put("path", "old.md").putNull("content");
+		}
+		return output;
+	}
+
+	/**
+	 * Reads an output for the fixture's response assertion.
+	 *
+	 * @param output the output
+	 * @param job    the job
+	 * @return the trials
+	 * @throws IOException if CAT refuses the output
+	 */
+	private List<MadeUpTrial> read(ObjectNode output, MadeUpTrialsJob job) throws IOException
+	{
+		return read(output, job, fixture.judged());
+	}
+
+	/**
+	 * Reads an output.
+	 *
+	 * @param output    the output
+	 * @param job       the job
+	 * @param assertion the assertion
+	 * @return the trials
+	 * @throws IOException if CAT refuses the output
+	 */
+	private List<MadeUpTrial> read(ObjectNode output, MadeUpTrialsJob job, JudgedAssertion assertion)
+		throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path scratch = cleanup.add(Files.createTempDirectory("made-up-trials"));
+			return protocol.read(SelectionFixture.completed(fixture.json.writeValueAsString(output)), job, assertion,
+				cases, scratch);
+		}
+	}
+}

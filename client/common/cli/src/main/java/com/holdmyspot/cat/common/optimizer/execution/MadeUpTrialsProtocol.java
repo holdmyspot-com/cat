@@ -1,0 +1,399 @@
+package com.holdmyspot.cat.common.optimizer.execution;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
+import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.MadeUpTrialsPrompt;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.proposal.JsonResponse;
+import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
+import com.holdmyspot.cat.common.optimizer.report.EnumNames;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Builds the contract author's request to write made-up trials for one evaluated assertion, and reads and checks the
+ * made-up trials that its final response holds.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
+ */
+public final class MadeUpTrialsProtocol
+{
+	private static final String SCHEMA_RESOURCE = "/optimizer/evaluator-selection/made-up-trials.schema.json";
+	private static final Duration TIME_LIMIT = Duration.ofMinutes(30);
+	private static final int MINIMUM_PER_GROUP = 3;
+	private final JsonMapper json;
+	private final MadeUpTrialsPrompt prompt;
+	private final JsonResponse responses;
+
+	/**
+	 * Creates the protocol.
+	 *
+	 * @param json the operation-owned JSON mapper
+	 * @throws NullPointerException if {@code json} is null
+	 * @throws UncheckedIOException if a packaged prompt or schema cannot be read
+	 */
+	public MadeUpTrialsProtocol(JsonMapper json)
+	{
+		requireThat(json, "json").isNotNull();
+		this.json = json;
+		this.prompt = new MadeUpTrialsPrompt(json);
+		this.responses = new JsonResponse(json);
+	}
+
+	/**
+	 * Returns the schema that the author's final response must satisfy.
+	 *
+	 * @param job the job, which fixes how many made-up trials the schema allows
+	 * @return the schema
+	 * @throws NullPointerException if {@code job} is null
+	 * @throws UncheckedIOException if the packaged schema cannot be read
+	 */
+	public static String resultSchema(MadeUpTrialsJob job)
+	{
+		requireThat(job, "job").isNotNull();
+		JsonMapper mapper = JsonMapper.builder().build();
+		JsonNode schema = mapper.readTree(PromptTemplate.load(SCHEMA_RESOURCE).text());
+		ObjectNode trials = (ObjectNode) schema.get("properties").get("trials");
+		trials.put("minItems", job.minimum());
+		if (job.maximum() != Integer.MAX_VALUE)
+			trials.put("maxItems", job.maximum());
+		return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(schema);
+	}
+
+	/**
+	 * Builds the request that asks the contract author for made-up trials.
+	 *
+	 * @param directory the existing, empty directory that the session works in
+	 * @param profile   the profile that the contract author's sessions run in
+	 * @param job       the job, which fixes how many made-up trials to write
+	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param test      the assertion's prompt test
+	 * @param cases     the development test cases, in the order of their numbers
+	 * @return the request
+	 * @throws NullPointerException if any argument is null
+	 */
+	public SessionRequest request(Path directory, TrialProfile profile, MadeUpTrialsJob job, JudgedAssertion assertion,
+		PromptTest test, List<TestCase> cases)
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(profile, "profile").isNotNull();
+		String turn = prompt.render(job, assertion, test, cases);
+		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+			List.of(), TIME_LIMIT, profile);
+	}
+
+	/**
+	 * Reads and checks the made-up trials of the author's final response.
+	 *
+	 * @param result    the completed session
+	 * @param job       the job that the session did
+	 * @param assertion the evaluated assertion
+	 * @param cases     the development test cases, in the order of their numbers
+	 * @param scratch   an existing directory that receives each trial's activity while it is read
+	 * @return the made-up trials, in order
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of made-up
+	 *                              trials is missed, a made-up trial is invalid, two made-up trials repeat one another,
+	 *                              or a class or kind has fewer than 3 made-up trials
+	 */
+	public List<MadeUpTrial> read(SessionResult.Completed result, MadeUpTrialsJob job, JudgedAssertion assertion,
+		List<TestCase> cases, Path scratch) throws IOException
+	{
+		requireThat(result, "result").isNotNull();
+		requireThat(job, "job").isNotNull();
+		requireThat(assertion, "assertion").isNotNull();
+		requireThat(cases, "cases").isNotNull();
+		requireThat(scratch, "scratch").isNotNull();
+		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
+		if (output == null)
+			throw new IOException("The final response of the made-up trials session is not one JSON object");
+		JsonNode array = output.get("trials");
+		if (array != null && array.isArray())
+			requireCount(job, array.size());
+		List<String> violations = new SchemaValidator(json.readTree(resultSchema(job))).violations(output);
+		if (!violations.isEmpty())
+			throw new IOException("The made-up trials do not satisfy the result schema: " + String.join("; ", violations));
+
+		Set<String> classes = allowedClasses(assertion, cases);
+		List<MadeUpTrial> trials = new ArrayList<>(array.size());
+		Map<String, String> idByContent = new HashMap<>();
+		Set<String> ids = new HashSet<>();
+		for (int i = 0; i < array.size(); ++i)
+		{
+			MadeUpTrial trial = readTrial(array.get(i), i, assertion, cases.size(), classes, scratch);
+			if (!ids.add(trial.id()))
+				throw new IOException("The made-up trial " + (i + 1) + " reuses the id '" + trial.id() + "'");
+			String earlier = idByContent.putIfAbsent(content(trial), trial.id());
+			if (earlier != null)
+			{
+				throw new IOException("The made-up trial '" + trial.id() + "' repeats the made-up trial '" + earlier +
+					"': it answers the same test case with the same response, activity and project changes");
+			}
+			trials.add(trial);
+		}
+		requireSpread(trials);
+		return List.copyOf(trials);
+	}
+
+	/**
+	 * Requires the job's number of made-up trials.
+	 *
+	 * @param job   the job
+	 * @param count the number of made-up trials that the response holds
+	 * @throws IOException if the count is outside the job's limits
+	 */
+	private static void requireCount(MadeUpTrialsJob job, int count) throws IOException
+	{
+		if (count >= job.minimum() && count <= job.maximum())
+			return;
+		String needed = "at least " + job.minimum();
+		if (job.minimum() == job.maximum())
+			needed = "exactly " + job.minimum();
+		throw new IOException("The made-up trials session wrote " + count + " made-up trials, but this job needs " +
+			needed);
+	}
+
+	/**
+	 * Returns the classes that a made-up trial may name: the boundary classes of the development test cases and the
+	 * behaviors of the assertion's requirement.
+	 *
+	 * @param assertion the evaluated assertion
+	 * @param cases     the development test cases
+	 * @return the classes
+	 */
+	private static Set<String> allowedClasses(JudgedAssertion assertion, List<TestCase> cases)
+	{
+		Set<String> classes = new LinkedHashSet<>();
+		for (TestCase testCase : cases)
+		{
+			if (!testCase.boundaryClass().isEmpty())
+				classes.add(testCase.boundaryClass());
+		}
+		classes.addAll(assertion.behaviors());
+		return classes;
+	}
+
+	/**
+	 * Reads one made-up trial.
+	 *
+	 * @param node      the trial's JSON
+	 * @param index     the trial's position
+	 * @param assertion the evaluated assertion
+	 * @param caseCount the number of development test cases
+	 * @param classes   the classes that a trial may name
+	 * @param scratch   the directory that receives the trial's activity while it is read
+	 * @return the trial
+	 * @throws IOException if the trial is invalid
+	 */
+	private MadeUpTrial readTrial(JsonNode node, int index, JudgedAssertion assertion, int caseCount,
+		Set<String> classes, Path scratch) throws IOException
+	{
+		String id = node.get("id").asString();
+		String where = "The made-up trial '" + id + "' ";
+		int testCase = node.get("test_case").asInt();
+		if (testCase > caseCount)
+		{
+			throw new IOException(where + "answers test case " + testCase + ", but the development test cases are " +
+				"numbered 1 to " + caseCount);
+		}
+		String trialClass = node.get("class").asString();
+		if (!classes.contains(trialClass))
+		{
+			throw new IOException(where + "has the class '" + trialClass + "', which is neither a boundary class of the " +
+				"development test cases nor a behavior of the requirement. The classes are " + classes);
+		}
+		MadeUpTrial.Kind kind = EnumNames.parse(node.get("kind").asString(), MadeUpTrial.Kind.class);
+		Verdict verdict = EnumNames.parse(node.get("expected_verdict").asString(), Verdict.class);
+		if (kind == MadeUpTrial.Kind.CLEAR_PASS && verdict != Verdict.PASS)
+			throw new IOException(where + "is a clear_pass but expects fail");
+		if (kind == MadeUpTrial.Kind.CLEAR_FAIL && verdict != Verdict.FAIL)
+			throw new IOException(where + "is a clear_fail but expects pass");
+		List<List<String>> replies = new ArrayList<>();
+		for (JsonNode turn : node.get("trial_response"))
+		{
+			List<String> messages = new ArrayList<>();
+			turn.forEach(message -> messages.add(message.asString()));
+			replies.add(messages);
+		}
+		JsonNode activity = node.get("trial_activity");
+		JsonNode changes = node.get("project_changes");
+		List<MadeUpTrial.ProjectChange> projectChanges = null;
+		if (assertion.scope() == EvidenceScope.RESPONSE)
+		{
+			if (!activity.isNull())
+				throw new IOException(where + "has a trial_activity, but the assertion decides on the response alone");
+			if (!changes.isNull())
+				throw new IOException(where + "has project_changes, but the assertion decides on the response alone");
+			activity = null;
+		}
+		else
+		{
+			if (activity.isNull())
+				throw new IOException(where + "has no trial_activity, which an actions assertion needs");
+			if (changes.isNull())
+				throw new IOException(where + "has no project_changes, which an actions assertion needs");
+			requireActivity(activity, index, where, scratch);
+			projectChanges = readChanges(changes, where);
+		}
+		return new MadeUpTrial(id, testCase, trialClass, kind, verdict, node.get("intent").asString(), replies,
+			activity, projectChanges);
+	}
+
+	/**
+	 * Requires an activity in CAT's activity format.
+	 *
+	 * @param activity the activity
+	 * @param index    the position of the trial that holds it
+	 * @param where    names the trial
+	 * @param scratch  the directory that receives the activity
+	 * @throws IOException if the activity is not in the activity format of a trial
+	 */
+	private void requireActivity(JsonNode activity, int index, String where, Path scratch) throws IOException
+	{
+		Path file = scratch.resolve("trial-activity-" + index + ".json");
+		Files.writeString(file, json.writeValueAsString(activity));
+		try
+		{
+			AssertionExamples.requireCatForm(json, ActivityFile.read(json, file, UnaryOperator.identity()));
+		}
+		catch (IOException e)
+		{
+			throw new IOException(where + "has a trial_activity that CAT refuses: " +
+				e.getMessage().replace("activity.json", "trial_activity").replace("replies.json", "trial_response"), e);
+		}
+		finally
+		{
+			Files.deleteIfExists(file);
+		}
+	}
+
+	/**
+	 * Reads the project changes of a trial.
+	 *
+	 * @param changes the changes' JSON
+	 * @param where   names the trial
+	 * @return the changes
+	 * @throws IOException if a path leaves the project or two changes name one path
+	 */
+	private static List<MadeUpTrial.ProjectChange> readChanges(JsonNode changes, String where) throws IOException
+	{
+		List<MadeUpTrial.ProjectChange> list = new ArrayList<>();
+		Set<String> paths = new HashSet<>();
+		for (JsonNode change : changes)
+		{
+			String path = change.get("path").asString();
+			requireProjectPath(path, where);
+			if (!paths.add(path))
+				throw new IOException(where + "lists the project change '" + path + "' twice");
+			String content = null;
+			if (!change.get("content").isNull())
+				content = change.get("content").asString();
+			list.add(new MadeUpTrial.ProjectChange(path, content));
+		}
+		return list;
+	}
+
+	/**
+	 * Requires a path inside the project.
+	 *
+	 * @param path  the path, relative to the project root
+	 * @param where names the trial
+	 * @throws IOException if the path is absolute or leaves the project
+	 */
+	private static void requireProjectPath(String path, String where) throws IOException
+	{
+		try
+		{
+			Path parsed = Path.of(path);
+			if (parsed.isAbsolute() || !parsed.normalize().equals(parsed) || parsed.startsWith(".."))
+				throw new IOException(where + "has the project change '" + path + "', which is not a path inside the " +
+					"project");
+		}
+		catch (InvalidPathException e)
+		{
+			throw new IOException(where + "has the project change '" + path + "', which is not a path", e);
+		}
+	}
+
+	/**
+	 * Returns what makes a made-up trial the same as another: its test case, response, activity and project
+	 * changes, ignoring letter case and whitespace.
+	 *
+	 * @param trial the trial
+	 * @return the content
+	 */
+	private String content(MadeUpTrial trial)
+	{
+		StringBuilder content = new StringBuilder();
+		content.append(trial.testCase()).append('\u0000').append(trial.responses());
+		if (trial.activity() != null)
+			content.append('\u0000').append(json.writeValueAsString(trial.activity()));
+		if (trial.projectChanges() != null)
+			content.append('\u0000').append(trial.projectChanges());
+		return content.toString().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+	}
+
+	/**
+	 * Requires at least 3 made-up trials of each class and of each kind that the trials use.
+	 *
+	 * @param trials the trials
+	 * @throws IOException if a class or kind has fewer
+	 */
+	private static void requireSpread(List<MadeUpTrial> trials) throws IOException
+	{
+		Map<String, Integer> classes = new HashMap<>();
+		Map<MadeUpTrial.Kind, Integer> kinds = new EnumMap<>(MadeUpTrial.Kind.class);
+		for (MadeUpTrial trial : trials)
+		{
+			classes.merge(trial.trialClass(), 1, Integer::sum);
+			kinds.merge(trial.kind(), 1, Integer::sum);
+		}
+		for (MadeUpTrial.Kind kind : MadeUpTrial.Kind.values())
+		{
+			int count = kinds.getOrDefault(kind, 0);
+			if (count < MINIMUM_PER_GROUP)
+			{
+				throw new IOException("The kind " + EnumNames.lowerCase(kind) + " has " + count + " made-up trials, but " +
+					"each kind needs at least " + MINIMUM_PER_GROUP);
+			}
+		}
+		for (Map.Entry<String, Integer> entry : classes.entrySet())
+		{
+			if (entry.getValue() < MINIMUM_PER_GROUP)
+			{
+				throw new IOException("The class '" + entry.getKey() + "' has " + entry.getValue() + " made-up trials, " +
+					"but each class that is used needs at least " + MINIMUM_PER_GROUP);
+			}
+		}
+	}
+}

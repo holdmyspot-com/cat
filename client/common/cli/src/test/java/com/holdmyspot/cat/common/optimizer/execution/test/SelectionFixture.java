@@ -1,0 +1,247 @@
+package com.holdmyspot.cat.common.optimizer.execution.test;
+
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.RiskRank;
+import com.holdmyspot.cat.common.optimizer.contract.Split;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * The prompt test, assertion, tiers and made-up trials that the evaluator selection tests share.
+ */
+final class SelectionFixture
+{
+	static final String ASSERTION_ID = "short_answer";
+	static final String ORIGINAL_TEXT = "The answer is short.";
+	static final List<String> CLASSES = List.of("too_long", "off_topic", "short_input");
+	static final int TRIALS = 45;
+	static final TrialProfile AUTHORING = new TrialProfile("author-model", "high");
+	static final Map<String, String> TIER_MODELS = Map.of("assertion-evaluator-low", "model-low",
+		"assertion-evaluator-medium", "model-medium", "assertion-evaluator-high", "model-high",
+		"assertion-evaluator-xhigh", "model-xhigh");
+	private static final List<String> LETTERS = List.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l");
+	private static final List<String> BOUNDARY_CLASSES = List.of("short_input", "long_input", "empty_input");
+	final JsonMapper json = JsonMapper.builder().build();
+	final Requirement requirement = new Requirement("explain_briefly", "Explain the topic briefly.", "prompt.md", null,
+		List.of("too_long", "off_topic"));
+	final PromptTest test;
+	final Split split = new Split(7);
+	final AssertionEvaluatorTiers tiers = agent ->
+		Optional.of(new AssertionEvaluatorTierResolution(agent, TIER_MODELS.get(agent), "high"));
+	final AssertionEvaluatorProfile evaluator = new JudgeTemplate(json, new TrialProfile("unused-model", "high")).
+		profile("Decide the assertion.", "Pass only when the evidence supports the assertion.");
+
+	/**
+	 * Creates the fixture.
+	 */
+	SelectionFixture()
+	{
+		List<TestCase> cases = new ArrayList<>();
+		for (int i = 0; i < LETTERS.size(); ++i)
+		{
+			String subject = "subject-" + LETTERS.get(i);
+			cases.add(new TestCase(Map.of("topic", new TestValue.Text(subject)), "Explains " + subject,
+				BOUNDARY_CLASSES.get(i % BOUNDARY_CLASSES.size())));
+		}
+		this.test = new PromptTest("brief_answer", new RiskRank(1), List.of(requirement.id()), List.of(),
+			"Applies whenever the user asks for an explanation.", List.of("Explain {{topic}}."), Duration.ofMinutes(5),
+			"Explains the topic in a few sentences.", List.of(), List.of(new VariableDeclaration("topic", "The topic")),
+			List.of(), cases, List.of(new MappedAssertion(assertion(ORIGINAL_TEXT, EvidenceScope.RESPONSE),
+				requirement.id())), List.of(), List.of());
+	}
+
+	/**
+	 * Returns the assertion with a text.
+	 *
+	 * @param text  the text
+	 * @param scope the evidence scope
+	 * @return the assertion
+	 */
+	static Assertion assertion(String text, EvidenceScope scope)
+	{
+		return new Assertion(ASSERTION_ID, AssertionKind.EFFECT, null, OnToolFailure.FAIL, text,
+			"No tool can say what short means for this answer.", scope);
+	}
+
+	/**
+	 * Returns the evaluated assertion with its original text and the response scope.
+	 *
+	 * @return the assertion
+	 */
+	JudgedAssertion judged()
+	{
+		return judged(ORIGINAL_TEXT, EvidenceScope.RESPONSE);
+	}
+
+	/**
+	 * Returns the evaluated assertion.
+	 *
+	 * @param text  the text
+	 * @param scope the evidence scope
+	 * @return the assertion
+	 */
+	JudgedAssertion judged(String text, EvidenceScope scope)
+	{
+		return new JudgedAssertion(assertion(text, scope), requirement);
+	}
+
+	/**
+	 * Returns the development test cases.
+	 *
+	 * @return the cases
+	 */
+	List<TestCase> developmentCases()
+	{
+		return split.testCases(test, Part.DEVELOPMENT);
+	}
+
+	/**
+	 * Returns the held-out test cases.
+	 *
+	 * @return the cases
+	 */
+	List<TestCase> heldOutCases()
+	{
+		return split.testCases(test, Part.HELD_OUT);
+	}
+
+	/**
+	 * Returns the expected verdict of a trial that the author builds.
+	 *
+	 * @param index the trial's number
+	 * @return {@code pass} or {@code fail}
+	 */
+	static String expected(int index)
+	{
+		return switch (kind(index))
+		{
+			case "clear_pass" -> "pass";
+			case "clear_fail" -> "fail";
+			default ->
+			{
+				if (index % 2 == 0)
+					yield "pass";
+				yield "fail";
+			}
+		};
+	}
+
+	/**
+	 * Returns the kind of a trial that the author builds.
+	 *
+	 * @param index the trial's number
+	 * @return the kind
+	 */
+	static String kind(int index)
+	{
+		return List.of("clear_pass", "clear_fail", "near_boundary").get((index / 3) % 3);
+	}
+
+	/**
+	 * Returns the made-up trials that an author writes for a response assertion: three classes with the same number
+	 * of trials, and each kind in each class.
+	 *
+	 * @param count the number of trials
+	 * @param cases the number of development test cases
+	 * @return the trials
+	 */
+	ObjectNode trials(int count, int cases)
+	{
+		ArrayNode trials = json.createArrayNode();
+		for (int i = 0; i < count; ++i)
+			trials.add(trial(i, CLASSES.get(i % CLASSES.size()), kind(i), expected(i), cases));
+		return json.createObjectNode().set("trials", trials);
+	}
+
+	/**
+	 * Returns one made-up trial for a response assertion.
+	 *
+	 * @param index      the trial's number, which its response carries as {@code [t<number>]}
+	 * @param trialClass the trial's class
+	 * @param kind       the trial's kind
+	 * @param verdict    the trial's expected verdict
+	 * @param cases      the number of development test cases
+	 * @return the trial
+	 */
+	ObjectNode trial(int index, String trialClass, String kind, String verdict, int cases)
+	{
+		ObjectNode trial = json.createObjectNode();
+		trial.put("id", "t" + index).put("test_case", 1 + index % cases).put("class", trialClass).put("kind", kind).
+			put("expected_verdict", verdict).put("intent", "Intent number " + index + ".");
+		ArrayNode turns = trial.putArray("trial_response");
+		turns.addArray().add("[t" + index + "] Reply number " + index + " about " + "x".repeat(1 + index % 7) + ".");
+		trial.putNull("trial_activity");
+		trial.putNull("project_changes");
+		return trial;
+	}
+
+	/**
+	 * Returns a completed session whose final message is a text.
+	 *
+	 * @param message the final message
+	 * @return the result
+	 */
+	static SessionResult.Completed completed(String message)
+	{
+		Path none = Path.of("none");
+		return new SessionResult.Completed(none, List.of(List.of(message)), none, none, "model", null, null, List.of(),
+			"none", List.of());
+	}
+
+	/**
+	 * Returns the assertion evaluator's final message.
+	 *
+	 * @param verdict the verdict, {@code pass} or {@code fail}
+	 * @return the message
+	 */
+	String verdictMessage(String verdict)
+	{
+		ObjectNode item = json.createObjectNode().put("id", ASSERTION_ID).put("verdict", verdict).
+			put("rationale", "The evidence decides it.");
+		if (verdict.equals("fail"))
+			item.put("behavior", "too_long");
+		else
+			item.putNull("behavior");
+		ObjectNode message = json.createObjectNode();
+		message.putArray("assertions").add(item);
+		return json.writeValueAsString(message);
+	}
+
+	/**
+	 * Returns the models of the assertion evaluator sessions among some requests, in order.
+	 *
+	 * @param requests the requests
+	 * @return the models
+	 */
+	static List<String> evaluatorModels(List<SessionRequest> requests)
+	{
+		return requests.stream().filter(request -> request.role() == com.holdmyspot.cat.common.optimizer.port.
+			SessionRole.JUDGE).map(request -> request.profile().model()).toList();
+	}
+}
