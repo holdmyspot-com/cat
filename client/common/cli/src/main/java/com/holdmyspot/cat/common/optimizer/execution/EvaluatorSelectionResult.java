@@ -26,7 +26,9 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param reason        {@value EvaluatorSelection#REFINEMENT_EXHAUSTED} when {@code evaluator} is the xhigh-tier
 	 *                      evaluator because no earlier tier agreed with every assertion tuning trial,
 	 *                      {@value EvaluatorSelection#VALIDATION_FAILED} when it is because no earlier tier passed
-	 *                      validation, otherwise {@code null}
+	 *                      validation, {@value EvaluatorSelection#ALTERED_CHECK_FAILED} when it is because the
+	 *                      altered-assertion check failed on a tier's first set of made-up trials and on each
+	 *                      replacement set, otherwise {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
 	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified tier's
@@ -146,7 +148,8 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 *                   a passing attempt
 	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
 	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 assertion certification trials
-	 *                   before the tier evaluated them; it does not decide whether the attempt passed
+	 *                   before the tier evaluated them: {@code FAILED} when the first set and each replacement set
+	 *                   failed, so that the tier evaluated none of them
 	 */
 	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches,
 		AlteredAssertionCheckResult alteredCheck)
@@ -173,11 +176,11 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 		/**
 		 * Indicates whether the attempt passed.
 		 *
-		 * @return {@code true} if every mismatch was voided
+		 * @return {@code true} if the altered-assertion check did not fail and every mismatch was voided
 		 */
 		public boolean passed()
 		{
-			return mismatches.stream().allMatch(Mismatch::voided);
+			return alteredCheck != AlteredAssertionCheckResult.FAILED && mismatches.stream().allMatch(Mismatch::voided);
 		}
 	}
 

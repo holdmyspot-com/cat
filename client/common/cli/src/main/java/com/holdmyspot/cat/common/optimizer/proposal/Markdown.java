@@ -1131,6 +1131,9 @@ public final class Markdown
 				"trial (" + reason + ")";
 			case EvaluatorSelection.VALIDATION_FAILED -> "no earlier tier passed validation on the assertion " +
 				"certification trials (" + reason + ")";
+			case EvaluatorSelection.ALTERED_CHECK_FAILED -> "the altered-assertion check failed on a set of made-up " +
+				"trials and on each of its " + EvaluatorSelection.MAXIMUM_REPLACEMENT_SETS + " replacement sets (" +
+				reason + ")";
 			default -> reason;
 		};
 	}

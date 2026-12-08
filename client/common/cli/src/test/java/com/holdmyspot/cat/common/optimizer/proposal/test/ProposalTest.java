@@ -6224,6 +6224,28 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the
+	 * altered-assertion check failed, that the check failed on the first set of made-up trials and on its replacements.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void sectionWarnsForFailedAlteredCheck() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection failed = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
+			"altered_check_failed", Harness.CLAUDE);
+
+		String text = proposalSelecting(new SelectionPlan(List.of(failed), List.of(), List.of())).render();
+
+		requireThat(text, "text").
+			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
+				"assertion because the altered-assertion check failed on a set of made-up trials and on each of " +
+				"its 2 replacement sets (altered_check_failed)");
+	}
+
+	/**
 	 * Verifies that the contract records the evaluator setting of each valid selection.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected

@@ -134,6 +134,7 @@ final class SelectionScript implements SelectionSessions
 	private UnaryOperator<ObjectNode> authoring = UnaryOperator.identity();
 	private UnaryOperator<ObjectNode> certifying = UnaryOperator.identity();
 	private int certifications;
+	private int tunings;
 	private int replacements;
 
 	/**
@@ -283,7 +284,10 @@ final class SelectionScript implements SelectionSessions
 			replacements += 1;
 		}
 		else
-			trials = authoring.apply(fixture.trials(trialsWritten, cases));
+		{
+			trials = authoring.apply(fixture.trials(1000 * tunings, trialsWritten, cases));
+			tunings += 1;
+		}
 		return SelectionFixture.completed(fixture.json.writeValueAsString(trials));
 	}
 

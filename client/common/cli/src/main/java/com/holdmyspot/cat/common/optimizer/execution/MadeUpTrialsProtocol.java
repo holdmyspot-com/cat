@@ -113,6 +113,31 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
+	 * Builds the request that asks the contract author for a new set of made-up trials in place of a set that failed the
+	 * altered-assertion check. The request holds the altered texts that drew no differing verdict, and no verdict.
+	 *
+	 * @param directory the existing, empty directory that the session works in
+	 * @param profile   the profile that the contract author's sessions run in
+	 * @param job       the job that wrote the failed set
+	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param test      the assertion's prompt test
+	 * @param cases     the development test cases, in the order of their numbers
+	 * @param unmoved   the altered texts that drew no verdict that differs from an expected verdict on the failed set
+	 * @return the request
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code unmoved} is empty
+	 */
+	public SessionRequest requestReplacementSet(Path directory, TrialProfile profile, MadeUpTrialsJob job,
+		EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases, List<String> unmoved)
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(profile, "profile").isNotNull();
+		String turn = prompt.renderReplacementSet(job, assertion, test, cases, unmoved);
+		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+			List.of(), TIME_LIMIT, profile);
+	}
+
+	/**
 	 * Builds the request that asks the contract author for the one trial that takes the place of a voided or repeated
 	 * assertion certification trial. The request holds the class and kind of that trial and nothing else about it.
 	 *

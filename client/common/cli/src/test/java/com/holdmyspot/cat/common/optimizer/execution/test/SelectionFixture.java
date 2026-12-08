@@ -227,10 +227,23 @@ final class SelectionFixture
 	 */
 	ObjectNode trials(int count, int cases)
 	{
+		return trials(0, count, cases);
+	}
+
+	/**
+	 * Returns the assertion tuning trials that an author writes for a response assertion, numbered from a base.
+	 *
+	 * @param base  the number of the first trial, a multiple of 100
+	 * @param count the number of trials
+	 * @param cases the number of development test cases
+	 * @return the trials
+	 */
+	ObjectNode trials(int base, int count, int cases)
+	{
 		ArrayNode trials = json.createArrayNode();
 		List<String> classes = classes();
 		for (int i = 0; i < count; ++i)
-			trials.add(trial(i, classes.get(i % classes.size()), kind(i), expected(i), cases));
+			trials.add(trial(base + i, classes.get(i % classes.size()), kind(i), expected(i), cases));
 		return json.createObjectNode().set("trials", trials);
 	}
 

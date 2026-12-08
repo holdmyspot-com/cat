@@ -105,6 +105,43 @@ public final class MadeUpTrialsPrompt
 	}
 
 	/**
+	 * Renders the job that writes a new set of made-up trials in place of a set that failed the altered-assertion check.
+	 * The prompt holds the altered texts that drew no differing verdict and no verdict of any evaluator.
+	 *
+	 * @param job       the job that wrote the failed set, which is the job of the new set
+	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param test      the assertion's prompt test
+	 * @param cases     the development test cases, in the order of their numbers
+	 * @param unmoved   the altered texts that drew no verdict that differs from an expected verdict on the failed set
+	 * @return the author's prompt
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code job} is {@link MadeUpTrialsJob#REPLACEMENT}, or {@code unmoved} is empty
+	 */
+	public String renderReplacementSet(MadeUpTrialsJob job, EvaluatedAssertion assertion, PromptTest test,
+		List<TestCase> cases, List<String> unmoved)
+	{
+		requireThat(job, "job").isNotNull();
+		requireThat(unmoved, "unmoved").isNotEmpty();
+		if (job == MadeUpTrialsJob.REPLACEMENT)
+			throw new IllegalArgumentException("A replacement trial does not replace a set");
+		StringBuilder countRule = new StringBuilder(job.countRule()).append("""
+			 An earlier set of made-up trials that you wrote for this assertion did not depend on its wording, so it is \
+			discarded. An evaluator that read the assertion with each of the texts below in its place still gave every \
+			trial the verdict that you built the trial to get. Each text differs from the assertion's text in one \
+			condition.
+			""");
+		for (String text : unmoved)
+			countRule.append("\n- ").append(text);
+		countRule.append("""
+
+
+			Write the set anew, and keep nothing of the discarded one. Build the set so that, under each of those texts, \
+			at least one made-up trial no longer gets the verdict that you built it to get, because an evaluator can \
+			decide that trial only by reading the condition that the text changed.""");
+		return render(job, countRule.toString(), assertion, test, cases);
+	}
+
+	/**
 	 * Renders a job.
 	 *
 	 * @param job       the job
