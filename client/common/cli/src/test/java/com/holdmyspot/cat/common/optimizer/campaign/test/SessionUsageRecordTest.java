@@ -1,0 +1,179 @@
+package com.holdmyspot.cat.common.optimizer.campaign.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
+
+import java.util.List;
+import org.testng.annotations.Test;
+
+/**
+ * Tests {@link SessionUsageRecord} and {@link SessionUsageLog}.
+ */
+public final class SessionUsageRecordTest
+{
+	private static final TokenUsage USAGE = new TokenUsage(1_000, 400, 200, 50);
+
+	/**
+	 * Creates the test.
+	 */
+	public SessionUsageRecordTest()
+	{
+	}
+
+	/**
+	 * Returns the record that the driver writes when a judge session starts.
+	 *
+	 * @param harness the harness
+	 * @param sessionId the harness's session ID
+	 * @return the record, without token counts
+	 */
+	private static SessionUsageRecord started(Harness harness, String sessionId)
+	{
+		return new SessionUsageRecord(harness, OptimizationStage.CERTIFICATION, "judge", "judge-low", sessionId,
+			"model-a", "effort-a", null);
+	}
+
+	/**
+	 * Verifies that a record holds its stage, role, agent, session ID, model and effort and no token counts before the
+	 * session produces output.
+	 */
+	@Test
+	public void recordExistsBeforeOutput()
+	{
+		// Requirement: R-E17
+		SessionUsageRecord record = started(Harness.CLAUDE, "session-1");
+		requireThat(record.harness(), "harness").isEqualTo(Harness.CLAUDE);
+		requireThat(record.stage(), "stage").isEqualTo(OptimizationStage.CERTIFICATION);
+		requireThat(record.role(), "role").isEqualTo("judge");
+		requireThat(record.agent(), "agent").isEqualTo("judge-low");
+		requireThat(record.sessionId(), "sessionId").isEqualTo("session-1");
+		requireThat(record.model(), "model").isEqualTo("model-a");
+		requireThat(record.effort(), "effort").isEqualTo("effort-a");
+		requireThat(record.usage(), "usage").isNull();
+		SessionUsageLog log = SessionUsageLog.EMPTY.with(record);
+		requireThat(log.records(), "records").isEqualTo(List.of(record));
+	}
+
+	/**
+	 * Verifies that the record of a session that ended gets the session's counts, and that an interrupted session's
+	 * record is completed the same way.
+	 */
+	@Test
+	public void recordGetsCountsAtEndAndInterruption()
+	{
+		// Requirement: R-E17
+		SessionUsageRecord start = started(Harness.CODEX, "ended");
+		SessionUsageRecord end = new SessionUsageRecord(Harness.CODEX, OptimizationStage.CERTIFICATION, "judge",
+			"judge-low", "ended", "model-a", "effort-a", USAGE);
+		SessionUsageLog ended = SessionUsageLog.EMPTY.with(start).with(end);
+		requireThat(ended.records(), "ended").isEqualTo(List.of(end));
+
+		TokenUsage partial = new TokenUsage(30, 0, 4, 0);
+		SessionUsageRecord interrupted = new SessionUsageRecord(Harness.CODEX, OptimizationStage.CERTIFICATION,
+			"judge", "judge-low", "cut", "model-a", "effort-a", partial);
+		SessionUsageLog cut = SessionUsageLog.EMPTY.with(started(Harness.CODEX, "cut")).with(interrupted);
+		requireThat(cut.records(), "cut").isEqualTo(List.of(interrupted));
+	}
+
+	/**
+	 * Verifies that the counts reach the record whichever of its two writes arrives first.
+	 */
+	@Test
+	public void completionMayArriveBeforeStart()
+	{
+		// Requirement: R-E17
+		SessionUsageRecord end = new SessionUsageRecord(Harness.CODEX, OptimizationStage.CERTIFICATION, "judge",
+			"judge-low", "early", "model-a", "effort-a", USAGE);
+		SessionUsageLog log = SessionUsageLog.EMPTY.with(end).with(started(Harness.CODEX, "early"));
+		requireThat(log.records(), "records").isEqualTo(List.of(end));
+	}
+
+	/**
+	 * Verifies that a retry that starts a new session adds a record, and that a repeated session ID adds none.
+	 */
+	@Test
+	public void retryAddsAndRepeatedIdDoesNot()
+	{
+		// Requirement: R-E17
+		SessionUsageRecord first = started(Harness.CLAUDE, "first");
+		SessionUsageRecord retry = started(Harness.CLAUDE, "retry");
+		SessionUsageLog log = SessionUsageLog.EMPTY.with(first).with(retry);
+		requireThat(log.records(), "afterRetry").isEqualTo(List.of(first, retry));
+
+		SessionUsageLog repeated = log.with(first).with(retry).with(first);
+		requireThat(repeated.records(), "afterRepeats").isEqualTo(List.of(first, retry));
+	}
+
+	/**
+	 * Verifies that the same session ID under two harnesses names two sessions, and that records without a session
+	 * ID are never taken to repeat one another.
+	 */
+	@Test
+	public void idIsPerHarnessMissingIdsNeverMerge()
+	{
+		// Requirement: R-E17
+		SessionUsageRecord claude = started(Harness.CLAUDE, "same");
+		SessionUsageRecord codex = started(Harness.CODEX, "same");
+		requireThat(SessionUsageLog.EMPTY.with(claude).with(codex).records(), "perHarness").
+			isEqualTo(List.of(claude, codex));
+
+		SessionUsageRecord unidentified = started(Harness.CLAUDE, null);
+		requireThat(SessionUsageLog.EMPTY.with(unidentified).with(unidentified).records(), "unidentified").
+			isEqualTo(List.of(unidentified, unidentified));
+	}
+
+	/**
+	 * Verifies that a record rejects values that cannot describe a session.
+	 */
+	@Test
+	public void recordRejectsInvalidValues()
+	{
+		// Requirement: R-E17
+		boolean rejected = true;
+		try
+		{
+			new SessionUsageRecord(null, OptimizationStage.LINT, "judge", null, "id", "model", "effort", null);
+			rejected = false;
+		}
+		catch (NullPointerException _)
+		{
+			// Expected
+		}
+		requireThat(rejected, "nullHarnessRejected").isTrue();
+		try
+		{
+			new SessionUsageRecord(Harness.CLAUDE, null, "judge", null, "id", "model", "effort", null);
+			rejected = false;
+		}
+		catch (NullPointerException _)
+		{
+			// Expected
+		}
+		requireThat(rejected, "nullStageRejected").isTrue();
+		try
+		{
+			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, " ", null, "id", "model", "effort", null);
+			rejected = false;
+		}
+		catch (IllegalArgumentException _)
+		{
+			// Expected
+		}
+		requireThat(rejected, "blankRoleRejected").isTrue();
+		try
+		{
+			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "judge", "", "id", "model", "effort", null);
+			rejected = false;
+		}
+		catch (IllegalArgumentException _)
+		{
+			// Expected
+		}
+		requireThat(rejected, "blankAgentRejected").isTrue();
+	}
+}
