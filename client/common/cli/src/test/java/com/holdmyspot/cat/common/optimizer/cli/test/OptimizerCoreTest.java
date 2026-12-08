@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.cli.test;
 
 import java.util.function.Consumer;
 import java.util.EnumMap;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.BackgroundDriver;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -60,6 +61,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Delivered;
@@ -262,12 +264,31 @@ public final class OptimizerCoreTest
 	private static Project project(TemporaryDirectories scope, Harness owner)
 		throws IOException, CommandRefusedException
 	{
+		return project(scope, owner, true);
+	}
+
+	/**
+	 * Creates a project with one campaign that a harness started.
+	 *
+	 * @param scope removes the project
+	 * @param owner the harness that started the campaign
+	 * @param confirmed {@code true} if the campaign has a confirmed contract, {@code false} if it waits for its first
+	 * @return the project
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 */
+	private static Project project(TemporaryDirectories scope, Harness owner, boolean confirmed)
+		throws IOException, CommandRefusedException
+	{
 		Path root = scope.add(Files.createTempDirectory("optimizer-core")).toRealPath();
 		Files.createDirectory(root.resolve(".git"));
 		Path target = root.resolve("CLAUDE.md");
 		Files.writeString(target, "Be brief.\n");
 		Header header = new Header("campaign-1", root, target, owner, Lifecycle.ACTIVE);
-		Campaign campaign = new Builder().header(header).confirmed().build();
+		Builder builder = new Builder().header(header);
+		if (confirmed)
+			builder = builder.confirmed();
+		Campaign campaign = builder.build();
 		try (TestOptimizerCommandScope<FakeSessionPort> command = TestOptimizerCommandScope.of(owner, root))
 		{
 			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command).replaceSnapshot(campaign);
@@ -481,6 +502,56 @@ public final class OptimizerCoreTest
 				requireThat(profile.xhigh(Harness.CLAUDE).xhigh(), "xhigh").isEqualTo(1);
 			}
 		}
+	}
+
+	/**
+	 * Verifies that the xhigh row of the token usage profile is bound to the harness's xhigh assertion evaluator
+	 * agent's resolution, not to the judge profile that the campaign's contract froze, and that a campaign that waits
+	 * for its first confirmed contract has the row too.
+	 *
+	 * @param confirmed whether the campaign has a confirmed contract
+	 */
+	@Test(dataProvider = "confirmations")
+	public void xhighRowFollowsTheXhighAgent(boolean confirmed) throws Exception
+	{
+		// Requirement: R-L32
+		AssertionEvaluatorTierResolution xhigh =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "xhigh-model", "xhigh");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = project(scope, Harness.CLAUDE, confirmed);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.CERTIFICATION, "judge", null, "session-1", xhigh.model(), xhigh.effort(), null));
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.CERTIFICATION, "judge", null, "session-2", "other-model", "other-effort", null));
+				command.evaluatorTiers().define(xhigh);
+
+				TokenUsageProfile profile = new OptimizerCore(command).status(project.campaign()).status().tokenUsage();
+
+				requireThat(profile, "profile").isNotNull();
+				requireThat(profile.bindings(), "bindings").isEqualTo(Map.of(Harness.CLAUDE, xhigh.profile()));
+				requireThat(profile.xhigh(Harness.CLAUDE).started(), "started").isEqualTo(2);
+				requireThat(profile.xhigh(Harness.CLAUDE).xhigh(), "xhigh").isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * Returns whether a campaign has a confirmed contract.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider
+	public Object[][] confirmations()
+	{
+		return new Object[][]
+			{
+				{true},
+				{false}
+			};
 	}
 
 	/**
@@ -5714,7 +5785,7 @@ public final class OptimizerCoreTest
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 			requireThat(repository.sessions().requests().getFirst().profile(), "contractAuthorProfile").
-				isEqualTo(FakeProfileInventory.ROLE);
+				isEqualTo(ContractFixtures.judge().profile());
 			requireThat(proposalText(result), "proposal").
 				contains("Trial profile inventory (" + FakeProfileInventory.INVENTORY.source() + ")").
 				contains("agents/safety.agent binds bound-model/low (outside the inventory, used as written)").
@@ -5726,7 +5797,7 @@ public final class OptimizerCoreTest
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.contract().findCell("safety").orElseThrow().profile(), "safety").isEqualTo(bound);
-			requireThat(campaign.contract().judge().profile(), "judge").isEqualTo(FakeProfileInventory.ROLE);
+			requireThat(campaign.contract().judge().profile(), "judge").isEqualTo(ContractFixtures.judge().profile());
 		}
 	}
 
@@ -10884,10 +10955,11 @@ public final class OptimizerCoreTest
 			record.put("root", root.toString());
 			record.put("target", target.toString());
 			ObjectNode carried = record.putObject("tests").putObject("formatting");
+			TrialProfile carriedProfile = new TrialProfile("cheap-model", "low");
 			ObjectNode profile = carried.putObject("profile");
-			profile.put("model", FakeProfileInventory.CANDIDATES.getFirst().model());
-			profile.put("effort", FakeProfileInventory.CANDIDATES.getFirst().effort());
-			profile.put("tool_output_token_limit", FakeProfileInventory.CANDIDATES.getFirst().toolOutputTokenLimit());
+			profile.put("model", carriedProfile.model());
+			profile.put("effort", carriedProfile.effort());
+			profile.put("tool_output_token_limit", carriedProfile.toolOutputTokenLimit());
 			carried.put("shadowed", 305);
 			carried.put("spot_checked", 4);
 			carried.put("lenient", 0);

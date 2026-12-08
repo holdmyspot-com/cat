@@ -923,7 +923,7 @@ public final class Builder
 			TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(harness, contract.profiles()));
 			recorded = new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
 				contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
-				contract.referencedFiles());
+				contract.referencedFiles(), contract.evaluatorSettings());
 		}
 		return new Lineage(number, recorded, contractHash(), new DrawStream.State(DrawStream.Kind.DEVELOPMENT,
 			number, 0, true), new DrawStream.State(DrawStream.Kind.BASELINE, number, 0, true), regressions,

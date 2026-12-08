@@ -56,6 +56,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -204,6 +206,7 @@ public final class Driver implements AutoCloseable
 	private final Map<Long, InFlight> inFlight = new LinkedHashMap<>();
 	private final Map<TrialKey, TrialRecovery> trialRequests;
 	private final Map<TrialKey, FailedContinuation> failedContinuations = new HashMap<>();
+	private final CertifiedEvaluators evaluators;
 	private final Map<Harness, Instant> harnessHolds = new EnumMap<>(Harness.class);
 	private final Set<Harness> refusedHarnesses = EnumSet.noneOf(Harness.class);
 	private final Set<TrialKey> heldContinuations = new HashSet<>();
@@ -244,6 +247,7 @@ public final class Driver implements AutoCloseable
 		this.campaign = recovery.campaign();
 		this.campaignId = campaign.header().id();
 		this.usageRecorder = new SessionUsageRecorder(context.store(), campaignId);
+		this.evaluators = new CertifiedEvaluators(campaign.header().harness(), context.evaluatorTiers());
 		this.trialRequests = new LinkedHashMap<>(recovery.requests());
 		this.sliceStart = sliceStart;
 		this.deadline = context.settings().deadline(sliceStart);
@@ -1146,46 +1150,77 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Queues the judge sessions of a completed trial. The frozen judge decides every trial.
+	 * Queues the judge sessions of a completed trial. Each assertion is decided by the assertion evaluator that the
+	 * contract certified for it while the certification holds, and by the xhigh-tier evaluator otherwise.
 	 * <p>
-	 * The trial's judged assertions are grouped by evidence scope, and each scope is judged on its own, the
-	 * {@code response} scope first.
+	 * The trial's judged assertions are grouped by evidence scope and certified evaluator, and each group is judged on
+	 * its own, the {@code response} scope first.
 	 *
 	 * @param pending the completed trial
 	 * @param now the current time
-	 * @throws IOException if the evidence, the store or the worktree cannot be read or written
+	 * @throws IOException if the evidence, the store or the worktree cannot be read or written, or an assertion
+	 *   evaluator agent cannot be resolved
 	 */
 	private void queueJudging(Pending pending, Instant now) throws IOException
 	{
-		TrialJudgments trial = new TrialJudgments(pending);
-		for (Map.Entry<EvidenceScope, List<JudgedAssertion>> scope : trial.byScope().entrySet())
+		TrialJudgments trial = new TrialJudgments(pending, unitsOf(pending));
+		for (TrialJudgments.Unit unit : trial.units())
 		{
 			if (trial.isAbandoned())
 				return;
-			queueScope(trial, scope.getKey(), scope.getValue(), now);
+			queueScope(trial, unit, now);
 		}
 	}
 
 	/**
-	 * Queues the judge session of one evidence scope of a completed trial.
+	 * Groups a trial's judged assertions by evidence scope and by the assertion evaluator that decides them.
+	 *
+	 * @param pending the completed trial
+	 * @return the units, the {@code response} scope's first
+	 * @throws IOException if an assertion evaluator agent cannot be resolved
+	 */
+	private List<TrialJudgments.Unit> unitsOf(Pending pending) throws IOException
+	{
+		Contract contract = campaign.contract();
+		String testId = pending.testCase().testId();
+		List<TrialJudgments.Unit> units = new ArrayList<>();
+		for (EvidenceScope scope : EvidenceScope.values())
+		{
+			Map<AssertionEvaluatorProfile, List<JudgedAssertion>> byJudge = new LinkedHashMap<>();
+			for (JudgedAssertion assertion : pending.assertions())
+			{
+				if (assertion.scope() != scope)
+					continue;
+				AssertionEvaluatorTierResolution resolution = evaluators.of(contract, testId, assertion.assertion().id());
+				AssertionEvaluatorProfile judge = contract.judge().withResolution(resolution);
+				byJudge.computeIfAbsent(judge, _ -> new ArrayList<>()).add(assertion);
+			}
+			for (Map.Entry<AssertionEvaluatorProfile, List<JudgedAssertion>> group : byJudge.entrySet())
+				units.add(new TrialJudgments.Unit(scope, group.getKey(), group.getValue()));
+		}
+		return units;
+	}
+
+	/**
+	 * Queues the judge session of one unit of a completed trial.
 	 * <p>
-	 * An {@code actions} scope's verdicts are never looked up or recorded, so its judge always runs. For a
-	 * {@code response} scope, the judge's stored verdicts of the trial's replies replace its session: a scope whose
-	 * assertions all have one is decided with them. A scope whose missing verdicts a queued or running session of
+	 * An {@code actions} unit's verdicts are never looked up or recorded, so its judge always runs. For a
+	 * {@code response} unit, the judge's stored verdicts of the trial's replies replace its session: a unit whose
+	 * assertions all have one is decided with them. A unit whose missing verdicts a queued or running session of
 	 * another trial decides waits for that session and then looks again. Otherwise the judge decides the missing
 	 * assertions.
 	 *
 	 * @param trial the judging of the trial
-	 * @param scope the scope
-	 * @param assertions the trial's assertions of the scope, in the order of its test
+	 * @param unit the unit
 	 * @param now the current time
 	 * @throws IOException if the evidence, the store or the worktree cannot be read or written
 	 */
-	private void queueScope(TrialJudgments trial, EvidenceScope scope, List<JudgedAssertion> assertions,
-		Instant now) throws IOException
+	private void queueScope(TrialJudgments trial, TrialJudgments.Unit unit, Instant now) throws IOException
 	{
+		EvidenceScope scope = unit.scope();
+		List<JudgedAssertion> assertions = unit.assertions();
 		Pending pending = trial.pending();
-		AssertionEvaluatorProfile judge = campaign.contract().judge();
+		AssertionEvaluatorProfile judge = unit.judge();
 		if (scope == EvidenceScope.ACTIONS)
 		{
 			queueSession(trial, assertions, judge, null);
@@ -1221,7 +1256,7 @@ public final class Driver implements AutoCloseable
 		Optional<Judging> running = judgingOf(missingKeys.values());
 		if (running.isPresent())
 		{
-			running.get().recording().waiters().add(new Judging.Waiter(trial, assertions));
+			running.get().recording().waiters().add(new Judging.Waiter(trial, unit));
 			return;
 		}
 		queueSession(trial, missing, judge, new Judging.Recording(assertions, missingKeys, stored, new ArrayList<>()));
@@ -1370,7 +1405,7 @@ public final class Driver implements AutoCloseable
 		for (Judging.Waiter waiter : waiters)
 		{
 			if (findRunningTrial(waiter.trial().pending().key()).isPresent() && !waiter.trial().isAbandoned())
-				queueScope(waiter.trial(), EvidenceScope.RESPONSE, waiter.assertions(), now);
+				queueScope(waiter.trial(), waiter.unit(), now);
 		}
 	}
 
@@ -1555,7 +1590,7 @@ public final class Driver implements AutoCloseable
 	private void judged(Judging judging, Judgment judgment, Instant now) throws IOException
 	{
 		TrialJudgments trial = judging.trial();
-		if (!trial.decide(judging.assertions().getFirst().scope(), judgment))
+		if (!trial.decide(judging.assertions().getFirst().scope(), judging.judge(), judgment))
 			return;
 		judgedTrial(judging, trial.judgment(), now);
 	}
@@ -1588,7 +1623,7 @@ public final class Driver implements AutoCloseable
 			judging.key().purpose() != Purpose.RACE))
 		{
 			complete(judging.key(), judging.testCase(), judging.concurrency(), judging.evidence(), verdict, rationale,
-				failures, null, Optional.of(judging.judge().profile()));
+				failures, null, Optional.of(judging.trial().judge()));
 			return;
 		}
 		String section = judging.evidenceSection();
@@ -1600,7 +1635,7 @@ public final class Driver implements AutoCloseable
 			section = rendered.get();
 		}
 		classifierQueue.add(new Classifying(judging.key(), judging.testCase(), judging.evidence(), section,
-			judging.results(), rationale, failures, 1, judging.concurrency(), Optional.of(judging.judge().profile())));
+			judging.results(), rationale, failures, 1, judging.concurrency(), Optional.of(judging.trial().judge())));
 	}
 
 	/**
@@ -3346,18 +3381,16 @@ public final class Driver implements AutoCloseable
 	/**
 	 * Returns the tokens that the campaign's nested sessions used, by stage, role and tier.
 	 * <p>
-	 * The campaign's xhigh binding is the judge profile that its contract froze, for the harness that owns the
-	 * campaign. A campaign that waits for its first confirmed contract has frozen none, so its profile has no xhigh
-	 * rows.
+	 * The campaign's xhigh binding is the model and effort of the xhigh-tier assertion evaluator agent, for the
+	 * harness that owns the campaign, whether or not the campaign has a confirmed contract.
 	 *
 	 * @return the profile
 	 * @throws IOException if the session usage records cannot be read
 	 */
 	private TokenUsageProfile tokenUsage() throws IOException
 	{
-		Map<Harness, TrialProfile> bindings = Map.of();
-		if (campaign.isConfirmed())
-			bindings = Map.of(campaign.header().harness(), campaign.contract().judge().profile());
+		Map<Harness, TrialProfile> bindings = TokenUsageBindings.of(campaign.header().harness(),
+			context.evaluatorTiers());
 		return TokenUsageProfile.of(bindings, context.store().readSessionUsage(campaignId));
 	}
 

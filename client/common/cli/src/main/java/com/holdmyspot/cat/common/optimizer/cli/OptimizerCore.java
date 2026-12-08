@@ -65,6 +65,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
+import com.holdmyspot.cat.common.optimizer.execution.TokenUsageBindings;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
@@ -549,7 +550,7 @@ public final class OptimizerCore implements Core
 		boolean reportsExitStatus = scope.sessions().reportsExitStatus();
 		if (!harnesses.isEmpty())
 			reportsExitStatus = harnesses.values().stream().allMatch(harness -> harness.runtime().reportsExitStatus());
-		JudgeTemplate judge = new JudgeTemplate(scope.json(), scope.profiles().roleProfile());
+		JudgeTemplate judge = new JudgeTemplate(scope.json(), scope.evaluatorTiers().xhigh().profile());
 		RegressionScenarios scenarios = regressionScenarios(root);
 		if (!harnesses.isEmpty())
 		{
@@ -6385,9 +6386,10 @@ public final class OptimizerCore implements Core
 	/**
 	 * Returns the tokens that a campaign's nested sessions used, by stage, role and tier.
 	 * <p>
-	 * The xhigh binding is the judge profile that the campaign's contract froze, for the harness that started the
-	 * campaign. A campaign that waits for its first confirmed contract has frozen none, so its profile has no xhigh
-	 * rows.
+	 * The xhigh binding is the model and effort of the xhigh-tier assertion evaluator agent of the harness that started
+	 * the campaign, whether or not the campaign has a confirmed contract. Another harness cannot resolve that
+	 * harness's agents, so it binds a confirmed campaign's row to the judge profile that the contract froze and gives
+	 * an unconfirmed campaign none.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
@@ -6397,7 +6399,9 @@ public final class OptimizerCore implements Core
 	private TokenUsageProfile tokenUsage(Path root, Campaign campaign) throws IOException
 	{
 		Map<Harness, TrialProfile> bindings = Map.of();
-		if (campaign.isConfirmed())
+		if (campaign.header().harness() == scope.harness())
+			bindings = TokenUsageBindings.of(scope.harness(), scope.evaluatorTiers());
+		else if (campaign.isConfirmed())
 			bindings = Map.of(campaign.header().harness(), campaign.contract().judge().profile());
 		String id = campaign.header().id();
 		// The campaign may belong to another session, whose store holds its session usage records
@@ -6557,7 +6561,7 @@ public final class OptimizerCore implements Core
 			scope.calibrator(),
 			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), editableFiles,
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
-			runSettings(), scope.json(), harnesses, scope.temporaryDirectory());
+			runSettings(), scope.json(), harnesses, scope.temporaryDirectory(), scope.evaluatorTiers());
 	}
 
 	/**

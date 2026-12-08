@@ -4,9 +4,9 @@ package com.holdmyspot.cat.claude.optimizer.test;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.holdmyspot.cat.claude.optimizer.ClaudeProfileInventory;
 import com.holdmyspot.cat.claude.optimizer.ClaudeSessions;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
@@ -40,10 +40,6 @@ public final class ClaudeJudgeVersionTest
 	 */
 	private static final Path REGISTRY = Path.of("src/test/resources/optimizer/judge-versions.txt");
 	/**
-	 * The plugin resources that hold the role profile's agent definition.
-	 */
-	private static final Path ARTIFACT = Path.of("../plugin/src/main/resources");
-	/**
 	 * The recorded harness events whose evidence section the hash covers.
 	 */
 	private static final Path EVENTS = Path.of("src/test/resources/optimizer/claude-tool-calls.jsonl");
@@ -62,11 +58,11 @@ public final class ClaudeJudgeVersionTest
 
 	/**
 	 * Verifies that the declared judge version is registered with the hash of the judge profile, built from the
-	 * packaged role profile with a fixed rubric and decision rule, and of the evidence section rendered for recorded
+	 * evaluator profile with a fixed rubric and decision rule, and of the evidence section rendered for recorded
 	 * harness events and the activity rendered for a recorded root that started a child, so that changing any of them
 	 * requires a decision about the version.
 	 *
-	 * @throws IOException if the fixtures, the role profile or the registry cannot be read
+	 * @throws IOException if the fixtures or the registry cannot be read
 	 */
 	@Test
 	public void versionMatchesJudge() throws IOException
@@ -74,6 +70,7 @@ public final class ClaudeJudgeVersionTest
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
 			// Requirement: R-M1
+			// Requirement: R-L25
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
 				Path root = cleanup.add(Files.createTempDirectory("cat-claude-judge-version-"));
@@ -93,9 +90,10 @@ public final class ClaudeJudgeVersionTest
 					replace(EVENTS.toString(), PortablePaths.text(EVENTS)).
 					replace(effects.toString(), "<root>/effects").
 					replace(root.toString(), "<root>");
-				TrialProfile role = new ClaudeProfileInventory(ARTIFACT.toAbsolutePath().normalize()).roleProfile();
 				AssertionEvaluatorProfile judge = new JudgeTemplate(JsonMapper.builder().build(),
-					role).profile("The reply is brief.", "Pass only if every rubric item holds.");
+					new TrialProfile("fable", "high")).profile("The reply is brief.", "Pass only if every rubric item holds.");
+				// The evaluator version increments once, when the hash stops covering the model and effort.
+				requireThat(sessions.judgeVersion(), "judgeVersion").isEqualTo(18);
 				String child = sessions.readEvidence(CHILD).render();
 				VersionRegistry.requireRegistered(REGISTRY, "judge", sessions.judgeVersion(),
 					VersionRegistry.hash(JudgeVersionContent.of(judge, section + child)));

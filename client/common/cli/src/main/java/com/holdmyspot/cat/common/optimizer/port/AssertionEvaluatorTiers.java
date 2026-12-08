@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.port;
 
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.Optional;
 
 /**
@@ -28,4 +29,30 @@ public interface AssertionEvaluatorTiers
 	 * @throws InterruptedException if the thread is interrupted while it waits
 	 */
 	Optional<AssertionEvaluatorTierResolution> resolve(String agent) throws IOException, InterruptedException;
+
+	/**
+	 * Resolves the xhigh-tier agent, whose model and effort the frozen assertion evaluator of every new contract holds.
+	 *
+	 * @return the agent's resolution
+	 * @throws IOException if the agent cannot be resolved, the thread is interrupted while it waits, or the harness
+	 *   defines no such agent
+	 */
+	default AssertionEvaluatorTierResolution xhigh() throws IOException
+	{
+		Optional<AssertionEvaluatorTierResolution> xhigh;
+		try
+		{
+			xhigh = resolve(XHIGH_AGENT);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			InterruptedIOException interrupted = new InterruptedIOException("Interrupted while it resolved " + XHIGH_AGENT);
+			interrupted.initCause(e);
+			throw interrupted;
+		}
+		if (xhigh.isEmpty())
+			throw new IOException("The harness defines no " + XHIGH_AGENT + " agent.");
+		return xhigh.get();
+	}
 }

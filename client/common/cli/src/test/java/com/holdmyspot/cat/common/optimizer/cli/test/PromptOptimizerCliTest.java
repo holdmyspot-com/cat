@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -116,7 +117,7 @@ public final class PromptOptimizerCliTest
 				HarnessMetadata result = HarnessMetadata.read(JsonMapper.builder().build(),
 					new ByteArrayInputStream(bytes.toByteArray()));
 				requireThat(result.harness(), "harness").isEqualTo(harness);
-				requireThat(result.roleProfile(), "roleProfile").isEqualTo(FakeProfileInventory.ROLE);
+				requireThat(result.roleProfile(), "roleProfile").isEqualTo(ContractFixtures.judge().profile());
 				requireThat(result.profiles().inventory(), "inventory").isEqualTo(FakeProfileInventory.INVENTORY);
 				requireThat(result.loaderFiles(), "stagedLoaderFiles").isEmpty();
 				requireThat(result.loaderPaths().orElseThrow(), "configuredLoaderPaths").size().isEqualTo(1);

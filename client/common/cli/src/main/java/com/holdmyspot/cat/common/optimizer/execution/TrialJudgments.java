@@ -4,44 +4,97 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Pending;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * The judging of one completed trial, whose judged assertions are decided one evidence scope at a time: each scope
- * that has an assertion to decide gets its own judge sessions, and the trial completes once every scope is decided,
- * with one verdict.
+ * The judging of one completed trial, whose judged assertions are decided one unit at a time: the assertions of one
+ * evidence scope that one certified assertion evaluator decides form a unit, and each unit that has an assertion to
+ * decide gets its own judge sessions. The trial completes once every unit is decided, with one verdict.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe. The driver's thread is its only user.
  */
 final class TrialJudgments
 {
+	/**
+	 * The assertions of one evidence scope that one assertion evaluator decides.
+	 *
+	 * @param scope the scope of the assertions
+	 * @param judge the assertion evaluator, under the model and effort of its certified agent
+	 * @param assertions the assertions, in the order of the trial's test
+	 */
+	record Unit(EvidenceScope scope, AssertionEvaluatorProfile judge, List<JudgedAssertion> assertions)
+	{
+		/**
+		 * Creates a unit.
+		 *
+		 * @param scope the scope of the assertions
+		 * @param judge the assertion evaluator
+		 * @param assertions the assertions, in the order of the trial's test
+		 * @throws NullPointerException     if any argument is null
+		 * @throws IllegalArgumentException if {@code assertions} is empty
+		 */
+		Unit
+		{
+			requireThat(scope, "scope").isNotNull();
+			requireThat(judge, "judge").isNotNull();
+			requireThat(assertions, "assertions").isNotEmpty();
+			assertions = List.copyOf(assertions);
+		}
+
+		/**
+		 * Returns what identifies the unit among the trial's.
+		 *
+		 * @return the scope and the evaluator
+		 */
+		private Key key()
+		{
+			return new Key(scope, judge);
+		}
+	}
+
+	/**
+	 * Identifies a unit among a trial's.
+	 *
+	 * @param scope the scope of the unit's assertions
+	 * @param judge the unit's assertion evaluator
+	 */
+	private record Key(EvidenceScope scope, AssertionEvaluatorProfile judge)
+	{
+	}
+
 	private final Pending pending;
-	private final Map<EvidenceScope, List<JudgedAssertion>> byScope = new EnumMap<>(EvidenceScope.class);
-	private final Map<EvidenceScope, Judgment> decided = new EnumMap<>(EvidenceScope.class);
+	private final List<Unit> units;
+	private final Map<Key, Judgment> decided = new HashMap<>();
 	private boolean abandoned;
 
 	/**
-	 * Creates the judging of a trial whose scopes are not decided yet.
+	 * Creates the judging of a trial whose units are not decided yet.
 	 *
 	 * @param pending the completed trial
-	 * @throws NullPointerException     if {@code pending} is null
-	 * @throws IllegalArgumentException if the trial has no judged assertion
+	 * @param units the trial's units, the {@code response} scope's first
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code units} is empty or two units share a scope and an evaluator
 	 */
-	TrialJudgments(Pending pending)
+	TrialJudgments(Pending pending, List<Unit> units)
 	{
 		requireThat(pending, "pending").isNotNull();
-		requireThat(pending.assertions(), "pending.assertions()").isNotEmpty();
+		requireThat(units, "units").isNotEmpty();
+		Set<Key> keys = new HashSet<>();
+		for (Unit unit : units)
+			requireThat(keys.add(unit.key()), "keys.add(unit.key())").withContext(unit, "unit").isTrue();
 		this.pending = pending;
-		for (JudgedAssertion assertion : pending.assertions())
-			byScope.computeIfAbsent(assertion.scope(), _ -> new ArrayList<>()).add(assertion);
+		this.units = List.copyOf(units);
 	}
 
 	/**
@@ -55,19 +108,30 @@ final class TrialJudgments
 	}
 
 	/**
-	 * Returns the trial's judged assertions by scope.
+	 * Returns the trial's units.
 	 *
-	 * @return the assertions of each scope that has any, the {@code response} scope first, each in the order of its
-	 *   test
+	 * @return the units, the {@code response} scope's first, each scope's in the order of the first assertion that
+	 *   its evaluator decides
 	 */
-	Map<EvidenceScope, List<JudgedAssertion>> byScope()
+	List<Unit> units()
 	{
-		return new LinkedHashMap<>(byScope);
+		return units;
 	}
 
 	/**
-	 * Drops the trial's judging because a judge could not decide one of its scopes, so that the trial reruns and the
-	 * other scopes' results are ignored.
+	 * Returns the evaluator whose verdict is recorded as the one that decided the trial: the evaluator of the first
+	 * unit.
+	 *
+	 * @return the evaluator's profile
+	 */
+	TrialProfile judge()
+	{
+		return units.getFirst().judge().profile();
+	}
+
+	/**
+	 * Drops the trial's judging because a judge could not decide one of its units, so that the trial reruns and the
+	 * other units' results are ignored.
 	 */
 	void abandon()
 	{
@@ -85,34 +149,45 @@ final class TrialJudgments
 	}
 
 	/**
-	 * Records the verdict of one scope.
+	 * Records the verdict of one unit.
 	 *
-	 * @param scope    the scope
-	 * @param judgment the verdict for the scope's assertions
-	 * @return {@code true} if every scope of the trial is decided
+	 * @param scope    the unit's scope
+	 * @param judge    the unit's evaluator
+	 * @param judgment the verdict for the unit's assertions
+	 * @return {@code true} if every unit of the trial is decided
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if the trial has no assertion of the scope
+	 * @throws IllegalArgumentException if the trial has no unit of the scope and the evaluator
 	 */
-	boolean decide(EvidenceScope scope, Judgment judgment)
+	boolean decide(EvidenceScope scope, AssertionEvaluatorProfile judge, Judgment judgment)
 	{
 		requireThat(scope, "scope").isNotNull();
+		requireThat(judge, "judge").isNotNull();
 		requireThat(judgment, "judgment").isNotNull();
-		requireThat(byScope.containsKey(scope), "byScope.containsKey(scope)").withContext(scope, "scope").isTrue();
-		decided.put(scope, judgment);
-		return decided.keySet().equals(byScope.keySet());
+		Key key = new Key(scope, judge);
+		requireThat(units.stream().anyMatch(unit -> unit.key().equals(key)), "hasUnit").
+			withContext(scope, "scope").withContext(judge.profile(), "profile").isTrue();
+		decided.put(key, judgment);
+		return decided.size() == units.size();
 	}
 
 	/**
-	 * Returns the trial's verdict: it fails when any scope failed, and the rationale and the failures list each
-	 * scope's in turn, the {@code response} scope first.
+	 * Returns the trial's verdict: it fails when any unit failed, and the rationale and the failures list each
+	 * unit's in turn, the {@code response} scope first.
 	 *
 	 * @return the verdict
-	 * @throws IllegalStateException if a scope is not decided
+	 * @throws IllegalStateException if a unit is not decided
 	 */
 	Judgment judgment()
 	{
-		requireDecided();
-		return merged(new ArrayList<>(decided.values()));
+		List<Judgment> judgments = new ArrayList<>();
+		for (Unit unit : units)
+		{
+			Judgment judgment = decided.get(unit.key());
+			if (judgment == null)
+				throw new IllegalStateException("Undecided unit " + unit.scope() + " of " + unit.judge().profile());
+			judgments.add(judgment);
+		}
+		return merged(judgments);
 	}
 
 	/**
@@ -142,16 +217,5 @@ final class TrialJudgments
 			failures.addAll(judgment.failures());
 		}
 		return new Judgment(verdict, rationale.toString(), failures);
-	}
-
-	/**
-	 * Throws if a scope is not decided.
-	 *
-	 * @throws IllegalStateException if a scope is not decided
-	 */
-	private void requireDecided()
-	{
-		if (!decided.keySet().equals(byScope.keySet()))
-			throw new IllegalStateException("Decided scopes " + decided.keySet() + " of " + byScope.keySet());
 	}
 }

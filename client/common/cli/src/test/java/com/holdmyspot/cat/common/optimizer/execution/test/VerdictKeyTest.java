@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -88,6 +89,40 @@ public final class VerdictKeyTest
 				base.withTestCase(testCase("cache")));
 			for (Input input : changed)
 				requireThat(input.key(), "changedKey").isNotEqualTo(key);
+		}
+	}
+
+	/**
+	 * The certified evaluator's tier agent, model and effort each change the key, so that a verdict that one evaluator
+	 * gave is never taken for another's.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void evaluatorTierModelAndEffortChangeTheKey() throws IOException
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("verdict-key"));
+			Trial trial = Trial.create(directory.resolve("first"), "transcript", "effect");
+			Input base = new Input(Harness.CLAUDE, 1,
+				judge().withResolution(new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium")),
+				testCase("logs"), ASKS_FIRST, trial.completed("Should I delete?"));
+			VerdictKey key = base.key();
+
+			List<AssertionEvaluatorTierResolution> others = List.of(
+				new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "haiku", "medium"),
+				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "sonnet", "medium"),
+				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "high"));
+			for (AssertionEvaluatorTierResolution other : others)
+			{
+				requireThat(base.withJudge(judge -> judge.withResolution(other)).key(), "keyUnder_" + other.agent() + "_" +
+					other.model() + "_" + other.effort()).isNotEqualTo(key);
+			}
+			requireThat(base.withJudge(judge -> judge.withResolution(
+				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"))).key(),
+				"sameEvaluator").isEqualTo(key);
 		}
 	}
 

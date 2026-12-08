@@ -31,7 +31,7 @@ import java.util.TreeMap;
  */
 public record VerdictKey(Sha256 digest)
 {
-	private static final String FORMAT = "cat-verdict-key-v2";
+	private static final String FORMAT = "cat-verdict-key-v3";
 
 	/**
 	 * Creates a key.
@@ -122,8 +122,8 @@ public record VerdictKey(Sha256 digest)
 	}
 
 	/**
-	 * Adds the judge's identity: its harness, model, effort and version, and the digests of its response prompt,
-	 * rubric, decision rule and result schema.
+	 * Adds the judge's identity: its harness, tier agent, model, effort and version, and the digests of its response
+	 * prompt, rubric, decision rule and result schema.
 	 *
 	 * @param encoder      the encoder
 	 * @param harness      the harness that runs the judge
@@ -133,8 +133,11 @@ public record VerdictKey(Sha256 digest)
 	 */
 	private static void writeJudge(Encoder encoder, Harness harness, int judgeVersion, AssertionEvaluatorProfile judge)
 	{
-		encoder.text(EnumNames.lowerCase(harness)).text(judge.profile().model()).text(judge.profile().effort()).
-			count(judgeVersion);
+		String agent = judge.agent();
+		if (agent == null)
+			agent = "";
+		encoder.text(EnumNames.lowerCase(harness)).text(agent).text(judge.profile().model()).
+			text(judge.profile().effort()).count(judgeVersion);
 		for (String text : List.of(judge.prompt(EvidenceScope.RESPONSE), judge.rubric(), judge.decisionRule(),
 			judge.resultSchema()))
 		{

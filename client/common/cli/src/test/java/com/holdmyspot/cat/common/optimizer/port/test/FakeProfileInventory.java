@@ -16,7 +16,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * A {@link ProfileInventory} with a fixed inventory and role profile.
+ * A {@link ProfileInventory} with a fixed inventory.
  * <p>
  * {@code ProfileInventoryContract} checks every answer of the fake, which runs against it and the real adapters.
  * <p>
@@ -35,39 +35,31 @@ public final class FakeProfileInventory implements ProfileInventory
 	public static final ProfileCatalog INVENTORY = new ProfileCatalog("fake inventory",
 		List.of(new TrialProfile("test-model", "high")));
 	/**
-	 * The role profile of a fresh fake.
+	 * The assertion lint profile of a fake.
 	 */
-	public static final TrialProfile ROLE = new TrialProfile("role-model", "high");
-	/**
-	 * The development judge candidates of a fresh fake, cheapest first.
-	 */
-	public static final List<TrialProfile> CANDIDATES = List.of(new TrialProfile("cheap-model", "low"),
-		new TrialProfile("middle-model", "medium"));
+	public static final TrialProfile LINT = new TrialProfile("lint-model", "high");
 	private final ProfileCatalog inventory;
 	private final CapabilityRanking ranking;
-	private final TrialProfile role;
-	private final List<TrialProfile> candidates;
 	private final Set<String> rejectedModels = new CopyOnWriteArraySet<>();
 	private final AtomicInteger modelChecks = new AtomicInteger();
 
 	/**
-	 * Creates a fake with {@link #INVENTORY} and {@link #ROLE}.
+	 * Creates a fake with {@link #INVENTORY}.
 	 */
 	public FakeProfileInventory()
 	{
-		this(INVENTORY, ROLE);
+		this(INVENTORY);
 	}
 
 	/**
 	 * Creates a fake.
 	 *
 	 * @param inventory the inventory
-	 * @param role the role profile
-	 * @throws NullPointerException if any of the arguments are null
+	 * @throws NullPointerException if {@code inventory} is null
 	 */
-	public FakeProfileInventory(ProfileCatalog inventory, TrialProfile role)
+	public FakeProfileInventory(ProfileCatalog inventory)
 	{
-		this(inventory, ContractFixtures.ranking(inventory), role);
+		this(inventory, ContractFixtures.ranking(inventory));
 	}
 
 	/**
@@ -75,34 +67,14 @@ public final class FakeProfileInventory implements ProfileInventory
 	 *
 	 * @param inventory the inventory
 	 * @param ranking the capability ranking
-	 * @param role the role profile
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public FakeProfileInventory(ProfileCatalog inventory, CapabilityRanking ranking, TrialProfile role)
-	{
-		this(inventory, ranking, role, CANDIDATES);
-	}
-
-	/**
-	 * Creates a fake.
-	 *
-	 * @param inventory the inventory
-	 * @param ranking the capability ranking
-	 * @param role the role profile
-	 * @param candidates the development judge candidates, cheapest first
-	 * @throws NullPointerException if any of the arguments are null
-	 */
-	public FakeProfileInventory(ProfileCatalog inventory, CapabilityRanking ranking, TrialProfile role,
-		List<TrialProfile> candidates)
+	public FakeProfileInventory(ProfileCatalog inventory, CapabilityRanking ranking)
 	{
 		requireThat(inventory, "inventory").isNotNull();
 		requireThat(ranking, "ranking").isNotNull();
-		requireThat(role, "role").isNotNull();
-		requireThat(candidates, "candidates").isNotNull();
 		this.inventory = inventory;
 		this.ranking = ranking;
-		this.role = role;
-		this.candidates = List.copyOf(candidates);
 	}
 
 	/**
@@ -192,15 +164,9 @@ public final class FakeProfileInventory implements ProfileInventory
 	}
 
 	@Override
-	public TrialProfile roleProfile()
+	public TrialProfile assertionLintProfile()
 	{
-		return role;
-	}
-
-	@Override
-	public List<TrialProfile> candidateAssertionEvaluatorProfiles()
-	{
-		return candidates;
+		return LINT;
 	}
 
 	/**

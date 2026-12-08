@@ -311,8 +311,8 @@ final class HarnessInfo
 			Optional<String> refusal = loadRefusal(harness, target, project, staged, loaded.trials());
 			HarnessRuntime runtime = HarnessRuntime.read(scope.harnessVersion(), inspection);
 			HarnessObservations observations = HarnessObservations.inspect(inspection, staged, bases, loaded);
-			return new HarnessMetadata(harness, evidence, inventory.roleProfile(), loader.files(), loader.digest(),
-				loaded.trials(), runtime, refusal, Optional.of(observations), Optional.of(loaderPaths));
+			return new HarnessMetadata(harness, evidence, scope.evaluatorTiers().xhigh().profile(), loader.files(),
+				loader.digest(), loaded.trials(), runtime, refusal, Optional.of(observations), Optional.of(loaderPaths));
 		}
 	}
 

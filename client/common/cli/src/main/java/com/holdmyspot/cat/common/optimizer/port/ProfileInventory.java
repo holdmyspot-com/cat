@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 
@@ -19,12 +18,6 @@ import java.util.OptionalLong;
  */
 public interface ProfileInventory
 {
-	/**
-	 * The installed agent definitions of CAT's cheaper implementer tiers, cheapest first. The profiles that they bind
-	 * are the candidates for a prompt test's development judge.
-	 */
-	List<String> CANDIDATE_AGENTS = List.of("executor-low", "executor-medium", "executor-high");
-
 	/**
 	 * Returns the harness's profile inventory: every model that it offers the user, each with every reasoning effort
 	 * that the model accepts.
@@ -72,15 +65,8 @@ public interface ProfileInventory
 	boolean supportsModel(String model);
 
 	/**
-	 * Returns the harness's frozen judge profile.
-	 *
-	 * @return the frozen judge profile
-	 * @throws IOException if the profile cannot be read
-	 */
-	TrialProfile roleProfile() throws IOException;
-
-	/**
-	 * Returns the configured profiles for optimizer support roles. Trials and judges carry their own profiles.
+	 * Returns the configured profiles for optimizer support roles. Trials carry their own profiles, and an assertion
+	 * evaluator runs under the model and effort of its tier's agent.
 	 *
 	 * @return support profiles by session role
 	 */
@@ -90,26 +76,13 @@ public interface ProfileInventory
 	}
 
 	/**
-	 * Returns the profile for reviewing assertion definitions. Assertion examples still use the frozen judge.
+	 * Returns the profile for reviewing assertion definitions. An assertion evaluator's profile does not come from
+	 * the inventory.
 	 *
 	 * @return the assertion lint profile
 	 * @throws IOException if the profile cannot be read
 	 */
-	default TrialProfile assertionLintProfile() throws IOException
-	{
-		return roleProfile();
-	}
-
-	/**
-	 * Returns the candidates for a prompt test's development judge: the profiles that the installed definitions of
-	 * CAT's cheaper implementer tiers, {@link #CANDIDATE_AGENTS}, bind, cheapest tier first. A profile that an earlier
-	 * tier already binds, and a profile equal to the {@link #roleProfile() role profile}, appear no more than once and
-	 * not at all, respectively.
-	 *
-	 * @return the candidate profiles, empty if the cheaper tiers bind only the role profile
-	 * @throws IOException if an installed agent definition is missing or binds no profile
-	 */
-	List<TrialProfile> candidateAssertionEvaluatorProfiles() throws IOException;
+	TrialProfile assertionLintProfile() throws IOException;
 
 	/**
 	 * Returns the number of bytes of each tool output that a trial of a profile receives whole; the harness shortens

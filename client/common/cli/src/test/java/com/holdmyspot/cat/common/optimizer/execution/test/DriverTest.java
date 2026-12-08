@@ -705,7 +705,8 @@ public final class DriverTest
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(), original.editableFiles(), original.promptSources(), original.environment(),
 				original.lockFile(), original.random(), original.settings(), original.json(),
-				original.temporaryDirectory());
+				original.temporaryDirectory(),
+				original.evaluatorTiers());
 			Map<SessionRole, List<TokenUsage>> expected = new EnumMap<>(SessionRole.class);
 			harness.trials(_ -> withUsage(harness.failed(), SessionRole.TRIAL, expected));
 			AtomicInteger judgments = new AtomicInteger();
@@ -3322,7 +3323,8 @@ public final class DriverTest
 				original.ranking(), original.promptAuthor(), original.values(), deliverer::deliver, original.calibrator(),
 			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
-				original.temporaryDirectory());
+				original.temporaryDirectory(),
+				original.evaluatorTiers());
 	}
 
 	/**
@@ -3929,7 +3931,8 @@ public final class DriverTest
 			original.ranking(), original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(),
 			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
-			original.temporaryDirectory());
+			original.temporaryDirectory(),
+				original.evaluatorTiers());
 	}
 
 	/**
@@ -7943,7 +7946,8 @@ public final class DriverTest
 				original.leftoverSessions(),
 				original.editableFiles(), original.promptSources(), original.environment(), original.lockFile(),
 				original.random(), original.settings(), original.json(),
-				original.temporaryDirectory());
+				original.temporaryDirectory(),
+				original.evaluatorTiers());
 			try (Driver driver = Driver.open(failing, DriverHarness.CAMPAIGN).orElseThrow())
 			{
 				harness.settle(driver);
@@ -8781,7 +8785,8 @@ public final class DriverTest
 				original.leftoverSessions(), new EditableFiles(Set.of(DriverHarness.PROMPT, Path.of("docs")), Set.of(), fork),
 				original.promptSources(), original.environment(), original.lockFile(), original.random(),
 				original.settings(), original.json(),
-				original.temporaryDirectory());
+				original.temporaryDirectory(),
+				original.evaluatorTiers());
 			// The working candidate already changed the handbook, so its bytes come from the overlay
 			Sha256 working = Builder.snapshot("candidate-1");
 			harness.overlays().put(working, harness.candidate("candidate-1").

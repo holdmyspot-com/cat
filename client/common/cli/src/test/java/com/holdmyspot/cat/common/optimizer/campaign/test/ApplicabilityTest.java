@@ -9,15 +9,20 @@ import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameter;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.ContractIdentity;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
@@ -32,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests {@link Applicability}.
@@ -288,6 +294,49 @@ public final class ApplicabilityTest
 		requireThat(Applicability.certificationStale(recorded, current), "stale").isTrue();
 		requireThat(verdict.status(), "verdict.status").isEqualTo(Applicability.Status.CURRENT);
 		requireThat(verdict.changed(), "verdict.changed").isEmpty();
+	}
+
+	/**
+	 * Verifies that a changed evaluator setting makes a certification historical through the contract identity, and
+	 * that an unchanged setting keeps it current.
+	 */
+	@Test
+	public void changedSettingMakesResultHistorical()
+	{
+		// Requirement: R-L25
+		ProposalSchema schema = new ProposalSchema(JsonMapper.builder().build());
+		AssertionEvaluatorSetting low = new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list",
+			"keeps_requested_tone", new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"),
+			null);
+		AssertionEvaluatorSetting medium = new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list",
+			"keeps_requested_tone", new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "sonnet", "medium"),
+			null);
+		Contract certified = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(low));
+		Contract changed = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(medium));
+		Sha256 snapshot = Builder.snapshot("candidate");
+
+		Applicability unchanged = Applicability.of(snapshot, withContract(ContractIdentity.of(schema, certified)),
+			snapshot, withContract(ContractIdentity.of(schema, certified)));
+		Applicability edited = Applicability.of(snapshot, withContract(ContractIdentity.of(schema, certified)),
+			snapshot, withContract(ContractIdentity.of(schema, changed)));
+
+		requireThat(unchanged.status(), "unchanged.status").isEqualTo(Applicability.Status.CURRENT);
+		requireThat(edited.status(), "edited.status").isEqualTo(Applicability.Status.HISTORICAL);
+		requireThat(edited.changed(), "edited.changed").containsExactly(List.of(MeasurementCondition.CONTRACT));
+	}
+
+	/**
+	 * Returns the fixture identity with another contract identity.
+	 *
+	 * @param contract the contract identity
+	 * @return the identity
+	 */
+	private static MeasurementIdentity withContract(Sha256 contract)
+	{
+		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
+		values.putAll(Builder.confirmedIdentity("model-a").values());
+		values.put(MeasurementCondition.CONTRACT, contract.hex());
+		return new MeasurementIdentity(values);
 	}
 
 	/**

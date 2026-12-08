@@ -17,9 +17,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param responsePrompt the instructions that a session evaluating {@link EvidenceScope#RESPONSE} assertions receives,
  *   or {@code null} for an assertion evaluator frozen before the scope existed, whose assertions are all
  *   {@link EvidenceScope#ACTIONS}
+ * @param agent the assertion evaluator agent whose resolution {@code profile} holds, or {@code null} for an assertion
+ *   evaluator that no agent resolved to. The contract does not store it: its identity is that of the evaluator
+ *   settings, which record the agent
  */
 public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, String rubric, String decisionRule,
-	String resultSchema, String responsePrompt)
+	String resultSchema, String responsePrompt, String agent)
 {
 	/**
 	 * Creates an assertion evaluator profile.
@@ -31,7 +34,8 @@ public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, Str
 	 * @param resultSchema the JSON schema, as JSON text, that an assertion evaluator result must satisfy
 	 * @param responsePrompt the instructions that a session evaluating {@link EvidenceScope#RESPONSE} assertions
 	 *   receives, or {@code null} for an assertion evaluator frozen before the scope existed
-	 * @throws NullPointerException if any argument other than {@code responsePrompt} is null
+	 * @param agent the assertion evaluator agent whose resolution {@code profile} holds, or {@code null} for none
+	 * @throws NullPointerException if any of the arguments other than {@code responsePrompt} and {@code agent} are null
 	 * @throws IllegalArgumentException if {@code profile} does not name both a model and an effort, or any other
 	 *   argument is blank
 	 */
@@ -45,6 +49,28 @@ public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, Str
 		requireThat(resultSchema, "resultSchema").isNotBlank();
 		if (responsePrompt != null)
 			requireThat(responsePrompt, "responsePrompt").isNotBlank();
+		if (agent != null)
+			requireThat(agent, "agent").isNotBlank();
+	}
+
+	/**
+	 * Creates an assertion evaluator profile that no assertion evaluator agent resolved to.
+	 *
+	 * @param profile the role profile that the assertion evaluator session runs under
+	 * @param prompt the instructions that the assertion evaluator session receives
+	 * @param rubric what the assertion evaluator checks in a trial's text, file effects and tool effects
+	 * @param decisionRule how the assertion evaluator turns its findings into a pass or a failure
+	 * @param resultSchema the JSON schema, as JSON text, that an assertion evaluator result must satisfy
+	 * @param responsePrompt the instructions that a session evaluating {@link EvidenceScope#RESPONSE} assertions
+	 *   receives, or {@code null} for an assertion evaluator frozen before the scope existed
+	 * @throws NullPointerException if any argument other than {@code responsePrompt} is null
+	 * @throws IllegalArgumentException if {@code profile} does not name both a model and an effort, or any other
+	 *   argument is blank
+	 */
+	public AssertionEvaluatorProfile(TrialProfile profile, String prompt, String rubric, String decisionRule,
+		String resultSchema, String responsePrompt)
+	{
+		this(profile, prompt, rubric, decisionRule, resultSchema, responsePrompt, null);
 	}
 
 	/**
@@ -91,7 +117,8 @@ public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, Str
 	}
 
 	/**
-	 * Returns the assertion evaluator's instructions under another role profile.
+	 * Returns the assertion evaluator's instructions under another role profile, which no assertion evaluator agent
+	 * resolved to.
 	 *
 	 * @param other the role profile that the assertion evaluator session runs under
 	 * @return the assertion evaluator
@@ -100,12 +127,12 @@ public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, Str
 	 */
 	public AssertionEvaluatorProfile withProfile(TrialProfile other)
 	{
-		return new AssertionEvaluatorProfile(other, prompt, rubric, decisionRule, resultSchema, responsePrompt);
+		return new AssertionEvaluatorProfile(other, prompt, rubric, decisionRule, resultSchema, responsePrompt, null);
 	}
 
 	/**
 	 * Returns the assertion evaluator's instructions under the model and effort that an assertion evaluator agent
-	 * resolved to.
+	 * resolved to, which the result names.
 	 *
 	 * @param resolution the resolution of the assertion evaluator agent that evaluates
 	 * @return the assertion evaluator
@@ -114,6 +141,7 @@ public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, Str
 	public AssertionEvaluatorProfile withResolution(AssertionEvaluatorTierResolution resolution)
 	{
 		requireThat(resolution, "resolution").isNotNull();
-		return withProfile(resolution.profile());
+		return new AssertionEvaluatorProfile(resolution.profile(), prompt, rubric, decisionRule, resultSchema,
+			responsePrompt, resolution.agent());
 	}
 }

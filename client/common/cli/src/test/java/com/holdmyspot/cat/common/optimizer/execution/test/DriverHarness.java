@@ -58,6 +58,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeHostInterruptSignal;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeAssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
@@ -176,6 +177,7 @@ public final class DriverHarness
 	private Function<SessionRequest, SessionResult> promptAuthors = request -> edit(request, PROMPT);
 	private Function<Integer, Optional<List<NeededEdit>>> neededEdits = _ -> Optional.of(List.of());
 	private Function<PromptAuthorBrief, List<PromptAuthorConflict>> conflicts = _ -> List.of();
+	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
 	private Function<SessionRequest, SessionResult> judges = this::scriptedJudgment;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
 	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(Impact.SELF_RECOVERING);
@@ -434,7 +436,7 @@ public final class DriverHarness
 			new EditableFiles(Set.of(PROMPT), Set.of(), fork), promptSources,
 			new MeasurementIdentity(environment, cellConditions), directory.resolve("campaign.lock"), new Random(7),
 			settings, json,
-			harnesses, temporaryDirectory);
+			harnesses, temporaryDirectory, evaluatorTiers);
 	}
 
 	/**
@@ -1366,9 +1368,19 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the session port.
+	 * Returns the assertion evaluator agents that the driver resolves.
 	 *
-	 * @return the port
+	 * @return the resolver, which a test may change
+	 */
+	public FakeAssertionEvaluatorTiers evaluatorTiers()
+	{
+		return evaluatorTiers;
+	}
+
+	/**
+	 * Returns the sessions that the driver starts.
+	 *
+	 * @return the session port
 	 */
 	public FakeSessionPort sessions()
 	{

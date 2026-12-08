@@ -2,7 +2,6 @@ package com.holdmyspot.cat.codex.optimizer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.codex.runner.CodexAgentDefinition;
 import com.holdmyspot.cat.common.optimizer.adapter.BindingFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.RankingResource;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
@@ -64,25 +63,21 @@ public final class CodexProfileInventory implements ProfileInventory
 	 * The number of characters that a failure message keeps from each end of a long output.
 	 */
 	private static final int EXCERPT_CHARACTERS = 500;
-	private final Path artifact;
 	private final String executable;
 	private final HarnessVersion.Launcher launcher;
 
 	/**
 	 * Creates an inventory.
 	 *
-	 * @param artifact the complete Codex artifact, which holds CAT's agent definitions
 	 * @param executable the Codex executable
 	 * @param launcher runs {@code <executable> debug models} and {@code <executable> --version}
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code executable} is blank
 	 */
-	public CodexProfileInventory(Path artifact, String executable, HarnessVersion.Launcher launcher)
+	public CodexProfileInventory(String executable, HarnessVersion.Launcher launcher)
 	{
-		requireThat(artifact, "artifact").isNotNull();
 		requireThat(executable, "executable").isNotBlank();
 		requireThat(launcher, "launcher").isNotNull();
-		this.artifact = artifact;
 		this.executable = executable;
 		this.launcher = launcher;
 	}
@@ -276,12 +271,6 @@ public final class CodexProfileInventory implements ProfileInventory
 	}
 
 	@Override
-	public TrialProfile roleProfile()
-	{
-		return new TrialProfile("gpt-6.2-astra", "high");
-	}
-
-	@Override
 	public Map<SessionRole, TrialProfile> supportProfiles()
 	{
 		TrialProfile classification = new TrialProfile("gpt-6-luna", "low");
@@ -294,33 +283,6 @@ public final class CodexProfileInventory implements ProfileInventory
 	public TrialProfile assertionLintProfile()
 	{
 		return new TrialProfile("gpt-6.2-sol", "medium");
-	}
-
-	/**
-	 * {@inheritDoc}
-	 *
-	 * @throws IOException if an installed agent definition is missing or binds no profile, or binds a model that is
-	 *   not of version 6 or later
-	 */
-	@Override
-	public List<TrialProfile> candidateAssertionEvaluatorProfiles() throws IOException
-	{
-		TrialProfile role = roleProfile();
-		List<TrialProfile> candidates = new ArrayList<>();
-		for (String agent : CANDIDATE_AGENTS)
-		{
-			CodexAgentDefinition definition = CodexAgentDefinition.load(artifact, agent);
-			if (!CodexModelVersions.isSixOrLater(definition.model()))
-			{
-				throw new IOException("The candidate judge profile " + artifact.resolve("agents").
-					resolve(agent + ".toml") + " binds the model " + definition.model() + ", which is not of version 6 " +
-					"or later.");
-			}
-			TrialProfile profile = new TrialProfile(definition.model(), definition.effort());
-			if (!profile.equals(role) && !candidates.contains(profile))
-				candidates.add(profile);
-		}
-		return candidates;
 	}
 
 	@Override

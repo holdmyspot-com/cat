@@ -111,26 +111,15 @@ public final class FakeProfileInventoryContractTest
 	}
 
 	/**
-	 * Verifies that the fake's role profile binds a dimension.
+	 * Verifies that the fake's assertion lint profile binds a dimension.
 	 *
 	 * @throws IOException if the check fails
 	 */
 	@Test
-	public void roleProfileIsBound() throws IOException
+	public void assertionLintProfileIsBound() throws IOException
 	{
 		// Requirement: R-E17
-		contract().roleProfileIsBound();
-	}
-
-	/**
-	 * Verifies that the fake's development judge candidates are distinct and differ from its role profile.
-	 *
-	 * @throws IOException if the check fails
-	 */
-	@Test
-	public void candidatesAreDistinctAndCheaper() throws IOException
-	{
-		contract().candidatesAreDistinctAndCheaper();
+		contract().assertionLintProfileIsBound();
 	}
 
 	/**

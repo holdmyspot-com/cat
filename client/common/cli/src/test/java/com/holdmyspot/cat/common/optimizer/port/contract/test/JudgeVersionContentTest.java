@@ -35,10 +35,6 @@ public final class JudgeVersionContentTest
 	{
 		return new Object[][]
 			{
-				{"model", new AssertionEvaluatorProfile(new TrialProfile("other-model", "high"), JUDGE.prompt(), JUDGE.rubric(),
-					JUDGE.decisionRule(), JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
-				{"effort", new AssertionEvaluatorProfile(new TrialProfile("judge-model", "low"), JUDGE.prompt(), JUDGE.rubric(),
-					JUDGE.decisionRule(), JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
 				{"prompt", new AssertionEvaluatorProfile(ROLE, "Judge the reply.", JUDGE.rubric(), JUDGE.decisionRule(),
 					JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
 				{"rubric", new AssertionEvaluatorProfile(ROLE, JUDGE.prompt(), "The reply is polite.", JUDGE.decisionRule(),
@@ -54,7 +50,7 @@ public final class JudgeVersionContentTest
 	}
 
 	/**
-	 * Verifies that a change to any field of the judge profile, or to the rendered evidence section, changes the
+	 * Verifies that a change to any text field of the judge profile, or to the rendered evidence section, changes the
 	 * hash that a judge version registry records.
 	 *
 	 * @param field the changed field
@@ -67,5 +63,23 @@ public final class JudgeVersionContentTest
 		// Requirement: R-M1
 		String original = VersionRegistry.hash(JudgeVersionContent.of(JUDGE, SECTION));
 		requireThat(VersionRegistry.hash(JudgeVersionContent.of(judge, section)), field).isNotEqualTo(original);
+	}
+
+	/**
+	 * Verifies that a change to the judge profile's model or effort leaves the hash unchanged, because each evaluator
+	 * setting records them and a stale certification does not raise the evaluator version.
+	 */
+	@Test
+	public void modelAndEffortLeaveTheHashUnchanged()
+	{
+		// Requirement: R-L32
+		String original = VersionRegistry.hash(JudgeVersionContent.of(JUDGE, SECTION));
+		AssertionEvaluatorProfile otherModel = JUDGE.withProfile(new TrialProfile("other-model", "high"));
+		AssertionEvaluatorProfile otherEffort = JUDGE.withProfile(new TrialProfile("judge-model", "low"));
+
+		requireThat(VersionRegistry.hash(JudgeVersionContent.of(otherModel, SECTION)), "otherModel").
+			isEqualTo(original);
+		requireThat(VersionRegistry.hash(JudgeVersionContent.of(otherEffort, SECTION)), "otherEffort").
+			isEqualTo(original);
 	}
 }

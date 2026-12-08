@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.CandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
@@ -58,6 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param evaluationSessions the selected evaluation harnesses' session ports
  * @param temporaryDirectory the directory under which the driver creates its temporary directories; the process
  *   temporary directory of the command that runs the driver
+ * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
  */
 public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
 	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
@@ -68,7 +70,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	EditableFiles editableFiles, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
 	RandomGenerator random,
 	SliceSettings settings, JsonMapper json, Map<Harness, SessionPort> evaluationSessions,
-	Path temporaryDirectory)
+	Path temporaryDirectory, AssertionEvaluatorTiers evaluatorTiers)
 {
 	/**
 	 * Creates a context.
@@ -101,6 +103,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
 	 * @param evaluationSessions the selected evaluation harnesses' session ports
 	 * @param temporaryDirectory the directory under which the driver creates its temporary directories
+	 * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code environment} records a condition that only sessions observe
 	 */
@@ -138,6 +141,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		requireThat(settings, "settings").isNotNull();
 		requireThat(json, "json").isNotNull();
 		requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
+		requireThat(evaluatorTiers, "evaluatorTiers").isNotNull();
 		promptSources = Set.copyOf(promptSources);
 		evaluationSessions = Map.copyOf(evaluationSessions);
 	}
@@ -169,6 +173,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param settings the time limits of one bounded driver run (a slice)
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
 	 * @param temporaryDirectory the directory under which the driver creates its temporary directories
+	 * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code environment} records a condition that only sessions observe
 	 */
@@ -178,10 +183,11 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		ValuesProtocol values, Deliverer deliverer, CapCalibrator calibrator, ProcessTerminator terminator,
 		LeftoverNestedSessions leftoverSessions, EditableFiles editableFiles, Set<Path> promptSources,
 		MeasurementIdentity environment,
-		Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json, Path temporaryDirectory)
+		Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json, Path temporaryDirectory,
+		AssertionEvaluatorTiers evaluatorTiers)
 	{
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, classifier, ranking, promptAuthor,
 			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
-			random, settings, json, Map.of(), temporaryDirectory);
+			random, settings, json, Map.of(), temporaryDirectory, evaluatorTiers);
 	}
 }

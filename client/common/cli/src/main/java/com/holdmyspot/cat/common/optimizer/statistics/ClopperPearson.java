@@ -3,8 +3,8 @@ package com.holdmyspot.cat.common.optimizer.statistics;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * One-sided 95% Clopper–Pearson upper bounds on a rate, which guide the choice of a development judge. They support
- * no claim.
+ * One-sided 95% Clopper–Pearson upper bounds on a rate, which guide the choice of an assertion evaluator tier.
+ * They support no claim.
  */
 public final class ClopperPearson
 {

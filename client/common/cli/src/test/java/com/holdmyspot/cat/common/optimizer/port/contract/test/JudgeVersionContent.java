@@ -7,9 +7,12 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 /**
  * The content that a harness's judge version stands for, in the form whose hash a judge version registry records.
  * <p>
- * The content holds every field of the judge profile, including the response prompt when the profile has one, and the
- * evidence section that the harness renders for fixed harness events. Each value is preceded by its name and length,
- * so that no change can move text from one field to another without changing the content.
+ * The content holds every text field of the judge profile, including the response prompt when the profile has one, and
+ * the evidence section that the harness renders for fixed harness events. It does not hold the profile's model and
+ * effort: each evaluator setting of a contract records those with the evaluator agent that resolved to them.
+ * <p>
+ * Each value is preceded by its name and length, so that no change can move text from one field to another without
+ * changing the content.
  */
 public final class JudgeVersionContent
 {
@@ -33,8 +36,6 @@ public final class JudgeVersionContent
 		requireThat(judge, "judge").isNotNull();
 		requireThat(evidenceSection, "evidenceSection").isNotNull();
 		StringBuilder content = new StringBuilder();
-		append(content, "model", judge.profile().model());
-		append(content, "effort", judge.profile().effort());
 		append(content, "prompt", judge.prompt());
 		append(content, "rubric", judge.rubric());
 		append(content, "decision_rule", judge.decisionRule());

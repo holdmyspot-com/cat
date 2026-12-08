@@ -2,7 +2,6 @@ package com.holdmyspot.cat.claude.optimizer;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.claude.runner.ClaudeAgentDefinition;
 import com.holdmyspot.cat.common.optimizer.adapter.BindingFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.RankingResource;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
@@ -66,18 +65,12 @@ public final class ClaudeProfileInventory implements ProfileInventory
 	private static final Pattern FRONTMATTER = Pattern.compile("(?s)\\A---\\R(.*?)\\R---");
 	private static final Pattern MODEL = field("model");
 	private static final Pattern EFFORT = field("effort");
-	private final Path artifact;
 
 	/**
 	 * Creates an inventory.
-	 *
-	 * @param artifact the complete Claude artifact, which holds CAT's agent definitions
-	 * @throws NullPointerException if {@code artifact} is null
 	 */
-	public ClaudeProfileInventory(Path artifact)
+	public ClaudeProfileInventory()
 	{
-		requireThat(artifact, "artifact").isNotNull();
-		this.artifact = artifact;
 	}
 
 	/**
@@ -256,12 +249,6 @@ public final class ClaudeProfileInventory implements ProfileInventory
 	}
 
 	@Override
-	public TrialProfile roleProfile()
-	{
-		return new TrialProfile("fable", "high");
-	}
-
-	@Override
 	public Map<SessionRole, TrialProfile> supportProfiles()
 	{
 		TrialProfile classification = new TrialProfile("haiku", "medium");
@@ -274,21 +261,6 @@ public final class ClaudeProfileInventory implements ProfileInventory
 	public TrialProfile assertionLintProfile()
 	{
 		return new TrialProfile("sonnet", "medium");
-	}
-
-	@Override
-	public List<TrialProfile> candidateAssertionEvaluatorProfiles() throws IOException
-	{
-		TrialProfile role = roleProfile();
-		List<TrialProfile> candidates = new ArrayList<>();
-		for (String agent : CANDIDATE_AGENTS)
-		{
-			ClaudeAgentDefinition definition = ClaudeAgentDefinition.load(artifact, agent);
-			TrialProfile profile = new TrialProfile(definition.model(), definition.effort());
-			if (!profile.equals(role) && !candidates.contains(profile))
-				candidates.add(profile);
-		}
-		return candidates;
 	}
 
 	@Override

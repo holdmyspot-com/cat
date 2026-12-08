@@ -139,7 +139,7 @@ public final class CodexProfileInventoryTest
 		writeAgent(artifact, "executor-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
 		writeAgent(artifact, "executor-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"medium\"\n");
 		writeAgent(artifact, "executor-high", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\n");
-		CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
+		CodexProfileInventory port = new CodexProfileInventory("codex",
 			launcher(recorded(), new CopyOnWriteArrayList<>()));
 		return new ProfileInventoryContract(new ProfileInventoryContract.Subject()
 		{
@@ -195,25 +195,21 @@ public final class CodexProfileInventoryTest
 	public void keepsListedModelsWithTheirEfforts() throws IOException
 	{
 		// Requirement: R-C10
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			List<List<String>> commands = new CopyOnWriteArrayList<>();
-			ProfileCatalog inventory = new CodexProfileInventory(artifact, "codex", launcher(recorded(), commands)).
-				inventory();
+		List<List<String>> commands = new CopyOnWriteArrayList<>();
+		ProfileCatalog inventory = new CodexProfileInventory("codex", launcher(recorded(), commands)).
+			inventory();
 
-			Map<String, List<String>> expected = new LinkedHashMap<>();
-			expected.put("gpt-6-astra", MAX);
-			expected.put("gpt-6.1-sol", MAX);
-			expected.put("gpt-6-sol", MAX);
-			expected.put("gpt-6-luna", MAX);
-			Map<String, List<String>> actual = new LinkedHashMap<>();
-			for (TrialProfile profile : inventory.profiles())
-				actual.computeIfAbsent(profile.model(), _ -> new ArrayList<>()).add(profile.effort());
-			requireThat(actual, "inventory").isEqualTo(expected);
-			requireThat(inventory.source(), "source").isEqualTo("`codex debug models` of " + VERSION);
-			requireThat(commands, "commands").contains(List.of("codex", "debug", "models"));
-		}
+		Map<String, List<String>> expected = new LinkedHashMap<>();
+		expected.put("gpt-6-astra", MAX);
+		expected.put("gpt-6.1-sol", MAX);
+		expected.put("gpt-6-sol", MAX);
+		expected.put("gpt-6-luna", MAX);
+		Map<String, List<String>> actual = new LinkedHashMap<>();
+		for (TrialProfile profile : inventory.profiles())
+			actual.computeIfAbsent(profile.model(), _ -> new ArrayList<>()).add(profile.effort());
+		requireThat(actual, "inventory").isEqualTo(expected);
+		requireThat(inventory.source(), "source").isEqualTo("`codex debug models` of " + VERSION);
+		requireThat(commands, "commands").contains(List.of("codex", "debug", "models"));
 	}
 
 	/**
@@ -226,17 +222,13 @@ public final class CodexProfileInventoryTest
 	public void ranksTheDocumentedFamilies() throws IOException
 	{
 		// Requirement: R-E22
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
-				launcher(recorded(), new CopyOnWriteArrayList<>()));
-			CapabilityRanking ranking = port.ranking();
-			requireThat(ranking.families(), "families").isEqualTo(List.of("astra", "sol", "terra", "luna"));
-			requireThat(ranking.source(), "source").
-				isEqualTo("https://developers.openai.com/api/docs/models, read 2026-11-20");
-			requireThat(ranking.unranked(port.inventory()), "unranked").isEmpty();
-		}
+		CodexProfileInventory port = new CodexProfileInventory("codex",
+			launcher(recorded(), new CopyOnWriteArrayList<>()));
+		CapabilityRanking ranking = port.ranking();
+		requireThat(ranking.families(), "families").isEqualTo(List.of("astra", "sol", "terra", "luna"));
+		requireThat(ranking.source(), "source").
+			isEqualTo("https://developers.openai.com/api/docs/models, read 2026-11-20");
+		requireThat(ranking.unranked(port.inventory()), "unranked").isEmpty();
 	}
 
 	/**
@@ -249,22 +241,18 @@ public final class CodexProfileInventoryTest
 	public void listsEachModelsEffortsLowestFirst() throws IOException
 	{
 		// Requirement: R-E19
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		ProfileCatalog inventory = new CodexProfileInventory("codex",
+			launcher(recorded(), new CopyOnWriteArrayList<>())).inventory();
+		Map<String, Integer> previous = new HashMap<>();
+		for (TrialProfile profile : inventory.profiles())
 		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			ProfileCatalog inventory = new CodexProfileInventory(artifact, "codex",
-				launcher(recorded(), new CopyOnWriteArrayList<>())).inventory();
-			Map<String, Integer> previous = new HashMap<>();
-			for (TrialProfile profile : inventory.profiles())
-			{
-				int rank = MAX.indexOf(profile.effort());
-				requireThat(rank, profile.toString()).isNotNegative();
-				Integer lower = previous.put(profile.model(), rank);
-				if (lower != null)
-					requireThat(rank, profile.toString()).isGreaterThan(lower);
-			}
-			requireThat(previous.size(), "models").isEqualTo(4);
+			int rank = MAX.indexOf(profile.effort());
+			requireThat(rank, profile.toString()).isNotNegative();
+			Integer lower = previous.put(profile.model(), rank);
+			if (lower != null)
+				requireThat(rank, profile.toString()).isGreaterThan(lower);
 		}
+		requireThat(previous.size(), "models").isEqualTo(4);
 	}
 
 	/**
@@ -276,17 +264,13 @@ public final class CodexProfileInventoryTest
 	public void skipsOutputBeforeTheModelList() throws IOException
 	{
 		// Requirement: R-C10
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			String output = "WARNING: proceeding, even though we could not update PATH\n" +
-				"{\"models\":[{\"slug\":\"gpt-6-sol\",\"visibility\":\"list\"," +
-				"\"supported_reasoning_levels\":[{\"effort\":\"low\"}]}]}\nWARNING: trailing\n";
-			ProfileCatalog inventory = new CodexProfileInventory(artifact, "codex",
-				launcher(output, new CopyOnWriteArrayList<>())).inventory();
+		String output = "WARNING: proceeding, even though we could not update PATH\n" +
+			"{\"models\":[{\"slug\":\"gpt-6-sol\",\"visibility\":\"list\"," +
+			"\"supported_reasoning_levels\":[{\"effort\":\"low\"}]}]}\nWARNING: trailing\n";
+		ProfileCatalog inventory = new CodexProfileInventory("codex",
+			launcher(output, new CopyOnWriteArrayList<>())).inventory();
 
-			requireThat(inventory.profiles(), "profiles").isEqualTo(List.of(new TrialProfile("gpt-6-sol", "low")));
-		}
+		requireThat(inventory.profiles(), "profiles").isEqualTo(List.of(new TrialProfile("gpt-6-sol", "low")));
 	}
 
 	/**
@@ -299,15 +283,11 @@ public final class CodexProfileInventoryTest
 	public void modelWithoutLevelsRunsWithoutReasoning() throws IOException
 	{
 		// Requirement: R-C10
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			String output = "{\"models\":[{\"slug\":\"gpt-6-plain\",\"visibility\":\"list\"}]}\n";
-			ProfileCatalog inventory = new CodexProfileInventory(artifact, "codex",
-				launcher(output, new CopyOnWriteArrayList<>())).inventory();
+		String output = "{\"models\":[{\"slug\":\"gpt-6-plain\",\"visibility\":\"list\"}]}\n";
+		ProfileCatalog inventory = new CodexProfileInventory("codex",
+			launcher(output, new CopyOnWriteArrayList<>())).inventory();
 
-			requireThat(inventory.profiles(), "profiles").isEqualTo(List.of(new TrialProfile("gpt-6-plain", "none")));
-		}
+		requireThat(inventory.profiles(), "profiles").isEqualTo(List.of(new TrialProfile("gpt-6-plain", "none")));
 	}
 
 	/**
@@ -319,24 +299,20 @@ public final class CodexProfileInventoryTest
 	public void rejectsAListWithoutListedModels() throws IOException
 	{
 		// Requirement: R-C10
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		String output = "{\"models\":[{\"slug\":\"gpt-hidden\",\"visibility\":\"hide\"," +
+			"\"supported_reasoning_levels\":[{\"effort\":\"low\"}]}]}\n";
+		CodexProfileInventory port = new CodexProfileInventory("codex",
+			launcher(output, new CopyOnWriteArrayList<>()));
+		try
 		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			String output = "{\"models\":[{\"slug\":\"gpt-hidden\",\"visibility\":\"hide\"," +
-				"\"supported_reasoning_levels\":[{\"effort\":\"low\"}]}]}\n";
-			CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
-				launcher(output, new CopyOnWriteArrayList<>()));
-			try
-			{
-				port.inventory();
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "message").contains("no model with visibility list");
-				return;
-			}
-			throw new AssertionError("A model list without a listed model must be reported");
+			port.inventory();
 		}
+		catch (IOException e)
+		{
+			requireThat(e.getMessage(), "message").contains("no model with visibility list");
+			return;
+		}
+		throw new AssertionError("A model list without a listed model must be reported");
 	}
 
 	/**
@@ -348,36 +324,32 @@ public final class CodexProfileInventoryTest
 	@Test
 	public void reportsWhatAMalformedModelListRead() throws IOException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		String stdout = "{\"models\":[{\"slug\":\"" + "x".repeat(200_000) + "-unterminated";
+		HarnessVersion.Launcher launcher = command ->
 		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			String stdout = "{\"models\":[{\"slug\":\"" + "x".repeat(200_000) + "-unterminated";
-			HarnessVersion.Launcher launcher = command ->
-			{
-				if (command.equals(List.of("codex", "--version")))
-					return new HarnessVersion.Output(VERSION + "\n", "");
-				return new HarnessVersion.Output(stdout, "error: the connection was reset\n");
-			};
-			CodexProfileInventory port = new CodexProfileInventory(artifact, "codex", launcher);
-			try
-			{
-				port.inventory();
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getCause(), "cause").isInstanceOf(JacksonException.class);
-				String message = e.getMessage();
-				requireThat(message, "message").contains("malformed model list");
-				requireThat(message, "message").contains(e.getCause().getMessage().lines().findFirst().orElseThrow());
-				requireThat(message, "message").contains(stdout.length() + " characters");
-				requireThat(message, "message").contains("{\"models\":[{\"slug\":\"xxx");
-				requireThat(message, "message").contains("x-unterminated");
-				requireThat(message, "message").contains("error: the connection was reset");
-				requireThat(message.length(), "message.length()").isLessThan(10_000);
-				return;
-			}
-			throw new AssertionError("A malformed model list must be reported");
+			if (command.equals(List.of("codex", "--version")))
+				return new HarnessVersion.Output(VERSION + "\n", "");
+			return new HarnessVersion.Output(stdout, "error: the connection was reset\n");
+		};
+		CodexProfileInventory port = new CodexProfileInventory("codex", launcher);
+		try
+		{
+			port.inventory();
 		}
+		catch (IOException e)
+		{
+			requireThat(e.getCause(), "cause").isInstanceOf(JacksonException.class);
+			String message = e.getMessage();
+			requireThat(message, "message").contains("malformed model list");
+			requireThat(message, "message").contains(e.getCause().getMessage().lines().findFirst().orElseThrow());
+			requireThat(message, "message").contains(stdout.length() + " characters");
+			requireThat(message, "message").contains("{\"models\":[{\"slug\":\"xxx");
+			requireThat(message, "message").contains("x-unterminated");
+			requireThat(message, "message").contains("error: the connection was reset");
+			requireThat(message.length(), "message.length()").isLessThan(10_000);
+			return;
+		}
+		throw new AssertionError("A malformed model list must be reported");
 	}
 
 	/**
@@ -389,22 +361,18 @@ public final class CodexProfileInventoryTest
 	public void rejectsOutputWithoutModels() throws IOException
 	{
 		// Requirement: R-C10
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		CodexProfileInventory port = new CodexProfileInventory("codex",
+			launcher("error: unknown subcommand 'debug'\n", new CopyOnWriteArrayList<>()));
+		try
 		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
-				launcher("error: unknown subcommand 'debug'\n", new CopyOnWriteArrayList<>()));
-			try
-			{
-				port.inventory();
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "message").contains("codex debug models");
-				return;
-			}
-			throw new AssertionError("Output without a model list must be reported");
+			port.inventory();
 		}
+		catch (IOException e)
+		{
+			requireThat(e.getMessage(), "message").contains("codex debug models");
+			return;
+		}
+		throw new AssertionError("Output without a model list must be reported");
 	}
 
 	/**
@@ -498,109 +466,47 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the role profile binds a dimension.
+	 * Verifies that the assertion lint profile binds a dimension.
 	 *
 	 * @throws IOException if the check fails
 	 */
 	@Test
-	public void roleProfileIsBound() throws IOException
+	public void assertionLintProfileIsBound() throws IOException
 	{
 		// Requirement: R-E17
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).roleProfileIsBound();
+			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).assertionLintProfileIsBound();
 		}
 	}
 
 	/**
 	 * Verifies that a custom agent binds only through its top-level fields, and that Codex skills and other TOML
 	 * files bind nothing.
-	 *
-	 * @throws IOException if the artifact cannot be created
 	 */
 	@Test
-	public void readsTopLevelAgentFieldsOnly() throws IOException
+	public void readsTopLevelAgentFieldsOnly()
 	{
 		// Requirement: R-C10
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		CodexProfileInventory port = new CodexProfileInventory("codex",
+			launcher("", new CopyOnWriteArrayList<>()));
+		requireThat(port.canBind(Path.of("plugin/agents/reviewer.toml")), "pluginAgent").isTrue();
+		for (String name : List.of(".codex/skills/review/SKILL.md", ".codex/config.toml",
+			".codex/agents/reviewer.md"))
 		{
-			CodexProfileInventory port = new CodexProfileInventory(
-				cleanup.add(Files.createTempDirectory("cat-profiles-")), "codex",
-				launcher("", new CopyOnWriteArrayList<>()));
-			requireThat(port.canBind(Path.of("plugin/agents/reviewer.toml")), "pluginAgent").isTrue();
-			for (String name : List.of(".codex/skills/review/SKILL.md", ".codex/config.toml",
-				".codex/agents/reviewer.md"))
-			{
-				requireThat(port.canBind(Path.of(name)), "canBind(" + name + ")").isFalse();
-			}
-			String content = """
-				name = "reviewer"
-				developer_instructions = '''
-				model = "gpt-5.5"
-				'''
-				model_reasoning_effort = 'low'
-
-				[mcp_servers.docs]
-				model = "gpt-6-sol"
-				""";
-			requireThat(port.binding(content), "binding").isEqualTo(new TrialProfile("", "low"));
+			requireThat(port.canBind(Path.of(name)), "canBind(" + name + ")").isFalse();
 		}
-	}
+		String content = """
+			name = "reviewer"
+			developer_instructions = '''
+			model = "gpt-5.5"
+			'''
+			model_reasoning_effort = 'low'
 
-	/**
-	 * Verifies that editing the strongest executor's model leaves the frozen judge's profile intact.
-	 *
-	 * @throws IOException if the artifact cannot be written
-	 */
-	@Test
-	public void frozenJudgeIsIndependentOfExecutor() throws IOException
-	{
-		// Requirement: R-E17
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			writeAgent(artifact, "model = \"gpt-6-sol\"\nmodel_reasoning_effort = \"xhigh\"\n");
-
-			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
-				roleProfile(), "roleProfile").isEqualTo(new TrialProfile("gpt-6.2-astra", "high"));
-		}
-	}
-
-	/**
-	 * Verifies that the candidate judge profiles are those that the cheaper agents bind, cheapest first, without the
-	 * role profile or a repeated profile.
-	 *
-	 * @throws IOException if the artifact cannot be written
-	 */
-	@Test
-	public void candidateJudgesComeFromTheCheaperAgents() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			writeAgent(artifact, "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"high\"\n");
-			writeAgent(artifact, "executor-low", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
-			writeAgent(artifact, "executor-medium", "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
-			writeAgent(artifact, "executor-high", "model = \"gpt-6.2-astra\"\nmodel_reasoning_effort = \"high\"\n");
-
-			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
-				candidateAssertionEvaluatorProfiles(), "candidates").isEqualTo(List.of(new TrialProfile("gpt-6-luna", "low")));
-		}
-	}
-
-	/**
-	 * Verifies that the contract holds for candidate judge profiles.
-	 *
-	 * @throws IOException if the check fails
-	 */
-	@Test
-	public void candidatesAreDistinctAndCheaper() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).
-				candidatesAreDistinctAndCheaper();
-		}
+			[mcp_servers.docs]
+			model = "gpt-6-sol"
+			""";
+		requireThat(port.binding(content), "binding").isEqualTo(new TrialProfile("", "low"));
 	}
 
 	/**
@@ -629,17 +535,13 @@ public final class CodexProfileInventoryTest
 	public void keepsOnlyListedModelsOfVersionSixOrLater() throws IOException
 	{
 		// Requirement: R-D18
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			String output = listing("list", "gpt-5.5", "gpt-5.6-sol", "gpt-6-luna", "gpt-6.1-sol", "codex-auto-review",
-				"gpt-daybreak-blue-latest", "gpt-7", "gpt-10-sol", "gpt-6x", "gpt-6.", "gpt-6.1.2", "gpt-", "gpt-6-");
-			ProfileCatalog inventory = new CodexProfileInventory(artifact, "codex",
-				launcher(output, new CopyOnWriteArrayList<>())).inventory();
+		String output = listing("list", "gpt-5.5", "gpt-5.6-sol", "gpt-6-luna", "gpt-6.1-sol", "codex-auto-review",
+			"gpt-daybreak-blue-latest", "gpt-7", "gpt-10-sol", "gpt-6x", "gpt-6.", "gpt-6.1.2", "gpt-", "gpt-6-");
+		ProfileCatalog inventory = new CodexProfileInventory("codex",
+			launcher(output, new CopyOnWriteArrayList<>())).inventory();
 
-			List<String> models = inventory.profiles().stream().map(TrialProfile::model).toList();
-			requireThat(models, "models").isEqualTo(List.of("gpt-6-luna", "gpt-6.1-sol", "gpt-7", "gpt-10-sol"));
-		}
+		List<String> models = inventory.profiles().stream().map(TrialProfile::model).toList();
+		requireThat(models, "models").isEqualTo(List.of("gpt-6-luna", "gpt-6.1-sol", "gpt-7", "gpt-10-sol"));
 	}
 
 	/**
@@ -652,68 +554,52 @@ public final class CodexProfileInventoryTest
 	public void rejectsAListWithoutRecentModels() throws IOException
 	{
 		// Requirement: R-D18
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		CodexProfileInventory port = new CodexProfileInventory("codex",
+			launcher(listing("list", "gpt-5.5", "gpt-5.6-sol", "codex-auto-review"), new CopyOnWriteArrayList<>()));
+		try
 		{
-			Path artifact = cleanup.add(Files.createTempDirectory("cat-profiles-"));
-			CodexProfileInventory port = new CodexProfileInventory(artifact, "codex",
-				launcher(listing("list", "gpt-5.5", "gpt-5.6-sol", "codex-auto-review"), new CopyOnWriteArrayList<>()));
-			try
-			{
-				port.inventory();
-			}
-			catch (IOException e)
-			{
-				requireThat(e.getMessage(), "message").contains("no listed model is of version 6 or later");
-				return;
-			}
-			throw new AssertionError("A model list without a model of version 6 or later must be reported");
+			port.inventory();
 		}
+		catch (IOException e)
+		{
+			requireThat(e.getMessage(), "message").contains("no listed model is of version 6 or later");
+			return;
+		}
+		throw new AssertionError("A model list without a model of version 6 or later must be reported");
 	}
 
 	/**
 	 * Verifies that Codex supports a model whose slug is {@code gpt-<version>} or {@code gpt-<version>-<rest>} with a
 	 * major version of 6 or later, and no other model.
-	 *
-	 * @throws IOException if the artifact cannot be created
 	 */
 	@Test
-	public void supportsOnlyModelsOfVersionSixOrLater() throws IOException
+	public void supportsOnlyModelsOfVersionSixOrLater()
 	{
 		// Requirement: R-D18
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		CodexProfileInventory port = new CodexProfileInventory("codex", launcher("", new CopyOnWriteArrayList<>()));
+		for (String model : List.of("gpt-6", "gpt-6-luna", "gpt-6.1-sol", "gpt-7", "gpt-10-sol"))
+			requireThat(port.supportsModel(model), "supportsModel(" + model + ")").isTrue();
+		for (String model : List.of("gpt-5.5", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-6x", "gpt-", "codex-auto-review",
+			"gpt-daybreak-blue-latest", ""))
 		{
-			CodexProfileInventory port = new CodexProfileInventory(cleanup.add(Files.createTempDirectory("cat-profiles-")),
-				"codex", launcher("", new CopyOnWriteArrayList<>()));
-			for (String model : List.of("gpt-6", "gpt-6-luna", "gpt-6.1-sol", "gpt-7", "gpt-10-sol"))
-				requireThat(port.supportsModel(model), "supportsModel(" + model + ")").isTrue();
-			for (String model : List.of("gpt-5.5", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-6x", "gpt-", "codex-auto-review",
-				"gpt-daybreak-blue-latest", ""))
-			{
-				requireThat(port.supportsModel(model), "supportsModel(" + model + ")").isFalse();
-			}
+			requireThat(port.supportsModel(model), "supportsModel(" + model + ")").isFalse();
 		}
 	}
 
 	/**
 	 * Verifies that a trial receives each tool output whole up to 4 bytes per token of its token budget: 10,000
 	 * tokens, or the profile's tool-output token limit when it is lower.
-	 *
-	 * @throws IOException if the artifact cannot be created
 	 */
 	@Test
-	public void toolOutputBytesFollowTokenBudget() throws IOException
+	public void toolOutputBytesFollowTokenBudget()
 	{
 		// Requirement: R-C27
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			CodexProfileInventory port = new CodexProfileInventory(cleanup.add(Files.createTempDirectory("cat-profiles-")),
-				"codex", launcher("", new CopyOnWriteArrayList<>()));
-			TrialProfile profile = new TrialProfile("gpt-6-sol", "high");
-			requireThat(port.toolOutputBytes(profile), "default").isEqualTo(OptionalLong.of(40_000));
-			requireThat(port.toolOutputBytes(profile.withToolOutputTokenLimit(2000)), "limited").
-				isEqualTo(OptionalLong.of(8000));
-			requireThat(port.toolOutputBytes(profile.withToolOutputTokenLimit(20_000)), "aboveBudget").
-				isEqualTo(OptionalLong.of(40_000));
-		}
+		CodexProfileInventory port = new CodexProfileInventory("codex", launcher("", new CopyOnWriteArrayList<>()));
+		TrialProfile profile = new TrialProfile("gpt-6-sol", "high");
+		requireThat(port.toolOutputBytes(profile), "default").isEqualTo(OptionalLong.of(40_000));
+		requireThat(port.toolOutputBytes(profile.withToolOutputTokenLimit(2000)), "limited").
+			isEqualTo(OptionalLong.of(8000));
+		requireThat(port.toolOutputBytes(profile.withToolOutputTokenLimit(20_000)), "aboveBudget").
+			isEqualTo(OptionalLong.of(40_000));
 	}
 }

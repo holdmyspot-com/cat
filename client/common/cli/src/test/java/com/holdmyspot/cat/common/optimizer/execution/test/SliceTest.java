@@ -350,7 +350,7 @@ public final class SliceTest
 				context.promptAuthor(), context.values(), context.deliverer(), context.calibrator(),
 				context.terminator(), context.leftoverSessions(), context.editableFiles(), context.promptSources(),
 				context.environment(), context.lockFile(), context.random(), context.settings(), context.json(),
-				context.temporaryDirectory());
+				context.temporaryDirectory(), context.evaluatorTiers());
 			AtomicReference<Thread> worker = new AtomicReference<>();
 			ThreadFactory threadFactory = task ->
 			{

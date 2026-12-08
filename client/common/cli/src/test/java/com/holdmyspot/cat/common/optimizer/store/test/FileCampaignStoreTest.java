@@ -100,6 +100,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.ConcurrencyWindows;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
@@ -556,6 +558,42 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 					requireThat(judged.scope(), "scope").isEqualTo(EvidenceScope.ACTIONS);
 				}
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a stored contract keeps each evaluator setting, and that a contract stored before settings existed
+	 * loads without any.
+	 *
+	 * @throws IOException if the fixture cannot be stored or loaded
+	 */
+	@Test
+	public void storesEvaluatorSettings() throws IOException
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("evaluator-settings"));
+			AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(Harness.CLAUDE, "safety",
+				"asks_before_deleting", new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"),
+				null);
+			Contract contract = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(setting));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(new Builder().header(header(ID)).confirmed(contract, 1).build());
+
+			Contract loaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readSnapshot(ID).
+				orElseThrow().contract();
+			requireThat(loaded.evaluatorSettings(), "evaluatorSettings").isEqualTo(List.of(setting));
+
+			Path file = heldOutDirectory(campaigns).resolve("campaign.json");
+			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
+			ObjectNode stored = (ObjectNode) root.get("lineages").get(0).get("contract");
+			requireThat(stored.remove("evaluator_settings"), "storedSettings").isNotNull();
+			Files.writeString(file, JSON.writeValueAsString(root), UTF_8);
+
+			Contract legacy = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readSnapshot(ID).
+				orElseThrow().contract();
+			requireThat(legacy.evaluatorSettings(), "legacySettings").isEmpty();
 		}
 	}
 

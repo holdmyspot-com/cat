@@ -9,7 +9,6 @@ import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -128,28 +127,13 @@ public final class ProfileInventoryContract
 	}
 
 	/**
-	 * Checks that the role profile binds a dimension.
+	 * Checks that the assertion lint profile binds a dimension.
 	 *
-	 * @throws IOException if the role profile cannot be read
+	 * @throws IOException if the assertion lint profile cannot be read
 	 */
-	public void roleProfileIsBound() throws IOException
+	public void assertionLintProfileIsBound() throws IOException
 	{
-		requireThat(subject.port().roleProfile().isBound(), "roleProfile().isBound()").isTrue();
-	}
-
-	/**
-	 * Checks that every development judge candidate binds a model and an effort, that no candidate repeats another or
-	 * equals the role profile.
-	 *
-	 * @throws IOException if the candidates or the role profile cannot be read
-	 */
-	public void candidatesAreDistinctAndCheaper() throws IOException
-	{
-		List<TrialProfile> candidates = subject.port().candidateAssertionEvaluatorProfiles();
-		requireThat(candidates, "candidates").doesNotContain(subject.port().roleProfile());
-		requireThat(candidates.stream().distinct().count(), "distinctCandidates").isEqualTo((long) candidates.size());
-		for (TrialProfile candidate : candidates)
-			requireThat(candidate.isBound(), "candidate.isBound()").isTrue();
+		requireThat(subject.port().assertionLintProfile().isBound(), "assertionLintProfile().isBound()").isTrue();
 	}
 
 	/**

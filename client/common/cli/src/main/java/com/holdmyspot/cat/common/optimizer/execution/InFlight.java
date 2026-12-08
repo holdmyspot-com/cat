@@ -142,7 +142,7 @@ sealed interface InFlight
 	 * @param judge the judge that decides the assertions
 	 * @param recording the stored verdicts that the session's verdicts join, or {@code null} if the assertions are of
 	 *   the {@code actions} scope, whose verdicts are never recorded
-	 * @param trial the judging of every evidence scope of the trial, which completes the trial
+	 * @param trial the judging of every unit of the trial, which completes the trial
 	 */
 	record Judging(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence,
 		String evidenceSection, List<JudgedAssertion> assertions, List<BuiltInToolResult> results, int attempt,
@@ -152,7 +152,7 @@ sealed interface InFlight
 		 * The stored verdicts of a judged trial's {@code response} assertions and the trials that wait for its judge
 		 * session.
 		 *
-		 * @param judged every {@code response} assertion of the trial, in the order of its test
+		 * @param judged every {@code response} assertion of the unit, in the order of its test
 		 * @param keys the key of each assertion that the session decides, by assertion identifier
 		 * @param stored the stored verdicts that the trial took for its other assertions, by assertion identifier
 		 * @param waiters the trials whose replies have a key that the session decides, which wait for its verdicts;
@@ -164,12 +164,12 @@ sealed interface InFlight
 		}
 
 		/**
-		 * A trial's {@code response} assertions that wait for another trial's judge session to record their verdicts.
+		 * A trial's {@code response} unit that waits for another trial's judge session to record its verdicts.
 		 *
 		 * @param trial the judging of the waiting trial
-		 * @param assertions the trial's {@code response} assertions
+		 * @param unit the trial's {@code response} unit
 		 */
-		record Waiter(TrialJudgments trial, List<JudgedAssertion> assertions)
+		record Waiter(TrialJudgments trial, TrialJudgments.Unit unit)
 		{
 		}
 

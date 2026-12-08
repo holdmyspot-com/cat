@@ -32,7 +32,8 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * @param harness        the installed harness
  * @param profiles       the model inventory, ranking and staged prompt bindings
- * @param roleProfile    the harness's installed role profile
+ * @param roleProfile    the model and effort of the harness's xhigh-tier assertion evaluator agent, which a new
+ *                       contract's frozen assertion evaluator holds
  * @param loaderFiles    the project-relative loader files present in the staged source
  * @param loaderIdentity the digest of those files and the user's loader settings
  * @param loadedSources  the prompt sources the harness loads in trials
@@ -59,7 +60,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 	 *
 	 * @param harness        the installed harness
 	 * @param profiles       the model inventory, ranking and staged prompt bindings
-	 * @param roleProfile    the harness's installed role profile
+	 * @param roleProfile    the model and effort of the harness's xhigh-tier assertion evaluator agent
 	 * @param loaderFiles    the project-relative loader files present in the staged source
 	 * @param loaderIdentity the digest of the inputs that determine the loader
 	 * @param loadedSources  the prompt sources the harness loads in trials
@@ -91,7 +92,7 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 	 *
 	 * @param harness the native harness
 	 * @param profiles model inventory, ranking and bindings
-	 * @param roleProfile the harness's role profile
+	 * @param roleProfile the model and effort of the harness's xhigh-tier assertion evaluator agent
 	 * @param loaderFiles the staged loader files
 	 * @param loaderIdentity the loader digest
 	 * @param loadedSources the sources loaded in trials

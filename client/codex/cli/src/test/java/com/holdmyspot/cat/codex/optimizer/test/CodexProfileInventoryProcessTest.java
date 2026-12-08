@@ -97,7 +97,7 @@ public final class CodexProfileInventoryProcessTest
 			Path directory = cleanup.add(Files.createTempDirectory("cat-codex-models-")).toAbsolutePath();
 			Path codex = writeCodex(directory, MODELS_START,
 				"WARNING: {\"event\":\"stale\"} could not refresh the model cache\n", MODELS_END);
-			ProfileCatalog inventory = new CodexProfileInventory(directory, codex.toString(),
+			ProfileCatalog inventory = new CodexProfileInventory(codex.toString(),
 				HarnessVersion.process(Yielding.executableFiles())).inventory();
 
 			requireThat(inventory.profiles(), "profiles").isEqualTo(List.of(new TrialProfile("gpt-6-sol", "low")));

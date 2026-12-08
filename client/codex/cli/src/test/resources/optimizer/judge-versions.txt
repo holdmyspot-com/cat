@@ -24,3 +24,5 @@
 18 2a5f8430ab42ee9b102a2f9416ee5a79221260b4a96f38728be61fdbcef334e5
 # The judge's role profile now runs gpt-6.2-astra, which executor-xhigh binds.
 19 c85b72f417f1dd7f0f5249233011cc78605ee8ef614cefa0f52527b40aa6ca35
+# The evaluator's model and effort are no longer part of the hash: each evaluator setting records them with its agent.
+20 e76d845f35c8229151519a1cc80e01834ec7613945e29bc1728388d38747ed04

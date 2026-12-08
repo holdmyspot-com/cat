@@ -39,6 +39,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -87,7 +88,30 @@ public final class ClaudePromptOptimizerTest
 		Files.copy(FIXTURE, campaign.resolve("campaign.json"));
 		Path home = scope.add(Files.createTempDirectory("claude-optimizer-home")).toRealPath();
 		ClaudeTranscripts.write(home.resolve(".claude"), SESSION_ID, root, root);
+		writeLauncher(home.resolve("artifact"));
 		return new Setup(root, home);
+	}
+
+	/**
+	 * Writes a stand-in for the artifact's {@code claude-runner} launcher, which resolves every agent to the same
+	 * model and effort.
+	 *
+	 * @param artifact the artifact
+	 * @throws IOException if the launcher cannot be written
+	 */
+	private static void writeLauncher(Path artifact) throws IOException
+	{
+		String output = "harness=claude\nowner=agent:assertion-evaluator-xhigh\nmodel=fable\neffort=high\n";
+		Path bin = Files.createDirectories(artifact.resolve("bin"));
+		if (Platform.current().isWindows())
+		{
+			Files.writeString(bin.resolve("claude-runner.cmd"), "@echo off\r\n" + output.lines().
+				map(line -> "echo " + line).collect(Collectors.joining("\r\n")) + "\r\n");
+			return;
+		}
+		Path launcher = bin.resolve("claude-runner");
+		Files.writeString(launcher, "#!/bin/sh\nprintf '" + output.replace("\n", "\\n") + "'\n");
+		requireThat(launcher.toFile().setExecutable(true), "setExecutable").isTrue();
 	}
 
 	/**

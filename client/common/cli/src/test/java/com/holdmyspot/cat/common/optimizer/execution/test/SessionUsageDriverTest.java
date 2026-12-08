@@ -307,7 +307,8 @@ public final class SessionUsageDriverTest
 				original.classifier(), original.ranking(), original.promptAuthor(), original.values(), original.deliverer(),
 				original.calibrator(), original.terminator(), original.leftoverSessions(), original.editableFiles(),
 				original.promptSources(), original.environment(), original.lockFile(), original.random(),
-				original.settings(), original.json(), original.temporaryDirectory());
+				original.settings(), original.json(), original.temporaryDirectory(),
+				original.evaluatorTiers());
 			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
 			{
 				boolean stopped = false;

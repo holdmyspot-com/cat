@@ -119,7 +119,7 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 		this.configurationDirectory = configurationDirectory;
 		this.home = home;
 		this.interrupts = interrupts(environment, configurationDirectory, clock());
-		this.profiles = new ClaudeProfileInventory(artifact);
+		this.profiles = new ClaudeProfileInventory();
 	}
 
 	/**

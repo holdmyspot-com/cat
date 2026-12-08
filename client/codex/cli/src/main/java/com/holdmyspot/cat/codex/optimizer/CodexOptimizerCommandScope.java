@@ -131,7 +131,7 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 				artifact.resolve("bin/prompt-optimizer"), environment).replace("request server", "prompt optimizer"),
 			environment);
 		this.interrupts = interrupts(environment, configurationDirectory, clock());
-		this.profiles = new CodexProfileInventory(artifact, EXECUTABLE, HarnessVersion.process(executableFiles()));
+		this.profiles = new CodexProfileInventory(EXECUTABLE, HarnessVersion.process(executableFiles()));
 	}
 
 	/**
