@@ -828,6 +828,49 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies that each harness ships the optimizer's role agents, and that the agent-type rule routes none of them:
+	 * the tier rules stay the executor, reviewer, planner and research rules, and the families that the harness ships
+	 * for them stay the families that those rules route, because the optimizer chooses a role agent itself.
+	 *
+	 * @param harness   the harness whose rules to check
+	 * @param extension the extension of the harness's agent definitions
+	 * @throws IOException        if the bundled rules or agent definitions cannot be read, copied or routed
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test(dataProvider = "harnessesWithAgentExtensions")
+	public void roleAgentsAreNotTierQuestionFamilies(String harness, String extension)
+		throws IOException, URISyntaxException
+	{
+		// Requirement: R-E27
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"), harness);
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			Path delegation = plugin.resolve("rules/include/common/delegation");
+			Map<String, List<String>> typeFamilies = routedFamilies(delegation.resolve("agent-types.md"));
+			requireThat(new TreeSet<>(typeFamilies.keySet()), harness + "TierRules").isEqualTo(new TreeSet<>(List.of(
+				"executor-agents.md", "reviewer-agents.md", "planner-agents.md", "research-agents.md")));
+			List<String> routed = new ArrayList<>();
+			typeFamilies.values().forEach(routed::addAll);
+			for (String family : List.of("assertion-linter", "trial-failure-classifier", "prompt-approach-ranker",
+				"contract-author", "prompt-author"))
+			{
+				requireThat(routed, harness + "RoutedFamilies").doesNotContain(family);
+			}
+			requireThat(new TreeSet<>(routed), harness + "RoutedFamilies").
+				isEqualTo(new TreeSet<>(shippedTiers(harness, extension).keySet()));
+			for (String role : List.of("assertion-linter-low", "assertion-linter-medium", "assertion-linter-high",
+				"trial-failure-classifier-low", "trial-failure-classifier-medium", "trial-failure-classifier-high",
+				"prompt-approach-ranker", "contract-author", "prompt-author"))
+			{
+				requireThat(BundledRuleAudienceTest.class.getClassLoader().getResource("agents/" + role + extension),
+					harness + "." + role).isNotNull();
+			}
+		}
+	}
+
+	/**
 	 * Returns the agent families that the agent-type rule routes to each tier rule.
 	 *
 	 * @param agentTypes the agent-type rule
@@ -856,7 +899,7 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Returns the tiers that a harness ships for each agent family that a delegation rule routes, as its agent
-	 * definitions declare them. The assertion evaluator agents are the optimizer's, so they are left out.
+	 * definitions declare them. The optimizer's agents, the assertion evaluator agents and the role agents, are left out.
 	 *
 	 * @param harness   the harness
 	 * @param extension the extension of the harness's agent definitions
@@ -886,9 +929,11 @@ public final class BundledRuleAudienceTest
 				collectTiers(contents.getPath("/agents"), definition, tiers);
 			}
 		}
-		// The assertion evaluator agents are the optimizer's, which walks their tiers itself: no delegation rule routes
-		// them, and no parent's questions choose among them
+		// The assertion evaluator agents and the role agents are the optimizer's, which chooses among them itself: no
+		// delegation rule routes them, and no parent's questions choose among them
 		tiers.remove("assertion-evaluator");
+		tiers.remove("assertion-linter");
+		tiers.remove("trial-failure-classifier");
 		requireThat(tiers, harness + "ShippedAgents").isNotEmpty();
 		return tiers;
 	}

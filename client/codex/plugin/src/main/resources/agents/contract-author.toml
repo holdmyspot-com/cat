@@ -1,0 +1,8 @@
+name = "cat-contract-author"
+nickname_candidates = ["contract-author"]
+description = "CAT contract author."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Optimizer role: contract author. The optimizer supplies the task.
+'''

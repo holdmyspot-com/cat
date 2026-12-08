@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
+import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.SymbolicLinkProbe;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
@@ -318,6 +319,9 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 
 	@Override
 	public abstract AssertionEvaluatorTiers evaluatorTiers();
+
+	@Override
+	public abstract RoleAgents roleAgents();
 
 	@Override
 	public abstract HostInterruptSignal interrupts();

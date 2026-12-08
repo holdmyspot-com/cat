@@ -36,6 +36,15 @@ public final class AgentDescriptionsTest
 	 */
 	private static final String REMOVED_FAMILY = "feasi" + "bility";
 	/**
+	 * The optimizer roles that have one agent each, with no tier suffix.
+	 */
+	private static final List<String> ROLES_WITHOUT_TIERS = List.of("prompt-approach-ranker", "contract-author",
+		"prompt-author");
+	/**
+	 * The families of the optimizer's role agents, which no delegation rule routes.
+	 */
+	private static final List<String> ROLE_FAMILIES = List.of("assertion-linter", "trial-failure-classifier");
+	/**
 	 * The shared body that an agent's wrapper includes.
 	 */
 	private static final Pattern BODY = Pattern.compile("<!-- cat:include common/([a-z-]+)\\.md -->");
@@ -122,6 +131,44 @@ public final class AgentDescriptionsTest
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
 					isEqualTo(capitalized + "-tier CAT assertion evaluator of one trial against one assertion.");
 				requireThat(definition, harness + "-" + name).contains("Assertion evaluator tier: " + tier + ".");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that each harness describes the tiers of its assertion linter and of its trial failure classifier as
+	 * the role of their tier, describes the prompt approach ranker, the contract author and the prompt author as their
+	 * role, and ships those three with no tier suffix.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void roleAgentsAreDescribed() throws IOException, URISyntaxException
+	{
+		// Requirement: R-E27
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (String role : List.of("assertion-linter", "trial-failure-classifier"))
+			{
+				for (String tier : List.of("low", "medium", "high"))
+				{
+					String name = role + "-" + tier;
+					String definition = agents.get(name);
+					requireThat(definition, harness + "-" + name).isNotNull();
+					String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+					requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
+						isEqualTo(capitalized + "-tier CAT " + role.replace('-', ' ') + ".");
+				}
+			}
+			for (String role : ROLES_WITHOUT_TIERS)
+			{
+				requireThat(agents.get(role), harness + "-" + role).isNotNull();
+				requireThat(description(agents.get(role), harness + "-" + role), harness + "-" + role + ".description").
+					isEqualTo("CAT " + role.replace('-', ' ') + ".");
+				for (String tier : List.of("low", "medium", "high", "xhigh"))
+					requireThat(agents.keySet(), harness + "-" + role + "-" + tier).doesNotContain(role + "-" + tier);
 			}
 		}
 	}
@@ -227,7 +274,7 @@ public final class AgentDescriptionsTest
 
 	/**
 	 * Verifies that, in both harnesses, an agent is described as a reviewer exactly when its shared body reviews: the
-	 * stakeholder bodies.
+	 * stakeholder bodies. The optimizer's role agents include no shared body, so they are left out.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -243,6 +290,9 @@ public final class AgentDescriptionsTest
 				contains("executor-xhigh");
 			for (Map.Entry<String, String> agent : agents.entrySet())
 			{
+				// The optimizer's role agents run no shared body: the optimizer reads only their model and effort
+				if (isRoleAgent(agent.getKey()))
+					continue;
 				String context = harness + "-" + agent.getKey();
 				Matcher body = BODY.matcher(agent.getValue());
 				requireThat(body.find(), context + ".hasBody").isTrue();
@@ -251,6 +301,19 @@ public final class AgentDescriptionsTest
 					withContext(body.group(1), "body").isEqualTo(reviews);
 			}
 		}
+	}
+
+	/**
+	 * Indicates whether an agent is one of the optimizer's role agents.
+	 *
+	 * @param name the agent's name
+	 * @return {@code true} if the agent is a tier of the assertion linter or of the trial failure classifier, or is the
+	 *   prompt approach ranker, the contract author or the prompt author
+	 */
+	private static boolean isRoleAgent(String name)
+	{
+		return ROLES_WITHOUT_TIERS.contains(name) ||
+			ROLE_FAMILIES.stream().anyMatch(family -> name.startsWith(family + "-"));
 	}
 
 	/**

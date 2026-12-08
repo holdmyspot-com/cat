@@ -76,6 +76,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
 import tools.jackson.databind.JsonNode;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
@@ -988,6 +989,43 @@ public final class OptimizerCoreTest
 			requireThat(prompt, "prompt").contains("- `CLAUDE.md` (editable): ").
 				contains("- `read-file.md` (editable): CLAUDE.md lazy loads the read rule.").
 				contains("- `" + external + "` (read-only): CAT's rule loader injects the rule.");
+		}
+	}
+
+	/**
+	 * Verifies that after the definition of the {@code contract-author} agent changes its model, every job of the
+	 * contract author that the command starts runs under the new model and effort, and that no role starts under a
+	 * profile that its request carried or that the inventory holds.
+	 *
+	 * @throws Exception if the fixture fails
+	 */
+	@Test
+	public void roleSessionsUseAgentProfiles() throws Exception
+	{
+		// Requirement: R-E27
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			Map<SessionRole, String> agents = Map.of(SessionRole.CONTRACT_AUTHOR, "contract-author",
+				SessionRole.MADE_UP_TRIALS_AUTHOR, "contract-author", SessionRole.ASSERTION_REWRITER, "contract-author",
+				SessionRole.PROMPT_AUTHOR, "prompt-author", SessionRole.PROMPT_APPROACH_RANKER, "prompt-approach-ranker",
+				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low");
+			for (String agent : new HashSet<>(agents.values()))
+				repository.scope().roleAgents().define(new RoleAgentResolution(agent, agent + "-model", agent + "-effort"));
+
+			repository.core().start(Path.of("CLAUDE.md"));
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors, "authors").isNotEmpty();
+			for (SessionRequest request : repository.sessions().requests())
+			{
+				String agent = agents.get(request.role());
+				if (agent != null)
+				{
+					requireThat(request.profile(), request.role() + ".profile").
+						isEqualTo(new TrialProfile(agent + "-model", agent + "-effort"));
+				}
+			}
 		}
 	}
 

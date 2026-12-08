@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.port.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
@@ -13,7 +14,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.testng.annotations.Test;
 
@@ -56,7 +56,7 @@ public final class ExtraPermissionSessionsTest
 		FakeSessionPort wrapped = new FakeSessionPort();
 		ExtraPermissions extra = new ExtraPermissions(List.of(Path.of("/cache/npm").toAbsolutePath()),
 			Set.of("registry.example.com"));
-		SessionPort port = new ExtraPermissionSessions(wrapped, extra);
+		SessionPort port = new ExtraPermissionSessions(wrapped, extra, new FakeRoleAgents());
 
 		port.start(request(SessionRole.TRIAL, Part.DEVELOPMENT));
 		port.start(request(SessionRole.EVALUATOR, Part.HELD_OUT));
@@ -77,7 +77,7 @@ public final class ExtraPermissionSessionsTest
 	{
 		// Requirement: R-I11
 		FakeSessionPort wrapped = new FakeSessionPort();
-		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE);
+		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE, new FakeRoleAgents());
 
 		port.start(request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT));
 
@@ -86,32 +86,8 @@ public final class ExtraPermissionSessionsTest
 	}
 
 	/**
-	 * Verifies that support work uses its selected profile while trial and evaluator requests retain their profiles.
-	 *
-	 * @throws IOException if a session fails to start
-	 */
-	@Test
-	public void startsSupportRolesWithTheirOwnProfiles() throws IOException
-	{
-		FakeSessionPort wrapped = new FakeSessionPort();
-		TrialProfile support = new TrialProfile("model-b", "low");
-		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
-			Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support, SessionRole.CONTRACT_AUTHOR, support));
-		SessionRequest evaluator = request(SessionRole.EVALUATOR, Part.HELD_OUT);
-		SessionRequest trial = request(SessionRole.TRIAL, Part.DEVELOPMENT);
-
-		port.start(request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT));
-		port.start(request(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT));
-		port.start(evaluator);
-		port.start(trial);
-
-		requireThat(wrapped.sessions().stream().map(session -> session.request().profile()).toList(), "profiles").
-			isEqualTo(List.of(support, support, evaluator.profile(), trial.profile()));
-	}
-
-	/**
-	 * Verifies that the port reports the profile that a session starts under, so that the token usage profile names the
-	 * model and effort that ran and not the ones that the request carried.
+	 * Verifies that a session starts under the model and effort that its agent names when the session starts, not when
+	 * the port was created, and that the port reports the same profile that it starts the session under.
 	 *
 	 * @throws IOException if a session fails to start
 	 */
@@ -120,17 +96,20 @@ public final class ExtraPermissionSessionsTest
 	{
 		// Requirement: R-E17
 		FakeSessionPort wrapped = new FakeSessionPort();
-		TrialProfile support = new TrialProfile("model-b", "low");
-		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
-			Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support));
+		FakeRoleAgents agents = new FakeRoleAgents();
+		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE, agents);
 		SessionRequest classifier = request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT);
 		SessionRequest evaluator = request(SessionRole.EVALUATOR, Part.HELD_OUT);
 
-		requireThat(port.effectiveProfile(classifier), "classifier").isEqualTo(support);
+		agents.define(new RoleAgentResolution("trial-failure-classifier-low", "model-b", "low"));
+		requireThat(port.effectiveProfile(classifier), "classifier").isEqualTo(new TrialProfile("model-b", "low"));
 		requireThat(port.effectiveProfile(evaluator), "evaluator").isEqualTo(evaluator.profile());
 		port.start(classifier);
-		requireThat(wrapped.sessions().getFirst().request().profile(),
-			"started").isEqualTo(port.effectiveProfile(classifier));
+		agents.define(new RoleAgentResolution("trial-failure-classifier-low", "model-c", "high"));
+		port.start(classifier);
+
+		requireThat(wrapped.sessions().stream().map(session -> session.request().profile()).toList(), "started").
+			isEqualTo(List.of(new TrialProfile("model-b", "low"), new TrialProfile("model-c", "high")));
 		requireThat(wrapped.effectiveProfile(classifier), "unwrapped").isEqualTo(classifier.profile());
 	}
 }

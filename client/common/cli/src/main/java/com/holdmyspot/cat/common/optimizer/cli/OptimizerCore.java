@@ -52,6 +52,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.Replaced;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
@@ -1695,8 +1696,7 @@ public final class OptimizerCore implements Core
 	 */
 	private SessionPort sessions(Campaign campaign) throws IOException
 	{
-		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(),
-			scope.profiles().supportProfiles());
+		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(), scope.roleAgents());
 	}
 
 	/**
@@ -5664,7 +5664,7 @@ public final class OptimizerCore implements Core
 			if (harness != scope.harness())
 			{
 				port = new ExtraPermissionSessions(scope.peerTrialSessions(harness, metadata),
-					campaign.header().extraPermissions());
+					campaign.header().extraPermissions(), scope.roleAgents());
 			}
 			sessions.put(harness, port);
 		}
@@ -5843,7 +5843,7 @@ public final class OptimizerCore implements Core
 		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(scope.json(), new EvaluatorPrompt(scope.json(),
 			directory), store, id, request -> assertionEvaluator(port, request, slice));
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
-			assertionAttempts(campaign), scope.profiles().assertionLintProfile());
+			assertionAttempts(campaign), scope.roleAgents().resolve(RoleAgent.ASSERTION_LINTER).profile());
 	}
 
 	/**
@@ -5994,8 +5994,7 @@ public final class OptimizerCore implements Core
 	private SessionResult author(SessionPort port, SessionRequest original, AuthorDraftFile file, Sha256 operation,
 		long salt, String feedback) throws IOException, InterruptedException
 	{
-		SessionRequest request = original.withProfile(scope.profiles().supportProfiles().
-			getOrDefault(SessionRole.CONTRACT_AUTHOR, original.profile()));
+		SessionRequest request = original.withProfile(port.effectiveProfile(original));
 		Sha256 binding = Sha256.of(scope.json().writeValueAsBytes(List.of(request.source(),
 			request.turns(), request.profile(), request.timeLimit(), request.readOnly())));
 		AuthorDraftFile.Saved previous = file.read().orElse(null);

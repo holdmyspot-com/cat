@@ -11,11 +11,12 @@ import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
-import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -329,23 +330,24 @@ public final class SessionUsageDriverTest
 	}
 
 	/**
-	 * Verifies that a support role's record names the model and effort that its port selected for the role, not the
-	 * ones that the request carried.
+	 * Verifies that a role's record names the role agent that the role ran under and the model and effort that the agent
+	 * resolved to, not the ones that the request carried.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void supportRoleRecordNamesTheSelectedProfile() throws IOException
+	public void roleRecordNamesAgentAndProfile() throws IOException
 	{
-		// Requirement: R-E17
+		// Requirement: R-E27
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-profile")),
 				developing().build());
 			harness.trials(_ -> harness.failed());
-			TrialProfile support = new TrialProfile("support-model", "support-effort");
+			FakeRoleAgents agents = new FakeRoleAgents().
+				define(new RoleAgentResolution("trial-failure-classifier-low", "support-model", "support-effort"));
 			DriverContext context = harness.context(new ExtraPermissionSessions(harness.sessions(),
-				ExtraPermissions.NONE, Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support)));
+				ExtraPermissions.NONE, agents));
 			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
 			{
 				harness.runUntil(driver, () -> harness.sessions().sessions().stream().
@@ -355,6 +357,7 @@ public final class SessionUsageDriverTest
 				requireThat(classifiers, "classifiers").isNotEmpty();
 				for (SessionUsageRecord record : classifiers)
 				{
+					requireThat(record.agent(), "agent").isEqualTo("trial-failure-classifier-low");
 					requireThat(record.model(), "model").isEqualTo("support-model");
 					requireThat(record.effort(), "effort").isEqualTo("support-effort");
 				}

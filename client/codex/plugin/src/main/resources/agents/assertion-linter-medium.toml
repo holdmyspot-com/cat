@@ -1,0 +1,8 @@
+name = "cat-assertion-linter-medium"
+nickname_candidates = ["assertion-linter-medium"]
+description = "Medium-tier CAT assertion linter."
+model = "gpt-6.1-terra"
+model_reasoning_effort = "medium"
+developer_instructions = '''
+Optimizer role: assertion linter, tier: medium. The optimizer supplies the task.
+'''

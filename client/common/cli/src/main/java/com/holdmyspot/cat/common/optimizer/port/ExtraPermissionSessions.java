@@ -3,7 +3,8 @@ package com.holdmyspot.cat.common.optimizer.port;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.Part;
-import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -14,57 +15,41 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A {@link SessionPort} that applies a campaign's extra permissions and configured optimizer support profiles. A
- * trial or evaluator uses the profile in its request. Other operations delegate to the wrapped port.
+ * A {@link SessionPort} that applies a campaign's extra permissions and starts each optimizer role under the model and
+ * effort that its role agent names. A trial or evaluator uses the profile in its request. Other operations delegate to
+ * the wrapped port.
  * <p>
- * <b>Thread Safety:</b> This class is thread-safe if the wrapped port is.
+ * The port resolves a role's agent each time that it starts a session of the role, so a change to the agent's
+ * definition applies to the next session.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe if the wrapped port and the role agents are.
  */
 public final class ExtraPermissionSessions implements SessionPort
 {
 	private final SessionPort delegate;
 	private final ExtraPermissions extraPermissions;
-	private final Map<SessionRole, TrialProfile> supportProfiles;
+	private final RoleAgents roleAgents;
 
 	/**
 	 * Creates a port.
 	 *
-	 * @param delegate the port that starts the sessions
-	 * @param extraPermissions the writes and hosts that every session needs beyond its own
-	 * @throws NullPointerException if any argument is null
-	 */
-	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions)
-	{
-		this(delegate, extraPermissions, Map.of());
-	}
-
-	/**
-	 * Creates a port that selects a profile for each configured support role.
-	 *
 	 * @param delegate the port that starts sessions
 	 * @param extraPermissions the additional writes and hosts available to each session
-	 * @param supportProfiles the profiles selected for support roles
+	 * @param roleAgents resolves the agent of each optimizer role
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if a supplied profile is incomplete or is for a trial or evaluator
 	 */
-	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions,
-		Map<SessionRole, TrialProfile> supportProfiles)
+	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions, RoleAgents roleAgents)
 	{
 		requireThat(delegate, "delegate").isNotNull();
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
-		requireThat(supportProfiles, "supportProfiles").isNotNull();
-		for (Map.Entry<SessionRole, TrialProfile> entry : supportProfiles.entrySet())
-		{
-			requireThat(entry.getKey(), "supportRole").isNotEqualTo(SessionRole.TRIAL).isNotEqualTo(SessionRole.EVALUATOR);
-			requireThat(entry.getValue().isComplete(), "profile.isComplete()").isTrue();
-		}
+		requireThat(roleAgents, "roleAgents").isNotNull();
 		this.delegate = delegate;
 		this.extraPermissions = extraPermissions;
-		this.supportProfiles = Map.copyOf(supportProfiles);
+		this.roleAgents = roleAgents;
 	}
 
 	@Override
@@ -73,11 +58,33 @@ public final class ExtraPermissionSessions implements SessionPort
 		return delegate.start(configured(request));
 	}
 
+	/**
+	 * Returns the role agent that a session of a request runs under. The prompt approach ranker and the prompt author run
+	 * under their own agents, the trial failure classifier under the agent of its default tier, and every job of the
+	 * contract author (writing the contract, writing made-up trials and rewriting an assertion) under the contract
+	 * author's agent.
+	 *
+	 * @param request what the session needs
+	 * @return the agent's name with the model and effort that its definition names now, or empty if the request's role
+	 *   is a trial or an evaluator
+	 * @throws NullPointerException if {@code request} is null
+	 * @throws IOException if the agent cannot be resolved
+	 */
 	@Override
-	public TrialProfile effectiveProfile(SessionRequest request)
+	public Optional<RoleAgentResolution> roleAgent(SessionRequest request) throws IOException
 	{
 		requireThat(request, "request").isNotNull();
-		return supportProfiles.getOrDefault(request.role(), request.profile());
+		Optional<RoleAgent> role = switch (request.role())
+		{
+			case TRIAL, EVALUATOR -> Optional.empty();
+			case TRIAL_FAILURE_CLASSIFIER -> Optional.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
+			case PROMPT_APPROACH_RANKER -> Optional.of(RoleAgent.PROMPT_APPROACH_RANKER);
+			case PROMPT_AUTHOR -> Optional.of(RoleAgent.PROMPT_AUTHOR);
+			case CONTRACT_AUTHOR, MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER -> Optional.of(RoleAgent.CONTRACT_AUTHOR);
+		};
+		if (role.isEmpty())
+			return Optional.empty();
+		return Optional.of(roleAgents.resolve(role.get()));
 	}
 
 	@Override
@@ -105,8 +112,9 @@ public final class ExtraPermissionSessions implements SessionPort
 	 *
 	 * @param request the original request
 	 * @return the request with its selected profile and extra permissions
+	 * @throws IOException if the role's agent cannot be resolved
 	 */
-	private SessionRequest configured(SessionRequest request)
+	private SessionRequest configured(SessionRequest request) throws IOException
 	{
 		return request.withProfile(effectiveProfile(request)).withExtraPermissions(extraPermissions);
 	}

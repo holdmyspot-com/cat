@@ -63,6 +63,7 @@ import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -3057,7 +3058,10 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Starts the usage record of a session that started: the record is written when the harness names the session
-	 * and completed with the session's token counts when it ends or is interrupted.
+	 * and completed with the session's token counts when it ends or is interrupted. A role session is recorded
+	 * under its agent and the profile that agent resolves to. If the agent cannot be resolved again after the
+	 * session started, the record names the request's profile and no agent, because the session is already running
+	 * and the record is bookkeeping.
 	 *
 	 * @param handle the session
 	 * @param request the request that started the session
@@ -3067,9 +3071,24 @@ public final class Driver implements AutoCloseable
 	private void trackUsage(SessionHandle handle, SessionRequest request, OptimizationStage stage, Harness harness)
 	{
 		TrialProfile profile = request.profile();
+		String agent = null;
 		if (request.role() != SessionRole.TRIAL)
-			profile = context.sessions().effectiveProfile(request);
-		usageRecorder.track(handle, new SessionUsageRecord(harness, stage, request.role().label(), null, null,
+		{
+			try
+			{
+				Optional<RoleAgentResolution> roleAgent = context.sessions().roleAgent(request);
+				if (roleAgent.isPresent())
+				{
+					profile = roleAgent.get().profile();
+					agent = roleAgent.get().agent();
+				}
+			}
+			catch (IOException _)
+			{
+				// The session already started, so only its record falls back to the request's profile.
+			}
+		}
+		usageRecorder.track(handle, new SessionUsageRecord(harness, stage, request.role().label(), agent, null,
 			profile.model(), profile.effort(), null));
 	}
 

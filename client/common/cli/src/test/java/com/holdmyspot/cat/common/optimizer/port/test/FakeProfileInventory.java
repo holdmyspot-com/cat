@@ -34,10 +34,6 @@ public final class FakeProfileInventory implements ProfileInventory
 	 */
 	public static final ProfileCatalog INVENTORY = new ProfileCatalog("fake inventory",
 		List.of(new TrialProfile("test-model", "high")));
-	/**
-	 * The assertion lint profile of a fake.
-	 */
-	public static final TrialProfile LINT = new TrialProfile("lint-model", "high");
 	private final ProfileCatalog inventory;
 	private final CapabilityRanking ranking;
 	private final Set<String> rejectedModels = new CopyOnWriteArraySet<>();
@@ -161,12 +157,6 @@ public final class FakeProfileInventory implements ProfileInventory
 	public int modelChecks()
 	{
 		return modelChecks.get();
-	}
-
-	@Override
-	public TrialProfile assertionLintProfile()
-	{
-		return LINT;
 	}
 
 	/**

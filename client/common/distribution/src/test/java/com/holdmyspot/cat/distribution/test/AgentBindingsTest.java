@@ -104,6 +104,39 @@ public final class AgentBindingsTest
 	}
 
 	/**
+	 * Verifies that each harness's role agents bind their own models and efforts: the three tiers of the assertion
+	 * linter and of the trial failure classifier bind the profile that the same executor tier does, the prompt approach
+	 * ranker binds the low tier's profile, and the contract author and the prompt author bind the high tier's, with no
+	 * role agent reading an executor definition.
+	 *
+	 * @throws IOException if an agent definition cannot be read
+	 */
+	@Test
+	public void roleAgentsBindTheirOwnProfiles() throws IOException
+	{
+		// Requirement: R-E27
+		Map<String, List<String>> claude = Map.of("low", List.of("haiku", "medium"),
+			"medium", List.of("sonnet", "medium"), "high", List.of("sonnet", "high"));
+		Map<String, List<String>> codex = Map.of("low", List.of("gpt-6-luna", "low"),
+			"medium", List.of("gpt-6.1-terra", "medium"), "high", List.of("gpt-6.2-sol", "high"));
+		for (String role : List.of("assertion-linter", "trial-failure-classifier"))
+		{
+			for (String tier : List.of("low", "medium", "high"))
+			{
+				requireBinding(role + "-" + tier + ".md", claude.get(tier));
+				requireBinding(role + "-" + tier + ".toml", codex.get(tier));
+			}
+		}
+		requireBinding("prompt-approach-ranker.md", claude.get("low"));
+		requireBinding("prompt-approach-ranker.toml", codex.get("low"));
+		for (String role : List.of("contract-author", "prompt-author"))
+		{
+			requireBinding(role + ".md", claude.get("high"));
+			requireBinding(role + ".toml", codex.get("high"));
+		}
+	}
+
+	/**
 	 * Requires that an agent definition binds a model and an effort.
 	 *
 	 * @param fileName the definition's file name in the plugin's {@code agents} folder

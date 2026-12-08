@@ -111,18 +111,6 @@ public final class FakeProfileInventoryContractTest
 	}
 
 	/**
-	 * Verifies that the fake's assertion lint profile binds a dimension.
-	 *
-	 * @throws IOException if the check fails
-	 */
-	@Test
-	public void assertionLintProfileIsBound() throws IOException
-	{
-		// Requirement: R-E17
-		contract().assertionLintProfileIsBound();
-	}
-
-	/**
 	 * Verifies that the fake ranks the family of every model that it lists.
 	 *
 	 * @throws IOException if the check fails

@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeAssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeHostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeProfileInventory;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.SymbolicLinkProbe;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
@@ -84,6 +85,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private final S sessions;
 	private final FakeProfileInventory profiles = new FakeProfileInventory();
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
+	private final FakeRoleAgents roleAgents = new FakeRoleAgents();
 	private String userLoaderSettings;
 	private String launchRefusal;
 	String nestedQuotaRefusal;
@@ -387,6 +389,13 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	{
 		ensureOpen();
 		return evaluatorTiers;
+	}
+
+	@Override
+	public FakeRoleAgents roleAgents()
+	{
+		ensureOpen();
+		return roleAgents;
 	}
 
 	@Override

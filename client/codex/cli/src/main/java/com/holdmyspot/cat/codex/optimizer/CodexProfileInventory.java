@@ -9,14 +9,12 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
-import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -268,22 +266,6 @@ public final class CodexProfileInventory implements ProfileInventory
 	{
 		requireThat(model, "model").isNotNull();
 		return CodexModelVersions.isSixOrLater(model);
-	}
-
-	@Override
-	public Map<SessionRole, TrialProfile> supportProfiles()
-	{
-		TrialProfile classification = new TrialProfile("gpt-6-luna", "low");
-		TrialProfile authoring = new TrialProfile("gpt-6.2-sol", "high");
-		return Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, classification, SessionRole.PROMPT_APPROACH_RANKER,
-			classification, SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring,
-			SessionRole.MADE_UP_TRIALS_AUTHOR, authoring, SessionRole.ASSERTION_REWRITER, authoring);
-	}
-
-	@Override
-	public TrialProfile assertionLintProfile()
-	{
-		return new TrialProfile("gpt-6.2-sol", "medium");
 	}
 
 	@Override

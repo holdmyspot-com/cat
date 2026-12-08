@@ -1,6 +1,9 @@
 package com.holdmyspot.cat.common.optimizer.port;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
@@ -34,16 +37,32 @@ public interface SessionPort
 	SessionHandle start(SessionRequest request) throws IOException;
 
 	/**
+	 * Returns the role agent that a session of a request runs under.
+	 *
+	 * @param request what the session needs
+	 * @return the agent's name with the model and effort that its definition names now, or empty if the request's role
+	 *   has no role agent, so that the request's own profile applies
+	 * @throws NullPointerException if {@code request} is null
+	 * @throws IOException if the role has an agent that cannot be resolved
+	 */
+	default Optional<RoleAgentResolution> roleAgent(SessionRequest request) throws IOException
+	{
+		requireThat(request, "request").isNotNull();
+		return Optional.empty();
+	}
+
+	/**
 	 * Returns the model and effort that a session of a request runs under, which is the request's own profile unless
-	 * the port selects another for the request's role.
+	 * the request's role has a role agent.
 	 *
 	 * @param request what the session needs
 	 * @return the profile that {@link #start(SessionRequest)} starts the session under
 	 * @throws NullPointerException if {@code request} is null
+	 * @throws IOException if the role has an agent that cannot be resolved
 	 */
-	default TrialProfile effectiveProfile(SessionRequest request)
+	default TrialProfile effectiveProfile(SessionRequest request) throws IOException
 	{
-		return request.profile();
+		return roleAgent(request).map(RoleAgentResolution::profile).orElse(request.profile());
 	}
 
 	/**

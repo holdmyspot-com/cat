@@ -1,0 +1,8 @@
+name = "cat-trial-failure-classifier-high"
+nickname_candidates = ["trial-failure-classifier-high"]
+description = "High-tier CAT trial failure classifier."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Optimizer role: trial failure classifier, tier: high. The optimizer supplies the task.
+'''

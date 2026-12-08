@@ -1,0 +1,8 @@
+name = "cat-assertion-linter-high"
+nickname_candidates = ["assertion-linter-high"]
+description = "High-tier CAT assertion linter."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Optimizer role: assertion linter, tier: high. The optimizer supplies the task.
+'''

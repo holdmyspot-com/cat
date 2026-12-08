@@ -1,0 +1,8 @@
+name = "cat-trial-failure-classifier-medium"
+nickname_candidates = ["trial-failure-classifier-medium"]
+description = "Medium-tier CAT trial failure classifier."
+model = "gpt-6.1-terra"
+model_reasoning_effort = "medium"
+developer_instructions = '''
+Optimizer role: trial failure classifier, tier: medium. The optimizer supplies the task.
+'''

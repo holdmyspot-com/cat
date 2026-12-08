@@ -8,7 +8,6 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
-import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.claude.secrets.ClaudeProfileInventoryAccess;
 import com.holdmyspot.cat.claude.secrets.ClaudeProfileInventorySecrets;
 
@@ -18,7 +17,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -246,22 +244,6 @@ public final class ClaudeProfileInventory implements ProfileInventory
 	{
 		requireThat(model, "model").isNotNull();
 		return true;
-	}
-
-	@Override
-	public Map<SessionRole, TrialProfile> supportProfiles()
-	{
-		TrialProfile classification = new TrialProfile("haiku", "medium");
-		TrialProfile authoring = new TrialProfile("sonnet", "high");
-		return Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, classification, SessionRole.PROMPT_APPROACH_RANKER,
-			classification, SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring,
-			SessionRole.MADE_UP_TRIALS_AUTHOR, authoring, SessionRole.ASSERTION_REWRITER, authoring);
-	}
-
-	@Override
-	public TrialProfile assertionLintProfile()
-	{
-		return new TrialProfile("sonnet", "medium");
 	}
 
 	@Override

@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.OptionalLong;
 
 /**
@@ -63,26 +62,6 @@ public interface ProfileInventory
 	 * @throws NullPointerException if {@code model} is null
 	 */
 	boolean supportsModel(String model);
-
-	/**
-	 * Returns the configured profiles for optimizer support roles. Trials carry their own profiles, and an assertion
-	 * evaluator runs under the model and effort of its tier's agent.
-	 *
-	 * @return support profiles by session role
-	 */
-	default Map<SessionRole, TrialProfile> supportProfiles()
-	{
-		return Map.of();
-	}
-
-	/**
-	 * Returns the profile for reviewing assertion definitions. An assertion evaluator's profile does not come from
-	 * the inventory.
-	 *
-	 * @return the assertion lint profile
-	 * @throws IOException if the profile cannot be read
-	 */
-	TrialProfile assertionLintProfile() throws IOException;
 
 	/**
 	 * Returns the number of bytes of each tool output that a trial of a profile receives whole; the harness shortens

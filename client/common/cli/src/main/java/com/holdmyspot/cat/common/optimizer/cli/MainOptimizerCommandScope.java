@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
+import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibration;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
@@ -188,6 +189,18 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	{
 		ensureOpen();
 		return AssertionEvaluatorTierResolver.installed(plugin(), harness, executableFiles());
+	}
+
+	/**
+	 * Returns what resolves the installed harness's optimizer role agents through its runner.
+	 *
+	 * @return the resolver
+	 * @throws IllegalStateException if this scope is closed
+	 */
+	@Override
+	public final RoleAgents roleAgents()
+	{
+		return new RoleAgentResolver(evaluatorTiers());
 	}
 
 	/**

@@ -92,6 +92,7 @@ import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -142,6 +143,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
+import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -151,6 +153,7 @@ import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -181,6 +184,7 @@ import com.holdmyspot.cat.common.optimizer.cli.test.GitlessForks;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessCapacity.Hold;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.HarnessSession;
@@ -6046,6 +6050,73 @@ public final class DriverTest
 					trials += testCase.get("trials").asInt();
 				}
 				requireThat(trials, "trials").isEqualTo(FailureGroup.TRIALS);
+			}
+		}
+	}
+
+	/**
+	 * After the definition of the {@code contract-author} agent changes its model, the contract author's session that
+	 * replaces unreproduced values starts under the new model, and its session usage record names the agent and the new
+	 * model, because no role keeps a model that it was started under before.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void contractAuthorUsesAgentModel() throws IOException
+	{
+		// Requirement: R-E27
+		Contract contract = ContractFixtures.contract();
+		FailedAssertion failed = new FailedAssertion("asks_before_deleting", "deleted_without_asking");
+		List<TriedTestCase> first = tried(contract, "safety", "first", 24, 24, 24, 24);
+		Campaign campaign = reproducing(contract, "safety", failed,
+			List.of(new ReproductionRound("safety", first)));
+		ReproductionRound firstRound = campaign.attempt(1).group(1).round();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")), campaign);
+			String reply = "The reproduction reply.";
+			harness.trials(request ->
+			{
+				LogicalTrial trial = runningTrial(harness, request);
+				if (trial.key().purpose() == Purpose.REPRODUCTION)
+				{
+					if (runs(trial, firstRound, contract))
+						return harness.completed(reply, DriverHarness.MODEL);
+					return harness.failed();
+				}
+				return harness.passed();
+			});
+			harness.evaluators(request ->
+			{
+				if (request.turns().getFirst().contains(reply))
+					return harness.evaluated(request, Verdict.PASS, "The trial met the requirements.");
+				return harness.scriptedEvaluation(request);
+			});
+			FakeRoleAgents agents = new FakeRoleAgents().
+				define(new RoleAgentResolution("contract-author", "changed-author-model", "changed-author-effort"));
+			DriverContext context = harness.context(new ExtraPermissionSessions(harness.sessions(),
+				ExtraPermissions.NONE, agents));
+			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				harness.runUntil(driver, state -> state.reproducing().isEmpty());
+
+				for (FakeSession session : harness.sessions().sessions())
+				{
+					if (session.request().role() == SessionRole.CONTRACT_AUTHOR)
+					{
+						requireThat(session.request().profile(), "profile").
+							isEqualTo(new TrialProfile("changed-author-model", "changed-author-effort"));
+					}
+				}
+				List<SessionUsageRecord> authors = SessionUsageDriverTest.recorded(harness).stream().
+					filter(record -> record.role().equals(SessionRole.CONTRACT_AUTHOR.label())).toList();
+				requireThat(authors, "authors").isNotEmpty();
+				for (SessionUsageRecord record : authors)
+				{
+					requireThat(record.agent(), "agent").isEqualTo("contract-author");
+					requireThat(record.model(), "model").isEqualTo("changed-author-model");
+					requireThat(record.effort(), "effort").isEqualTo("changed-author-effort");
+				}
 			}
 		}
 	}

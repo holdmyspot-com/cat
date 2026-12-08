@@ -368,38 +368,6 @@ public final class ClaudeProfileInventoryTest
 	}
 
 	/**
-	 * Verifies that the sessions that write made-up trials and rewrite an assertion run under the contract author's
-	 * profile.
-	 *
-	 * @throws IOException if the check fails
-	 */
-	@Test
-	public void selectionJobsUseAuthoringProfile() throws IOException
-	{
-		// Requirement: R-L26
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).
-				selectionJobsUseAuthoringProfile();
-		}
-	}
-
-	/**
-	 * Verifies that the assertion lint profile binds a dimension.
-	 *
-	 * @throws IOException if the check fails
-	 */
-	@Test
-	public void assertionLintProfileIsBound() throws IOException
-	{
-		// Requirement: R-E17
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).assertionLintProfileIsBound();
-		}
-	}
-
-	/**
 	 * Verifies that subagent and plugin agent files bind a profile, that a skill's other files and the harness's
 	 * memory and rule files do not, that {@code inherit} binds nothing, and that fields outside the frontmatter bind
 	 * nothing.

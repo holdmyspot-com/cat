@@ -1,0 +1,8 @@
+name = "cat-prompt-author"
+nickname_candidates = ["prompt-author"]
+description = "CAT prompt author."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Optimizer role: prompt author. The optimizer supplies the task.
+'''
