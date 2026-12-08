@@ -578,6 +578,9 @@ public final class RunnerSessionsTest
 				requireThat(launched, kind.name() + "Launch").containsAll(heldOutDenials).contains(root);
 			}
 			requireThat(roles, "roles").contains(SessionRole.CONTRACT_AUTHOR);
+			// Requirement: R-L26
+			requireThat(roles, "roles").contains(SessionRole.MADE_UP_TRIALS_AUTHOR).
+				contains(SessionRole.ASSERTION_REWRITER);
 		}
 	}
 

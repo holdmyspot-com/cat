@@ -30,7 +30,16 @@ public enum SessionRole
 	/**
 	 * Inspects the prompt system and proposes a contract.
 	 */
-	CONTRACT_AUTHOR;
+	CONTRACT_AUTHOR,
+	/**
+	 * Writes made-up trials for one evaluated assertion, from material in its brief alone.
+	 */
+	MADE_UP_TRIALS_AUTHOR,
+	/**
+	 * Settles the disagreements on an evaluated assertion's assertion tuning trials by rewriting its text, changing a
+	 * trial's expected verdict or voiding a trial.
+	 */
+	ASSERTION_REWRITER;
 
 	/**
 	 * Returns the role's name as the token usage profile spells it.

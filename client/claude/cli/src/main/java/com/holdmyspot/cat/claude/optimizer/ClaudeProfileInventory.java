@@ -254,7 +254,8 @@ public final class ClaudeProfileInventory implements ProfileInventory
 		TrialProfile classification = new TrialProfile("haiku", "medium");
 		TrialProfile authoring = new TrialProfile("sonnet", "high");
 		return Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, classification, SessionRole.PROMPT_APPROACH_RANKER,
-			classification, SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring);
+			classification, SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring,
+			SessionRole.MADE_UP_TRIALS_AUTHOR, authoring, SessionRole.ASSERTION_REWRITER, authoring);
 	}
 
 	@Override

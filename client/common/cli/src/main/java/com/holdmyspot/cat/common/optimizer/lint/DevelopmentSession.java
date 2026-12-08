@@ -34,7 +34,15 @@ public enum DevelopmentSession
 	/**
 	 * A session that derives or revises the contract and its prompt tests.
 	 */
-	CONTRACT_AUTHOR("contract author", SessionRole.CONTRACT_AUTHOR);
+	CONTRACT_AUTHOR("contract author", SessionRole.CONTRACT_AUTHOR),
+	/**
+	 * A session that writes made-up trials for an evaluated assertion.
+	 */
+	MADE_UP_TRIALS_AUTHOR("made-up trials author", SessionRole.MADE_UP_TRIALS_AUTHOR),
+	/**
+	 * A session that settles the disagreements on an assertion's assertion tuning trials.
+	 */
+	ASSERTION_REWRITER("assertion rewriter", SessionRole.ASSERTION_REWRITER);
 
 	private final String label;
 	private final SessionRole role;

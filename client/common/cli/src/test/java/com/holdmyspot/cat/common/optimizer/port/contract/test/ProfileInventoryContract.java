@@ -6,9 +6,11 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -134,6 +136,19 @@ public final class ProfileInventoryContract
 	public void assertionLintProfileIsBound() throws IOException
 	{
 		requireThat(subject.port().assertionLintProfile().isBound(), "assertionLintProfile().isBound()").isTrue();
+	}
+
+	/**
+	 * Checks that the sessions that write made-up trials and rewrite an assertion run under the profile of the contract
+	 * author, which is the profile that selects its other jobs until role checks select others.
+	 */
+	public void selectionJobsUseAuthoringProfile()
+	{
+		Map<SessionRole, TrialProfile> profiles = subject.port().supportProfiles();
+		TrialProfile author = profiles.get(SessionRole.CONTRACT_AUTHOR);
+		requireThat(author, "contractAuthor").isNotNull();
+		requireThat(profiles.get(SessionRole.MADE_UP_TRIALS_AUTHOR), "madeUpTrialsAuthor").isEqualTo(author);
+		requireThat(profiles.get(SessionRole.ASSERTION_REWRITER), "assertionRewriter").isEqualTo(author);
 	}
 
 	/**

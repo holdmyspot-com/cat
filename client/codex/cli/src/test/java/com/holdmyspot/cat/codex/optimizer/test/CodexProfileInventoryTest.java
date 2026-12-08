@@ -466,6 +466,23 @@ public final class CodexProfileInventoryTest
 	}
 
 	/**
+	 * Verifies that the sessions that write made-up trials and rewrite an assertion run under the contract author's
+	 * profile.
+	 *
+	 * @throws IOException if the check fails
+	 */
+	@Test
+	public void selectionJobsUseAuthoringProfile() throws IOException
+	{
+		// Requirement: R-L26
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			contract(cleanup.add(Files.createTempDirectory("cat-profiles-"))).
+				selectionJobsUseAuthoringProfile();
+		}
+	}
+
+	/**
 	 * Verifies that the assertion lint profile binds a dimension.
 	 *
 	 * @throws IOException if the check fails

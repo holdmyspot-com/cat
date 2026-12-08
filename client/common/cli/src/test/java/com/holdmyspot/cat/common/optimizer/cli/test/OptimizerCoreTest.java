@@ -1926,6 +1926,8 @@ public final class OptimizerCoreTest
 			case PROMPT_AUTHOR -> new SessionResult.Completed(transcript,
 				List.of(List.of("{\"needed_edits\": []}")), effects, initialProject, "model", null, null,
 				List.of(), "CLAUDE.md", List.of());
+			case MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER ->
+				new SessionResult.Failed("Evaluator selection is not scripted in this fixture", List.of());
 		};
 		AtomicReference<SessionScript> sessions = new AtomicReference<>();
 		TestOptimizerCommandScope<FakeSessionPort> command = new TestOptimizerCommandScope<>(Harness.CLAUDE, root,
