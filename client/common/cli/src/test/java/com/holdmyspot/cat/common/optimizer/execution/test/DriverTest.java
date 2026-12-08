@@ -161,6 +161,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.report.CellReport;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport.InputComparison;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
@@ -725,6 +726,61 @@ public final class DriverTest
 				requireThat(result.status().tokens(), "sliceUsage").isEqualTo(reported);
 				for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.JUDGE, SessionRole.PROMPT_AUTHOR))
 					requireThat(reported.roles().get(role).sessions(), "sessions").isPositive();
+			}
+		}
+	}
+
+	/**
+	 * The slice's status reports the tokens that the recorded sessions used, by stage, role and tier, and lists the
+	 * sessions that reported no counts apart, with the denominator of every share.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	// Requirement: R-E17
+	@Test
+	public void sliceStatusReportsTheRecordedUsage() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("slice-usage")),
+				authoring().baseline("formatting", 49, 0).build());
+			Map<SessionRole, List<TokenUsage>> expected = new EnumMap<>(SessionRole.class);
+			harness.trials(_ -> withUsage(harness.failed(), SessionRole.TRIAL, expected));
+			AtomicInteger judgments = new AtomicInteger();
+			harness.judges(request ->
+			{
+				if (judgments.getAndIncrement() == 0)
+					return withUsage(harness.judged("{}"), SessionRole.JUDGE, expected);
+				return withUsage(harness.scriptedJudgment(request), SessionRole.JUDGE, expected);
+			});
+			harness.promptAuthors(request -> withUsage((SessionResult.Completed) harness.edit(request,
+				Path.of("README.md")), SessionRole.PROMPT_AUTHOR, expected));
+			try (Driver driver = harness.open())
+			{
+				SliceResult result = harness.runSlice(driver);
+				List<SessionUsageRecord> records = SessionUsageDriverTest.recorded(harness);
+				TokenUsageProfile profile = result.status().tokenUsage();
+				requireThat(profile, "profile").isNotNull();
+				requireThat(profile.total().sessions(), "sessions").isEqualTo(records.size());
+				int counted = 0;
+				long input = 0;
+				for (List<TokenUsage> usages : expected.values())
+				{
+					counted += usages.size();
+					for (TokenUsage usage : usages)
+						input += usage.input();
+				}
+				requireThat(profile.total().counted(), "counted").isEqualTo(counted);
+				requireThat(profile.total().input(), "input").isEqualTo(input);
+				requireThat(profile.withoutCounts().size(), "withoutCounts").
+					isEqualTo(records.size() - counted);
+				Set<OptimizationStage> stages = EnumSet.noneOf(OptimizationStage.class);
+				for (TokenUsageProfile.StageUsage stage : profile.stages())
+					stages.add(stage.stage());
+				requireThat(stages, "stages").contains(OptimizationStage.DEVELOPMENT);
+				Harness owner = harness.campaign().header().harness();
+				requireThat(profile.bindings().keySet(), "bindings").isEqualTo(Set.of(owner));
+				requireThat(profile.xhigh(owner).started(), "xhighStarted").isEqualTo(records.size());
 			}
 		}
 	}

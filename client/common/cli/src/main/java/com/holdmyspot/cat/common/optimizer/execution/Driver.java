@@ -107,6 +107,7 @@ import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
 import com.holdmyspot.cat.common.optimizer.report.Status;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
+import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecovery;
@@ -3339,6 +3340,22 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
+	 * Returns the tokens that the campaign's nested sessions used, by stage, role and tier.
+	 * <p>
+	 * The campaign's xhigh binding is the judge profile that its contract froze, for the harness that owns the
+	 * campaign.
+	 *
+	 * @return the profile
+	 * @throws IOException if the session usage records cannot be read
+	 */
+	private TokenUsageProfile tokenUsage() throws IOException
+	{
+		Map<Harness, TrialProfile> bindings = Map.of(campaign.header().harness(),
+			campaign.contract().judge().profile());
+		return TokenUsageProfile.of(bindings, context.store().readSessionUsage(campaignId));
+	}
+
+	/**
 	 * Returns the slice's result.
 	 *
 	 * @return the result
@@ -3356,7 +3373,8 @@ public final class Driver implements AutoCloseable
 			environment = delivery.environment();
 		StatusReport report = StatusReport.of(campaign,
 			evidence.toReportEvidence(symbolicLinks, interrupted, infrastructureFailure).
-				withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(environment));
+				withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(environment).
+				withTokenUsage(tokenUsage()));
 		DeliveryResult delivered = null;
 		if (delivery != null)
 			delivered = delivery.result();

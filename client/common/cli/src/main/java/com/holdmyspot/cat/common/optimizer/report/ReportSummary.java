@@ -157,6 +157,8 @@ final class ReportSummary
 		}
 		addedTestCases(lines, report.addedTestCases());
 		lint(lines, report.lint());
+		if (report.tokenUsage() != null)
+			lines.addAll(report.tokenUsage().render());
 		if (!report.choices().isEmpty())
 		{
 			boolean described = false;

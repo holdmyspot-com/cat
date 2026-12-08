@@ -111,6 +111,8 @@ import tools.jackson.databind.node.ObjectNode;
  * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
  *   {@code null} if the campaign delivered none
  * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
+ * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
+ *   the report shows none
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -124,7 +126,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, CertifiedEnvironment certifiedEnvironment,
-	LintReport lint)
+	LintReport lint, TokenUsageProfile tokenUsage)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -269,10 +271,11 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *   {@code null} if the campaign delivered none
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
 	 *   lint
+	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
 	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
 	 *   {@code delivery}, {@code pending},
-	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment} or
-	 *   {@code lint} is null
+	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment},
+	 *   {@code lint} or {@code tokenUsage} is null
 	 * @throws IllegalArgumentException if {@code attempt}, {@code candidate} or {@code deliveryAttempt} are negative
 	 */
 	public StatusReport
@@ -411,7 +414,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			earlyEndShare(campaign, phase, attemptIndex), assumptions,
 			attempts, keepOffers, claim, limitations, conditions,
 			OptimizationReport.of(campaign), campaign.development().reverts(), AddedTestCaseReport.of(campaign),
-			evidence.certifiedEnvironment(), evidence.lint());
+			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage());
 	}
 
 	/**

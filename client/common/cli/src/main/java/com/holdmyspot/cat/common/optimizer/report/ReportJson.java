@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Revert;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -17,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.Interval;
 
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -74,6 +76,7 @@ final class ReportJson
 		reverts(root.putArray("reverts"), report.reverts());
 		addedTestCases(root.putArray("added_test_cases"), report.addedTestCases());
 		lint(root, report.lint());
+		tokenUsage(root, report.tokenUsage());
 		StatusReport.Concurrency concurrency = report.concurrency();
 		ObjectNode concurrencyNode = root.putObject("concurrency");
 		concurrencyNode.put("window", concurrency.window());
@@ -513,6 +516,135 @@ final class ReportJson
 				entryNode.put("trials", entry.trials().intValue());
 			putText(entryNode, "unavailable", entry.unavailable());
 		}
+	}
+
+	/**
+	 * Adds the tokens that the campaign's nested sessions used, by stage, role and tier.
+	 *
+	 * @param root the report's object
+	 * @param profile the profile, or {@code null} if the report shows none
+	 */
+	private static void tokenUsage(ObjectNode root, TokenUsageProfile profile)
+	{
+		if (profile == null)
+		{
+			root.putNull("token_usage");
+			return;
+		}
+		ObjectNode node = root.putObject("token_usage");
+		usage(node.putObject("total"), profile.total(), profile);
+		ArrayNode stages = node.putArray("stages");
+		for (TokenUsageProfile.StageUsage row : profile.stages())
+		{
+			ObjectNode stageNode = stages.addObject();
+			stageNode.put("stage", EnumNames.lowerCase(row.stage()));
+			usage(stageNode, row.usage(), profile);
+		}
+		ArrayNode stageSubjects = node.putArray("stage_subjects");
+		for (TokenUsageProfile.StageSubjectUsage row : profile.stageSubjects())
+		{
+			ObjectNode rowNode = stageSubjects.addObject();
+			rowNode.put("stage", EnumNames.lowerCase(row.stage()));
+			subject(rowNode, row.subject());
+			usage(rowNode, row.usage(), profile);
+		}
+		ArrayNode subjects = node.putArray("subjects");
+		for (TokenUsageProfile.SubjectUsage row : profile.subjects())
+		{
+			ObjectNode rowNode = subjects.addObject();
+			subject(rowNode, row.subject());
+			usage(rowNode, row.usage(), profile);
+		}
+		ArrayNode without = node.putArray("without_counts");
+		for (SessionUsageRecord record : profile.withoutCounts())
+		{
+			ObjectNode rowNode = without.addObject();
+			rowNode.put("harness", record.harness().commandName());
+			rowNode.put("stage", EnumNames.lowerCase(record.stage()));
+			putText(rowNode, "role", record.role());
+			putText(rowNode, "agent", record.agent());
+			putText(rowNode, "session_id", record.sessionId());
+			putText(rowNode, "model", record.model());
+			putText(rowNode, "effort", record.effort());
+		}
+		node.put("without_session_id", profile.withoutSessionId());
+		ObjectNode xhigh = node.putObject("xhigh");
+		for (Map.Entry<Harness, TrialProfile> entry : new TreeMap<>(profile.bindings()).entrySet())
+		{
+			Harness harness = entry.getKey();
+			ObjectNode harnessNode = xhigh.putObject(harness.commandName());
+			harnessNode.put("model", entry.getValue().model());
+			harnessNode.put("effort", entry.getValue().effort());
+			xhighCounts(harnessNode.putObject("total"), profile.xhigh(harness));
+			ObjectNode roles = harnessNode.putObject("roles");
+			Map<String, TokenUsageProfile.XhighCounts> byRole = new TreeMap<>(profile.xhigh().
+				getOrDefault(harness, Map.of()));
+			for (Map.Entry<String, TokenUsageProfile.XhighCounts> role : byRole.entrySet())
+				xhighCounts(roles.putObject(role.getKey()), role.getValue());
+		}
+	}
+
+	/**
+	 * Adds a session subject.
+	 *
+	 * @param node the node
+	 * @param subject the subject
+	 */
+	private static void subject(ObjectNode node, TokenUsageProfile.Subject subject)
+	{
+		putText(node, "role", subject.role());
+		putText(node, "agent", subject.agent());
+		putText(node, "model", subject.model());
+		putText(node, "effort", subject.effort());
+		node.put("label", subject.label());
+	}
+
+	/**
+	 * Adds the sessions and tokens of a row.
+	 *
+	 * @param node the node
+	 * @param usage the row's usage
+	 * @param profile the profile that the row's shares are out of
+	 */
+	private static void usage(ObjectNode node, TokenUsageProfile.Usage usage, TokenUsageProfile profile)
+	{
+		node.put("sessions", usage.sessions());
+		node.put("counted", usage.counted());
+		node.put("input", usage.input());
+		node.put("cached_input", usage.cachedInput());
+		node.put("output", usage.output());
+		node.put("tokens", usage.tokens());
+		share(node, "token_share", profile.tokenShare(usage));
+		share(node, "session_share", profile.sessionShare(usage));
+	}
+
+	/**
+	 * Adds the sessions of one harness or role by whether they ran on the harness's xhigh binding.
+	 *
+	 * @param node the node
+	 * @param counts the counts
+	 */
+	private static void xhighCounts(ObjectNode node, TokenUsageProfile.XhighCounts counts)
+	{
+		node.put("started", counts.started());
+		node.put("xhigh", counts.xhigh());
+		node.put("unclassified", counts.unclassified());
+		share(node, "share", counts.share());
+	}
+
+	/**
+	 * Adds a share.
+	 *
+	 * @param node the node
+	 * @param name the name
+	 * @param share the share, or {@link Double#NaN} if it has no denominator, which is written as null
+	 */
+	private static void share(ObjectNode node, String name, double share)
+	{
+		if (Double.isNaN(share))
+			node.putNull(name);
+		else
+			node.put(name, share);
 	}
 
 	/**

@@ -25,10 +25,13 @@ import java.util.List;
  *   trials to run, so that the host agent repeats the command and the campaign is {@code running} even though it waits
  *   for its first confirmation
  * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
+ * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
+ *   the report shows none
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
-	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint)
+	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint,
+	TokenUsageProfile tokenUsage)
 {
 	/**
 	 * No observations beyond the campaign state.
@@ -48,6 +51,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	 * @param pilotUnfinished {@code true} if a command left the campaign's guard pilot with trials to run
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
 	 *   lint
+	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
 	 * @throws NullPointerException if {@code observations} is null
 	 * @throws IllegalArgumentException if {@code infrastructureFailure} is blank
 	 */
@@ -72,7 +76,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks, boolean interrupted,
 		String infrastructureFailure)
 	{
-		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null);
+		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null, null);
 	}
 
 	/**
@@ -84,7 +88,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withSharedHoldUntil(Instant sharedHoldUntil)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
 	}
 
 	/**
@@ -97,7 +101,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withCertifiedEnvironment(CertifiedEnvironment certifiedEnvironment)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
 	}
 
 	/**
@@ -108,7 +112,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withUnfinishedPilot()
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint, tokenUsage);
 	}
 
 	/**
@@ -120,6 +124,18 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withLint(LintReport lint)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
+	}
+
+	/**
+	 * Returns this evidence with the tokens that the campaign's nested sessions used.
+	 *
+	 * @param tokenUsage the tokens by stage, role and tier, or {@code null} if the report shows none
+	 * @return the evidence
+	 */
+	public ReportEvidence withTokenUsage(TokenUsageProfile tokenUsage)
+	{
+		return new ReportEvidence(observations, symbolicLinks, interrupted,
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
 	}
 }

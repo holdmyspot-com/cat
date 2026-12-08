@@ -133,6 +133,7 @@ import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.LintReport;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
+import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
@@ -6346,7 +6347,7 @@ public final class OptimizerCore implements Core
 			withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(deliveredEnvironment(root, campaign));
 		if (pilotUnfinished)
 			evidence = evidence.withUnfinishedPilot();
-		evidence = evidence.withLint(lintReport(root, campaign));
+		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign));
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);
@@ -6378,6 +6379,29 @@ public final class OptimizerCore implements Core
 			notices.add(Files.readString(failure));
 		notices.addAll(StuckSlots.notices(lockFile(campaign.header().id())));
 		return result.withNotices(notices);
+	}
+
+	/**
+	 * Returns the tokens that a campaign's nested sessions used, by stage, role and tier.
+	 * <p>
+	 * The xhigh binding is the judge profile that the campaign's contract froze, for the harness that started the
+	 * campaign. A campaign that waits for its first confirmed contract has frozen none, so its profile has no xhigh
+	 * rows.
+	 *
+	 * @param root the project root
+	 * @param campaign the campaign
+	 * @return the profile
+	 * @throws IOException if the session usage records cannot be read
+	 */
+	private TokenUsageProfile tokenUsage(Path root, Campaign campaign) throws IOException
+	{
+		Map<Harness, TrialProfile> bindings = Map.of();
+		if (campaign.isConfirmed())
+			bindings = Map.of(campaign.header().harness(), campaign.contract().judge().profile());
+		String id = campaign.header().id();
+		// The campaign may belong to another session, whose store holds its session usage records
+		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
+			scope.fileReplacer()).readSessionUsage(id));
 	}
 
 	/**

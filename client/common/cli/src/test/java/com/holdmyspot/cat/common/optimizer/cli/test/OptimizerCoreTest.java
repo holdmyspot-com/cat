@@ -36,8 +36,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.PendingDecision;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevision;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisions;
@@ -79,6 +81,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
+import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -439,6 +442,43 @@ public final class OptimizerCoreTest
 				requireThat(command.sessions().sessions(), "sessions").isEmpty();
 				requireThat(command.versionReads(), "versionReads").isEqualTo(0);
 				requireThat(contents(project.root()), "contents").isEqualTo(before);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the status of a campaign reports the tokens that its recorded sessions used, by stage, role and
+	 * tier, against the judge profile that the campaign's contract froze, whichever harness reports it.
+	 */
+	@Test
+	public void statusReportsTheTokenUsageProfile() throws Exception
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = project(scope, Harness.CLAUDE);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
+				Campaign campaign = store.load(project.campaign()).orElseThrow();
+				TrialProfile frozen = campaign.contract().judge().profile();
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.DEVELOPMENT, "trial", null, "session-1", frozen.model(), frozen.effort(),
+					new TokenUsage(100, 40, 20, 0)));
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.CERTIFICATION, "judge", null, "session-2", "other-model", "other-effort", null));
+			}
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
+			{
+				TokenUsageProfile profile = new OptimizerCore(command).status(project.campaign()).status().tokenUsage();
+				requireThat(profile, "profile").isNotNull();
+				requireThat(profile.total().sessions(), "sessions").isEqualTo(2);
+				requireThat(profile.total().counted(), "counted").isEqualTo(1);
+				requireThat(profile.total().input(), "input").isEqualTo(100L);
+				requireThat(profile.withoutCounts().size(), "withoutCounts").isEqualTo(1);
+				requireThat(profile.bindings().keySet(), "bindings").isEqualTo(Set.of(Harness.CLAUDE));
+				requireThat(profile.xhigh(Harness.CLAUDE).started(), "started").isEqualTo(2);
+				requireThat(profile.xhigh(Harness.CLAUDE).xhigh(), "xhigh").isEqualTo(1);
 			}
 		}
 	}
