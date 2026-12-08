@@ -335,7 +335,7 @@ public final class MadeUpTrialsProtocol
 		try
 		{
 			Path parsed = Path.of(path);
-			if (parsed.isAbsolute() || !parsed.normalize().equals(parsed) || parsed.startsWith(".."))
+			if (parsed.getRoot() != null || !parsed.normalize().equals(parsed) || parsed.startsWith(".."))
 				throw new IOException(where + "has the project change '" + path + "', which is not a path inside the " +
 					"project");
 		}
