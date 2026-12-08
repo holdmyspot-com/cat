@@ -215,7 +215,7 @@ public final class AssertionReview
 	 * @param kind the type of finding
 	 * @param rationale why the reviewer made the finding
 	 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
-	 *   {@link Kind#DEGREE_WORD_WITHOUT_CUTOFF} may suggest, otherwise {@code null}
+	 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 	 */
 	public record Finding(String assertionId, Kind kind, String rationale, String tool)
 	{
@@ -226,7 +226,7 @@ public final class AssertionReview
 		 * @param kind the type of finding
 		 * @param rationale why the reviewer made the finding
 		 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
-		 *   {@link Kind#DEGREE_WORD_WITHOUT_CUTOFF} may suggest, otherwise {@code null}
+		 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 		 * @throws NullPointerException     if {@code assertionId}, {@code kind}, or {@code rationale} is null
 		 * @throws IllegalArgumentException if a supplied string is blank or {@code tool} does not suit the kind
 		 */
@@ -259,7 +259,7 @@ public final class AssertionReview
 			{
 				case RESPONSE_DEPENDS_ON_ACTIONS ->
 					Optional.of(where + "a response judge would need evidence of actions. " + rationale);
-				case DEGREE_WORD_WITHOUT_CUTOFF ->
+				case DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION ->
 				{
 					String suggestion = "";
 					if (tool != null)
@@ -294,7 +294,7 @@ public final class AssertionReview
 		 * The text uses a degree word and states no measurable condition that says where passing ends. It applies to
 		 * an assertion of either scope.
 		 */
-		DEGREE_WORD_WITHOUT_CUTOFF(null, ToolUse.OPTIONAL);
+		DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION(null, ToolUse.OPTIONAL);
 
 		private final EvidenceScope scope;
 		private final ToolUse toolUse;
@@ -319,7 +319,7 @@ public final class AssertionReview
 		 */
 		public boolean refuses()
 		{
-			return this == RESPONSE_DEPENDS_ON_ACTIONS || this == DEGREE_WORD_WITHOUT_CUTOFF;
+			return this == RESPONSE_DEPENDS_ON_ACTIONS || this == DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION;
 		}
 	}
 

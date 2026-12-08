@@ -29,7 +29,7 @@ tool activity and results and changes to files. Apply these evidence boundaries 
   checks only meaning, such as the adequacy of a brief in a tool input, the split already works.
 - For a judged assertion whose text uses a degree word, a word that admits more or less of a property, such as
   "short", "brief", "most", "few", "promptly" or "detailed", without a measurable condition that says where passing
-  ends, report `degree_word_without_cutoff`. Name the word in `rationale` and suggest a measurable condition that a
+  ends, report `degree_word_without_measurable_condition`. Name the word in `rationale` and suggest a measurable condition that a
   built-in tool can decide, such as at most 3 sentences; put that tool in `tool`, or null when none applies. Do not
   report it when the assertion's `judge_reason` explains why no measurable condition can exist for that word.
 - Use `no_finding` when none of those decisions applies. Where a check needs both kinds of evidence or its scope is
@@ -41,7 +41,7 @@ for the final project, `changed-only <path>...` for allowed changes, `tool-used 
 command's result, and `read-in-full <path>` and `read-at-most <path> <percent>` for how much of a file reached the
 agent. CAT's built-in tools for replies are `exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and
 `count <regex> <minimum> <maximum>`. For `action_decidable_by_tool`, put the applicable built-in tool with
-representative arguments in `tool`. For `degree_word_without_cutoff`, put the applicable built-in tool in `tool`, or
+representative arguments in `tool`. For `degree_word_without_measurable_condition`, put the applicable built-in tool in `tool`, or
 null when none applies. Quote arguments containing spaces and use placeholders for values that vary by case. For
 every other decision, `no_finding` included, set `tool` to null.
 

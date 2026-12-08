@@ -2009,7 +2009,7 @@ public final class ProposalTest
 		// Requirement: R-L24
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Finding degreeWord = new Finding("uses_requested_tone", Kind.DEGREE_WORD_WITHOUT_CUTOFF,
+		Finding degreeWord = new Finding("uses_requested_tone", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 			"The word 'brief' leaves the length to the judge; at most 3 sentences is a measurable condition.", "count");
 		String diagnostic = degreeWord.refusal("formatting").orElseThrow();
 		Map<String, List<LintFailure>> failures = Map.of("formatting",

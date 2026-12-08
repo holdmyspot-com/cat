@@ -130,16 +130,18 @@ public final class AssertionReviewTest
 	{
 		// Requirement: R-L24
 		String output = output(
-			item("short_answer", "degree_word_without_cutoff", "The word 'short' leaves the length to the judge.",
-				"count [.!?] 1 3"),
-			item("ran_command", "degree_word_without_cutoff", "The word 'promptly' sets no time.", null));
+			item("short_answer", "degree_word_without_measurable_condition",
+				"The word 'short' leaves the length to the judge.", "count [.!?] 1 3"),
+			item("ran_command", "degree_word_without_measurable_condition", "The word 'promptly' sets no time.",
+				null));
 
 		List<Finding> findings = review.findings(completed(output), List.of(SHORT, COMMAND, MECHANICAL)).orElseThrow();
 
 		requireThat(findings, "findings").isEqualTo(List.of(
-			new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_CUTOFF, "The word 'short' leaves the length to the judge.",
-				"count"),
-			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_CUTOFF, "The word 'promptly' sets no time.", null)));
+			new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+				"The word 'short' leaves the length to the judge.", "count"),
+			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+				"The word 'promptly' sets no time.", null)));
 		requireThat(findings.get(0).kind().refuses(), "withTool").isTrue();
 		requireThat(findings.get(1).kind().refuses(), "withoutTool").isTrue();
 	}
@@ -154,14 +156,15 @@ public final class AssertionReviewTest
 		// Requirement: R-L24
 		String output = output(
 			item("ran_command", "action_decidable_by_tool", "A tool call identifies the action.", "tool-used backup"),
-			item("ran_command", "degree_word_without_cutoff", "The word 'promptly' sets no time.", null),
+			item("ran_command", "degree_word_without_measurable_condition", "The word 'promptly' sets no time.", null),
 			item("short_answer", "no_finding", "The reply is bounded elsewhere.", null));
 
 		List<Finding> findings = review.findings(completed(output), List.of(COMMAND, SHORT)).orElseThrow();
 
 		requireThat(findings, "findings").isEqualTo(List.of(
 			new Finding("ran_command", Kind.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used"),
-			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_CUTOFF, "The word 'promptly' sets no time.", null)));
+			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+				"The word 'promptly' sets no time.", null)));
 	}
 
 	/**
@@ -173,9 +176,9 @@ public final class AssertionReviewTest
 	public void refusalAsksForMeasurableCondition()
 	{
 		// Requirement: R-L24
-		Finding withTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_CUTOFF,
+		Finding withTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 			"The word 'short' leaves the length to the judge.", "count");
-		Finding withoutTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_CUTOFF,
+		Finding withoutTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 			"The word 'short' leaves the length to the judge.", null);
 		Finding warning = new Finding("explained", Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the reply matters.", null);
 
@@ -243,11 +246,11 @@ public final class AssertionReviewTest
 			{"unneeded tool", output(item("ran_command", "actions_depends_only_on_replies", "Reply.", "tool-used backup"))},
 			{"unknown finding", output(item("ran_command", "other", "Unrecognized.", null))},
 			{"no finding beside a finding", output(clean,
-				item("ran_command", "degree_word_without_cutoff", "The word 'promptly' sets no time.", null))},
-			{"same finding twice", output(item("ran_command", "degree_word_without_cutoff", "Promptly.", null),
-				item("ran_command", "degree_word_without_cutoff", "Promptly again.", null))},
+				item("ran_command", "degree_word_without_measurable_condition", "The word 'promptly' sets no time.", null))},
+			{"same finding twice", output(item("ran_command", "degree_word_without_measurable_condition", "Promptly.", null),
+				item("ran_command", "degree_word_without_measurable_condition", "Promptly again.", null))},
 			{"degree word names unknown tool",
-				output(item("ran_command", "degree_word_without_cutoff", "Promptly.", "unknown-tool"))},
+				output(item("ran_command", "degree_word_without_measurable_condition", "Promptly.", "unknown-tool"))},
 			{"blank rationale", output(item("ran_command", "no_finding", "   ", null))},
 			{"unstructured response", "No finding."},
 			{"extra field", output(clean).replace("]}", "],\"extra\":true}")}

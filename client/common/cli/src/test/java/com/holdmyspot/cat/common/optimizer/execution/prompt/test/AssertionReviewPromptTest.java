@@ -77,8 +77,9 @@ public final class AssertionReviewPromptTest
 		// Requirement: R-L24
 		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-review.md").fill(Map.of(
 			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
-		requireThat(prompt, "prompt").contains("`degree_word_without_cutoff`").contains("a measurable condition").
-			contains("Name the word in `rationale`").contains("`judge_reason` explains why no measurable condition").
+		requireThat(prompt, "prompt").contains("`degree_word_without_measurable_condition`").
+			contains("a measurable condition").contains("Name the word in `rationale`").
+			contains("`judge_reason` explains why no measurable condition").
 			contains("one row for each finding of each judged assertion").
 			contains("one `no_finding` row for a judged assertion with none");
 	}
