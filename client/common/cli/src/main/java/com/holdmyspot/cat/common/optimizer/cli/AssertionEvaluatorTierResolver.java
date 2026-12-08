@@ -2,14 +2,26 @@ package com.holdmyspot.cat.common.optimizer.cli;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.PluginDirectory;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Resolves an assertion evaluator agent to the model and effort that its definition names, through a harness runner's
@@ -17,8 +29,10 @@ import java.util.Optional;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if its runner is.
  */
-public final class AssertionEvaluatorTierResolver
+public final class AssertionEvaluatorTierResolver implements AssertionEvaluatorTiers
 {
+	private static final long TIMEOUT_SECONDS = 30;
+
 	/**
 	 * What a runner command printed and how it ended.
 	 *
@@ -93,6 +107,75 @@ public final class AssertionEvaluatorTierResolver
 	}
 
 	/**
+	 * Returns the resolver that starts a harness's runner launcher from its artifact.
+	 *
+	 * @param artifact the harness artifact, whose {@code bin} folder holds the launcher, such as
+	 *   {@code claude-runner}, and whose agent definitions the launcher reads
+	 * @param harness the harness that owns the artifact
+	 * @param executables starts the launcher
+	 * @return the resolver
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static AssertionEvaluatorTierResolver installed(Path artifact, Harness harness,
+		ExecutableFiles executables)
+	{
+		requireThat(artifact, "artifact").isNotNull();
+		requireThat(harness, "harness").isNotNull();
+		requireThat(executables, "executables").isNotNull();
+		String name = harness.commandName() + "-runner";
+		if (Platform.current().isWindows())
+			name += ".cmd";
+		Path launcher = artifact.resolve(PluginDirectory.BIN).resolve(name);
+		return new AssertionEvaluatorTierResolver(launcher.toString(), artifact, process(executables));
+	}
+
+	/**
+	 * Returns the runner that starts a real process and waits 30 seconds for it to end. It reads stdout and stderr
+	 * apart, so that a diagnostic never enters the text that the resolver parses from stdout.
+	 *
+	 * @param executables starts the process
+	 * @return the runner
+	 * @throws NullPointerException if {@code executables} is null
+	 */
+	private static Runner process(ExecutableFiles executables)
+	{
+		return command ->
+		{
+			Process process = executables.run(new ProcessBuilder(command));
+			try (ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor())
+			{
+				Future<String> stdout = readers.submit(() -> readAll(process.getInputStream()));
+				Future<String> stderr = readers.submit(() -> readAll(process.getErrorStream()));
+				if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+				{
+					process.destroyForcibly();
+					throw new IOException("The command " + command + " did not end in " + TIMEOUT_SECONDS + " seconds.");
+				}
+				return new Output(process.exitValue(), stdout.get(), stderr.get());
+			}
+			catch (ExecutionException e)
+			{
+				throw new IOException("The output of the command " + command + " could not be read.", e.getCause());
+			}
+		};
+	}
+
+	/**
+	 * Reads a process stream to its end.
+	 *
+	 * @param stream the stream
+	 * @return the stream's text
+	 * @throws IOException if the stream cannot be read
+	 */
+	private static String readAll(InputStream stream) throws IOException
+	{
+		try (stream)
+		{
+			return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+		}
+	}
+
+	/**
 	 * Resolves an assertion evaluator agent.
 	 *
 	 * @param agent the agent's name, such as {@code assertion-evaluator-low}
@@ -102,6 +185,7 @@ public final class AssertionEvaluatorTierResolver
 	 * @throws IOException if the runner fails, or prints a profile that is not for the agent
 	 * @throws InterruptedException if the thread is interrupted while it waits
 	 */
+	@Override
 	public Optional<AssertionEvaluatorTierResolution> resolve(String agent) throws IOException, InterruptedException
 	{
 		requireThat(agent, "agent").isNotBlank();

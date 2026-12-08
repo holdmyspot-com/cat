@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.cli;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import java.io.IOException;
@@ -30,6 +31,15 @@ public interface OptimizerCommandScope extends JvmScope
 	 * @throws IllegalStateException if this scope is closed
 	 */
 	ProfileInventory profiles();
+
+	/**
+	 * Returns what resolves the harness's assertion evaluator agents to the models and efforts that their definitions
+	 * name.
+	 *
+	 * @return the resolver
+	 * @throws IllegalStateException if this scope is closed
+	 */
+	AssertionEvaluatorTiers evaluatorTiers();
 
 	/**
 	 * Returns the signal that reports whether the host user interrupted the host session.

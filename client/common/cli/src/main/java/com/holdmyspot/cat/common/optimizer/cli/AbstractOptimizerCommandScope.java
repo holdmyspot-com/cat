@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.SymbolicLinkProbe;
@@ -314,6 +315,9 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 
 	@Override
 	public abstract ProfileInventory profiles();
+
+	@Override
+	public abstract AssertionEvaluatorTiers evaluatorTiers();
 
 	@Override
 	public abstract HostInterruptSignal interrupts();

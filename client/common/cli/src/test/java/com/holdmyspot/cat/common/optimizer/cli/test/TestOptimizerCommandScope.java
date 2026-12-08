@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeAssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeHostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
@@ -82,6 +83,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private final GitlessForks forks;
 	private final S sessions;
 	private final FakeProfileInventory profiles = new FakeProfileInventory();
+	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
 	private String userLoaderSettings;
 	private String launchRefusal;
 	String nestedQuotaRefusal;
@@ -378,6 +380,13 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	{
 		ensureOpen();
 		return profiles;
+	}
+
+	@Override
+	public FakeAssertionEvaluatorTiers evaluatorTiers()
+	{
+		ensureOpen();
+		return evaluatorTiers;
 	}
 
 	@Override

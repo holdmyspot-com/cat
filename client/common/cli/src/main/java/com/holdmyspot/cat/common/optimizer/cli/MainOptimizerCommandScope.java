@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibration;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
@@ -174,6 +175,19 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		if (Platform.current().isWindows())
 			name += ".cmd";
 		return PluginDirectory.of(MainOptimizerCommandScope.class).resolve("bin").resolve(name);
+	}
+
+	/**
+	 * Returns the resolver that starts this harness's runner launcher in the plugin that runs this command.
+	 *
+	 * @return the resolver
+	 * @throws IllegalStateException if this scope is closed
+	 */
+	@Override
+	public final AssertionEvaluatorTiers evaluatorTiers()
+	{
+		ensureOpen();
+		return AssertionEvaluatorTierResolver.installed(plugin(), harness, executableFiles());
 	}
 
 	/**
