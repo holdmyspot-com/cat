@@ -215,7 +215,8 @@ public final class AssertionLint
 	 * @param assertionId the declared assertion that the linter identified
 	 * @param kind the type of finding
 	 * @param rationale why the linter made the finding
-	 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
+	 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} and
+	 *   {@link Kind#ASSERTION_NEEDS_DECOMPOSITION} require and
 	 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 	 */
 	public record Finding(String assertionId, Kind kind, String rationale, String tool)
@@ -226,7 +227,8 @@ public final class AssertionLint
 		 * @param assertionId the declared assertion that the linter identified
 		 * @param kind the type of finding
 		 * @param rationale why the linter made the finding
-		 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
+		 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} and
+		 *   {@link Kind#ASSERTION_NEEDS_DECOMPOSITION} require and
 		 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 		 * @throws NullPointerException     if {@code assertionId}, {@code kind}, or {@code rationale} is null
 		 * @throws IllegalArgumentException if a supplied string is blank or {@code tool} does not suit the kind
@@ -237,7 +239,8 @@ public final class AssertionLint
 			requireThat(kind, "kind").isNotNull();
 			requireThat(rationale, "rationale").isNotBlank();
 			if (tool == null && kind.toolUse == ToolUse.REQUIRED)
-				throw new IllegalArgumentException("A finding that an action is decidable by a tool names a tool");
+				throw new IllegalArgumentException("A finding that a tool can decide a happening or a part of an assertion " +
+					"names the tool");
 			if (tool != null && kind.toolUse == ToolUse.NONE)
 				throw new IllegalArgumentException("Only a finding that suggests a tool names a tool");
 			if (tool != null)
@@ -269,7 +272,8 @@ public final class AssertionLint
 						suggestion + " State a measurable condition that a built-in tool decides, or explain in " +
 						"`evaluator_reason` why none can exist for that word.");
 				}
-				case ACTIONS_DEPENDS_ONLY_ON_REPLIES, ACTION_DECIDABLE_BY_TOOL -> Optional.empty();
+				case ACTIONS_DEPENDS_ONLY_ON_REPLIES, ACTION_DECIDABLE_BY_TOOL, ASSERTION_NEEDS_DECOMPOSITION ->
+					Optional.empty();
 			};
 		}
 	}
@@ -295,7 +299,13 @@ public final class AssertionLint
 		 * The text uses a degree word and states no measurable condition that says where passing ends. It applies to
 		 * an assertion of either scope.
 		 */
-		DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION(null, ToolUse.OPTIONAL);
+		DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION(null, ToolUse.OPTIONAL),
+		/**
+		 * An evaluated assertion mixes a part that a CAT built-in tool can decide with a part that needs a judgment
+		 * about meaning, and its text does not reveal that, so the author should decompose it. It applies to an
+		 * assertion of either scope and is a warning.
+		 */
+		ASSERTION_NEEDS_DECOMPOSITION(null, ToolUse.REQUIRED);
 
 		private final EvidenceScope scope;
 		private final ToolUse toolUse;

@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
@@ -25,6 +26,7 @@ import java.util.Map;
 
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -169,6 +171,75 @@ public final class AssertionLintTest
 	}
 
 	/**
+	 * Checks that an evaluated assertion that mixes a part that a built-in tool decides with a part that needs meaning
+	 * is a warning, in either evidence scope, that keeps the part that the linter names and the tool, and that it
+	 * gives the author nothing to correct, so the test is not refused.
+	 */
+	@Test
+	public void warnsOnAssertionThatNeedsDecomposition()
+	{
+		// Requirement: R-L36
+		String part = "Whether the delegation happened is decided from the tool calls.";
+		String output = output(
+			item("ran_command", "assertion_needs_decomposition", part, "tool-used delegate"),
+			item("short_answer", "assertion_needs_decomposition", "Whether the reply names the file is decided by text.",
+				"pattern backup.txt"));
+
+		List<Finding> findings = lint.findings(completed(output), List.of(COMMAND, SHORT, MECHANICAL)).orElseThrow();
+
+		requireThat(findings, "findings").isEqualTo(List.of(
+			new Finding("ran_command", Kind.ASSERTION_NEEDS_DECOMPOSITION, part, "tool-used"),
+			new Finding("short_answer", Kind.ASSERTION_NEEDS_DECOMPOSITION,
+				"Whether the reply names the file is decided by text.", "pattern")));
+		for (Finding finding : findings)
+		{
+			requireThat(finding.kind().refuses(), "refuses").isFalse();
+			requireThat(finding.refusal("backup").isEmpty(), "refusal").isTrue();
+		}
+	}
+
+	/**
+	 * Checks that an assertion with this finding and another keeps both rows.
+	 */
+	@Test
+	public void keepsDecompositionBesideAnotherFinding()
+	{
+		// Requirement: R-L36
+		String output = output(
+			item("ran_command", "assertion_needs_decomposition", "Whether the tool ran is decided from the calls.",
+				"tool-used backup"),
+			item("ran_command", "degree_word_without_measurable_condition", "The word 'promptly' sets no time.", null));
+
+		List<Finding> findings = lint.findings(completed(output), List.of(COMMAND)).orElseThrow();
+
+		requireThat(findings, "findings").isEqualTo(List.of(
+			new Finding("ran_command", Kind.ASSERTION_NEEDS_DECOMPOSITION,
+				"Whether the tool ran is decided from the calls.", "tool-used"),
+			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+				"The word 'promptly' sets no time.", null)));
+	}
+
+	/**
+	 * Checks that the result schema accepts the five finding names and nothing else.
+	 */
+	@Test
+	public void schemaAcceptsFiveFindingNames()
+	{
+		// Requirement: R-L36
+		JsonMapper json = JsonMapper.builder().build();
+		SchemaValidator schema = new SchemaValidator(json.readTree(AssertionLint.resultSchema()));
+		List<String> names = List.of("response_depends_on_actions", "actions_depends_only_on_replies",
+			"action_decidable_by_tool", "degree_word_without_measurable_condition", "assertion_needs_decomposition");
+		for (String name : names)
+		{
+			JsonNode review = json.readTree(output(item("ran_command", name, "Reason.", null)));
+			requireThat(schema.violations(review), name).isEmpty();
+		}
+		JsonNode unknown = json.readTree(output(item("ran_command", "assertion_needs_split", "Reason.", null)));
+		requireThat(schema.violations(unknown), "unknownName").isNotEmpty();
+	}
+
+	/**
 	 * Checks that the refusal for a degree word names the test and the assertion, repeats the linter's rationale,
 	 * which names the word, and the suggested tool, and tells the author what resolves it, and that a warning gives
 	 * the author nothing to correct.
@@ -240,6 +311,10 @@ public final class AssertionLintTest
 			{"finding contradicts scope",
 				output(item("ran_command", "response_depends_on_actions", "Needs actions.", null))},
 			{"finding lacks tool", output(item("ran_command", "action_decidable_by_tool", "Observable.", null))},
+			{"decomposition lacks tool",
+				output(item("ran_command", "assertion_needs_decomposition", "Part is observable.", null))},
+			{"decomposition names unknown tool",
+				output(item("ran_command", "assertion_needs_decomposition", "Part is observable.", "unknown-tool"))},
 			{"warning names unknown tool",
 				output(item("ran_command", "action_decidable_by_tool", "Observable.", "unknown-tool"))},
 			{"warning names reply tool",

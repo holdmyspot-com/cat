@@ -114,6 +114,27 @@ public final class AssertionLintPromptTest
 	}
 
 	/**
+	 * Checks that the lint instructions tell the linter to report an evaluated assertion that mixes a part that a
+	 * built-in tool decides with a part that needs meaning as a finding of its own, different from the finding for an
+	 * assertion that asks only whether something happened, and to name the part and the tool.
+	 */
+	@Test
+	public void directsDecompositionFinding()
+	{
+		// Requirement: R-L36
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
+			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
+		requireThat(prompt, "prompt").contains("report `assertion_needs_decomposition`").
+			contains("Name the part that the tool can decide in `rationale`").
+			contains("when the assertion asks only whether something happened (that is `action_decidable_by_tool`)").
+			contains("when a separate assertion's built-in tool already checks the happening and this assertion " +
+				"checks only meaning").
+			contains("For `action_decidable_by_tool` and `assertion_needs_decomposition`, put the applicable " +
+				"built-in tool with representative arguments in `tool`").
+			doesNotContain("combines an observable happening");
+	}
+
+	/**
 	 * Checks that the request holds each evaluated assertion's {@code evaluator_reason}, null for an evaluated assertion
 	 * that has none, and none for a mechanical assertion.
 	 */

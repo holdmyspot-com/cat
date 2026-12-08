@@ -34,6 +34,7 @@ import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
@@ -974,6 +975,11 @@ public final class Markdown
 	 */
 	private static String reviewWarningText(Finding finding)
 	{
+		if (finding.kind() == Kind.ASSERTION_NEEDS_DECOMPOSITION)
+		{
+			return "This assertion mixes a part that `" + finding.tool() + "` can decide with a part that needs " +
+				"meaning. " + finding.rationale();
+		}
 		if (finding.tool() == null)
 			return "This assertion depends only on replies. " + finding.rationale();
 		return "`" + finding.tool() + "` can decide whether the action happened. " + finding.rationale();

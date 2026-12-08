@@ -1998,6 +1998,48 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the warning for an assertion that needs decomposition appears under "Evaluated assertions" beside
+	 * the assertion, that the revision brief repeats it, and that it does not refuse the proposal's confirmation.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void warnsBesideDecomposableAssertion() throws InvalidProposalException
+	{
+		// Requirement: R-L36
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			Set.of(), SALT);
+		Finding mixed = new Finding("keeps_requested_tone", Kind.ASSERTION_NEEDS_DECOMPOSITION,
+			"Whether the tone question was asked first is decided from the tool calls.", "tool-used");
+		DerivedProposal reported = derived.withEvaluatedReports(Map.of("plain_list",
+			new TestReport(List.of(), List.of(mixed))));
+		String warning = "This assertion mixes a part that `tool-used` can decide with a part that needs meaning. " +
+			"Whether the tone question was asked first is decided from the tool calls.";
+
+		List<String> lines = render(reported).lines().toList();
+		int assertion = -1;
+		for (int i = 0; i < lines.size(); ++i)
+		{
+			if (lines.get(i).startsWith("  - `keeps_requested_tone` (evidence scope"))
+				assertion = i;
+		}
+		requireThat(assertion, "assertionLine").isGreaterThan(-1);
+		requireThat(lines.get(assertion + 1), "warningLine").isEqualTo("    - Warning. " + warning);
+
+		String brief = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), reported,
+			"Keep the tests.", Map.of()).turns().getFirst();
+		requireThat(brief, "brief").contains("### Assertion lint warnings").
+			contains("Test `plain_list`, assertion `keeps_requested_tone`. " + warning);
+
+		requireThat(mixed.refusal("plain_list").isEmpty(), "findingRefusal").isTrue();
+		LintState lint = new LintState(Map.of("plain_list", List.of("scenario")), Map.of(), Map.of(), Map.of(), Map.of(),
+			Set.of(), LintRepair.start(), false, List.of(), List.of(), List.of(), List.of());
+		requireThat(Proposal.of(reported, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).withLint(lint).
+			confirmationRefusal(CertificationScope.WEAKEST_CELL), "confirmationRefusal").isEmpty();
+	}
+
+	/**
 	 * Verifies that a degree word that the assertion lint refuses reaches the proposal as the failed assertion
 	 * check of its test, naming the assertion, the word that the reviewer names and the tool that it suggests.
 	 *

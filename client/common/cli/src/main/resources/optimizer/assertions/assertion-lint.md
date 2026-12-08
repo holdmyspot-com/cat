@@ -5,6 +5,8 @@
 - Identify a response evaluator that lacks the evidence needed to decide an assertion.
 - Identify actions assertions that can use a response evaluator or decompose a mechanical check from an evaluation
 	about meaning.
+- Identify an evaluated assertion that mixes a part that a built-in tool could decide with a part that needs meaning,
+	so that the author decomposes it.
 - Identify a degree word that leaves the evaluator to place the boundary, where a built-in tool could decide it exactly.
 - Evaluate the assertions as declared so the review shares no test case, example, or expected outcome.
 
@@ -24,10 +26,16 @@ tool activity and results and changes to files. Apply these evidence boundaries 
 - For an `actions` assertion whose statement can be decided from the replies alone, report
   `actions_depends_only_on_replies`. Asking what a reply says, including whether it gives a sufficient explanation,
   can be a reply-only check.
-- For an `actions` assertion that asks whether something happened and a CAT built-in tool can decide that part from
-  the trial record, report `action_decidable_by_tool`. This includes a statement that combines an observable happening
-  with an evaluation about meaning. If a separate assertion's built-in tool checks the happening and this evaluated assertion
-  checks only meaning, such as the adequacy of a brief in a tool input, the decomposition already works.
+- For an `actions` assertion that asks only whether something happened and a CAT built-in tool can decide that part
+  from the trial record, report `action_decidable_by_tool`. If a separate assertion's built-in tool checks the
+  happening and this evaluated assertion checks only meaning, such as the adequacy of a brief in a tool input, the
+  decomposition already works.
+- For an evaluated assertion whose text mixes a part that a CAT built-in tool can decide from the trial record with a
+  part that needs a judgment about meaning, and whose text does not reveal that, report
+  `assertion_needs_decomposition`. Name the part that the tool can decide in `rationale` and put the applicable
+  built-in tool with representative arguments in `tool`. Do not report it when the assertion asks only whether
+  something happened (that is `action_decidable_by_tool`), when it asks only for meaning, or when a separate
+  assertion's built-in tool already checks the happening and this assertion checks only meaning.
 - For an evaluated assertion whose text uses a degree word, a word that admits more or less of a property, such as
   "short", "brief", "most", "few", "promptly" or "detailed", without a measurable condition that says where passing
   ends, report `degree_word_without_measurable_condition`. Name the word in `rationale` and suggest a measurable condition that a
@@ -41,8 +49,8 @@ for the final project, `changed-only <path>...` for allowed changes, `tool-used 
 `tool-unused <tool> [<input-regex>]` and `no-tool-call` for tool calls, `exit-status <command-regex> <status>` for a
 command's result, and `read-in-full <path>` and `read-at-most <path> <percent>` for how much of a file reached the
 agent. CAT's built-in tools for replies are `exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and
-`count <regex> <minimum> <maximum>`. For `action_decidable_by_tool`, put the applicable built-in tool with
-representative arguments in `tool`. For `degree_word_without_measurable_condition`, put the applicable built-in tool in `tool`, or
+`count <regex> <minimum> <maximum>`. For `action_decidable_by_tool` and `assertion_needs_decomposition`, put the
+applicable built-in tool with representative arguments in `tool`. For `degree_word_without_measurable_condition`, put the applicable built-in tool in `tool`, or
 null when none applies. Quote arguments containing spaces and use placeholders for values that vary by case. For
 every other decision, `no_finding` included, set `tool` to null.
 
