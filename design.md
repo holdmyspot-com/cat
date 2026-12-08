@@ -3732,8 +3732,17 @@ Delivery writes the cache with the scenario.
 - **Cost.** At least 40 cheapest-tier sessions per altered text for the assertion tuning trials, and 59 per altered text for each set of assertion certification trials.
 - **What is not added.** Evaluator selection adds no made-up trials paired to differ in one property (the near misses that D256 removed) and no adversarial session.
 
-**Not yet ruled.**
-- What follows a set of made-up trials that fails the altered-assertion check, other than the entry not being reused (WI-276). The options are that the contract author writes replacement trials, a bounded retry, and fallback to the xhigh-tier evaluator.
+**What follows a failed altered-assertion check (user ruling, 2026-12-08, "apply recommendation").** A set of made-up trials that fails the check is not used. The contract author writes a replacement set in a fresh session, which sees the failed set's result and no verdict, and the check runs on the replacement. At most two replacement sets are written for one entry (the first set and two replacements make three checks). When the third set also fails, the entry is not reused and the assertion's setting falls back to the xhigh-tier evaluator with `altered_check_failed`.
+
+**Resuming a long evaluator selection (user ruling, 2026-12-08, "apply recommendation").** Evaluator selection runs inside the commands that already run lint, which accept `--background` and then have no slice budget ([§3.7](#37-process-model)); a foreground slice never starts one that it cannot finish and never splits it by time. Evaluator selection writes each completed step (a set of made-up trials written, one evaluation, one rewrite, one altered text, one check result) to the cache entry or the selection record before it starts the next, so a command that ends early, whether by a tool timeout, ESC or a crash, loses at most the one step in flight, and the next command continues at the first step not recorded and repeats no paid session whose result is recorded.
+
+**Tuned text in the contract (user ruling, 2026-12-08).** The evaluator setting holds the tuned assertion text, so the contract is self-contained and a change of that text changes the contract identity. The tuned-assertion cache is a store to tune from, never a source that a certification reads.
+
+**Audit sampling (user ruling, 2026-12-08).** The 59 audited trials are drawn at random with a seed that the campaign draws once and records, so that the sample can be reproduced.
+
+**Tuning identity (user ruling, 2026-12-08).** An assertion's tuning identity covers only what its tuning depends on: the requirement, evidence scope, boundary classes, the wording, the digests of its own test cases' fixtures, and the digest of any workspace file that the evidence scope reads. A change to any other part of the scenario leaves the tuning valid.
+
+**Measurable conditions (user ruling, 2026-12-08).** The proposal has no separate field for measurable conditions unless an implementation shows that one is needed.
 
 **What an evaluator selection shows.** It shows only that the certified evaluator matched the expected verdict of each of 59 assertion certification trials that the contract author built to be what their expected verdicts say. It does not show that the evaluator agrees with the user's intent: the expected verdict is
 the author's reading of the assertion, and a made-up trial that the user reads differently reaches the user only as an audit
