@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
@@ -28,8 +29,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -44,7 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
  * trial in {@code trials/<sha256 of the trial key>.json}. Assertion checks live in
  * {@code assertion_checks/<check key>.json}. A trial's latest launch and observer progress are in
  * {@code trials/<sha256 of the trial key>.recovery.json}. The delivery journal is {@code delivery.json} in the campaign
- * directory. The {@code held_out} and {@code trials} directories exist from the first snapshot write.
+ * directory. The session usage records are the files {@code session_usage/<sequence>.json}, one for each append. The {@code held_out} and {@code trials} directories exist from the first snapshot write.
  * <p>
  * The file {@code removal} in a campaign directory records that the removal of the campaign's files started. The
  * campaign directory is deleted by renaming it to {@code .deleting-<campaign-id>} and deleting that directory, so an
@@ -80,6 +83,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	private static final String ASSERTION_CHECKS = "assertion_checks";
 	private static final String LINT_RECORDS = "lint";
 	private static final String LINT_STATE = "lint_state.json";
+	private static final String SESSION_USAGE = "session_usage";
 	private static final String JOURNAL = "delivery.json";
 	private static final String RECORD_SUFFIX = ".json";
 	private static final String RECOVERY_SUFFIX = ".recovery.json";
@@ -99,6 +103,11 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	 * records of older formats hold absolute paths below that root.
 	 */
 	private final Map<String, Path> recordedRoots = new ConcurrentHashMap<>();
+	/**
+	 * The sequence number of the next session usage record of each campaign that this store wrote to. Only the holder
+	 * of the campaign's lock writes, so the files that the store found when it first wrote are the only other ones.
+	 */
+	private final Map<String, AtomicLong> nextUsageSequence = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates a store that reads each campaign in the project root that the campaign recorded.
@@ -567,6 +576,55 @@ public final class FileCampaignStore extends AbstractCampaignStore
 		Path file = heldOutDirectory(campaigns, campaignId).resolve(LINT_STATE);
 		AtomicFiles.createDirectories(replacer, file.getParent());
 		JsonFiles.replace(json, replacer, file, LintStateJson.write(json, state), afterStep);
+	}
+
+	@Override
+	public void appendSessionUsage(String campaignId, SessionUsageRecord record) throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireThat(record, "record").isNotNull();
+		Path directory = directory(campaigns, campaignId).resolve(SESSION_USAGE);
+		AtomicFiles.createDirectories(replacer, directory);
+		AtomicLong next = nextUsageSequence.get(campaignId);
+		if (next == null)
+		{
+			next = new AtomicLong(listSessionUsage(directory).size());
+			AtomicLong existing = nextUsageSequence.putIfAbsent(campaignId, next);
+			if (existing != null)
+				next = existing;
+		}
+		Path file = directory.resolve(String.format(Locale.ROOT, "%010d%s", next.getAndIncrement(), RECORD_SUFFIX));
+		if (!AtomicFiles.createOnce(replacer, file, JsonFiles.write(json, SessionUsageRecordJson.write(json, record)),
+			afterStep))
+			throw new IOException("The session usage record " + file + " already exists");
+	}
+
+	@Override
+	public List<SessionUsageRecord> readSessionUsage(String campaignId) throws IOException
+	{
+		requireCampaignId(campaignId);
+		Path directory = directory(campaigns, campaignId).resolve(SESSION_USAGE);
+		List<SessionUsageRecord> records = new ArrayList<>();
+		for (Path file : listSessionUsage(directory))
+			records.add(JsonFiles.read(json, file, SessionUsageRecordJson::read, MALFORMED));
+		return List.copyOf(records);
+	}
+
+	/**
+	 * Lists the files of a campaign's session usage records.
+	 *
+	 * @param directory the campaign's session usage directory
+	 * @return the files in the order in which their records were appended, or none if the directory does not exist
+	 * @throws IOException if the directory cannot be listed
+	 */
+	private static List<Path> listSessionUsage(Path directory) throws IOException
+	{
+		if (Files.notExists(directory))
+			return List.of();
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			return entries.filter(path -> path.getFileName().toString().endsWith(RECORD_SUFFIX)).sorted().toList();
+		}
 	}
 
 	/**

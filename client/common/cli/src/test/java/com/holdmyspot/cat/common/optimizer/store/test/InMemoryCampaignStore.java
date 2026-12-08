@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import tools.jackson.databind.node.ObjectNode;
 
@@ -42,6 +44,7 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 	private final Map<String, Map<Sha256, ObjectNode>> assertionChecks = new ConcurrentHashMap<>();
 	private final Map<String, Map<String, LintRecord>> lintRecords = new ConcurrentHashMap<>();
 	private final Map<String, LintState> lintStates = new ConcurrentHashMap<>();
+	private final Map<String, List<SessionUsageRecord>> sessionUsage = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates an empty store.
@@ -167,6 +170,21 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 		requireCampaignId(campaignId);
 		requireThat(state, "state").isNotNull();
 		lintStates.put(campaignId, state);
+	}
+
+	@Override
+	public void appendSessionUsage(String campaignId, SessionUsageRecord record)
+	{
+		requireCampaignId(campaignId);
+		requireThat(record, "record").isNotNull();
+		sessionUsage.computeIfAbsent(campaignId, _ -> new CopyOnWriteArrayList<>()).add(record);
+	}
+
+	@Override
+	public List<SessionUsageRecord> readSessionUsage(String campaignId)
+	{
+		requireCampaignId(campaignId);
+		return List.copyOf(sessionUsage.getOrDefault(campaignId, List.of()));
 	}
 
 	/**

@@ -31,6 +31,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.FailureGroup;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.HunkEvidence;
 import com.holdmyspot.cat.common.optimizer.campaign.Impact;
 import com.holdmyspot.cat.common.optimizer.campaign.InfrastructureAttempt;
@@ -308,6 +310,81 @@ public abstract class CampaignStoreContract
 			requireThat(store.readLintRecord(id, "safety"), "otherTest").isEqualTo(Optional.empty());
 			requireThat(store.readLintRecord("other-campaign", "formatting"), "otherCampaign").
 				isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * A campaign's session usage records survive a reload in the order in which they were appended, a record appended
+	 * twice is kept twice for the profile to merge, and each campaign reads only its own.
+	 *
+	 * @throws IOException if the records cannot be read or written
+	 */
+	@Test
+	public void sessionUsageSurvivesReload() throws IOException
+	{
+		// Requirement: R-E17
+		try (StoreFixture fixture = open())
+		{
+			Campaign campaign = new Builder().confirmed().working(1).build();
+			CampaignStore store = fixture.store();
+			store.replaceSnapshot(campaign);
+			String id = campaign.header().id();
+			requireThat(store.readSessionUsage(id), "beforeWrite").isEqualTo(List.of());
+
+			SessionUsageRecord started = new SessionUsageRecord(Harness.CODEX, OptimizationStage.JUDGE_SELECTION,
+				"judge", "judge-high", "session-1", "model-a", "effort-a", null);
+			SessionUsageRecord ended = started.withUsage(new TokenUsage(1_000, 400, 200, 50));
+			SessionUsageRecord unlabelled = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DERIVATION, null,
+				null, null, null, null, new TokenUsage(0, 0, 0, 0));
+			store.appendSessionUsage(id, started);
+			store.appendSessionUsage(id, ended);
+			store.appendSessionUsage(id, unlabelled);
+			store.appendSessionUsage(id, ended);
+
+			List<SessionUsageRecord> expected = List.of(started, ended, unlabelled, ended);
+			requireThat(store.readSessionUsage(id), "written").isEqualTo(expected);
+			CampaignStore reopened = fixture.reopen();
+			requireThat(reopened.readSessionUsage(id), "reloaded").isEqualTo(expected);
+			reopened.appendSessionUsage(id, started);
+			requireThat(fixture.reopen().readSessionUsage(id), "afterResume").
+				isEqualTo(List.of(started, ended, unlabelled, ended, started));
+			requireThat(store.readSessionUsage("other-campaign"), "otherCampaign").isEqualTo(List.of());
+		}
+	}
+
+	/**
+	 * The records of a campaign are not read or written under an identifier that is not a path segment.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test
+	public void sessionUsageRejectsBadCampaignId() throws IOException
+	{
+		// Requirement: R-E17
+		try (StoreFixture fixture = open())
+		{
+			SessionUsageRecord record = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "judge", null,
+				"session-1", "model-a", "effort-a", null);
+			boolean writeRejected = false;
+			try
+			{
+				fixture.store().appendSessionUsage("../escape", record);
+			}
+			catch (IllegalArgumentException _)
+			{
+				writeRejected = true;
+			}
+			requireThat(writeRejected, "writeRejected").isTrue();
+			boolean readRejected = false;
+			try
+			{
+				fixture.store().readSessionUsage("../escape");
+			}
+			catch (IllegalArgumentException _)
+			{
+				readRejected = true;
+			}
+			requireThat(readRejected, "readRejected").isTrue();
 		}
 	}
 

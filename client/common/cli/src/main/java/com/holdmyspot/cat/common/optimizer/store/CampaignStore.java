@@ -4,6 +4,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
@@ -283,4 +285,29 @@ public interface CampaignStore
 	 * @throws IOException              if the state cannot be written
 	 */
 	void writeLintState(String campaignId, LintState state) throws IOException;
+
+	/**
+	 * Appends a session usage record to a campaign's record of the nested sessions that its driver started. The
+	 * driver appends a record when a session starts and another, with the session's token counts, when the session
+	 * ends or is interrupted; the store keeps both, and {@link SessionUsageLog} merges the records of one session.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param record     the record
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if the record cannot be written
+	 */
+	void appendSessionUsage(String campaignId, SessionUsageRecord record) throws IOException;
+
+	/**
+	 * Reads the session usage records of a campaign, including the records that its earlier runs wrote before a
+	 * restart or a resume.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @return the records in the order in which they were appended, or none if the campaign recorded none
+	 * @throws NullPointerException     if {@code campaignId} is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if a record cannot be read or is malformed
+	 */
+	List<SessionUsageRecord> readSessionUsage(String campaignId) throws IOException;
 }

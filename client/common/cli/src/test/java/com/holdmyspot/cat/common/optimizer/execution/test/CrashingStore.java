@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
@@ -237,6 +238,20 @@ public final class CrashingStore implements CampaignStore
 	{
 		requireAlive();
 		delegate.writeLintState(campaignId, state);
+	}
+
+	@Override
+	public void appendSessionUsage(String campaignId, SessionUsageRecord record) throws IOException
+	{
+		requireAlive();
+		delegate.appendSessionUsage(campaignId, record);
+	}
+
+	@Override
+	public List<SessionUsageRecord> readSessionUsage(String campaignId) throws IOException
+	{
+		requireAlive();
+		return delegate.readSessionUsage(campaignId);
 	}
 
 	/**
