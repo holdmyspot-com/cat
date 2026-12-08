@@ -1,0 +1,6 @@
+An `actions` assertion whose statement can be decided from the agent's replies alone, such as whether a reply gives a
+sufficient explanation or states a fact, does not need an `actions` evaluator. The linter reports
+`actions_depends_only_on_replies` for it. A kind case whose correct answer is `actions_depends_only_on_replies` holds
+an `actions` assertion that a reply-only evaluator could decide. A kind case whose correct answer is `no_finding` holds
+only assertions that need the evidence of their scope, such as an `actions` assertion about what the agent did, and
+`response` assertions.

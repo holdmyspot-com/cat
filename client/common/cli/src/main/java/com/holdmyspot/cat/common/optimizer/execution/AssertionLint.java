@@ -5,12 +5,16 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.KindCase;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
+import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionLintPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -87,6 +91,50 @@ public final class AssertionLint
 		return Optional.of(new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorDirectory, List.of(turn),
 			List.of(),
 			TIME_LIMIT, profile.profile()));
+	}
+
+	/**
+	 * Creates the request that gives the assertions of one kind case to a fresh linter session.
+	 *
+	 * @param directory the existing directory that the session works in
+	 * @param profile   the model and effort that the session runs under
+	 * @param kindCase  the kind case, whose {@code assertions} text holds the declared assertions
+	 * @return the request
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the case's assertions are not JSON
+	 */
+	public SessionRequest kindCaseRequest(Path directory, TrialProfile profile, KindCase kindCase)
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(profile, "profile").isNotNull();
+		requireThat(kindCase, "kindCase").isNotNull();
+		String turn = prompt.renderDeclarations(kindCase.input().get("assertions"));
+		return new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, directory, List.of(turn), List.of(),
+			TIME_LIMIT, profile);
+	}
+
+	/**
+	 * Reads the answer of a linter session to a kind case.
+	 *
+	 * @param result the completed session
+	 * @param kind   the kind that the case measures
+	 * @return the kind's label if some review reports a finding of the kind, {@link TierKind#NO_FINDING} if none does,
+	 *         or {@link KindAnswer#INVALID} if the final response is not a lint that satisfies the result schema
+	 * @throws NullPointerException if any argument is null
+	 */
+	public String kindAnswer(SessionResult.Completed result, TierKind kind)
+	{
+		requireThat(result, "result").isNotNull();
+		requireThat(kind, "kind").isNotNull();
+		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
+		if (output == null || !schema.violations(output).isEmpty())
+			return KindAnswer.INVALID;
+		for (JsonNode row : output.get("reviews"))
+		{
+			if (row.get("kind").asString().equals(kind.label()))
+				return kind.label();
+		}
+		return TierKind.NO_FINDING;
 	}
 
 	/**

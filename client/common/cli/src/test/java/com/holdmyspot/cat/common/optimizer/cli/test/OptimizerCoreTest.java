@@ -32,6 +32,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
@@ -95,6 +98,7 @@ import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeProfileInventory;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
@@ -116,6 +120,8 @@ import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
+import com.holdmyspot.cat.common.optimizer.store.TierMapping;
+import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
@@ -1012,6 +1018,7 @@ public final class OptimizerCoreTest
 				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low");
 			for (String agent : new HashSet<>(agents.values()))
 				repository.scope().roleAgents().define(new RoleAgentResolution(agent, agent + "-model", agent + "-effort"));
+			seedTierMapping(repository.scope());
 
 			repository.core().start(Path.of("CLAUDE.md"));
 
@@ -1988,8 +1995,25 @@ public final class OptimizerCoreTest
 				throw new IOException(e.getMessage(), e);
 			}
 		}
+		scope.add(command.tierMappingDirectory());
+		seedTierMapping(command);
 		return new Repository(root, command, sessions.get(), new OptimizerCore(command), trialEnd,
 			authorEnd);
+	}
+
+	/**
+	 * Stores, for every kind, a passed tier mapping entry at the role's default tier, so that the command measures no
+	 * tier. The entries name the models that the scope's role agents resolve to now, so a test that changes them stores
+	 * the entries again.
+	 *
+	 * @param command the command scope
+	 * @throws IOException if the mapping cannot be written
+	 */
+	private static void seedTierMapping(TestOptimizerCommandScope<?> command) throws IOException
+	{
+		TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
+			command.tierMappingDirectory());
+		TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), command.roleAgents());
 	}
 
 	/**
@@ -3175,6 +3199,74 @@ public final class OptimizerCoreTest
 		}
 	}
 
+
+	/**
+	 * Checks that every assertion lint of a campaign runs at the highest tier that the stored mapping gives the five
+	 * linter kinds, under that tier's model and effort, that no tier is measured, and that the lints that follow a
+	 * paused retry run at the same tier.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void assertionLintsRunAtTheStoredTier() throws Exception
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			FakeRoleAgents agents = repository.scope().roleAgents();
+			for (AgentTier tier : AgentTier.values())
+			{
+				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
+					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
+			}
+			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
+				repository.scope().tierMappingDirectory());
+			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			{
+				AgentTier tier = AgentTier.MEDIUM;
+				if (kind == TierKind.ASSERTION_NEEDS_DECOMPOSITION)
+					tier = AgentTier.HIGH;
+				TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, kind, tier);
+			}
+			repository.sessions().evaluatorEnd = request ->
+			{
+				if (request.turns().getFirst().startsWith("# Assertion lint"))
+					return new SessionResult.Failed("The lint fixture stopped.", List.of());
+				return null;
+			};
+
+			CommandResult paused = repository.core().start(target);
+
+			List<SessionRequest> failed = lints(repository);
+			requireThat(failed.size(), "failedLints").isEqualTo(3);
+			String id = paused.status().campaignId();
+			requireThat(repository.load(id).choices(), "choices").contains(Choice.RETRY);
+			repository.sessions().evaluatorEnd = _ -> null;
+
+			repository.core().decide(id, Choice.RETRY, 0, 0);
+
+			List<SessionRequest> lints = lints(repository);
+			requireThat(lints.size(), "lints").isGreaterThan(failed.size());
+			TrialProfile high = new TrialProfile("linter-high-model", "linter-high-effort");
+			for (SessionRequest lint : lints)
+				requireThat(lint.profile(), "profile").isEqualTo(high);
+			requireThat(repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR), "kindCaseAuthors").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns the assertion lint requests that the repository's sessions received.
+	 *
+	 * @param repository the repository
+	 * @return the requests, in the order that they started
+	 */
+	private static List<SessionRequest> lints(Repository repository)
+	{
+		return repository.sessions().requests(SessionRole.EVALUATOR).stream().
+			filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).toList();
+	}
 
 	/**
 	 * Checks that a stopped slice keeps the draft and the failure count for its undecided example.

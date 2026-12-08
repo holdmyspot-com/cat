@@ -1,0 +1,267 @@
+package com.holdmyspot.cat.common.optimizer.execution;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
+import com.holdmyspot.cat.common.optimizer.contract.TierRun;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
+import com.holdmyspot.cat.common.optimizer.port.RoleTiers;
+import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
+import com.holdmyspot.cat.common.optimizer.store.TierMapping;
+import com.holdmyspot.cat.common.optimizer.store.TierMappingJson;
+
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * The tiers that one campaign's roles run at.
+ * <p>
+ * A campaign pins the stored entry of each kind before the first session that decides the kind and keeps that entry
+ * until it ends, so that another campaign's measurement never moves a running campaign to another tier. A role that
+ * decides several kinds runs at the highest tier among them. A kind without a valid entry is measured first, with the
+ * stored kind cases if there are any, and the entry that the measurement found is stored and pinned.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
+ */
+public final class CampaignTiers implements RoleTiers
+{
+	private final JsonMapper json;
+	private final String harness;
+	private final String campaignId;
+	private final RoleAgents agents;
+	private final TierMapping mapping;
+	private final CampaignStore store;
+	private final TierMeasurement measurement;
+	private final Map<TierKind, TierMappingEntry> pinned = new EnumMap<>(TierKind.class);
+	private boolean removedKindsDeleted;
+
+	/**
+	 * Creates the tiers of a campaign.
+	 *
+	 * @param json        the JSON mapper
+	 * @param harness     the harness, as the stored entries name it
+	 * @param campaignId  the campaign's identifier
+	 * @param agents      resolves the model and effort of each tier
+	 * @param mapping     the stored tier mapping
+	 * @param store       the campaign's store, which holds the entries that the campaign pinned
+	 * @param measurement measures a kind that has no valid entry
+	 * @throws NullPointerException if any argument is null
+	 */
+	public CampaignTiers(JsonMapper json, String harness, String campaignId, RoleAgents agents, TierMapping mapping,
+		CampaignStore store, TierMeasurement measurement)
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(harness, "harness").isNotBlank();
+		requireThat(campaignId, "campaignId").isNotBlank();
+		requireThat(agents, "agents").isNotNull();
+		requireThat(mapping, "mapping").isNotNull();
+		requireThat(store, "store").isNotNull();
+		requireThat(measurement, "measurement").isNotNull();
+		this.json = json;
+		this.harness = harness;
+		this.campaignId = campaignId;
+		this.agents = agents;
+		this.mapping = mapping;
+		this.store = store;
+		this.measurement = measurement;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * The first call that decides a kind pins its entry, measuring the kind first if it has no valid entry, and every
+	 * later call gives the pinned tier, so that a retry runs at the tier of the session that failed.
+	 *
+	 * @throws InterruptedIOException if the thread is interrupted while a kind is measured
+	 */
+	@Override
+	public AgentTier tier(RoleAgent role) throws IOException
+	{
+		requireThat(role, "role").isNotNull();
+		AgentTier highest = AgentTier.LOW;
+		synchronized (pinned)
+		{
+			for (TierKind kind : TierKind.of(role))
+			{
+				AgentTier tier = entry(kind).tier();
+				if (tier.compareTo(highest) > 0)
+					highest = tier;
+			}
+		}
+		return highest;
+	}
+
+	/**
+	 * Returns the model and effort that a role's next session runs under.
+	 *
+	 * @param role a role that has tiers
+	 * @return the profile of the agent of the role's tier
+	 * @throws NullPointerException     if {@code role} is null
+	 * @throws IllegalArgumentException if the role has no tiers
+	 * @throws IOException              if the tier cannot be found or measured, or its agent cannot be resolved
+	 */
+	public TrialProfile profile(RoleAgent role) throws IOException
+	{
+		return agents.resolve(role, tier(role)).profile();
+	}
+
+	/**
+	 * Returns the entry that the campaign pinned for a kind, pinning it first if the campaign has not.
+	 *
+	 * @param kind the kind
+	 * @return the entry
+	 * @throws IOException if the entry cannot be read, measured, stored or pinned
+	 */
+	private TierMappingEntry entry(TierKind kind) throws IOException
+	{
+		TierMappingEntry entry = pinned.get(kind);
+		if (entry != null)
+			return entry;
+		Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, kind));
+		if (pin.isPresent())
+			entry = read(pin.get());
+		else
+		{
+			if (!removedKindsDeleted)
+			{
+				mapping.deleteRemovedKinds();
+				removedKindsDeleted = true;
+			}
+			Optional<TierMappingEntry> valid = mapping.validEntry(kind, harness, agents);
+			if (valid.isPresent())
+				entry = valid.get();
+			else
+				entry = measure(kind);
+			entry = read(store.writeAssertionCheck(campaignId, pinKey(harness, kind),
+				TierMappingJson.writeEntry(json, entry)));
+		}
+		pinned.put(kind, entry);
+		return entry;
+	}
+
+	/**
+	 * Measures a kind and stores the entry and the kind cases that the measurement ran.
+	 *
+	 * @param kind the kind
+	 * @return the entry
+	 * @throws IOException if a session fails or the result cannot be stored
+	 */
+	private TierMappingEntry measure(TierKind kind) throws IOException
+	{
+		TierMeasurement.Measured measured;
+		try
+		{
+			measured = measurement.measure(kind, harness, mapping.readCases(kind));
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			InterruptedIOException wrapper = new InterruptedIOException("The measurement of the " + kind.label() +
+				" tier was interrupted");
+			wrapper.initCause(e);
+			throw wrapper;
+		}
+		mapping.writeCases(measured.cases());
+		mapping.writeEntry(measured.entry());
+		return measured.entry();
+	}
+
+	/**
+	 * Reads a pinned entry.
+	 *
+	 * @param pin the stored pin
+	 * @return the entry
+	 * @throws IOException if the pin is not a valid entry
+	 */
+	private static TierMappingEntry read(ObjectNode pin) throws IOException
+	{
+		try
+		{
+			return TierMappingJson.readEntry(pin);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException("The campaign's pinned tier is malformed: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Returns the key under which a campaign stores the entry that it pinned for a kind.
+	 *
+	 * @param harness the harness
+	 * @param kind    the kind
+	 * @return the key
+	 */
+	private static Sha256 pinKey(String harness, TierKind kind)
+	{
+		return Sha256.of(("tier-mapping-pin\n" + harness + "\n" + kind.label()).getBytes(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Describes a kind whose measurement found no tier that answered every kind case correctly.
+	 *
+	 * @param entry the kind's entry
+	 * @return the notice, which names the kind, each tier's number of correct answers and the cases that it answered
+	 *         wrongly
+	 * @throws NullPointerException     if {@code entry} is null
+	 * @throws IllegalArgumentException if the entry passed
+	 */
+	public static String noPassNotice(TierMappingEntry entry)
+	{
+		requireThat(entry, "entry").isNotNull();
+		if (entry.passed())
+			throw new IllegalArgumentException("The entry of " + entry.kind().label() + " passed");
+		List<String> counts = new ArrayList<>();
+		for (TierRun run : entry.measurement().lastRound())
+		{
+			counts.add(run.tier().suffix() + " " + run.correctCount() + " of " + run.answers().size() + " (wrong: " +
+				String.join(", ", run.failedCaseIds()) + ")");
+		}
+		return "No tier answered every kind case of " + entry.kind().label() + " correctly, so its sessions run at " +
+			AgentTier.HIGH.suffix() + ". Correct answers: " + String.join("; ", counts) + ".";
+	}
+
+	/**
+	 * Returns the notices for the kinds that a campaign pinned without a tier that answered every kind case correctly.
+	 *
+	 * @param json       the JSON mapper
+	 * @param store      the campaign's store
+	 * @param campaignId the campaign's identifier
+	 * @param harness    the harness
+	 * @return the notices, one per such kind, in the order of the kinds
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a pin cannot be read
+	 */
+	public static List<String> noPassNotices(JsonMapper json, CampaignStore store, String campaignId, String harness)
+		throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(store, "store").isNotNull();
+		requireThat(campaignId, "campaignId").isNotBlank();
+		requireThat(harness, "harness").isNotBlank();
+		List<String> notices = new ArrayList<>();
+		for (TierKind kind : TierKind.values())
+		{
+			Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, kind));
+			if (pin.isEmpty())
+				continue;
+			TierMappingEntry entry = read(pin.get());
+			if (!entry.passed())
+				notices.add(noPassNotice(entry));
+		}
+		return notices;
+	}
+}

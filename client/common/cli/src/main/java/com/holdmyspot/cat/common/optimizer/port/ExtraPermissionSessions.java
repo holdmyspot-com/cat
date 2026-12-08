@@ -24,7 +24,8 @@ import java.util.UUID;
  * the wrapped port.
  * <p>
  * The port resolves a role's agent each time that it starts a session of the role, so a change to the agent's
- * definition applies to the next session.
+ * definition applies to the next session. A role that has tiers runs under the agent of the tier that the role tiers
+ * give it at that moment.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if the wrapped port and the role agents are.
  */
@@ -33,9 +34,10 @@ public final class ExtraPermissionSessions implements SessionPort
 	private final SessionPort delegate;
 	private final ExtraPermissions extraPermissions;
 	private final RoleAgents roleAgents;
+	private final RoleTiers roleTiers;
 
 	/**
-	 * Creates a port.
+	 * Creates a port whose roles that have tiers run at their default tier.
 	 *
 	 * @param delegate the port that starts sessions
 	 * @param extraPermissions the additional writes and hosts available to each session
@@ -44,12 +46,29 @@ public final class ExtraPermissionSessions implements SessionPort
 	 */
 	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions, RoleAgents roleAgents)
 	{
+		this(delegate, extraPermissions, roleAgents, RoleTiers.DEFAULT);
+	}
+
+	/**
+	 * Creates a port.
+	 *
+	 * @param delegate the port that starts sessions
+	 * @param extraPermissions the additional writes and hosts available to each session
+	 * @param roleAgents resolves the agent of each optimizer role
+	 * @param roleTiers chooses the tier that each role with tiers runs at
+	 * @throws NullPointerException if any argument is null
+	 */
+	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions, RoleAgents roleAgents,
+		RoleTiers roleTiers)
+	{
 		requireThat(delegate, "delegate").isNotNull();
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
 		requireThat(roleAgents, "roleAgents").isNotNull();
+		requireThat(roleTiers, "roleTiers").isNotNull();
 		this.delegate = delegate;
 		this.extraPermissions = extraPermissions;
 		this.roleAgents = roleAgents;
+		this.roleTiers = roleTiers;
 	}
 
 	@Override
@@ -60,9 +79,9 @@ public final class ExtraPermissionSessions implements SessionPort
 
 	/**
 	 * Returns the role agent that a session of a request runs under. The prompt approach ranker and the prompt author run
-	 * under their own agents, the trial failure classifier under the agent of its default tier, and every job of the
-	 * contract author (writing the contract, writing made-up trials and rewriting an assertion) under the contract
-	 * author's agent.
+	 * under their own agents, the trial failure classifier under the agent of the tier that the role tiers choose, and
+	 * every job of the contract author (writing the contract, writing made-up trials and rewriting an assertion) under
+	 * the contract author's agent.
 	 *
 	 * @param request what the session needs
 	 * @return the agent's name with the model and effort that its definition names now, or empty if the request's role
@@ -84,6 +103,8 @@ public final class ExtraPermissionSessions implements SessionPort
 		};
 		if (role.isEmpty())
 			return Optional.empty();
+		if (role.get().defaultTier().isPresent())
+			return Optional.of(roleAgents.resolve(role.get(), roleTiers.tier(role.get())));
 		return Optional.of(roleAgents.resolve(role.get()));
 	}
 

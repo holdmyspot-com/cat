@@ -14,6 +14,8 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -84,6 +86,31 @@ public final class AssertionLintPrompt
 					put("description", requirement.description()).
 					put("trigger", requirement.trigger());
 			}
+		}
+		return template.fill(Map.of(
+			"assertions", json.writerWithDefaultPrettyPrinter().writeValueAsString(declarations),
+			"result_schema", resultSchema));
+	}
+
+	/**
+	 * Renders the prompt for the assertions of a kind case, which are the declarations that {@link #render} writes.
+	 *
+	 * @param assertions the declarations, as the JSON array that a kind case holds
+	 * @return the linter's prompt
+	 * @throws NullPointerException     if {@code assertions} is null
+	 * @throws IllegalArgumentException if {@code assertions} is not JSON
+	 */
+	public String renderDeclarations(String assertions)
+	{
+		requireThat(assertions, "assertions").isNotNull();
+		JsonNode declarations;
+		try
+		{
+			declarations = json.readTree(assertions);
+		}
+		catch (JacksonException e)
+		{
+			throw new IllegalArgumentException("The assertions are not JSON: " + e.getOriginalMessage(), e);
 		}
 		return template.fill(Map.of(
 			"assertions", json.writerWithDefaultPrettyPrinter().writeValueAsString(declarations),

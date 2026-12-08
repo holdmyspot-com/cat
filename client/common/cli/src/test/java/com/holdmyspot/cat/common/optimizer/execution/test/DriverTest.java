@@ -72,6 +72,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.WorkUnit;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Boundaries;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
@@ -92,6 +93,7 @@ import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -1319,6 +1321,56 @@ public final class DriverTest
 					isEqualTo(deletionFailureRationale("The trial did not meet the requirements."));
 				requireThat(campaign.development().count("safety").failures(), "failures").isEqualTo(1);
 				requireThat(campaign.development().round(), "round").isNotNull();
+			}
+		}
+	}
+
+	/**
+	 * A classifier whose output never matches its schema runs every attempt at the tier that the role tiers chose, under
+	 * that tier's model and effort, and its usage records name that tier's agent.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void classifierRetriesRunAtTheChosenTier() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("classifier-tier")),
+				developing().window(1).build());
+			AtomicBoolean failedOnce = new AtomicBoolean();
+			harness.trials(request ->
+			{
+				if (DriverHarness.cell(request).equals("safety") && failedOnce.compareAndSet(false, true))
+					return harness.failed();
+				return harness.passed();
+			});
+			harness.classifiers(_ -> harness.classified("blocking"));
+			FakeRoleAgents agents = new FakeRoleAgents();
+			for (AgentTier tier : AgentTier.values())
+			{
+				agents.define(new RoleAgentResolution(RoleAgent.TRIAL_FAILURE_CLASSIFIER.agentName(tier),
+					"classifier-" + tier.suffix() + "-model", "classifier-" + tier.suffix() + "-effort"));
+			}
+			DriverContext context = harness.context(new ExtraPermissionSessions(harness.sessions(),
+				ExtraPermissions.NONE, agents, _ -> AgentTier.MEDIUM));
+			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				harness.runUntil(driver, state -> !state.development().failures().isEmpty());
+
+				List<SessionRequest> classifiers = classifierRequests(harness);
+				requireThat(classifiers.size(), "classifiers").isEqualTo(Driver.CLASSIFIER_ATTEMPTS);
+				for (SessionRequest classifier : classifiers)
+				{
+					requireThat(classifier.profile(), "profile").
+						isEqualTo(new TrialProfile("classifier-medium-model", "classifier-medium-effort"));
+				}
+				List<SessionUsageRecord> records = SessionUsageDriverTest.recorded(harness).stream().
+					filter(record -> record.role().equals(SessionRole.TRIAL_FAILURE_CLASSIFIER.label())).toList();
+				requireThat(records, "records").isNotEmpty();
+				for (SessionUsageRecord record : records)
+					requireThat(record.agent(), "agent").isEqualTo("trial-failure-classifier-medium");
 			}
 		}
 	}

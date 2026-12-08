@@ -1,0 +1,7 @@
+An evaluated assertion whose text uses a degree word, a word that admits more or less of a property, such as "short",
+"brief", "most", "few", "promptly" or "detailed", without a measurable condition that says where passing ends, leaves
+the evaluator to place the boundary. The linter reports `degree_word_without_measurable_condition` for it, unless the
+assertion's `evaluator_reason` explains why no measurable condition can exist for that word. A kind case whose correct
+answer is `degree_word_without_measurable_condition` holds such an assertion. A kind case whose correct answer is
+`no_finding` holds assertions whose text states where passing ends (for example, at most 3 sentences) or whose
+`evaluator_reason` explains why no measurable condition exists, and assertions that use no degree word.

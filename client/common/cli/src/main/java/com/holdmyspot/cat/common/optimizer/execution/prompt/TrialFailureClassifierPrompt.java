@@ -5,6 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
+import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.KindCase;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -22,11 +24,13 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -105,20 +109,90 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 				put("passed", result.passed()).
 				put("observed", result.observed());
 		}
-		Path originalTranscript = evidence.transcript();
-		Path originalEffects = evidence.effects();
-		EvidencePrompt evidencePrompt = new EvidencePrompt(prompt, Map.of(
+		return evidenceRequest(classifierDirectory, profile, Map.of(
 			"failure", failure, "test_case", pretty(TestCaseJson.encode(json, testCase)), "responses", pretty(responseArray),
-			"evidence", evidenceSection,
-			"effects", originalEffects.toString(), "transcript", originalTranscript.toString(),
-			"tool_results", pretty(resultArray),
-			"result_schema", resultSchema), originalTranscript, originalEffects);
+			"evidence", evidenceSection, "tool_results", pretty(resultArray)), evidence.transcript(), evidence.effects());
+	}
+
+	/**
+	 * Builds the request that gives the evidence of one kind case to a fresh classifier session. The case has no
+	 * trial, so the effects directory and the transcript are the empty ones that the caller supplies.
+	 *
+	 * @param directory  the existing directory that the session works in, which must contain no prompt files
+	 * @param profile    the model and effort that the session runs under
+	 * @param kindCase   the kind case, whose texts are the values that {@link #request} fills in
+	 * @param transcript the transcript that the prompt names
+	 * @param effects    the effects directory that the prompt names
+	 * @return the request
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if a JSON text of the case is not JSON
+	 */
+	public SessionRequest kindCaseRequest(Path directory, TrialProfile profile, KindCase kindCase, Path transcript,
+		Path effects)
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(profile, "profile").isNotNull();
+		requireThat(kindCase, "kindCase").isNotNull();
+		requireThat(transcript, "transcript").isNotNull();
+		requireThat(effects, "effects").isNotNull();
+		Map<String, String> input = kindCase.input();
+		try
+		{
+			return evidenceRequest(directory, profile, Map.of(
+				"failure", input.get("failure"),
+				"test_case", pretty(json.readTree(input.get("test_case"))),
+				"responses", pretty(json.readTree(input.get("responses"))),
+				"evidence", input.get("evidence"),
+				"tool_results", pretty(json.readTree(input.get("tool_results")))), transcript, effects);
+		}
+		catch (JacksonException e)
+		{
+			throw new IllegalArgumentException("A text of the kind case '" + kindCase.id() + "' is not JSON: " +
+				e.getOriginalMessage(), e);
+		}
+	}
+
+	/**
+	 * Reads the answer of a classifier session to a kind case.
+	 *
+	 * @param result the completed session
+	 * @return the label of the trial failure class that the session chose, or {@link KindAnswer#INVALID} if its final
+	 *         response is not a classification
+	 * @throws NullPointerException if {@code result} is null
+	 */
+	public String kindAnswer(SessionResult.Completed result)
+	{
+		requireThat(result, "result").isNotNull();
+		Optional<TrialFailureClassification> classification = classification(result);
+		if (classification.isEmpty())
+			return KindAnswer.INVALID;
+		return classification.get().trialFailureClass().label();
+	}
+
+	/**
+	 * Builds a classifier request from the texts of the evidence.
+	 *
+	 * @param directory  the directory that the session works in
+	 * @param profile    the session's profile
+	 * @param texts      the values of the evidence placeholders, which the prompt's own placeholders complete
+	 * @param transcript the transcript that the prompt names
+	 * @param effects    the effects directory that the prompt names
+	 * @return the request
+	 */
+	private SessionRequest evidenceRequest(Path directory, TrialProfile profile, Map<String, String> texts,
+		Path transcript, Path effects)
+	{
+		Map<String, String> values = new HashMap<>(texts);
+		values.put("effects", effects.toString());
+		values.put("transcript", transcript.toString());
+		values.put("result_schema", resultSchema);
+		EvidencePrompt evidencePrompt = new EvidencePrompt(prompt, values, transcript, effects);
 		List<Path> readOnly = new ArrayList<>();
-		readOnly.add(originalEffects);
-		Path transcriptDirectory = originalTranscript.getParent();
+		readOnly.add(effects);
+		Path transcriptDirectory = transcript.getParent();
 		if (transcriptDirectory != null && !readOnly.contains(transcriptDirectory))
 			readOnly.add(transcriptDirectory);
-		return new SessionRequest(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT, classifierDirectory,
+		return new SessionRequest(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT, directory,
 			List.of(evidencePrompt.render(UnaryOperator.identity())), readOnly, TIME_LIMIT, profile).
 			withEvidencePrompt(evidencePrompt);
 	}

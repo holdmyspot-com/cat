@@ -25,6 +25,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.SymbolicLinkProbe;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
+import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecovery;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
@@ -732,6 +733,29 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	 * @throws IllegalStateException if this scope is closed
 	 */
 	protected abstract Path dataDirectory();
+
+	/**
+	 * Returns the directory that holds the stored tier mapping, which no project owns.
+	 *
+	 * @return the directory, which may not exist
+	 * @throws IllegalStateException if this scope is closed
+	 */
+	protected Path tierMappingDirectory()
+	{
+		return dataDirectory().resolve("tier-mapping");
+	}
+
+	/**
+	 * Returns the stored tier mapping.
+	 *
+	 * @return the mapping
+	 * @throws IllegalStateException if this scope is closed
+	 */
+	final TierMapping tierMapping()
+	{
+		ensureOpen();
+		return new TierMapping(json(), fileReplacer(), tierMappingDirectory());
+	}
 
 	/**
 	 * Returns the store of the campaigns of the host session that runs this command.

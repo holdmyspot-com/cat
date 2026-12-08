@@ -441,6 +441,12 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		return home().resolve("plugins/data/cat-cat");
 	}
 
+	@Override
+	protected Path tierMappingDirectory()
+	{
+		return directory.resolveSibling(directory.getFileName() + "-tier-mapping");
+	}
+
 	/**
 	 * Sets the user's home folder, which is otherwise a folder that no test creates in the temporary folder, outside
 	 * every project directory, because a project directory that contains the home folder is refused.

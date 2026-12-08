@@ -1,0 +1,68 @@
+package com.holdmyspot.cat.common.optimizer.contract;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import java.util.List;
+
+/**
+ * One tier's run of every kind case of a kind: the model and effort that the tier resolved to and its answer to each
+ * case.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
+ *
+ * @param tier    the tier
+ * @param model   the model that the tier's agent resolved to
+ * @param effort  the effort that the tier's agent resolved to
+ * @param answers the tier's answer to each kind case, in the order that the cases ran
+ */
+public record TierRun(AgentTier tier, String model, String effort, List<KindAnswer> answers)
+{
+	/**
+	 * Creates a run.
+	 *
+	 * @param tier    the tier
+	 * @param model   the model that the tier resolved to
+	 * @param effort  the effort that the tier resolved to
+	 * @param answers the tier's answer to each kind case
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code model} or {@code effort} are blank, or {@code answers} is empty
+	 */
+	public TierRun
+	{
+		requireThat(tier, "tier").isNotNull();
+		requireThat(model, "model").isNotBlank();
+		requireThat(effort, "effort").isNotBlank();
+		requireThat(answers, "answers").isNotEmpty();
+		answers = List.copyOf(answers);
+	}
+
+	/**
+	 * Returns the number of kind cases that the tier answered correctly.
+	 *
+	 * @return the count
+	 */
+	public int correctCount()
+	{
+		return (int) answers.stream().filter(KindAnswer::correct).count();
+	}
+
+	/**
+	 * Indicates whether the tier answered every kind case correctly.
+	 *
+	 * @return {@code true} if it did
+	 */
+	public boolean answeredAllCorrectly()
+	{
+		return correctCount() == answers.size();
+	}
+
+	/**
+	 * Returns the identifiers of the kind cases that the tier answered wrongly.
+	 *
+	 * @return the identifiers, in the order that the cases ran
+	 */
+	public List<String> failedCaseIds()
+	{
+		return answers.stream().filter(answer -> !answer.correct()).map(KindAnswer::caseId).toList();
+	}
+}

@@ -63,17 +63,26 @@ import com.holdmyspot.cat.common.optimizer.delivery.Delivery;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
+import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
 import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
+import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
+import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TokenUsageBindings;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
+import com.holdmyspot.cat.common.optimizer.execution.KindCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.KindProbes;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
 import com.holdmyspot.cat.common.optimizer.execution.ProcessHandleTerminator;
+import com.holdmyspot.cat.common.optimizer.execution.SessionKindCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.SessionKindProbes;
 import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
@@ -1697,7 +1706,65 @@ public final class OptimizerCore implements Core
 	 */
 	private SessionPort sessions(Campaign campaign) throws IOException
 	{
-		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(), scope.roleAgents());
+		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(), scope.roleAgents(),
+			tiers(campaign));
+	}
+
+	/**
+	 * Returns the tiers that a campaign's assertion linter and trial failure classifier run at. The first session of a
+	 * role that decides a kind without a valid stored entry measures the kind.
+	 *
+	 * @param campaign the campaign
+	 * @return the tiers
+	 * @throws IOException if the directory of the measurement's sessions cannot be created
+	 */
+	private CampaignTiers tiers(Campaign campaign) throws IOException
+	{
+		String id = campaign.header().id();
+		Path work = campaignDirectory(id).resolve("tier-measurement");
+		Files.createDirectories(work);
+		TierSessions sessions = this::measurementSession;
+		KindCaseAuthor author = new SessionKindCaseAuthor(new KindCasesProtocol(scope.json()), sessions,
+			scope.roleAgents(), work.resolve("author"));
+		KindProbes probes = new SessionKindProbes(new AssertionLint(scope.json()),
+			new TrialFailureClassifierPrompt(scope.json(), work), work.resolve("probes"));
+		CampaignStore store;
+		try
+		{
+			store = scope.store();
+		}
+		catch (CommandRefusedException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+		return new CampaignTiers(scope.json(), scope.harness().commandName(), id, scope.roleAgents(),
+			scope.tierMapping(), store, new TierMeasurement(scope.roleAgents(), sessions, author, probes));
+	}
+
+	/**
+	 * Runs one session of a tier measurement and waits for its result.
+	 *
+	 * @param request the session's request
+	 * @return the session's result
+	 * @throws IOException          if the session cannot start
+	 * @throws InterruptedException if the thread is interrupted while it waits, in which case the session is interrupted
+	 */
+	private SessionResult measurementSession(SessionRequest request) throws IOException, InterruptedException
+	{
+		SessionHandle handle = scope.sessions().start(request);
+		try
+		{
+			return handle.completion().toCompletableFuture().get();
+		}
+		catch (ExecutionException e)
+		{
+			return new SessionResult.Failed("The measurement session failed: " + e.getCause(), List.of());
+		}
+		catch (InterruptedException e)
+		{
+			handle.interrupt();
+			throw e;
+		}
 	}
 
 	/**
@@ -5844,7 +5911,7 @@ public final class OptimizerCore implements Core
 		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(scope.json(), new EvaluatorPrompt(scope.json(),
 			directory), store, id, request -> assertionEvaluator(port, request, slice));
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
-			assertionAttempts(campaign), scope.roleAgents().resolve(RoleAgent.ASSERTION_LINTER).profile());
+			assertionAttempts(campaign), tiers(campaign).profile(RoleAgent.ASSERTION_LINTER));
 	}
 
 	/**
@@ -6381,6 +6448,9 @@ public final class OptimizerCore implements Core
 		if (Files.isRegularFile(failure))
 			notices.add(Files.readString(failure));
 		notices.addAll(StuckSlots.notices(lockFile(campaign.header().id())));
+		String id = campaign.header().id();
+		notices.addAll(CampaignTiers.noPassNotices(scope.json(), new FileCampaignStore(campaignsOf(id), root,
+			scope.json(), scope.fileReplacer()), id, campaign.header().harness().commandName()));
 		return result.withNotices(notices);
 	}
 

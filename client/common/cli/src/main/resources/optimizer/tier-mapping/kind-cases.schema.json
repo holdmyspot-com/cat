@@ -1,0 +1,23 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Kind cases",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["cases"],
+	"properties": {
+		"cases": {
+			"description": "The kind cases, each with the answer that a correct session gives it.",
+			"type": "array",
+			"minItems": 6,
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["correct_answer", "input"],
+				"properties": {
+					"correct_answer": {"description": "The answer of a correct session.", "type": "string"},
+					"input": {"description": "The texts that the role's prompt takes, by name.", "type": "object"}
+				}
+			}
+		}
+	}
+}
