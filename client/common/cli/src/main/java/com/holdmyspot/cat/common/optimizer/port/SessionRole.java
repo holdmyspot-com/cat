@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.port;
 
+import java.util.Locale;
+
 /**
  * The kind of work that a nested session performs.
  */
@@ -28,5 +30,15 @@ public enum SessionRole
 	/**
 	 * Inspects the prompt system and proposes a contract.
 	 */
-	CONTRACT_AUTHOR
+	CONTRACT_AUTHOR;
+
+	/**
+	 * Returns the role's name as the token usage profile spells it.
+	 *
+	 * @return the lower-case name, with a space between words
+	 */
+	public String label()
+	{
+		return name().toLowerCase(Locale.ROOT).replace('_', ' ');
+	}
 }

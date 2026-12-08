@@ -54,4 +54,20 @@ public enum OptimizationStage
 	{
 		return name().toLowerCase(Locale.ROOT).replace('_', ' ');
 	}
+
+	/**
+	 * Returns the stage that a trial of a purpose belongs to.
+	 *
+	 * @param purpose why the trial runs
+	 * @return the stage
+	 */
+	public static OptimizationStage of(Purpose purpose)
+	{
+		return switch (purpose)
+		{
+			case DEVELOPMENT, RACE, DIAGNOSTIC, PROMOTION, REPRODUCTION -> DEVELOPMENT;
+			case BASELINE -> BASELINE;
+			case FORMAL, CONTROL, INCUMBENT -> CERTIFICATION;
+		};
+	}
 }
