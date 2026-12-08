@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptSize;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
@@ -43,6 +44,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.PendingDecision;
 import com.holdmyspot.cat.common.optimizer.campaign.CommitGate;
 import com.holdmyspot.cat.common.optimizer.campaign.Round;
 import com.holdmyspot.cat.common.optimizer.campaign.Scheduler;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialAttemptFailure;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
@@ -180,6 +182,10 @@ public final class Driver implements AutoCloseable
 	private final DriverContext context;
 	private final CampaignLock lock;
 	private final String campaignId;
+	/**
+	 * Writes the usage record of each nested session that this driver starts.
+	 */
+	private final SessionUsageRecorder usageRecorder;
 	private final Instant sliceStart;
 	private final Instant deadline;
 	private final Instant graceEnd;
@@ -236,6 +242,7 @@ public final class Driver implements AutoCloseable
 		this.lock = lock;
 		this.campaign = recovery.campaign();
 		this.campaignId = campaign.header().id();
+		this.usageRecorder = new SessionUsageRecorder(context.store(), campaignId);
 		this.trialRequests = new LinkedHashMap<>(recovery.requests());
 		this.sliceStart = sliceStart;
 		this.deadline = context.settings().deadline(sliceStart);
@@ -504,6 +511,7 @@ public final class Driver implements AutoCloseable
 	public Step step() throws IOException
 	{
 		requireOpen();
+		usageRecorder.check();
 		if (stopped)
 			return new Step.Stopped(result());
 		Instant now = context.clock().instant();
@@ -1468,6 +1476,8 @@ public final class Driver implements AutoCloseable
 				judgeFailed(judging, "The judge session could not start: " + describe(e), now);
 				continue;
 			}
+			OptimizationStage stage = OptimizationStage.of(judging.key().purpose());
+			trackUsage(handle, request, stage, campaign.header().harness());
 			register(new InFlight.Judge(judging, handle));
 		}
 		return started;
@@ -1645,6 +1655,7 @@ public final class Driver implements AutoCloseable
 				triageFailed(triaging, "The triage session could not start: " + describe(e));
 				continue;
 			}
+			trackUsage(handle, request, OptimizationStage.of(triaging.key().purpose()), campaign.header().harness());
 			register(new InFlight.Triage(triaging, handle));
 		}
 		return started;
@@ -1897,6 +1908,7 @@ public final class Driver implements AutoCloseable
 			infrastructureFailure = "The session that writes reproduction values could not start: " + describe(e);
 			return true;
 		}
+		trackUsage(handle, request, OptimizationStage.CERTIFICATION, campaign.header().harness());
 		register(new InFlight.Values(attempt.index(), number, handle));
 		return true;
 	}
@@ -2039,6 +2051,7 @@ public final class Driver implements AutoCloseable
 		try
 		{
 			SessionHandle handle = context.sessions().start(request);
+			trackUsage(handle, request, OptimizationStage.DEVELOPMENT, campaign.header().harness());
 			register(new InFlight.Ranking(cell, request, attempt, handle));
 		}
 		catch (IOException e)
@@ -2170,6 +2183,7 @@ public final class Driver implements AutoCloseable
 			PromptAuthorBrief brief = PromptAuthorBrief.of(campaign, number, overlay.fork(), edits, sections);
 			SessionRequest request = context.promptAuthor().request(brief, copy);
 			SessionHandle handle = context.sessions().start(request);
+			trackUsage(handle, request, OptimizationStage.DEVELOPMENT, campaign.header().harness());
 			register(new InFlight.PromptAuthor(number, campaign.lineage().number(), cell, working, overlay, copy,
 				before, brief, handle));
 		}
@@ -2879,6 +2893,7 @@ public final class Driver implements AutoCloseable
 			if (session instanceof InFlight.Trial)
 				++concurrency;
 		}
+		trackUsage(handle, request, OptimizationStage.of(key.purpose()), evaluatorOf(key.cell()));
 		register(new InFlight.Trial(key, trial.testCase(), now, concurrency, handle, claim));
 	}
 
@@ -2993,6 +3008,21 @@ public final class Driver implements AutoCloseable
 			return;
 		}
 		infrastructureFailure = detail;
+	}
+
+	/**
+	 * Starts the usage record of a session that started: the record is written when the harness names the session
+	 * and completed with the session's token counts when it ends or is interrupted.
+	 *
+	 * @param handle the session
+	 * @param request the request that started the session
+	 * @param stage the stage that was running when the session started
+	 * @param harness the harness that runs the session
+	 */
+	private void trackUsage(SessionHandle handle, SessionRequest request, OptimizationStage stage, Harness harness)
+	{
+		usageRecorder.track(handle, new SessionUsageRecord(harness, stage, request.role().label(), null, null,
+			request.profile().model(), request.profile().effort(), null));
 	}
 
 	/**

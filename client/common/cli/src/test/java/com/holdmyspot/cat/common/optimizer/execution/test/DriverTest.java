@@ -15,6 +15,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
@@ -203,6 +205,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -722,6 +725,128 @@ public final class DriverTest
 				requireThat(result.status().tokens(), "sliceUsage").isEqualTo(reported);
 				for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.JUDGE, SessionRole.PROMPT_AUTHOR))
 					requireThat(reported.roles().get(role).sessions(), "sessions").isPositive();
+			}
+		}
+	}
+
+	/**
+	 * Every nested session that the driver starts for a campaign's trials, judges and prompt authors has one usage
+	 * record, in the stage that was running when the session started: the prompt author's sessions are in the
+	 * development stage and the trials that finish the baseline are in the baseline stage.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	// Requirement: R-E17
+	@Test
+	public void promptAuthorSessionsAreRecorded() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-development")),
+				authoring().baseline("formatting", 49, 0).build());
+			harness.trials(_ -> harness.failed());
+			AtomicInteger judgments = new AtomicInteger();
+			harness.judges(request ->
+			{
+				if (judgments.getAndIncrement() == 0)
+					return harness.judged("{}");
+				return harness.scriptedJudgment(request);
+			});
+			harness.promptAuthors(request -> harness.edit(request, Path.of("README.md")));
+			try (Driver driver = harness.open())
+			{
+				harness.runSlice(driver);
+				Map<String, SessionUsageRecord> records = SessionUsageDriverTest.requireRecorded(harness,
+					Set.of(OptimizationStage.BASELINE, OptimizationStage.DEVELOPMENT));
+				Set<String> roles = new HashSet<>();
+				Set<OptimizationStage> trialStages = EnumSet.noneOf(OptimizationStage.class);
+				for (SessionUsageRecord record : records.values())
+				{
+					roles.add(record.role());
+					if (record.role().equals(SessionRole.TRIAL.label()))
+						trialStages.add(record.stage());
+				}
+				requireThat(roles, "roles").contains(SessionRole.TRIAL.label()).contains(SessionRole.JUDGE.label()).
+					contains(SessionRole.PROMPT_AUTHOR.label());
+				requireThat(trialStages, "trialStages").contains(OptimizationStage.BASELINE);
+			}
+		}
+	}
+
+	/**
+	 * The trials that measure the original prompt system, and the judges that judge them, are recorded in the baseline
+	 * stage.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	// Requirement: R-E17
+	@Test
+	public void baselineSessionsAreRecorded() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-baseline")),
+				new Builder().confirmed().working(1).readyDevelopment().build());
+			Map<SessionRequest, Purpose> purposes = Collections.synchronizedMap(new IdentityHashMap<>());
+			harness.trials(request ->
+			{
+				purposes.put(request, runningTrial(harness, request).key().purpose());
+				return harness.passed();
+			});
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, () -> purposes.containsValue(Purpose.BASELINE));
+				SessionUsageDriverTest.requireRecorded(harness, Set.of(OptimizationStage.BASELINE,
+					OptimizationStage.DEVELOPMENT));
+				for (FakeSession session : harness.sessions().sessions())
+				{
+					Purpose purpose = purposes.get(session.request());
+					if (purpose == null)
+						continue;
+					String id = session.sessionId().toCompletableFuture().join().orElseThrow();
+					OptimizationStage expected = OptimizationStage.DEVELOPMENT;
+					if (purpose == Purpose.BASELINE)
+						expected = OptimizationStage.BASELINE;
+					SessionUsageRecord record = SessionUsageDriverTest.recorded(harness).stream().
+						filter(candidate -> id.equals(candidate.sessionId())).findFirst().orElseThrow();
+					requireThat(record.stage(), "stage(" + purpose + ")").isEqualTo(expected);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The trials of a certification attempt, with its control and incumbent trials, and the judges that judge them, are
+	 * recorded in the certification stage.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	// Requirement: R-E17
+	@Test
+	public void certificationSessionsAreRecorded() throws IOException
+	{
+		Contract contract = ContractFixtures.contract();
+		Builder start = new Builder().confirmed().working(1).readyBaseline();
+		for (String cell : contract.cellIds())
+			start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
+		DecisionBoundaries boundaries = Boundaries.paired(contract.cellIds().size());
+		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		for (String cell : contract.cellIds())
+			oneReferencePairShort(running, boundaries, contract, cell);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = runningAttemptHarness(cleanup, running.build());
+			Set<Purpose> purposes = ConcurrentHashMap.newKeySet();
+			harness.trials(request ->
+			{
+				purposes.add(runningTrial(harness, request).key().purpose());
+				return harness.passed();
+			});
+			try (Driver driver = harness.open())
+			{
+				harness.runSlice(driver);
+				requireThat(purposes, "purposes").containsAll(Set.of(Purpose.FORMAL, Purpose.CONTROL, Purpose.INCUMBENT));
+				SessionUsageDriverTest.requireRecorded(harness, Set.of(OptimizationStage.CERTIFICATION));
 			}
 		}
 	}

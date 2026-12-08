@@ -1,0 +1,325 @@
+package com.holdmyspot.cat.common.optimizer.execution.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
+import com.holdmyspot.cat.common.optimizer.execution.Driver;
+import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
+import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
+
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.testng.annotations.Test;
+
+/**
+ * Tests that the driver writes a session usage record for each nested session that it starts, when the session starts,
+ * and completes the record with the session's token counts when the session ends or is interrupted.
+ */
+public final class SessionUsageDriverTest
+{
+	private static final TokenUsage TRIAL_USAGE = new TokenUsage(100, 40, 20, 5);
+
+	/**
+	 * Creates the test.
+	 */
+	public SessionUsageDriverTest()
+	{
+	}
+
+	/**
+	 * Returns a campaign that develops its working candidate, with a few development trials short of its commit gate.
+	 *
+	 * @return the builder
+	 */
+	private static Builder developing()
+	{
+		return new Builder().confirmed().working(1).readyBaseline().readyDevelopment().
+			development("formatting", 49, 0).development("safety", 49, 0).ceiling(1);
+	}
+
+	/**
+	 * Returns the sessions that a campaign's usage records describe, a session once.
+	 *
+	 * @param harness the harness that holds the campaign's store
+	 * @return the sessions
+	 * @throws IOException if the store cannot be read
+	 */
+	static List<SessionUsageRecord> recorded(DriverHarness harness) throws IOException
+	{
+		SessionUsageLog log = SessionUsageLog.EMPTY;
+		for (SessionUsageRecord record : harness.store().readSessionUsage(DriverHarness.CAMPAIGN))
+			log = log.with(record);
+		return log.records();
+	}
+
+	/**
+	 * Requires every session that the driver started to have exactly one record that holds the session's harness,
+	 * stage, role, model and effort, and no agent.
+	 *
+	 * @param harness the harness whose driver started the sessions
+	 * @param trialStages the stages that the trial sessions and the judge sessions that judge them may belong to
+	 * @return the records by harness session ID
+	 * @throws IOException if the store cannot be read
+	 */
+	static Map<String, SessionUsageRecord> requireRecorded(DriverHarness harness,
+		Set<OptimizationStage> trialStages)
+		throws IOException
+	{
+		Harness owner = harness.campaign().header().harness();
+		List<SessionUsageRecord> records = recorded(harness);
+		List<FakeSession> sessions = harness.sessions().sessions();
+		requireThat(sessions, "sessions").isNotEmpty();
+		requireThat(records.size(), "records").isEqualTo(sessions.size());
+		Map<String, SessionUsageRecord> byId = new HashMap<>();
+		for (SessionUsageRecord record : records)
+			byId.put(record.sessionId(), record);
+		for (FakeSession session : sessions)
+		{
+			String id = session.sessionId().toCompletableFuture().join().orElseThrow();
+			SessionUsageRecord record = byId.get(id);
+			requireThat(record, "record(" + id + ")").isNotNull();
+			SessionRole role = session.request().role();
+			requireThat(record.harness(), "harness").isEqualTo(owner);
+			requireThat(record.role(), "role").isEqualTo(role.label());
+			requireThat(record.agent(), "agent").isNull();
+			requireThat(record.model(), "model").isEqualTo(session.request().profile().model());
+			requireThat(record.effort(), "effort").isEqualTo(session.request().profile().effort());
+			switch (role)
+			{
+				case TRIAL, JUDGE -> requireThat(trialStages, "trialStages").contains(record.stage());
+				case TRIAGE, APPROACH_RANKER, PROMPT_AUTHOR ->
+					requireThat(record.stage(), "stage(" + role + ")").isEqualTo(OptimizationStage.DEVELOPMENT);
+				case CONTRACT_AUTHOR -> throw new AssertionError("The driver started a contract author session");
+			}
+		}
+		return byId;
+	}
+
+	/**
+	 * Verifies that a session has its record as soon as it starts, before it ends and before it has token counts.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void sessionHasItsRecordWhenItStarts() throws IOException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-start")),
+				developing().build());
+			harness.trials(_ -> harness.passed());
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				requireThat(harness.running(), "running").isNotEmpty();
+				Map<String, SessionUsageRecord> records = requireRecorded(harness, Set.of(OptimizationStage.DEVELOPMENT));
+				for (SessionUsageRecord record : records.values())
+					requireThat(record.usage(), "usage").isNull();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session that ends completes its record with the token counts that it reported, and that a
+	 * session whose harness reported none keeps its record without counts.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void endedSessionCompletesItsRecord() throws IOException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-end")),
+				developing().build());
+			harness.trials(_ ->
+			{
+				SessionResult.Completed passed = harness.passed();
+				return new SessionResult.Completed(passed.transcript(), passed.responses(), passed.effects(),
+					passed.initialProject(), passed.model(), passed.reasoning(), TRIAL_USAGE, passed.windows(),
+					passed.promptSources(), passed.toolCalls());
+			});
+			try (Driver driver = harness.open())
+			{
+				Campaign campaign = harness.runUntil(driver, state ->
+					state.development().count("formatting").outcomes() >= 50 &&
+						state.development().count("safety").outcomes() >= 50);
+				requireThat(campaign.development().count("formatting").outcomes(), "outcomes").
+					isGreaterThanOrEqualTo(50);
+				Map<String, SessionUsageRecord> records = requireRecorded(harness, Set.of(OptimizationStage.DEVELOPMENT));
+				Map<String, FakeSession> sessions = new HashMap<>();
+				for (FakeSession session : harness.sessions().sessions())
+					sessions.put(session.sessionId().toCompletableFuture().join().orElseThrow(), session);
+				int trials = 0;
+				int judges = 0;
+				for (SessionUsageRecord record : records.values())
+				{
+					if (record.role().equals(SessionRole.TRIAL.label()))
+					{
+						// A session that is still running has no counts yet
+						if (sessions.get(record.sessionId()).hasEnded())
+						{
+							++trials;
+							requireThat(record.usage(), "trialUsage").isEqualTo(TRIAL_USAGE);
+						}
+						else
+							requireThat(record.usage(), "runningUsage").isNull();
+					}
+					else if (record.role().equals(SessionRole.JUDGE.label()))
+					{
+						++judges;
+						requireThat(record.usage(), "judgeUsage").isNull();
+					}
+				}
+				requireThat(trials, "trials").isPositive();
+				requireThat(judges, "judges").isPositive();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session that is interrupted keeps the token counts that its harness had reported, although the
+	 * interrupted result carries none.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void interruptedSessionKeepsItsCounts() throws IOException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-interrupt")),
+				developing().build());
+			harness.trials(_ -> harness.passed());
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				FakeSession trial = harness.runningTrials().getFirst();
+				trial.reportUsage(TRIAL_USAGE);
+				trial.end(new SessionResult.Interrupted(List.of()));
+				driver.step();
+
+				String id = trial.sessionId().toCompletableFuture().join().orElseThrow();
+				Optional<SessionUsageRecord> record = recorded(harness).stream().
+					filter(candidate -> id.equals(candidate.sessionId())).findFirst();
+				requireThat(record.isPresent(), "recorded").isTrue();
+				requireThat(record.get().usage(), "usage").isEqualTo(TRIAL_USAGE);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session whose harness gives it no ID of its own gets one record, when it ends, and that the
+	 * record counts once.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void sessionWithoutIdIsRecordedAtItsEnd() throws IOException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-no-id")),
+				developing().build());
+			harness.trials(_ -> harness.passed());
+			harness.sessions().reportsSessionIds(false);
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				List<FakeSession> started = harness.sessions().sessions();
+				requireThat(started, "started").isNotEmpty();
+				requireThat(harness.store().readSessionUsage(DriverHarness.CAMPAIGN), "beforeEnd").isEmpty();
+				List<FakeSession> trials = harness.runningTrials();
+				for (FakeSession trial : trials)
+				{
+					trial.reportUsage(TRIAL_USAGE);
+					trial.end(new SessionResult.Interrupted(List.of()));
+				}
+				driver.step();
+
+				List<SessionUsageRecord> records = recorded(harness);
+				requireThat(records.size(), "records").isEqualTo(trials.size());
+				for (SessionUsageRecord record : records)
+				{
+					requireThat(record.sessionId(), "sessionId").isNull();
+					requireThat(record.usage(), "usage").isEqualTo(TRIAL_USAGE);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a store that cannot hold the session usage records stops the driver's step instead of losing the
+	 * records silently.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void unwritableRecordsStopTheDriver() throws IOException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-store")),
+				developing().build());
+			harness.trials(_ -> harness.passed());
+			DriverContext original = harness.context();
+			CampaignStore refusing = (CampaignStore) Proxy.newProxyInstance(CampaignStore.class.getClassLoader(),
+				new Class<?>[]{CampaignStore.class}, (_, method, arguments) ->
+				{
+					if (method.getName().equals("appendSessionUsage"))
+						throw new IOException("The usage records cannot be stored");
+					try
+					{
+						return method.invoke(harness.store(), arguments);
+					}
+					catch (InvocationTargetException e)
+					{
+						throw e.getCause();
+					}
+				});
+			DriverContext context = new DriverContext(original.fileLocks(), refusing, original.sessions(),
+				original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.judge(),
+				original.triage(), original.ranking(), original.promptAuthor(), original.values(), original.deliverer(),
+				original.calibrator(), original.terminator(), original.leftoverSessions(), original.editableFiles(),
+				original.promptSources(), original.environment(), original.lockFile(), original.random(),
+				original.settings(), original.json(), original.temporaryDirectory());
+			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				boolean stopped = false;
+				try
+				{
+					driver.step();
+					driver.step();
+				}
+				catch (IOException e)
+				{
+					stopped = true;
+					requireThat(e.getMessage(), "message").contains("cannot be stored");
+				}
+				requireThat(stopped, "stopped").isTrue();
+			}
+		}
+	}
+}
