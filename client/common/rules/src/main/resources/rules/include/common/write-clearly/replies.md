@@ -17,6 +17,9 @@
 	instead of reading the other one.
 - Give the user one complete answer to a request, after the work that it depends on, so that the user does not read an
 	almost identical answer a second time with one more item added.
+<!-- The user found a reply confusing: an outer point 1 held an inner point also labeled 1. -->
+- Let a reader tell every point of a nested list from its parent and from its siblings at a glance, so that a reference
+	to a point names exactly one.
 
 ## Guidance
 
@@ -141,3 +144,8 @@ form to understand or take the next action, describe its role instead of repeati
 execute, or otherwise consume an existing payload, point to its authoritative artifact or provide a code-generated file
 the reader can use. Keep identifiers and short evidence excerpts in the prose when they help the reader identify the
 affected operation.
+
+In a list with sub-points, give every point a label that no other point in the message uses, and show the nesting with
+indentation as well as the label. Do not number an outer list and its inner list both from 1: label the outer points
+1, 2, 3 and the inner points 1a, 1b, 2a, or use bullets for the inner points. When a reply answers the user's numbered
+points, keep the user's numbers on the outer points and use letters for the points inside them.

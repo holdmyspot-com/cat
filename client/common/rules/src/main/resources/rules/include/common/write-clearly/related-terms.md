@@ -47,3 +47,19 @@ same job as an existing one, give it the existing role's name, and tell the read
 
 Define a coined term where it first appears, in one clause that says what it is and how it differs from its nearest
 neighbor. A term that names a set, such as “seen” and “unseen” items, also says who saw them and when.
+
+When a new thing is a kind of an existing thing, build its name from the existing term: keep the head noun and add a
+qualifier, as in “assertion evaluator” beside “evaluator”. Coin an unrelated word only when the thing belongs to no
+existing family of names, and say in one clause why no existing word fits.
+
+Before you rename, count how many places use the old word and what each use denotes. A word that already denotes another
+thing in the project, such as “evaluator” for an installed harness, collides with the new meaning: settle which concept
+keeps the word, and migrate the other one to a different word everywhere, not only where you are working.
+
+State a rename's scope before you start: prose, agent names, code identifiers, and stored or persisted names such as
+file fields, folders and state values. Persisted names change what existing data means, so decide them separately, keep
+a reader for the old name until the data is migrated, and make that a work item of its own, apart from the prose rename.
+
+After a rename that an agent carried out, check its report against the repository: search for the old term yourself and
+read a sample of the changed sentences, because an agent's claim that nothing remains does not show it.
+
