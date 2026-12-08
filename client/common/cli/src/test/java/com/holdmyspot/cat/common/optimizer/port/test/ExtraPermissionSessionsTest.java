@@ -108,4 +108,28 @@ public final class ExtraPermissionSessionsTest
 		requireThat(wrapped.sessions().stream().map(session -> session.request().profile()).toList(), "profiles").
 			isEqualTo(List.of(support, support, judge.profile(), trial.profile()));
 	}
+
+	/**
+	 * Verifies that the port reports the profile that a session starts under, so that the token usage profile names the
+	 * model and effort that ran and not the ones that the request carried.
+	 *
+	 * @throws IOException if a session fails to start
+	 */
+	@Test
+	public void reportsTheProfileThatASessionStartsUnder() throws IOException
+	{
+		// Requirement: R-E17
+		FakeSessionPort wrapped = new FakeSessionPort();
+		TrialProfile support = new TrialProfile("model-b", "low");
+		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
+			Map.of(SessionRole.TRIAGE, support));
+		SessionRequest triage = request(SessionRole.TRIAGE, Part.DEVELOPMENT);
+		SessionRequest judge = request(SessionRole.JUDGE, Part.HELD_OUT);
+
+		requireThat(port.effectiveProfile(triage), "triage").isEqualTo(support);
+		requireThat(port.effectiveProfile(judge), "judge").isEqualTo(judge.profile());
+		port.start(triage);
+		requireThat(wrapped.sessions().getFirst().request().profile(), "started").isEqualTo(port.effectiveProfile(triage));
+		requireThat(wrapped.effectiveProfile(triage), "unwrapped").isEqualTo(triage.profile());
+	}
 }

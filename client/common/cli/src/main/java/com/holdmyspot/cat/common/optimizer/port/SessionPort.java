@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.port;
 
 import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
@@ -31,6 +32,19 @@ public interface SessionPort
 	 * @throws IOException if the session cannot be started
 	 */
 	SessionHandle start(SessionRequest request) throws IOException;
+
+	/**
+	 * Returns the model and effort that a session of a request runs under, which is the request's own profile unless
+	 * the port selects another for the request's role.
+	 *
+	 * @param request what the session needs
+	 * @return the profile that {@link #start(SessionRequest)} starts the session under
+	 * @throws NullPointerException if {@code request} is null
+	 */
+	default TrialProfile effectiveProfile(SessionRequest request)
+	{
+		return request.profile();
+	}
 
 	/**
 	 * Indicates whether the port supports recovery by original trial request ID.

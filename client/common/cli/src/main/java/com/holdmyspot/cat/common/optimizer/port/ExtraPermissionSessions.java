@@ -74,6 +74,13 @@ public final class ExtraPermissionSessions implements SessionPort
 	}
 
 	@Override
+	public TrialProfile effectiveProfile(SessionRequest request)
+	{
+		requireThat(request, "request").isNotNull();
+		return supportProfiles.getOrDefault(request.role(), request.profile());
+	}
+
+	@Override
 	public boolean recoversTrials()
 	{
 		return delegate.recoversTrials();
@@ -101,8 +108,7 @@ public final class ExtraPermissionSessions implements SessionPort
 	 */
 	private SessionRequest configured(SessionRequest request)
 	{
-		TrialProfile profile = supportProfiles.getOrDefault(request.role(), request.profile());
-		return request.withProfile(profile).withExtraPermissions(extraPermissions);
+		return request.withProfile(effectiveProfile(request)).withExtraPermissions(extraPermissions);
 	}
 
 	@Override

@@ -3021,8 +3021,11 @@ public final class Driver implements AutoCloseable
 	 */
 	private void trackUsage(SessionHandle handle, SessionRequest request, OptimizationStage stage, Harness harness)
 	{
+		TrialProfile profile = request.profile();
+		if (request.role() != SessionRole.TRIAL)
+			profile = context.sessions().effectiveProfile(request);
 		usageRecorder.track(handle, new SessionUsageRecord(harness, stage, request.role().label(), null, null,
-			request.profile().model(), request.profile().effort(), null));
+			profile.model(), profile.effort(), null));
 	}
 
 	/**

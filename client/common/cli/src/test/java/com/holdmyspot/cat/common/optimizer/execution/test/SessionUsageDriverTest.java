@@ -11,11 +11,14 @@ import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -319,6 +322,40 @@ public final class SessionUsageDriverTest
 					requireThat(e.getMessage(), "message").contains("cannot be stored");
 				}
 				requireThat(stopped, "stopped").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a support role's record names the model and effort that its port selected for the role, not the
+	 * ones that the request carried.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void supportRoleRecordNamesTheSelectedProfile() throws IOException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-profile")),
+				developing().build());
+			harness.trials(_ -> harness.failed());
+			TrialProfile support = new TrialProfile("support-model", "support-effort");
+			DriverContext context = harness.context(new ExtraPermissionSessions(harness.sessions(),
+				ExtraPermissions.NONE, Map.of(SessionRole.TRIAGE, support)));
+			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				harness.runUntil(driver, () -> harness.sessions().sessions().stream().
+					anyMatch(session -> session.request().role() == SessionRole.TRIAGE));
+				List<SessionUsageRecord> triages = recorded(harness).stream().
+					filter(record -> record.role().equals(SessionRole.TRIAGE.label())).toList();
+				requireThat(triages, "triages").isNotEmpty();
+				for (SessionUsageRecord record : triages)
+				{
+					requireThat(record.model(), "model").isEqualTo("support-model");
+					requireThat(record.effort(), "effort").isEqualTo("support-effort");
+				}
 			}
 		}
 	}
