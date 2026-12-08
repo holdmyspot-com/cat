@@ -83,6 +83,27 @@ public final class AgentBindingsTest
 	}
 
 	/**
+	 * Verifies that each harness's judge agents bind their own models and efforts, from the cheapest tier to the
+	 * strongest: each tier of Claude Code binds the profile that the same executor tier does, and each tier of Codex
+	 * likewise, with no judge agent reading an executor definition.
+	 *
+	 * @throws IOException if an agent definition cannot be read
+	 */
+	@Test
+	public void judgeTiersBindTheirOwnProfiles() throws IOException
+	{
+		// Requirement: R-L32
+		requireBinding("judge-low.md", List.of("haiku", "medium"));
+		requireBinding("judge-medium.md", List.of("sonnet", "medium"));
+		requireBinding("judge-high.md", List.of("sonnet", "high"));
+		requireBinding("judge-strong.md", List.of("fable", "high"));
+		requireBinding("judge-low.toml", List.of("gpt-6-luna", "low"));
+		requireBinding("judge-medium.toml", List.of("gpt-6.1-terra", "medium"));
+		requireBinding("judge-high.toml", List.of("gpt-6.2-sol", "high"));
+		requireBinding("judge-strong.toml", List.of("gpt-6.2-astra", "high"));
+	}
+
+	/**
 	 * Requires that an agent definition binds a model and an effort.
 	 *
 	 * @param fileName the definition's file name in the plugin's {@code agents} folder

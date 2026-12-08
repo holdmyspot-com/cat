@@ -100,6 +100,33 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
+	 * Verifies that each harness describes its judge agents, in every tier, as the judge of one trial against one
+	 * assertion, and that each wrapper names its tier.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void judgesAreDescribedByTier() throws IOException, URISyntaxException
+	{
+		// Requirement: R-L32
+		for (String harness : List.of("claude", "codex"))
+		{
+			Map<String, String> agents = agents(harness);
+			for (String tier : List.of("low", "medium", "high", "strong"))
+			{
+				String name = "judge-" + tier;
+				String definition = agents.get(name);
+				requireThat(definition, harness + "-" + name).isNotNull();
+				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
+					isEqualTo(capitalized + "-tier CAT judge of one trial against one assertion.");
+				requireThat(definition, harness + "-" + name).contains("Judge tier: " + tier + ".");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that neither harness ships an agent whose file name starts with the removed family's prefix, that no
 	 * shared body of the removed family exists, and that the body that every {@code requirements-<tier>} wrapper
 	 * includes holds the sentence on the checks that apply to a plan only.
@@ -138,7 +165,7 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Verifies that each harness ships the planner and executor tiers, each including its shared body,
+	 * Verifies that each harness ships the planner, executor and judge tiers, each including its shared body,
 	 * that no agent file name starts with {@code plan-}, and that each Codex agent's name is {@code cat-} and its file
 	 * name, with that file name as its nickname.
 	 *
@@ -149,7 +176,7 @@ public final class AgentDescriptionsTest
 	public void agentsHaveRoleNames() throws IOException, URISyntaxException
 	{
 		Map<String, List<String>> tiers = Map.of("planner", List.of("low", "medium", "high"),
-			"executor", List.of("low", "medium", "high", "xhigh"));
+			"executor", List.of("low", "medium", "high", "xhigh"), "judge", List.of("low", "medium", "high", "strong"));
 		for (String harness : List.of("claude", "codex"))
 		{
 			Map<String, String> agents = agents(harness);
@@ -175,7 +202,7 @@ public final class AgentDescriptionsTest
 	}
 
 	/**
-	 * Verifies that each shared body of the planner and executor agents starts with its title.
+	 * Verifies that each shared body of the planner, executor and judge agents starts with its title.
 	 *
 	 * @throws IOException if a body cannot be read
 	 */
@@ -183,7 +210,8 @@ public final class AgentDescriptionsTest
 	public void sharedBodiesAreTitled() throws IOException
 	{
 		// Requirement: R-I102
-		Map<String, String> titles = Map.of("planner", "# Planner\n", "executor", "# Executor\n");
+		Map<String, String> titles = Map.of("planner", "# Planner\n", "executor", "# Executor\n",
+			"judge", "# Judge\n");
 		for (Map.Entry<String, String> title : titles.entrySet())
 		{
 			String resource = "agents/common/" + title.getKey() + ".md";
