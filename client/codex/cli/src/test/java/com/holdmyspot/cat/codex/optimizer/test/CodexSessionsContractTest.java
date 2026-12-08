@@ -692,10 +692,13 @@ public final class CodexSessionsContractTest
 						recorded("trial-failure-classifier-turn-1.jsonl"),
 					SessionRole.PROMPT_APPROACH_RANKER, recorded("prompt-approach-ranker-turn-1.jsonl"),
 					SessionRole.PROMPT_AUTHOR, recorded("author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
-					recorded("deriver-turn-1.jsonl"));
+					recorded("deriver-turn-1.jsonl"),
+					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("judge-turn-1.jsonl"),
+					SessionRole.ASSERTION_REWRITER, recorded("judge-turn-1.jsonl"));
 				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.JUDGE, 1,
 					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 3,
-					SessionRole.CONTRACT_AUTHOR, 2);
+					SessionRole.CONTRACT_AUTHOR, 2, SessionRole.MADE_UP_TRIALS_AUTHOR, 1,
+					SessionRole.ASSERTION_REWRITER, 1);
 				List<RecordedAppServer> servers = Arrays.stream(SessionRole.values()).
 					map(role -> new RecordedAppServer(List.of(events.get(role)))).toList();
 				AtomicInteger next = new AtomicInteger();

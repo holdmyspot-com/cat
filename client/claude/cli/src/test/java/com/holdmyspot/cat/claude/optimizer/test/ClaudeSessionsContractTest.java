@@ -700,11 +700,14 @@ public final class ClaudeSessionsContractTest
 						recorded("trial-failure-classifier-turn-1.jsonl"),
 					SessionRole.PROMPT_APPROACH_RANKER, recorded("prompt-approach-ranker-turn-1.jsonl"),
 					SessionRole.PROMPT_AUTHOR, recorded("prompt-author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
-					recorded("contract-author-turn-1.jsonl"));
+					recorded("contract-author-turn-1.jsonl"),
+					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("judge-turn-1.jsonl"),
+					SessionRole.ASSERTION_REWRITER, recorded("judge-turn-1.jsonl"));
 				// The contract author's recording replies with an interim message before its tool calls and then its result
 				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.JUDGE, 1,
 					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 1,
-					SessionRole.CONTRACT_AUTHOR, 2);
+					SessionRole.CONTRACT_AUTHOR, 2, SessionRole.MADE_UP_TRIALS_AUTHOR, 1,
+					SessionRole.ASSERTION_REWRITER, 1);
 				AtomicInteger next = new AtomicInteger();
 				ClaudeSessions sessions = port(jvm, root, (arguments, input, output) ->
 					new RecordedClaude(List.of(events.get(SessionRole.values()[next.getAndIncrement()]))).
