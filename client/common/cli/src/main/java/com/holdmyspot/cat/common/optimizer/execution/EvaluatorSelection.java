@@ -120,7 +120,7 @@ public final class EvaluatorSelection
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a session does not complete, the contract author's output or an evaluator's
 	 *                              verdict is invalid, a made-up trial cannot be staged, or the harness defines no
-	 *                              assertion evaluator tier before the xhigh tier
+	 *                              agent for the cheapest, medium or high tier
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	public EvaluatorSelectionResult select(PromptTest test, JudgedAssertion assertion, Path project,
@@ -131,34 +131,48 @@ public final class EvaluatorSelection
 		requireThat(project, "project").isNotNull();
 		requireThat(authorDirectory, "authorDirectory").isNotNull();
 		requireThat(scratch, "scratch").isNotNull();
+		List<AssertionEvaluatorTierResolution> ladder = resolveTiers();
 		List<TestCase> cases = split.testCases(test, Part.DEVELOPMENT);
 		if (cases.isEmpty())
 			throw new IOException("The prompt test '" + test.id() + "' has no development test case");
 		State state = new State(test, cases, project, scratch, assertion);
 		state.live.addAll(writeTrials(test, assertion, authorDirectory, cases, scratch));
 
-		boolean tried = false;
 		List<TuningRecord> remaining = List.of();
+		for (AssertionEvaluatorTierResolution resolution : ladder)
+		{
+			remaining = tune(state, resolution, authorDirectory);
+			if (remaining.isEmpty())
+			{
+				return new EvaluatorSelectionResult(resolution, null, state.text, state.live, state.rewrites,
+					state.changes, List.of());
+			}
+		}
+		return new EvaluatorSelectionResult(tiers.xhigh(), REFINEMENT_EXHAUSTED, state.text, state.live, state.rewrites,
+			state.changes, remaining);
+	}
+
+	/**
+	 * Resolves the tiers that are tried before the xhigh tier, in order.
+	 *
+	 * @return the resolutions
+	 * @throws IOException          if the harness defines none of an agent, or an agent cannot be resolved
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private List<AssertionEvaluatorTierResolution> resolveTiers() throws IOException, InterruptedException
+	{
+		List<AssertionEvaluatorTierResolution> ladder = new ArrayList<>(TIERS.size());
 		for (String agent : TIERS)
 		{
 			Optional<AssertionEvaluatorTierResolution> resolution = tiers.resolve(agent);
 			if (resolution.isEmpty())
-				continue;
-			tried = true;
-			remaining = tune(state, resolution.get(), authorDirectory);
-			if (remaining.isEmpty())
 			{
-				return new EvaluatorSelectionResult(resolution.get(), null, state.text, state.live, state.rewrites,
-					state.changes, List.of());
+				throw new IOException("The harness defines no " + agent + " agent, and every tier before " +
+					AssertionEvaluatorTiers.XHIGH_AGENT + " must be defined to select an evaluator");
 			}
+			ladder.add(resolution.get());
 		}
-		if (!tried)
-		{
-			throw new IOException("The harness defines none of the agents " + TIERS + ", so no assertion evaluator tier " +
-				"before " + AssertionEvaluatorTiers.XHIGH_AGENT + " can be tried");
-		}
-		return new EvaluatorSelectionResult(tiers.xhigh(), REFINEMENT_EXHAUSTED, state.text, state.live, state.rewrites,
-			state.changes, remaining);
+		return ladder;
 	}
 
 	/**

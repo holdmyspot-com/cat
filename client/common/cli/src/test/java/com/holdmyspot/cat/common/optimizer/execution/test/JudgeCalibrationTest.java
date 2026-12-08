@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
@@ -26,6 +27,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Tests how evaluator selection tunes an evaluated assertion on its assertion tuning trials, the cheapest assertion
@@ -332,6 +334,31 @@ public final class JudgeCalibrationTest
 	}
 
 	/**
+	 * Verifies that a harness that defines no agent for the cheapest, medium or high tier is refused, naming the agent,
+	 * instead of having the tier skipped.
+	 */
+	@Test
+	public void undefinedTierIsRefused()
+	{
+		// Requirement: R-L26
+		for (String missing : List.of("assertion-evaluator-low", "assertion-evaluator-medium",
+			"assertion-evaluator-high"))
+		{
+			AssertionEvaluatorTiers tiers = agent ->
+			{
+				if (agent.equals(missing))
+					return Optional.empty();
+				return fixture.tiers.resolve(agent);
+			};
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			IOException e = expectThrows(IOException.class, () -> select(script, tiers));
+			requireThat(e.getMessage(), "message").contains(missing);
+			requireThat(script.requests(SessionRole.JUDGE), "evaluatorSessions").isEmpty();
+		}
+	}
+
+	/**
 	 * Returns a verdict that is the expected one except on the first three trials, where it is the opposite.
 	 *
 	 * @param evaluation the evaluation
@@ -381,6 +408,21 @@ public final class JudgeCalibrationTest
 	 */
 	private EvaluatorSelectionResult select(SelectionScript script) throws IOException, InterruptedException
 	{
+		return select(script, fixture.tiers);
+	}
+
+	/**
+	 * Runs evaluator selection against a script, for a harness with some tiers.
+	 *
+	 * @param script the fake sessions
+	 * @param tiers  the harness's assertion evaluator tiers
+	 * @return the result
+	 * @throws IOException if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private EvaluatorSelectionResult select(SelectionScript script, AssertionEvaluatorTiers tiers)
+		throws IOException, InterruptedException
+	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("evaluator-selection"));
@@ -389,7 +431,7 @@ public final class JudgeCalibrationTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, new JudgePrompt(fixture.json,
-				judgeDirectory), fixture.evaluator, fixture.tiers, SelectionFixture.AUTHORING, fixture.split, script);
+				judgeDirectory), fixture.evaluator, tiers, SelectionFixture.AUTHORING, fixture.split, script);
 			return selection.select(fixture.test, fixture.judged(), project, authorDirectory, scratch);
 		}
 	}
