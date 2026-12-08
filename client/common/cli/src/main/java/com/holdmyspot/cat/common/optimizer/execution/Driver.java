@@ -3343,15 +3343,17 @@ public final class Driver implements AutoCloseable
 	 * Returns the tokens that the campaign's nested sessions used, by stage, role and tier.
 	 * <p>
 	 * The campaign's xhigh binding is the judge profile that its contract froze, for the harness that owns the
-	 * campaign.
+	 * campaign. A campaign that waits for its first confirmed contract has frozen none, so its profile has no xhigh
+	 * rows.
 	 *
 	 * @return the profile
 	 * @throws IOException if the session usage records cannot be read
 	 */
 	private TokenUsageProfile tokenUsage() throws IOException
 	{
-		Map<Harness, TrialProfile> bindings = Map.of(campaign.header().harness(),
-			campaign.contract().judge().profile());
+		Map<Harness, TrialProfile> bindings = Map.of();
+		if (campaign.isConfirmed())
+			bindings = Map.of(campaign.header().harness(), campaign.contract().judge().profile());
 		return TokenUsageProfile.of(bindings, context.store().readSessionUsage(campaignId));
 	}
 

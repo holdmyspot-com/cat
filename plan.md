@@ -10487,6 +10487,12 @@ The user renamed judge calibration to judge selection (2026-12-07). This design 
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
+- **Status:** partly done 2026-12-08 on branch `wi260b`. Done: the token usage profile, the driver's session usage
+	records for trial, judge, triage, approach ranker and prompt author sessions in the development, baseline,
+	certification and judge selection stages, and the status report's text and JSON. Not done: the explicit per-role
+	profile bindings, the lint, guard pilot and derivation sessions that `OptimizerCore` starts outside the driver, the
+	judge agent and tier, and the live exercises.
+
 - **Profiles.** Replace the shared `executor-xhigh` binding for optimizer roles with explicit harness bindings per
 	role. Review all authoring, diagnostic and assertion-review entry points, including resume and correction. Start
 	with the cheapest candidates. Exercise each against its role's checks before shipping a selection. Judge selection
