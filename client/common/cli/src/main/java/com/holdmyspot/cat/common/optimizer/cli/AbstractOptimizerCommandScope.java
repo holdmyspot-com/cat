@@ -188,6 +188,20 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	}
 
 	/**
+	 * Returns what resolves the assertion evaluator agents of an installed peer harness to the models and efforts that
+	 * its definitions name, through that harness's own runner.
+	 *
+	 * @param harness the requested peer harness
+	 * @return the resolver
+	 * @throws IOException if no supported installed artifact can be selected
+	 */
+	public final AssertionEvaluatorTiers peerEvaluatorTiers(Harness harness) throws IOException
+	{
+		ensureOpen();
+		return AssertionEvaluatorTierResolver.installed(peerHarnessArtifact(harness), harness, executableFiles());
+	}
+
+	/**
 	 * Resolves the installed artifact of the requested peer harness.
 	 *
 	 * @param harness the requested peer harness

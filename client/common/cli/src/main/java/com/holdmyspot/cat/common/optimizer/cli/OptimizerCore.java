@@ -123,6 +123,7 @@ import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -5399,21 +5400,24 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Resolves an assertion evaluator agent of a harness to the model and effort that its definition names now.
-	 * Only the host session's harness can be resolved, so a certification of any other harness counts as stale.
+	 * Resolves an assertion evaluator agent of a harness to the model and effort that its definition names now: the
+	 * host session's harness through its own installation, and a peer harness through the peer's installed artifact.
 	 *
 	 * @param harness the harness whose agent to resolve
 	 * @param agent the agent's name
-	 * @return the resolution, or empty if the agent is gone or its harness is not the host session's
-	 * @throws IOException if the agent cannot be resolved
+	 * @return the resolution, or empty if the agent is gone
+	 * @throws IOException if the agent cannot be resolved, or the peer harness has no installed artifact
 	 */
 	private Optional<AssertionEvaluatorTierResolution> currentTier(Harness harness, String agent) throws IOException
 	{
-		if (harness != scope.harness())
-			return Optional.empty();
+		AssertionEvaluatorTiers tiers;
+		if (harness == scope.harness())
+			tiers = scope.evaluatorTiers();
+		else
+			tiers = scope.peerEvaluatorTiers(harness);
 		try
 		{
-			return scope.evaluatorTiers().resolve(agent);
+			return tiers.resolve(agent);
 		}
 		catch (InterruptedException e)
 		{

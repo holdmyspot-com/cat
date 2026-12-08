@@ -88,6 +88,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.report.TierMergeReport;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
@@ -135,6 +136,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.ForkView;
 import com.holdmyspot.cat.common.optimizer.workspace.WorkspaceException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.runner.HarnessCapacity.Hold;
+import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
@@ -5049,6 +5051,8 @@ public final class OptimizerCoreTest
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
 				List<String> args = builder.command().subList(1, builder.command().size());
+				if (args.getFirst().equals("--resolve-profile"))
+					return peerProfile(args.get(args.indexOf("--agent") + 1));
 				int exit = PromptOptimizerCli.run(args.toArray(String[]::new), _ -> new TestOptimizerCommandScope<>(
 					Harness.CODEX, repository.root(), Set.of(target, entry), _ -> peer.port()), ZoneOffset.UTC, out);
 				requireThat(exit, "metadataExit").isEqualTo(0);
@@ -5061,6 +5065,31 @@ public final class OptimizerCoreTest
 			return process;
 		});
 		return peer;
+	}
+
+	/**
+	 * Returns the process that prints what the model-free Codex runner resolves an assertion evaluator agent to.
+	 *
+	 * @param agent the agent's name
+	 * @return the finished process
+	 */
+	private static Process peerProfile(String agent)
+	{
+		if (!agent.equals("assertion-evaluator-medium") && !agent.equals(AssertionEvaluatorTiers.XHIGH_AGENT))
+		{
+			FakeHarnessCli absent = new FakeHarnessCli(_ ->
+			{
+			}, HarnessRunnerOptions.ABSENT_AGENT_STATUS);
+			absent.exit();
+			return absent;
+		}
+		FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}, 0);
+		process.emit("owner=agent:" + agent + "\nmodel=codex-" + agent.substring(agent.lastIndexOf('-') + 1) +
+			"\neffort=" + agent.substring(agent.lastIndexOf('-') + 1));
+		process.exit();
+		return process;
 	}
 
 	/**
@@ -12767,6 +12796,44 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(result), "proposal").
 				contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection: no " +
 					"evaluator selection has run for it");
+		}
+	}
+
+	/**
+	 * Verifies that a peer harness's recorded selection counts as valid while the peer's own agent still resolves to
+	 * the model and effort that it was certified under, instead of always counting as stale.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void peerSelectionResolvesThroughItsArtifact() throws Exception
+	{
+		// Requirement: R-L32
+		Contract probe = probeContract(_ -> derivation(OptimizerCoreTest::keepFirstTest));
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "codex-medium", "medium");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			configure(repository.root(), "{\"codex\":{\"plugins\":[]}}");
+			sharedPeer(repository, target, entry, cleanup);
+			String id = output(repository, List.of("start", target.toString(), "--harness", "codex")).
+				path("campaign").asString();
+			RecordedSelection claude = selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.");
+			selections(repository, id).write(List.of(new RecordedSelection(Harness.CODEX, claude.testId(),
+				claude.assertionId(), claude.identity(), claude.originalText(), medium, null, claude.tunedText(),
+				List.of(), List.of(), List.of(), List.of())));
+
+			CommandResult revised = repository.core().requestChanges(id, "Say more.");
+
+			requireThat(proposalText(revised), "proposal").
+				contains("`formatting` / `uses_requested_tone` on codex: the medium tier certified").
+				doesNotContain("`formatting` / `uses_requested_tone` on codex: no valid evaluator selection");
 		}
 	}
 
