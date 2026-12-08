@@ -1,0 +1,54 @@
+package com.holdmyspot.cat.common.optimizer.contract.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
+
+import java.util.List;
+import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Tests the keywords of {@link SchemaValidator} that the evaluator selection schemas use.
+ */
+public final class SchemaValidatorTest
+{
+	private final JsonMapper json = JsonMapper.builder().build();
+
+	/**
+	 * Creates the test.
+	 */
+	public SchemaValidatorTest()
+	{
+	}
+
+	/**
+	 * Verifies that a value outside an {@code enum} is a violation, and that a value inside it is not.
+	 */
+	@Test
+	public void enumListsTheAllowedValues()
+	{
+		// Requirement: R-L26
+		SchemaValidator validator = new SchemaValidator(json.readTree("""
+			{"type": "object", "properties": {"kind": {"enum": ["pass", "fail"]}}}"""));
+		requireThat(validator.violations(json.readTree("{\"kind\": \"pass\"}")), "valid").isEmpty();
+		List<String> violations = validator.violations(json.readTree("{\"kind\": \"maybe\"}"));
+		requireThat(violations, "violations").size().isEqualTo(1);
+		requireThat(violations.getFirst(), "violation").startsWith("$.kind").contains("pass").contains("fail");
+	}
+
+	/**
+	 * Verifies that an array longer than {@code maxItems} is a violation.
+	 */
+	@Test
+	public void maxItemsLimitsTheLengthOfAnArray()
+	{
+		// Requirement: R-L26
+		SchemaValidator validator = new SchemaValidator(json.readTree("""
+			{"type": "array", "maxItems": 2}"""));
+		requireThat(validator.violations(json.readTree("[1, 2]")), "valid").isEmpty();
+		List<String> violations = validator.violations(json.readTree("[1, 2, 3]"));
+		requireThat(violations, "violations").size().isEqualTo(1);
+		requireThat(violations.getFirst(), "violation").startsWith("$").contains("at most 2").contains("3");
+	}
+}

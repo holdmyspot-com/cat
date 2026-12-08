@@ -79,6 +79,8 @@ public final class SchemaValidator
 				case "maximum" -> checkBound(value, location, violations, "at most " + argument.asString(),
 					number -> number <= argument.asDouble());
 				case "minItems" -> checkMinItems(argument.asInt(), value, location, violations);
+				case "maxItems" -> checkMaxItems(argument.asInt(), value, location, violations);
+				case "enum" -> checkEnum(argument, value, location, violations);
 				case "required" -> checkRequired(argument, value, location, violations);
 				// Both keywords are checked together below, because additionalProperties depends on properties.
 				case "properties", "additionalProperties" ->
@@ -249,6 +251,40 @@ public final class SchemaValidator
 	{
 		if (value.isArray() && value.size() < minimum)
 			violations.add(location + ": must list at least " + minimum + " item(s) but lists " + value.size());
+	}
+
+	/**
+	 * Checks the {@code maxItems} keyword, which applies to arrays.
+	 *
+	 * @param maximum the longest allowed length
+	 * @param value the value
+	 * @param location the location of the value
+	 * @param violations receives a violation if the array is longer
+	 */
+	private static void checkMaxItems(int maximum, JsonNode value, String location, List<String> violations)
+	{
+		if (value.isArray() && value.size() > maximum)
+			violations.add(location + ": must list at most " + maximum + " item(s) but lists " + value.size());
+	}
+
+	/**
+	 * Checks the {@code enum} keyword, which applies to every value.
+	 *
+	 * @param allowed the allowed values
+	 * @param value the value
+	 * @param location the location of the value
+	 * @param violations receives a violation if the value is none of the allowed values
+	 */
+	private static void checkEnum(JsonNode allowed, JsonNode value, String location, List<String> violations)
+	{
+		List<String> names = new ArrayList<>();
+		for (JsonNode candidate : allowed)
+		{
+			if (candidate.equals(value))
+				return;
+			names.add(candidate.toString());
+		}
+		violations.add(location + ": must be one of " + String.join(", ", names) + " but is " + value);
 	}
 
 	/**
