@@ -21,12 +21,15 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -39,18 +42,33 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Chooses the certified assertion evaluator of one evaluated assertion in each requested harness, and tunes the
- * assertion's one shared text, on the assertion tuning trials that the contract author wrote once.
+ * assertion's text, on the assertion tuning trials that the contract author wrote once and on assertion certification
+ * trials.
  * <p>
  * The cheapest tier of each harness evaluates each assertion tuning trial twice, in two fresh sessions and without the
  * expected verdict. A trial on which any verdict of any harness differs from its expected verdict is a disagreement.
  * While disagreements remain, one rewrite session of the contract author receives the verdicts of every harness and
  * settles each disagreement by rewriting the assertion's text, changing the expected verdict or voiding the trial. A
  * rewrite is requested only if the previous one strictly reduced the number of disagreements, and at most
- * {@value #MAXIMUM_REWRITES} are requested. Each harness whose cheapest tier still disagrees then tries its next
- * tier, {@code medium} and then {@code high}, by itself, with the same trials and the text as it stands. When no tier
- * of a harness before the xhigh tier agrees with every expected verdict, the harness's xhigh-tier evaluator is its
- * certified evaluator, with the reason {@value #REFINEMENT_EXHAUSTED}. No verdict of any evaluator sets or changes an
- * expected verdict.
+ * {@value #MAXIMUM_REWRITES} are requested. Each harness then goes on by itself, with its own copy of the text and the
+ * trials.
+ * <p>
+ * A tier that agrees with every assertion tuning trial is validated on assertion certification trials. A separate
+ * session of the contract author writes 59 of them from the frozen text, a trial that repeats another counts once and
+ * is replaced, and the tier evaluates each once. The tier is certified when it matches every expected verdict. A
+ * mismatch is checked by two xhigh-tier evaluators of different harnesses, or by two sessions of the one harness's
+ * xhigh-tier evaluator when only one harness is requested. A trial on which both side with the tier against the
+ * expected verdict is voided and replaced by a trial of the same class and kind that a session writes without seeing
+ * a verdict, and that the tier evaluates. Any other mismatch fails the attempt. The mismatched trials then join the
+ * assertion tuning trials, one rewrite session rewrites the text against them without counting toward the limit of
+ * {@value #MAXIMUM_REWRITES}, and the tier is validated on 59 new assertion certification trials.
+ * <p>
+ * After {@value #MAXIMUM_ATTEMPTS} failed attempts, and for a tier that does not agree with every assertion tuning
+ * trial, the harness tries its next tier, {@code medium} and then {@code high}, with the trials and the text as they
+ * stand. When no tier of a harness before the xhigh tier passes, the harness's xhigh-tier evaluator is its certified
+ * evaluator, with the reason {@value #VALIDATION_FAILED} if a tier agreed with every assertion tuning trial and failed
+ * validation, otherwise {@value #REFINEMENT_EXHAUSTED}. No verdict of any evaluator sets or changes an expected
+ * verdict.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -64,9 +82,19 @@ public final class EvaluatorSelection
 	 * The reason that records that no tier before the xhigh tier agreed with every expected verdict.
 	 */
 	public static final String REFINEMENT_EXHAUSTED = "refinement_exhausted";
+	/**
+	 * The reason that records that a tier agreed with every assertion tuning trial but no tier before the xhigh tier
+	 * passed validation.
+	 */
+	public static final String VALIDATION_FAILED = "validation_failed";
 	private static final List<String> TIERS = List.of("assertion-evaluator-low", "assertion-evaluator-medium",
 		"assertion-evaluator-high");
+	/**
+	 * The most validation attempts that one tier gets.
+	 */
+	public static final int MAXIMUM_ATTEMPTS = 2;
 	private static final int SESSIONS_PER_TRIAL = 2;
+	private static final int MAXIMUM_REPLACEMENT_SESSIONS = 3;
 	private final JsonMapper json;
 	private final TrialProfile authoring;
 	private final Split split;
@@ -142,10 +170,13 @@ public final class EvaluatorSelection
 		State state = new State(test, cases, project, scratch, assertion);
 		state.live.addAll(writeTrials(test, assertion, authorDirectory, cases, scratch));
 
-		List<TuningRecord> cheapest = tuneCheapest(state, members, authorDirectory);
+		List<Candidate> cheapest = new ArrayList<>(members.size());
+		for (Member member : members)
+			cheapest.add(new Candidate(member, member.ladder().getFirst()));
+		List<TuningRecord> tuned = tune(state, cheapest, authorDirectory, false);
 		List<EvaluatorSelectionResult.HarnessSelection> selections = new ArrayList<>(members.size());
 		for (Member member : members)
-			selections.add(selectTier(state, member, cheapest));
+			selections.add(certify(state.fork(), member, members, tuned, authorDirectory));
 		return new EvaluatorSelectionResult(state.text, state.live, state.rewrites, state.changes, selections);
 	}
 
@@ -193,34 +224,46 @@ public final class EvaluatorSelection
 			test, cases);
 		SessionResult.Completed completed = completed(sessions.run(request), "The made-up trials session");
 		List<MadeUpTrial> trials = madeUpTrials.read(completed, MadeUpTrialsJob.TUNING, assertion, cases, scratch);
-		int turns = test.turns().size();
 		for (MadeUpTrial trial : trials)
-		{
-			if (trial.responses().size() != turns)
-			{
-				throw new IOException("The made-up trial '" + trial.id() + "' has " + trial.responses().size() +
-					" turns of trial_response, but the prompt test has " + turns);
-			}
-		}
+			requireTurns(test, trial);
 		return trials;
 	}
 
 	/**
-	 * Tunes the assertion's one text against the cheapest tier of every harness.
+	 * Requires a made-up trial to answer every turn of the prompt test.
 	 *
-	 * @param state     the state that the harnesses share
-	 * @param members   the harnesses
-	 * @param directory the contract author's directory
+	 * @param test  the prompt test
+	 * @param trial the trial
+	 * @throws IOException if the trial's turns of trial_response are not the test's turns
+	 */
+	private static void requireTurns(PromptTest test, MadeUpTrial trial) throws IOException
+	{
+		int turns = test.turns().size();
+		if (trial.responses().size() != turns)
+		{
+			throw new IOException("The made-up trial '" + trial.id() + "' has " + trial.responses().size() +
+				" turns of trial_response, but the prompt test has " + turns);
+		}
+	}
+
+	/**
+	 * Tunes the assertion's text against one tier of each of some harnesses, until no tier disagrees with an expected
+	 * verdict or no further rewrite is allowed.
+	 *
+	 * @param state      the state that the harnesses read, which this call changes
+	 * @param candidates the harnesses, each with the tier whose verdicts the text is tuned to
+	 * @param directory  the contract author's directory
+	 * @param free       {@code true} if the first rewrite is not counted toward the limit, because it follows a failed
+	 *                   validation attempt
 	 * @return each assertion tuning trial that remains with the verdicts of every harness under the final text
 	 * @throws IOException          if a session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private List<TuningRecord> tuneCheapest(State state, List<Member> members, Path directory)
+	private List<TuningRecord> tune(State state, List<Candidate> candidates, Path directory, boolean free)
 		throws IOException, InterruptedException
 	{
-		Map<String, Map<String, List<AssertionVerdict>>> cached = new HashMap<>();
-		int rewrites = 0;
 		int previous = Integer.MAX_VALUE;
+		boolean rewritten = false;
 		while (true)
 		{
 			EvaluatedAssertion current = state.current();
@@ -228,116 +271,367 @@ public final class EvaluatorSelection
 			for (MadeUpTrial trial : state.live)
 			{
 				Map<String, List<AssertionVerdict>> given = new LinkedHashMap<>();
-				for (Member member : members)
+				for (Candidate candidate : candidates)
 				{
-					Map<String, List<AssertionVerdict>> cache = cached.computeIfAbsent(member.harness().name(),
-						_ -> new HashMap<>());
-					given.put(member.harness().name(), verdicts(state, member, member.ladder().getFirst(), current,
-						trial, cache));
+					given.put(candidate.member().harness().name(), verdicts(state, candidate.member(), candidate.tier(),
+						current, trial));
 				}
 				records.add(new TuningRecord(trial, given));
 			}
-			int disagreements = records.stream().filter(TuningRecord::disagrees).toList().size();
-			if (disagreements == 0 || rewrites == MAXIMUM_REWRITES || rewrites > 0 && disagreements >= previous)
+			int disagreements = disagreeing(records).size();
+			if (disagreements == 0)
+				return records;
+			boolean counted = !free || rewritten;
+			if (counted && (state.counted == MAXIMUM_REWRITES || rewritten && disagreements >= previous))
 				return records;
 			previous = disagreements;
-			++rewrites;
+			rewritten = true;
+			if (counted)
+				++state.counted;
 			SessionRequest request = rewriting.request(directory, authoring, current, records, state.test, state.cases);
 			SessionResult.Completed completed = completed(sessions.run(request), "The rewrite session");
 			AssertionRewrite rewrite = rewriting.read(completed, state.text, records);
-			if (state.apply(TIERS.getFirst(), rewrite))
-				cached.clear();
+			state.apply(candidates.getFirst().tier().agent(), rewrite);
 		}
 	}
 
 	/**
-	 * Selects the certified evaluator of one harness: its cheapest tier if that agreed with every expected verdict,
-	 * otherwise the first of its next tiers that does, evaluated by itself under the text as it stands, otherwise its
-	 * xhigh tier.
+	 * Returns the records on which a verdict differs from the expected verdict.
 	 *
-	 * @param state    the state that the harnesses share
-	 * @param member   the harness
-	 * @param cheapest each trial with the verdicts of every harness's cheapest tier under the final text
+	 * @param records the records
+	 * @return the disagreements
+	 */
+	private static List<TuningRecord> disagreeing(List<TuningRecord> records)
+	{
+		return records.stream().filter(TuningRecord::disagrees).toList();
+	}
+
+	/**
+	 * Selects the certified evaluator of one harness: the first of its tiers, cheapest first, that agrees with every
+	 * assertion tuning trial and passes validation on assertion certification trials, otherwise its xhigh tier.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param member    the harness
+	 * @param members   every requested harness
+	 * @param tuned     each trial with the verdicts of every harness's cheapest tier under the shared text
+	 * @param directory the contract author's directory
 	 * @return the harness's selection
-	 * @throws IOException          if a session does not complete or its verdict is invalid
+	 * @throws IOException          if a session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private EvaluatorSelectionResult.HarnessSelection selectTier(State state, Member member,
-		List<TuningRecord> cheapest) throws IOException, InterruptedException
+	private EvaluatorSelectionResult.HarnessSelection certify(State lane, Member member, List<Member> members,
+		List<TuningRecord> tuned, Path directory) throws IOException, InterruptedException
 	{
 		String name = member.harness().name();
+		List<EvaluatorSelectionResult.Attempt> attempts = new ArrayList<>();
 		List<TuningRecord> remaining = new ArrayList<>();
-		for (TuningRecord record : cheapest)
+		for (TuningRecord record : tuned)
 		{
 			TuningRecord own = new TuningRecord(record.trial(), Map.of(name, record.verdicts().get(name)));
 			if (own.disagrees())
 				remaining.add(own);
 		}
-		if (remaining.isEmpty())
-			return new EvaluatorSelectionResult.HarnessSelection(name, member.ladder().getFirst(), null, List.of());
-		EvaluatedAssertion current = state.current();
-		for (AssertionEvaluatorTierResolution resolution : member.ladder().subList(1, member.ladder().size()))
+		boolean failedValidation = false;
+		List<AssertionEvaluatorTierResolution> ladder = member.ladder();
+		for (int i = 0; i < ladder.size(); ++i)
 		{
-			remaining.clear();
-			for (MadeUpTrial trial : state.live)
+			AssertionEvaluatorTierResolution tier = ladder.get(i);
+			if (i > 0)
+				remaining = evaluateTuningTrials(lane, member, tier);
+			if (!remaining.isEmpty())
+				continue;
+			remaining = validate(lane, member, members, tier, directory, attempts);
+			if (attempts.getLast().passed())
 			{
-				List<AssertionVerdict> given = verdicts(state, member, resolution, current, trial, new HashMap<>());
-				TuningRecord own = new TuningRecord(trial, Map.of(name, given));
-				if (own.disagrees())
-					remaining.add(own);
+				return harnessSelection(lane, name, tier, null, List.of(), attempts,
+					MadeUpTrialsJob.CERTIFICATION.minimum());
 			}
-			if (remaining.isEmpty())
-				return new EvaluatorSelectionResult.HarnessSelection(name, resolution, null, List.of());
+			failedValidation = true;
 		}
-		return new EvaluatorSelectionResult.HarnessSelection(name, member.harness().tiers().xhigh(),
-			REFINEMENT_EXHAUSTED, remaining);
+		String reason = REFINEMENT_EXHAUSTED;
+		if (failedValidation)
+			reason = VALIDATION_FAILED;
+		return harnessSelection(lane, name, member.harness().tiers().xhigh(), reason, remaining, attempts, 0);
+	}
+
+	/**
+	 * Evaluates every assertion tuning trial that remains with one tier of a harness, by itself, under the lane's text.
+	 *
+	 * @param lane   the harness's own copy of the state
+	 * @param member the harness
+	 * @param tier   the tier
+	 * @return the trials on which the tier disagrees, with its verdicts alone
+	 * @throws IOException          if a session does not complete or its verdict is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private List<TuningRecord> evaluateTuningTrials(State lane, Member member, AssertionEvaluatorTierResolution tier)
+		throws IOException, InterruptedException
+	{
+		EvaluatedAssertion current = lane.current();
+		List<TuningRecord> remaining = new ArrayList<>();
+		for (MadeUpTrial trial : lane.live)
+		{
+			List<AssertionVerdict> given = verdicts(lane, member, tier, current, trial);
+			TuningRecord own = new TuningRecord(trial, Map.of(member.harness().name(), given));
+			if (own.disagrees())
+				remaining.add(own);
+		}
+		return remaining;
+	}
+
+	/**
+	 * Validates a tier that agrees with every assertion tuning trial: runs up to {@value #MAXIMUM_ATTEMPTS} attempts,
+	 * and between them joins the mismatched assertion certification trials to the assertion tuning trials and rewrites
+	 * the text against them.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param member    the harness
+	 * @param members   every requested harness
+	 * @param tier      the tier
+	 * @param directory the contract author's directory
+	 * @param attempts  receives each attempt
+	 * @return the assertion tuning trials on which the tier disagrees when the text could not be tuned to the joined
+	 *   trials, otherwise an empty list
+	 * @throws IOException          if a session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private List<TuningRecord> validate(State lane, Member member, List<Member> members,
+		AssertionEvaluatorTierResolution tier, Path directory, List<EvaluatorSelectionResult.Attempt> attempts)
+		throws IOException, InterruptedException
+	{
+		for (int number = 1; number <= MAXIMUM_ATTEMPTS; ++number)
+		{
+			EvaluatorSelectionResult.Attempt attempt = attempt(lane, member, members, tier, directory);
+			attempts.add(attempt);
+			if (attempt.passed())
+				return List.of();
+			for (EvaluatorSelectionResult.Mismatch mismatch : attempt.mismatches())
+			{
+				if (!mismatch.voided())
+					lane.live.add(mismatch.trial());
+			}
+			if (number == MAXIMUM_ATTEMPTS)
+				break;
+			List<TuningRecord> remaining = disagreeing(tune(lane, List.of(new Candidate(member, tier)), directory, true));
+			if (!remaining.isEmpty())
+				return remaining;
+		}
+		return List.of();
+	}
+
+	/**
+	 * Runs one validation attempt: a separate session of the contract author writes the assertion certification
+	 * trials from the frozen text, the tier evaluates each once, and each mismatch is cross-checked.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param member    the harness
+	 * @param members   every requested harness
+	 * @param tier      the tier
+	 * @param directory the contract author's directory
+	 * @return the attempt
+	 * @throws IOException          if a session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private EvaluatorSelectionResult.Attempt attempt(State lane, Member member, List<Member> members,
+		AssertionEvaluatorTierResolution tier, Path directory) throws IOException, InterruptedException
+	{
+		EvaluatedAssertion frozen = lane.current();
+		SessionRequest request = madeUpTrials.request(directory, authoring, MadeUpTrialsJob.CERTIFICATION, frozen,
+			lane.test, lane.cases);
+		lane.authorSessions += 1;
+		int session = lane.authorSessions;
+		SessionResult.Completed completed = completed(sessions.run(request), "The assertion certification trials session");
+		MadeUpTrialsProtocol.Written written = madeUpTrials.readRepeating(completed, MadeUpTrialsJob.CERTIFICATION,
+			frozen, lane.cases, lane.scratch, List.of());
+		List<MadeUpTrial> trials = new ArrayList<>(MadeUpTrialsJob.CERTIFICATION.minimum());
+		List<MadeUpTrial> seen = new ArrayList<>();
+		for (MadeUpTrial trial : written.trials())
+		{
+			MadeUpTrial named = named(trial, session);
+			requireTurns(lane.test, named);
+			trials.add(named);
+			seen.add(named);
+		}
+		for (MadeUpTrial repeat : written.repeats())
+			seen.add(named(repeat, session));
+		for (MadeUpTrial repeat : written.repeats())
+			trials.add(replacement(lane, frozen, named(repeat, session), seen, directory));
+
+		List<MadeUpTrial> evaluated = new ArrayList<>(trials.size());
+		List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
+		// A voided trial's replacement is evaluated after the trials that are already waiting
+		Deque<MadeUpTrial> waiting = new ArrayDeque<>(trials);
+		while (!waiting.isEmpty())
+		{
+			MadeUpTrial trial = waiting.removeFirst();
+			AssertionVerdict given = evaluate(lane, member, tier, frozen, trial);
+			if (given.verdict() == trial.expectedVerdict())
+			{
+				evaluated.add(trial);
+				continue;
+			}
+			List<AssertionVerdict> check = crossCheck(lane, members, frozen, trial);
+			boolean voided = check.stream().allMatch(verdict -> verdict.verdict() == given.verdict());
+			MadeUpTrial replacement = null;
+			if (voided)
+			{
+				replacement = replacement(lane, frozen, trial, seen, directory);
+				waiting.addLast(replacement);
+			}
+			else
+				evaluated.add(trial);
+			mismatches.add(new EvaluatorSelectionResult.Mismatch(trial, given, check, voided, replacement));
+		}
+		return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches);
+	}
+
+	/**
+	 * Returns the trial of a session of the contract author under an id that no trial of another session has.
+	 *
+	 * @param trial   the trial
+	 * @param session the number of the session among the sessions that wrote assertion certification trials for the
+	 *                harness
+	 * @return the trial
+	 */
+	private static MadeUpTrial named(MadeUpTrial trial, int session)
+	{
+		return trial.withId("c" + session + "-" + trial.id());
+	}
+
+	/**
+	 * Has a session that sees no verdict write the one trial that takes the place of a voided or repeated assertion
+	 * certification trial, in the same class and of the same kind.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param frozen    the assertion with its frozen text
+	 * @param replaced  the voided or repeated trial
+	 * @param seen      every trial of the attempt, which the replacement must not repeat, and which this call extends
+	 * @param directory the contract author's directory
+	 * @return the replacement
+	 * @throws IOException          if a session does not complete, its output is invalid, or it repeats a trial of the
+	 *                              attempt in each of {@value #MAXIMUM_REPLACEMENT_SESSIONS} sessions
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private MadeUpTrial replacement(State lane, EvaluatedAssertion frozen, MadeUpTrial replaced, List<MadeUpTrial> seen,
+		Path directory) throws IOException, InterruptedException
+	{
+		for (int i = 0; i < MAXIMUM_REPLACEMENT_SESSIONS; ++i)
+		{
+			SessionRequest request = madeUpTrials.requestReplacement(directory, authoring, frozen, lane.test, lane.cases,
+				replaced.trialClass(), replaced.kind());
+			lane.authorSessions += 1;
+		int session = lane.authorSessions;
+			SessionResult.Completed completed = completed(sessions.run(request), "The replacement session");
+			MadeUpTrialsProtocol.Written written = madeUpTrials.readRepeating(completed, MadeUpTrialsJob.REPLACEMENT,
+				frozen, lane.cases, lane.scratch, seen);
+			if (written.trials().isEmpty())
+			{
+				seen.add(named(written.repeats().getFirst(), session));
+				continue;
+			}
+			MadeUpTrial replacement = named(written.trials().getFirst(), session);
+			if (!replacement.trialClass().equals(replaced.trialClass()) || replacement.kind() != replaced.kind())
+			{
+				throw new IOException("The replacement '" + replacement.id() + "' has the class '" +
+					replacement.trialClass() + "' and the kind " + EnumNames.lowerCase(replacement.kind()) + ", but " +
+					"it must have the class '" + replaced.trialClass() + "' and the kind " +
+					EnumNames.lowerCase(replaced.kind()));
+			}
+			requireTurns(lane.test, replacement);
+			seen.add(replacement);
+			return replacement;
+		}
+		throw new IOException("The replacement sessions for the made-up trial '" + replaced.id() + "' repeated a " +
+			"made-up trial of the attempt " + MAXIMUM_REPLACEMENT_SESSIONS + " times");
+	}
+
+	/**
+	 * Has two xhigh-tier evaluators evaluate a trial that a tier's verdict differs from, to decide whether the author's
+	 * expected verdict was wrong. The evaluators are those of the first two requested harnesses, or two sessions of the
+	 * evaluator of the only requested harness.
+	 *
+	 * @param lane    the harness's own copy of the state, which this call changes
+	 * @param members every requested harness
+	 * @param frozen  the assertion with its frozen text
+	 * @param trial   the trial
+	 * @return the two verdicts
+	 * @throws IOException          if a session does not complete or its verdict is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private List<AssertionVerdict> crossCheck(State lane, List<Member> members, EvaluatedAssertion frozen,
+		MadeUpTrial trial) throws IOException, InterruptedException
+	{
+		Member second = members.getFirst();
+		if (members.size() > 1)
+			second = members.get(1);
+		else
+			lane.weakerCheck = true;
+		List<AssertionVerdict> verdicts = new ArrayList<>(2);
+		for (Member checker : List.of(members.getFirst(), second))
+			verdicts.add(evaluate(lane, checker, checker.harness().tiers().xhigh(), frozen, trial));
+		return verdicts;
 	}
 
 	/**
 	 * Returns the two verdicts that a tier of a harness gives an assertion tuning trial under the current text,
-	 * evaluating the trial twice unless the cache holds its verdicts.
+	 * evaluating the trial twice unless the lane's cache holds its verdicts.
 	 *
-	 * @param state      the state that the harnesses share
+	 * @param state      the state that the harness reads
 	 * @param member     the harness
 	 * @param resolution the tier's agent, model and effort
 	 * @param current    the assertion with its current text
 	 * @param trial      the trial
-	 * @param cache      the verdicts of the tier under the current text, by trial id, which this call updates
 	 * @return the two verdicts
 	 * @throws IOException          if a session does not complete or its verdict is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private List<AssertionVerdict> verdicts(State state, Member member, AssertionEvaluatorTierResolution resolution,
-		EvaluatedAssertion current, MadeUpTrial trial, Map<String, List<AssertionVerdict>> cache)
-		throws IOException, InterruptedException
+		EvaluatedAssertion current, MadeUpTrial trial) throws IOException, InterruptedException
 	{
+		Map<String, List<AssertionVerdict>> cache = state.cache(member, resolution);
 		List<AssertionVerdict> given = cache.get(trial.id());
 		if (given != null)
 			return given;
+		given = new ArrayList<>(SESSIONS_PER_TRIAL);
+		for (int i = 0; i < SESSIONS_PER_TRIAL; ++i)
+			given.add(evaluate(state, member, resolution, current, trial));
+		cache.put(trial.id(), given);
+		return given;
+	}
+
+	/**
+	 * Evaluates a trial once, in a fresh session of a tier of a harness, without its expected verdict.
+	 *
+	 * @param state      the state that holds the trial's record
+	 * @param member     the harness
+	 * @param resolution the tier's agent, model and effort
+	 * @param current    the assertion with the text to evaluate
+	 * @param trial      the trial
+	 * @return the verdict
+	 * @throws IOException          if the session does not complete or its verdict is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private AssertionVerdict evaluate(State state, Member member, AssertionEvaluatorTierResolution resolution,
+		EvaluatedAssertion current, MadeUpTrial trial) throws IOException, InterruptedException
+	{
 		AssertionEvaluatorProfile profile = member.harness().evaluator().withResolution(resolution);
 		RecordedTrial recorded = state.recorded(trial);
 		TestCase testCase = state.cases.get(trial.testCase() - 1);
 		DrawnTestCase drawn = new DrawnTestCase(state.test.id(), state.test.id(), testCase,
 			state.test.expandTurns(testCase), state.test.expectedBehaviour(), "made-up", DrawStream.Kind.DEVELOPMENT, 0,
 			true);
-		given = new ArrayList<>(SESSIONS_PER_TRIAL);
-		for (int i = 0; i < SESSIONS_PER_TRIAL; ++i)
+		SessionRequest request = member.evidence().request(profile, drawn, recorded, current, state.scratch);
+		SessionResult.Completed completed = completed(member.harness().sessions().run(request),
+			"The assertion evaluator session of the harness '" + member.harness().name() + "' for the made-up trial '" +
+			trial.id() + "'");
+		Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
+		if (decided.isEmpty() || decided.get().size() != 1)
 		{
-			SessionRequest request = member.evidence().request(profile, drawn, recorded, current, state.scratch);
-			SessionResult.Completed completed = completed(member.harness().sessions().run(request),
-				"The assertion evaluator session of the harness '" + member.harness().name() +
-				"' for the made-up trial '" + trial.id() + "'");
-			Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
-			if (decided.isEmpty() || decided.get().size() != 1)
-			{
-				throw new IOException("The verdict of the harness '" + member.harness().name() + "' for the made-up " +
-					"trial '" + trial.id() + "' does not decide the assertion '" + current.assertion().id() +
-					"' exactly once");
-			}
-			given.add(decided.get().getFirst());
+			throw new IOException("The verdict of the harness '" + member.harness().name() + "' for the made-up " +
+				"trial '" + trial.id() + "' does not decide the assertion '" + current.assertion().id() +
+				"' exactly once");
 		}
-		cache.put(trial.id(), given);
-		return given;
+		return decided.get().getFirst();
 	}
 
 	/**
@@ -373,6 +667,16 @@ public final class EvaluatorSelection
 	}
 
 	/**
+	 * A harness with the tier whose verdicts the assertion's text is tuned to.
+	 *
+	 * @param member the harness
+	 * @param tier   the tier's agent, model and effort
+	 */
+	private record Candidate(Member member, AssertionEvaluatorTierResolution tier)
+	{
+	}
+
+	/**
 	 * What the harnesses of one selection share: the assertion's text, the trials that remain and what the contract
 	 * author changed.
 	 */
@@ -386,8 +690,12 @@ public final class EvaluatorSelection
 		private final List<MadeUpTrial> live = new ArrayList<>();
 		private final List<EvaluatorSelectionResult.Rewrite> rewrites = new ArrayList<>();
 		private final List<EvaluatorSelectionResult.Change> changes = new ArrayList<>();
-		private final Map<String, RecordedTrial> recorded = new HashMap<>();
+		private final Map<String, RecordedTrial> recorded;
+		private final Map<String, Map<String, List<AssertionVerdict>>> cached = new HashMap<>();
 		private String text;
+		private int counted;
+		private int authorSessions;
+		private boolean weakerCheck;
 
 		/**
 		 * Creates the state.
@@ -405,7 +713,54 @@ public final class EvaluatorSelection
 			this.project = project;
 			this.scratch = scratch;
 			this.declared = declared;
+			this.recorded = new HashMap<>();
 			this.text = declared.assertion().statement();
+		}
+
+		/**
+		 * Creates a copy of another state, which a harness changes by itself.
+		 *
+		 * @param other the state to copy
+		 */
+		private State(State other)
+		{
+			this.test = other.test;
+			this.cases = other.cases;
+			this.project = other.project;
+			this.scratch = other.scratch;
+			this.declared = other.declared;
+			this.live.addAll(other.live);
+			this.rewrites.addAll(other.rewrites);
+			this.changes.addAll(other.changes);
+			this.recorded = other.recorded;
+			other.cached.forEach((key, verdicts) -> this.cached.put(key, new HashMap<>(verdicts)));
+			this.text = other.text;
+			this.counted = other.counted;
+			this.authorSessions = other.authorSessions;
+			this.weakerCheck = other.weakerCheck;
+		}
+
+		/**
+		 * Returns a copy of this state, which a harness changes by itself.
+		 *
+		 * @return the copy
+		 */
+		State fork()
+		{
+			return new State(this);
+		}
+
+		/**
+		 * Returns the verdicts that a tier of a harness gave the trials under the current text, by trial id, which the
+		 * caller updates.
+		 *
+		 * @param member     the harness
+		 * @param resolution the tier
+		 * @return the verdicts
+		 */
+		Map<String, List<AssertionVerdict>> cache(Member member, AssertionEvaluatorTierResolution resolution)
+		{
+			return cached.computeIfAbsent(member.harness().name() + "/" + resolution.agent(), _ -> new HashMap<>());
 		}
 
 		/**
@@ -449,6 +804,7 @@ public final class EvaluatorSelection
 			rewrites.add(new EvaluatorSelectionResult.Rewrite(agent, text, rewrite.assertionText(),
 				rewrite.measurableConditions()));
 			text = rewrite.assertionText();
+			cached.clear();
 			return true;
 		}
 
@@ -486,6 +842,26 @@ public final class EvaluatorSelection
 			}
 			return found;
 		}
+	}
+
+	/**
+	 * Returns a harness's selection.
+	 *
+	 * @param lane          the state that the harness read
+	 * @param name          the harness's name
+	 * @param evaluator     the certified evaluator
+	 * @param reason        the reason for the xhigh-tier evaluator, or {@code null}
+	 * @param disagreements the remaining disagreements
+	 * @param attempts      the validation attempts
+	 * @param trialCount    N
+	 * @return the selection
+	 */
+	private static EvaluatorSelectionResult.HarnessSelection harnessSelection(State lane, String name,
+		AssertionEvaluatorTierResolution evaluator, String reason, List<TuningRecord> disagreements,
+		List<EvaluatorSelectionResult.Attempt> attempts, int trialCount)
+	{
+		return new EvaluatorSelectionResult.HarnessSelection(name, evaluator, reason, disagreements, lane.text, lane.live,
+			lane.rewrites, lane.changes, new EvaluatorSelectionResult.Validation(attempts, trialCount, lane.weakerCheck));
 	}
 
 	/**

@@ -24,7 +24,8 @@ final class SelectionScript implements SelectionSessions
 	private static final Pattern TRIAL = Pattern.compile("\\[t(\\d+)] Reply");
 	private static final Pattern VERSION = Pattern.compile("version (\\d+)");
 	private static final Pattern DISAGREEMENT = Pattern.compile(
-		"\"id\"\\s*:\\s*\"t(\\d+)\".*?\"disagreement\"\\s*:\\s*(true|false)", Pattern.DOTALL);
+		"\"id\"\\s*:\\s*\"((?:c\\d+-)?t(\\d+))\".*?\"disagreement\"\\s*:\\s*(true|false)", Pattern.DOTALL);
+	private static final Pattern REPLACEMENT = Pattern.compile("class is `([^`]+)` and its kind is `([^`]+)`");
 
 	/**
 	 * What an assertion evaluator session is asked.
@@ -44,8 +45,9 @@ final class SelectionScript implements SelectionSessions
 	 * @param number        how many rewrite sessions ran before it
 	 * @param version       the version of the assertion's current text
 	 * @param disagreements the numbers of the trials on which a verdict differs from the expected verdict
+	 * @param ids           the ids of those trials
 	 */
-	record Rewriting(int number, int version, List<Integer> disagreements)
+	record Rewriting(int number, int version, List<Integer> disagreements, List<String> ids)
 	{
 	}
 
@@ -87,6 +89,9 @@ final class SelectionScript implements SelectionSessions
 	private int rewrites;
 	private int trialsWritten = SelectionFixture.TRIALS;
 	private UnaryOperator<ObjectNode> authoring = UnaryOperator.identity();
+	private UnaryOperator<ObjectNode> certifying = UnaryOperator.identity();
+	private int certifications;
+	private int replacements;
 
 	/**
 	 * Creates a script.
@@ -127,6 +132,18 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
+	 * Changes the output of each session that writes assertion certification trials.
+	 *
+	 * @param change changes the output
+	 * @return this script
+	 */
+	SelectionScript certifying(UnaryOperator<ObjectNode> change)
+	{
+		certifying = change;
+		return this;
+	}
+
+	/**
 	 * Returns the number of rewrite sessions.
 	 *
 	 * @return the number
@@ -154,12 +171,41 @@ final class SelectionScript implements SelectionSessions
 		String turn = request.turns().getFirst();
 		return switch (request.role())
 		{
-			case MADE_UP_TRIALS_AUTHOR -> SelectionFixture.completed(fixture.json.writeValueAsString(
-				authoring.apply(fixture.trials(trialsWritten, fixture.developmentCases().size()))));
+			case MADE_UP_TRIALS_AUTHOR -> author(turn);
 			case EVALUATOR -> evaluate(request, turn);
 			case ASSERTION_REWRITER -> rewrite(turn);
 			default -> throw new AssertionError("Unexpected session: " + request.role());
 		};
+	}
+
+	/**
+	 * Runs one session of the made-up trials author. A tuning session writes the trials 0 to 44, the n-th session that
+	 * writes 59 assertion certification trials writes the trials 100n to 100n + 58, and a session that writes one
+	 * replacement writes a trial of the class and kind that it names, numbered 10000 and up.
+	 *
+	 * @param turn the session's turn
+	 * @return the result
+	 */
+	private SessionResult author(String turn)
+	{
+		int cases = fixture.developmentCases().size();
+		ObjectNode trials;
+		if (turn.contains("Write exactly 59 made-up trials"))
+		{
+			certifications += 1;
+			trials = certifying.apply(fixture.certification(100 * certifications, 59, cases));
+		}
+		else if (turn.contains("Write exactly 1 made-up trial"))
+		{
+			Matcher named = REPLACEMENT.matcher(turn);
+			if (!named.find())
+				throw new AssertionError("The replacement request names no class and kind: " + turn);
+			trials = fixture.replacement(replacements, named.group(1), named.group(2), cases);
+			replacements += 1;
+		}
+		else
+			trials = authoring.apply(fixture.trials(trialsWritten, cases));
+		return SelectionFixture.completed(fixture.json.writeValueAsString(trials));
 	}
 
 	/**
@@ -198,15 +244,19 @@ final class SelectionScript implements SelectionSessions
 		if (text.find())
 			version = Integer.parseInt(text.group(1));
 		List<Integer> disagreements = new ArrayList<>();
+		List<String> ids = new ArrayList<>();
 		Matcher trials = DISAGREEMENT.matcher(turn);
 		while (trials.find())
 		{
-			if (trials.group(2).equals("true"))
-				disagreements.add(Integer.parseInt(trials.group(1)));
+			if (trials.group(3).equals("true"))
+			{
+				ids.add(trials.group(1));
+				disagreements.add(Integer.parseInt(trials.group(2)));
+			}
 		}
 		int number = rewrites;
 		rewrites += 1;
-		return SelectionFixture.completed(rewriter.message(new Rewriting(number, version, disagreements)));
+		return SelectionFixture.completed(rewriter.message(new Rewriting(number, version, disagreements, ids)));
 	}
 
 	/**
@@ -223,10 +273,10 @@ final class SelectionScript implements SelectionSessions
 		message.putArray("measurable_conditions").addObject().put("degree_word", "short").
 			put("condition", "at most 3 sentences");
 		ArrayNode settlements = message.putArray("settlements");
-		for (int trial : rewriting.disagreements())
+		for (String id : rewriting.ids())
 		{
-			settlements.addObject().put("trial_id", "t" + trial).put("settlement", "rewrite").
-				put("reason", "The text left room for the other reading of trial " + trial + ".");
+			settlements.addObject().put("trial_id", id).put("settlement", "rewrite").
+				put("reason", "The text left room for the other reading of trial " + id + ".");
 		}
 		return fixture.json.writeValueAsString(message);
 	}

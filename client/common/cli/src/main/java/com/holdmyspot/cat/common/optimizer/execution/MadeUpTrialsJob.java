@@ -8,15 +8,21 @@ public enum MadeUpTrialsJob
 	/**
 	 * Writes the assertion tuning trials, against which the assertion's text is rewritten.
 	 */
-	TUNING("Write at least 40 made-up trials.", 40, Integer.MAX_VALUE),
+	TUNING("Write at least 40 made-up trials.", 40, Integer.MAX_VALUE, true),
 	/**
 	 * Writes the assertion certification trials from the assertion's final text.
 	 */
-	CERTIFICATION("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.", 59, 59);
+	CERTIFICATION("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.", 59, 59, true),
+	/**
+	 * Writes the one trial that takes the place of a voided or repeated assertion certification trial, from the
+	 * assertion's final text.
+	 */
+	REPLACEMENT("The assertion's text is final. Write exactly 1 made-up trial from it as it stands.", 1, 1, false);
 
 	private final String countRule;
 	private final int minimum;
 	private final int maximum;
+	private final boolean spread;
 
 	/**
 	 * Creates a job.
@@ -24,12 +30,14 @@ public enum MadeUpTrialsJob
 	 * @param countRule the sentence that tells the author how many made-up trials to write
 	 * @param minimum   the fewest made-up trials that the job accepts
 	 * @param maximum   the most made-up trials that the job accepts
+	 * @param spread    {@code true} if the job needs at least 3 made-up trials of each class and of each kind
 	 */
-	MadeUpTrialsJob(String countRule, int minimum, int maximum)
+	MadeUpTrialsJob(String countRule, int minimum, int maximum, boolean spread)
 	{
 		this.countRule = countRule;
 		this.minimum = minimum;
 		this.maximum = maximum;
+		this.spread = spread;
 	}
 
 	/**
@@ -60,5 +68,15 @@ public enum MadeUpTrialsJob
 	public int maximum()
 	{
 		return maximum;
+	}
+
+	/**
+	 * Indicates whether the job needs at least 3 made-up trials of each class and of each kind.
+	 *
+	 * @return {@code true} if it does
+	 */
+	public boolean spread()
+	{
+		return spread;
 	}
 }

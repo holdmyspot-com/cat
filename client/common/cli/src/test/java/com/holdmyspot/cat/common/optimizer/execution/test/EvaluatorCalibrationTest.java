@@ -121,7 +121,7 @@ public final class EvaluatorCalibrationTest
 		// Requirement: R-L26
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
-			String expected = SelectionFixture.expected(evaluation.trial());
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
 			// Trial 0 reads as the opposite until the text changes; trials 1 and 2 read as the opposite throughout
 			if (evaluation.trial() == 0 && evaluation.version() == 0 || evaluation.trial() == 1 ||
 				evaluation.trial() == 2)
@@ -185,7 +185,7 @@ public final class EvaluatorCalibrationTest
 		// Requirement: R-L26
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
-			String expected = SelectionFixture.expected(evaluation.trial());
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
 			// The second session of trial 3 differs, so trial 3 disagrees although the first verdict equals the expected
 			if (evaluation.trial() == 3 && evaluation.version() == 0 && evaluation.session() == 1)
 				return opposite(expected);
@@ -204,7 +204,8 @@ public final class EvaluatorCalibrationTest
 
 		List<String> models = SelectionFixture.evaluatorModels(script.requests);
 		requireThat(models.stream().distinct().toList(), "tiers").isEqualTo(List.of(LOW));
-		requireThat(models.size(), "evaluatorSessions").isEqualTo(2 * SelectionFixture.TRIALS);
+		// Two sessions for each assertion tuning trial, and one for each of the 59 assertion certification trials
+		requireThat(models.size(), "evaluatorSessions").isEqualTo(2 * SelectionFixture.TRIALS + 59);
 		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
 		requireThat(only(result).evaluator().model(), "evaluator").isEqualTo(LOW);
 		requireThat(result.trials().size(), "remaining").isEqualTo(SelectionFixture.TRIALS - 1);
@@ -256,7 +257,7 @@ public final class EvaluatorCalibrationTest
 		// every other tier agrees
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
-			String expected = SelectionFixture.expected(evaluation.trial());
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
 			if (evaluation.model().equals(LOW) && evaluation.trial() >= evaluation.version() && evaluation.trial() < 10)
 				return opposite(expected);
 			return expected;
@@ -270,7 +271,7 @@ public final class EvaluatorCalibrationTest
 		requireThat(result.trials().size(), "trials").isEqualTo(SelectionFixture.TRIALS);
 		List<SessionRequest> mediumRequests = script.requests.stream().filter(request ->
 			request.role() == SessionRole.EVALUATOR && request.profile().model().equals(MEDIUM)).toList();
-		requireThat(mediumRequests.size(), "mediumSessions").isEqualTo(2 * SelectionFixture.TRIALS);
+		requireThat(mediumRequests.size(), "mediumSessions").isEqualTo(2 * SelectionFixture.TRIALS + 59);
 		for (SessionRequest request : mediumRequests)
 			requireThat(request.turns().getFirst(), "mediumRequest").contains("version 6");
 	}
@@ -351,7 +352,7 @@ public final class EvaluatorCalibrationTest
 		// Under the original text, claude's cheapest tier disagrees on trials 0 and 1 and codex's on trials 2 and 3
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
-			String expected = SelectionFixture.expected(evaluation.trial());
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
 			if (evaluation.version() > 0)
 				return expected;
 			if (evaluation.model().startsWith("claude") && evaluation.trial() < 2 ||
@@ -370,7 +371,8 @@ public final class EvaluatorCalibrationTest
 			fixture.harness("claude", SelectionFixture.tiersOf("claude"), recording(script, ran, "claude"), root),
 			fixture.harness("codex", SelectionFixture.tiersOf("codex"), recording(script, ran, "codex"), root)));
 
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
+		// One session writes the assertion tuning trials, and each harness has one that writes its certification trials
+		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
 		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
 		requireThat(result.rewrites().size(), "rewriteCount").isEqualTo(1);
 		requireThat(result.assertionText(), "assertionText").isEqualTo("The answer has at most 3 sentences, version 1.");
@@ -383,9 +385,10 @@ public final class EvaluatorCalibrationTest
 			requireThat(harness.evaluator().agent(), harness.harness()).isEqualTo("assertion-evaluator-low");
 			requireThat(harness.reason(), harness.harness() + "Reason").isNull();
 			List<String> turns = ran.get(harness.harness()).stream().map(request -> request.turns().getFirst()).toList();
-			// Each evaluator reads the original text before the rewrite and the rewritten text after it, and no other
+			// Each evaluator reads the original text before the rewrite and the rewritten text after it, and no other. After
+			// it, it reads each assertion tuning trial twice and each of the 59 assertion certification trials once
 			requireThat(turns.stream().filter(turn -> turn.contains("version 1")).count(), harness.harness() + "Rewritten").
-				isEqualTo(2L * SelectionFixture.TRIALS);
+				isEqualTo(2L * SelectionFixture.TRIALS + 59);
 			requireThat(turns.stream().filter(turn -> turn.contains(SelectionFixture.ORIGINAL_TEXT)).count(),
 				harness.harness() + "Original").isEqualTo(2L * SelectionFixture.TRIALS);
 		}
@@ -412,7 +415,7 @@ public final class EvaluatorCalibrationTest
 		// and disagrees on trial 1 under every rewrite. Every tier above the cheapest agrees.
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
-			String expected = SelectionFixture.expected(evaluation.trial());
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
 			if (evaluation.model().equals("claude-low") && evaluation.trial() == 0 && evaluation.version() == 0 ||
 				evaluation.model().equals("codex-low") && evaluation.trial() == 1 && evaluation.version() > 0)
 			{
@@ -454,7 +457,7 @@ public final class EvaluatorCalibrationTest
 		// under the original text only.
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
-			String expected = SelectionFixture.expected(evaluation.trial());
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
 			if (evaluation.model().startsWith("claude") && evaluation.trial() == 0 ||
 				evaluation.model().equals("codex-low") && evaluation.trial() == 5 && evaluation.version() == 0)
 			{
@@ -522,7 +525,7 @@ public final class EvaluatorCalibrationTest
 	 */
 	private static String disagreeOnFirstThree(SelectionScript.Evaluation evaluation, boolean lastingForever)
 	{
-		String expected = SelectionFixture.expected(evaluation.trial());
+		String expected = SelectionFixture.expectedOf(evaluation.trial());
 		if (evaluation.trial() < 3 && (lastingForever || evaluation.version() == 0))
 			return opposite(expected);
 		return expected;

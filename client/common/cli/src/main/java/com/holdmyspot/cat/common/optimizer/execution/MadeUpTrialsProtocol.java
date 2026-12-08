@@ -113,6 +113,81 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
+	 * Builds the request that asks the contract author for the one trial that takes the place of a voided or repeated
+	 * assertion certification trial. The request holds the class and kind of that trial and nothing else about it.
+	 *
+	 * @param directory  the existing, empty directory that the session works in
+	 * @param profile    the profile that the contract author's sessions run in
+	 * @param assertion  the evaluated assertion, with its final text
+	 * @param test       the assertion's prompt test
+	 * @param cases      the development test cases, in the order of their numbers
+	 * @param trialClass the class that the replacement must have
+	 * @param kind       the kind that the replacement must have
+	 * @return the request
+	 * @throws NullPointerException if any argument is null
+	 */
+	public SessionRequest requestReplacement(Path directory, TrialProfile profile, EvaluatedAssertion assertion,
+		PromptTest test, List<TestCase> cases, String trialClass, MadeUpTrial.Kind kind)
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(profile, "profile").isNotNull();
+		String turn = prompt.renderReplacement(assertion, test, cases, trialClass, kind);
+		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+			List.of(), TIME_LIMIT, profile);
+	}
+
+	/**
+	 * The made-up trials of an author's response, separated into the trials that are new and the trials that repeat
+	 * another.
+	 *
+	 * @param trials  the trials that no earlier trial or earlier trial of the response repeats, in order
+	 * @param repeats the trials that repeat another, in order
+	 */
+	public record Written(List<MadeUpTrial> trials, List<MadeUpTrial> repeats)
+	{
+		/**
+		 * Creates the trials of a response.
+		 *
+		 * @param trials  the trials that repeat none
+		 * @param repeats the trials that repeat another
+		 * @throws NullPointerException if an argument is null
+		 */
+		public Written
+		{
+			requireThat(trials, "trials").isNotNull();
+			requireThat(repeats, "repeats").isNotNull();
+			trials = List.copyOf(trials);
+			repeats = List.copyOf(repeats);
+		}
+	}
+
+	/**
+	 * Reads and checks the made-up trials of the author's final response, and returns a trial that repeats another
+	 * apart from the trials that do not, instead of refusing the response.
+	 *
+	 * @param result    the completed session
+	 * @param job       the job that the session did
+	 * @param assertion the evaluated assertion
+	 * @param cases     the development test cases, in the order of their numbers
+	 * @param scratch   an existing directory that receives each trial's activity while it is read
+	 * @param earlier   the trials that an earlier session wrote, which a trial of this response may repeat
+	 * @return the trials of the response
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of made-up
+	 *                              trials is missed, a made-up trial is invalid, or a job that needs at least 3 made-up
+	 *                              trials of each class and kind has fewer
+	 */
+	public Written readRepeating(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
+		List<TestCase> cases, Path scratch, List<MadeUpTrial> earlier) throws IOException
+	{
+		requireThat(earlier, "earlier").isNotNull();
+		Map<String, String> idByContent = new HashMap<>();
+		for (MadeUpTrial trial : earlier)
+			idByContent.putIfAbsent(content(trial), trial.id());
+		return readTrials(result, job, assertion, cases, scratch, idByContent, true);
+	}
+
+	/**
 	 * Reads and checks the made-up trials of the author's final response.
 	 *
 	 * @param result    the completed session
@@ -128,6 +203,26 @@ public final class MadeUpTrialsProtocol
 	 */
 	public List<MadeUpTrial> read(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
 		List<TestCase> cases, Path scratch) throws IOException
+	{
+		return readTrials(result, job, assertion, cases, scratch, new HashMap<>(), false).trials();
+	}
+
+	/**
+	 * Reads and checks the made-up trials of the author's final response.
+	 *
+	 * @param result       the completed session
+	 * @param job          the job that the session did
+	 * @param assertion    the evaluated assertion
+	 * @param cases        the development test cases
+	 * @param scratch      an existing directory that receives each trial's activity while it is read
+	 * @param idByContent  the id of the first earlier trial with each content, which this call updates
+	 * @param allowRepeats {@code true} to return a trial that repeats another apart, {@code false} to refuse it
+	 * @return the trials
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the response or a trial is invalid, or a trial is refused for repeating another
+	 */
+	private Written readTrials(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
+		List<TestCase> cases, Path scratch, Map<String, String> idByContent, boolean allowRepeats) throws IOException
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(job, "job").isNotNull();
@@ -146,7 +241,7 @@ public final class MadeUpTrialsProtocol
 
 		Set<String> classes = allowedClasses(assertion, cases);
 		List<MadeUpTrial> trials = new ArrayList<>(array.size());
-		Map<String, String> idByContent = new HashMap<>();
+		List<MadeUpTrial> repeats = new ArrayList<>();
 		Set<String> ids = new HashSet<>();
 		for (int i = 0; i < array.size(); ++i)
 		{
@@ -154,15 +249,23 @@ public final class MadeUpTrialsProtocol
 			if (!ids.add(trial.id()))
 				throw new IOException("The made-up trial " + (i + 1) + " reuses the id '" + trial.id() + "'");
 			String earlier = idByContent.putIfAbsent(content(trial), trial.id());
-			if (earlier != null)
+			if (earlier == null)
+				trials.add(trial);
+			else if (allowRepeats)
+				repeats.add(trial);
+			else
 			{
 				throw new IOException("The made-up trial '" + trial.id() + "' repeats the made-up trial '" + earlier +
 					"': it answers the same test case with the same response, activity and project changes");
 			}
-			trials.add(trial);
 		}
-		requireSpread(trials, classes);
-		return List.copyOf(trials);
+		if (job.spread())
+		{
+			List<MadeUpTrial> all = new ArrayList<>(trials);
+			all.addAll(repeats);
+			requireSpread(all, classes);
+		}
+		return new Written(trials, repeats);
 	}
 
 	/**

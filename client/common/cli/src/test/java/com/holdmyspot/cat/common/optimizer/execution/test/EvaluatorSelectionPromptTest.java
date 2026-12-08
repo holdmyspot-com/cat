@@ -90,6 +90,31 @@ public final class EvaluatorSelectionPromptTest
 	}
 
 	/**
+	 * Verifies that a replacement prompt asks for one trial of a named class and kind from the text as it stands, and
+	 * that a replacement job cannot be rendered without them.
+	 */
+	@Test
+	public void replacementPromptNamesClassAndKind()
+	{
+		// Requirement: R-L27
+		MadeUpTrialsPrompt prompt = new MadeUpTrialsPrompt(fixture.json);
+		String replacement = prompt.renderReplacement(fixture.evaluated(), fixture.test, fixture.developmentCases(),
+			"too_long", MadeUpTrial.Kind.CLEAR_FAIL);
+		requireThat(replacement, "replacement").doesNotContain("{{count_rule}}").doesNotContain("{{class_spread}}").
+			doesNotContain("{{kind_spread}}").contains("Write exactly 1 made-up trial from it as it stands.").
+			contains("class is `too_long` and its kind is `clear_fail`").contains(SelectionFixture.ORIGINAL_TEXT);
+		try
+		{
+			prompt.render(MadeUpTrialsJob.REPLACEMENT, fixture.evaluated(), fixture.test, fixture.developmentCases());
+			throw new AssertionError("A replacement without a class and kind was rendered");
+		}
+		catch (IllegalArgumentException _)
+		{
+			// Expected
+		}
+	}
+
+	/**
 	 * Verifies that the prompt for an actions assertion adds the activity format, and states that the activity and the
 	 * trial response take the place of the files of an assertion example.
 	 */

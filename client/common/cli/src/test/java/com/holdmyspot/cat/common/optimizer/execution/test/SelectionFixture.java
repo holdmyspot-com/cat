@@ -47,6 +47,7 @@ final class SelectionFixture
 	static final String ASSERTION_ID = "short_answer";
 	static final String ORIGINAL_TEXT = "The answer is short.";
 	static final int TRIALS = 45;
+	static final int REPLACEMENT_BASE = 10_000;
 	static final TrialProfile AUTHORING = new TrialProfile("author-model", "high");
 	static final Map<String, String> TIER_MODELS = Map.of("assertion-evaluator-low", "model-low",
 		"assertion-evaluator-medium", "model-medium", "assertion-evaluator-high", "model-high",
@@ -227,6 +228,60 @@ final class SelectionFixture
 		List<String> classes = classes();
 		for (int i = 0; i < count; ++i)
 			trials.add(trial(i, classes.get(i % classes.size()), kind(i), expected(i), cases));
+		return json.createObjectNode().set("trials", trials);
+	}
+
+	/**
+	 * Returns the expected verdict of any trial that the fake author writes: a tuning trial, an assertion
+	 * certification trial or a replacement.
+	 *
+	 * @param number the trial's number, as its response carries it
+	 * @return {@code pass} or {@code fail}
+	 */
+	static String expectedOf(int number)
+	{
+		if (number >= REPLACEMENT_BASE)
+		{
+			if (number % 10 == 1)
+				return "fail";
+			return "pass";
+		}
+		return expected(number % 100);
+	}
+
+	/**
+	 * Returns the assertion certification trials that an author writes for a response assertion, numbered from a base.
+	 *
+	 * @param base  the number of the first trial
+	 * @param count the number of trials
+	 * @param cases the number of development test cases
+	 * @return the trials, spread over the classes and kinds in the way that {@link #trials} spreads them
+	 */
+	ObjectNode certification(int base, int count, int cases)
+	{
+		ArrayNode trials = json.createArrayNode();
+		List<String> classes = classes();
+		for (int i = 0; i < count; ++i)
+			trials.add(trial(base + i, classes.get(i % classes.size()), kind(i), expected(i), cases));
+		return json.createObjectNode().set("trials", trials);
+	}
+
+	/**
+	 * Returns the one trial that an author writes in place of another.
+	 *
+	 * @param position   how many replacements were written before it
+	 * @param trialClass the class that the replacement must have
+	 * @param kind       the kind that the replacement must have
+	 * @param cases      the number of development test cases
+	 * @return the trial, numbered {@code 10000 + 10 * position + k}, where {@code k} is 0 for clear_pass, 1 for
+	 *   clear_fail and 2 for near_boundary
+	 */
+	ObjectNode replacement(int position, String trialClass, String kind, int cases)
+	{
+		int offset = List.of("clear_pass", "clear_fail", "near_boundary").indexOf(kind);
+		int number = REPLACEMENT_BASE + 10 * position + offset;
+		ArrayNode trials = json.createArrayNode();
+		trials.add(trial(number, trialClass, kind, expectedOf(number), cases));
 		return json.createObjectNode().set("trials", trials);
 	}
 

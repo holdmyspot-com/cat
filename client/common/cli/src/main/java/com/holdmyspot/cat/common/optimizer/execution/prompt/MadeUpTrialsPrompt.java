@@ -8,9 +8,11 @@ import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
 import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsJob;
 import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
+import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
@@ -36,6 +38,10 @@ public final class MadeUpTrialsPrompt
 		`trial_response` alone, never in an entry of `root`.
 
 		""";
+	private static final String CLASS_SPREAD = " Write at least 3 made-up trials of every boundary class of the " +
+		"development test cases and of every behavior of the requirement through which this assertion can fail, " +
+		"including a class that you find hard to build trials for.";
+	private static final String KIND_SPREAD = " Write at least 3 made-up trials of each kind.";
 	private final JsonMapper json;
 	private final PromptTemplate template;
 	private final String activityFormat;
@@ -64,11 +70,55 @@ public final class MadeUpTrialsPrompt
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @return the author's prompt
 	 * @throws NullPointerException     if any argument is null
-	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
+	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier, or the job
+	 *                                  is {@link MadeUpTrialsJob#REPLACEMENT}, which {@link #renderReplacement} renders
 	 */
 	public String render(MadeUpTrialsJob job, EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
 	{
 		requireThat(job, "job").isNotNull();
+		if (job == MadeUpTrialsJob.REPLACEMENT)
+			throw new IllegalArgumentException("A replacement names the class and kind that it replaces");
+		return render(job, job.countRule(), assertion, test, cases);
+	}
+
+	/**
+	 * Renders the job that writes the one trial that takes the place of a voided or repeated trial. The prompt names
+	 * the class and kind of that trial and holds none of its content or verdicts.
+	 *
+	 * @param assertion  the evaluated assertion, with the text that the replacement is written from
+	 * @param test       the assertion's prompt test
+	 * @param cases      the development test cases, in the order of their numbers
+	 * @param trialClass the class that the replacement must have
+	 * @param kind       the kind that the replacement must have
+	 * @return the author's prompt
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
+	 */
+	public String renderReplacement(EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases,
+		String trialClass, MadeUpTrial.Kind kind)
+	{
+		requireThat(trialClass, "trialClass").isNotBlank();
+		requireThat(kind, "kind").isNotNull();
+		String countRule = MadeUpTrialsJob.REPLACEMENT.countRule() + " Its class is `" + trialClass +
+			"` and its kind is `" + EnumNames.lowerCase(kind) + "`.";
+		return render(MadeUpTrialsJob.REPLACEMENT, countRule, assertion, test, cases);
+	}
+
+	/**
+	 * Renders a job.
+	 *
+	 * @param job       the job
+	 * @param countRule the sentences that tell the author how many made-up trials to write
+	 * @param assertion the evaluated assertion
+	 * @param test      the assertion's prompt test
+	 * @param cases     the development test cases
+	 * @return the author's prompt
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
+	 */
+	private String render(MadeUpTrialsJob job, String countRule, EvaluatedAssertion assertion, PromptTest test,
+		List<TestCase> cases)
+	{
 		requireThat(assertion, "assertion").isNotNull();
 		requireThat(test, "test").isNotNull();
 		requireThat(cases, "cases").isNotNull();
@@ -76,11 +126,20 @@ public final class MadeUpTrialsPrompt
 		String activity = "";
 		if (scope == EvidenceScope.ACTIONS)
 			activity = activityFormat;
+		String classSpread = "";
+		String kindSpread = "";
+		if (job.spread())
+		{
+			classSpread = CLASS_SPREAD;
+			kindSpread = KIND_SPREAD;
+		}
 		return template.fill(Map.of(
 			"assertion", SelectionJson.assertion(json, assertion),
 			"scenario", scenario(test, assertion.assertion()),
 			"test_cases", SelectionJson.testCases(json, test, cases, scope),
-			"count_rule", job.countRule(),
+			"count_rule", countRule,
+			"class_spread", classSpread,
+			"kind_spread", kindSpread,
 			"activity_format", activity,
 			"result_schema", MadeUpTrialsProtocol.resultSchema(job)));
 	}

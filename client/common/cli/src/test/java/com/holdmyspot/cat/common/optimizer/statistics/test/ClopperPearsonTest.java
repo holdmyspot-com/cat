@@ -33,6 +33,7 @@ public final class ClopperPearsonTest
 	@Test
 	public void noEventsNeed59TrialsForFivePercent()
 	{
+		// Requirement: R-L27
 		requireThat(ClopperPearson.upperBoundAtMost(0, 59, 0.05), "59").isTrue();
 		requireThat(ClopperPearson.upperBoundAtMost(0, 58, 0.05), "58").isFalse();
 	}

@@ -113,4 +113,18 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 	{
 		return new MadeUpTrial(id, testCase, trialClass, kind, verdict, intent, responses, activity, projectChanges);
 	}
+
+	/**
+	 * Returns this trial with another id.
+	 *
+	 * @param id the id
+	 * @return the trial
+	 * @throws NullPointerException     if {@code id} is null
+	 * @throws IllegalArgumentException if {@code id} is blank
+	 */
+	public MadeUpTrial withId(String id)
+	{
+		return new MadeUpTrial(id, testCase, trialClass, kind, expectedVerdict, intent, responses, activity,
+			projectChanges);
+	}
 }

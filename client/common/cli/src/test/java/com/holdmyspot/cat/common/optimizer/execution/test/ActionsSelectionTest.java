@@ -45,8 +45,10 @@ public final class ActionsSelectionTest
 	public void evaluatorReadsTheTrialsChangedProject() throws IOException, InterruptedException
 	{
 		// Requirement: R-L26
-		SelectionScript script = new SelectionScript(fixture, evaluation -> SelectionFixture.expected(evaluation.trial()),
-			rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).authoring(this::withActivity);
+		SelectionScript script = new SelectionScript(fixture,
+			evaluation -> SelectionFixture.expectedOf(evaluation.trial()),
+			rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).authoring(this::withActivity).
+			certifying(this::withActivity);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("actions-selection"));
@@ -63,7 +65,7 @@ public final class ActionsSelectionTest
 
 			requireThat(result.harnesses().getFirst().evaluator().model(), "evaluator").isEqualTo("model-low");
 			List<SessionRequest> evaluations = script.requests(SessionRole.EVALUATOR);
-			requireThat(evaluations.size(), "evaluations").isEqualTo(2 * SelectionFixture.TRIALS);
+			requireThat(evaluations.size(), "evaluations").isEqualTo(2 * SelectionFixture.TRIALS + 59);
 			for (SessionRequest request : evaluations)
 			{
 				Path effects = request.readOnly().getFirst();

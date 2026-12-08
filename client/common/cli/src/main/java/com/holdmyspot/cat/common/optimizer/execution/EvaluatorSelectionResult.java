@@ -26,12 +26,23 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 	 * @param evaluator     the assertion evaluator tier whose verdicts agree with every expected verdict, or the
 	 *                      xhigh-tier evaluator when no earlier tier does
 	 * @param reason        {@value EvaluatorSelection#REFINEMENT_EXHAUSTED} when {@code evaluator} is the xhigh-tier
-	 *                      evaluator because no earlier tier agreed, otherwise {@code null}
+	 *                      evaluator because no earlier tier agreed with every assertion tuning trial,
+	 *                      {@value EvaluatorSelection#VALIDATION_FAILED} when it is because no earlier tier passed
+	 *                      validation, otherwise {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
+	 * @param assertionText the text that {@code evaluator} reads: the text of the harness's last rewrite, or the
+	 *                      shared text if it made none
+	 * @param trials        the assertion tuning trials that the harness's last tier was tuned on, each with its final
+	 *                      expected verdict, including each mismatched assertion certification trial that joined them
+	 * @param rewrites      each rewrite of the text that the harness read, in order, the shared ones first
+	 * @param changes       each settlement that the contract author made for the harness, in order, the shared ones
+	 *                      first
+	 * @param validation    the harness's validation on assertion certification trials
 	 */
 	public record HarnessSelection(String harness, AssertionEvaluatorTierResolution evaluator, String reason,
-		List<TuningRecord> disagreements)
+		List<TuningRecord> disagreements, String assertionText, List<MadeUpTrial> trials, List<Rewrite> rewrites,
+		List<Change> changes, Validation validation)
 	{
 		/**
 		 * Creates a harness's selection.
@@ -40,6 +51,11 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 		 * @param evaluator     the certified evaluator
 		 * @param reason        the reason for the xhigh-tier evaluator, or {@code null}
 		 * @param disagreements the remaining disagreements
+		 * @param assertionText the text that the evaluator reads
+		 * @param trials        the assertion tuning trials
+		 * @param rewrites      the rewrites
+		 * @param changes       the settlements
+		 * @param validation    the validation
 		 * @throws NullPointerException     if an argument other than {@code reason} is null
 		 * @throws IllegalArgumentException if a text is blank
 		 */
@@ -50,7 +66,118 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 			if (reason != null)
 				requireThat(reason, "reason").isNotBlank();
 			requireThat(disagreements, "disagreements").isNotNull();
+			requireThat(assertionText, "assertionText").isNotBlank();
+			requireThat(trials, "trials").isNotNull();
+			requireThat(rewrites, "rewrites").isNotNull();
+			requireThat(changes, "changes").isNotNull();
+			requireThat(validation, "validation").isNotNull();
 			disagreements = List.copyOf(disagreements);
+			trials = List.copyOf(trials);
+			rewrites = List.copyOf(rewrites);
+			changes = List.copyOf(changes);
+		}
+	}
+
+	/**
+	 * What validation on assertion certification trials decided for one harness.
+	 *
+	 * @param attempts   each validation attempt, in order, at each tier that reached validation
+	 * @param trialCount N: how many assertion certification trials the certified tier's verdicts matched, 59 when a
+	 *                   tier passed, otherwise 0
+	 * @param weakerCheck {@code true} if a mismatch was cross-checked by two sessions of one harness's xhigh-tier
+	 *                   evaluator because only one harness was requested
+	 */
+	public record Validation(List<Attempt> attempts, int trialCount, boolean weakerCheck)
+	{
+		/**
+		 * Creates a validation.
+		 *
+		 * @param attempts    the attempts
+		 * @param trialCount  N
+		 * @param weakerCheck whether the weaker cross-check ran
+		 * @throws NullPointerException     if {@code attempts} is null
+		 * @throws IllegalArgumentException if {@code trialCount} is negative
+		 */
+		public Validation
+		{
+			requireThat(attempts, "attempts").isNotNull();
+			requireThat(trialCount, "trialCount").isNotNegative();
+			attempts = List.copyOf(attempts);
+		}
+	}
+
+	/**
+	 * One validation attempt of a tier.
+	 *
+	 * @param tier       the tier that the attempt evaluated
+	 * @param trials     the assertion certification trials that the tier evaluated and that were not voided: the 59 of
+	 *                   a passing attempt
+	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
+	 */
+	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches)
+	{
+		/**
+		 * Creates an attempt.
+		 *
+		 * @param tier       the tier
+		 * @param trials     the trials that were not voided
+		 * @param mismatches the mismatches
+		 * @throws NullPointerException if an argument is null
+		 */
+		public Attempt
+		{
+			requireThat(tier, "tier").isNotNull();
+			requireThat(trials, "trials").isNotNull();
+			requireThat(mismatches, "mismatches").isNotNull();
+			trials = List.copyOf(trials);
+			mismatches = List.copyOf(mismatches);
+		}
+
+		/**
+		 * Indicates whether the attempt passed.
+		 *
+		 * @return {@code true} if every mismatch was voided
+		 */
+		public boolean passed()
+		{
+			return mismatches.stream().allMatch(Mismatch::voided);
+		}
+	}
+
+	/**
+	 * An assertion certification trial on which a tier's verdict differed from the expected verdict.
+	 *
+	 * @param trial      the trial, with the expected verdict that the author built it for
+	 * @param verdict    the tier's verdict
+	 * @param crossCheck the verdicts of the two xhigh-tier evaluators that decided whether the expected verdict was wrong
+	 * @param voided     {@code true} if both xhigh-tier evaluators sided with the tier, so that the trial was voided
+	 * @param replacement the trial that a session which saw no verdict wrote in place of a voided trial, otherwise
+	 *                   {@code null}
+	 */
+	public record Mismatch(MadeUpTrial trial, AssertionVerdict verdict, List<AssertionVerdict> crossCheck,
+		boolean voided, MadeUpTrial replacement)
+	{
+		/**
+		 * Creates a mismatch.
+		 *
+		 * @param trial       the trial
+		 * @param verdict     the tier's verdict
+		 * @param crossCheck  the two cross-check verdicts
+		 * @param voided      whether the trial was voided
+		 * @param replacement the replacement of a voided trial, otherwise {@code null}
+		 * @throws NullPointerException     if an argument other than {@code replacement} is null
+		 * @throws IllegalArgumentException if {@code crossCheck} does not hold two verdicts, or a replacement is given
+		 *                                  exactly when the trial is not voided
+		 */
+		public Mismatch
+		{
+			requireThat(trial, "trial").isNotNull();
+			requireThat(verdict, "verdict").isNotNull();
+			requireThat(crossCheck, "crossCheck").size().isEqualTo(2);
+			if (voided != (replacement != null))
+				throw new IllegalArgumentException("A voided trial has a replacement and no other trial does. voided: " +
+					voided + ", replacement: " + replacement);
+			crossCheck = List.copyOf(crossCheck);
 		}
 	}
 
