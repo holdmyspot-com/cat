@@ -77,6 +77,36 @@ public final class LintRecordTest
 	}
 
 	/**
+	 * Verifies that a file that an earlier version wrote, with the component {@code judge_version}, reads as the
+	 * component {@code evaluator_version}, and that a file that holds both with different digests is refused with a
+	 * message that names both.
+	 *
+	 * @throws ScenarioFormatException if the earlier file is refused
+	 */
+	@Test
+	public void readsEarlierVersionComponentName() throws ScenarioFormatException
+	{
+		// Requirement: R-L33
+		String earlier = "{\"format_version\": 1, \"components\": {\"scenario\": \"" + A.hex() +
+			"\", \"judge_version\": \"" + B.hex() + "\"}}";
+		String both = "{\"format_version\": 1, \"components\": {\"evaluator_version\": \"" + A.hex() +
+			"\", \"judge_version\": \"" + B.hex() + "\"}}";
+
+		LintRecord read = LintRecordFile.read(json, earlier.getBytes(StandardCharsets.UTF_8), "lint.json");
+
+		requireThat(read, "read").isEqualTo(new LintRecord(Map.of("scenario", A, "evaluator_version", B)));
+		try
+		{
+			LintRecordFile.read(json, both.getBytes(StandardCharsets.UTF_8), "lint.json");
+			throw new AssertionError("Both names were accepted");
+		}
+		catch (ScenarioFormatException e)
+		{
+			requireThat(e.getMessage(), "message").contains("judge_version").contains("evaluator_version");
+		}
+	}
+
+	/**
 	 * Verifies that the file is named {@code lint.json} and has format version 1.
 	 */
 	@Test

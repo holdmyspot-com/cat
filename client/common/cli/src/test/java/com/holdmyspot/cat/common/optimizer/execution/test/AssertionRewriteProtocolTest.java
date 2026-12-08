@@ -51,7 +51,8 @@ public final class AssertionRewriteProtocolTest
 				{"evidence_scope", "actions"},
 				{"tool", "exact-text"},
 				{"on_tool_failure", "judge"},
-				{"judge_reason", "A new reason"}
+				{"judge_reason", "A new reason"},
+				{"evaluator_reason", "A new reason"}
 			};
 	}
 

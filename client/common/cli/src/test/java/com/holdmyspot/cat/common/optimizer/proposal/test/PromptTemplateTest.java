@@ -153,7 +153,8 @@ public final class PromptTemplateTest
 				contains("Where a requirement is about what the agent does, split its assertions wherever you can: " +
 					"a built-in tool decides whether the action happened").
 				contains("a narrow judged assertion decides only the part that needs meaning").
-				contains("That judged assertion's description states only that part, and its `judge_reason` names that part.");
+				contains("That judged assertion's description states only that part, and its `evaluator_reason` " +
+					"names that part.");
 		}
 	}
 

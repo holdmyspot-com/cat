@@ -249,7 +249,7 @@
 			]
 		}
 	],
-	"judge": {
+	"evaluator": {
 		"rubric": "The response follows the requirement.",
 		"decision_rule": "Pass only if every rubric item holds."
 	},

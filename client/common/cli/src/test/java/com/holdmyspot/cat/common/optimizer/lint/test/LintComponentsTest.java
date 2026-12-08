@@ -147,8 +147,8 @@ public final class LintComponentsTest
 	public void recordsOneComponentPerPart()
 	{
 		LintRecord record = LintComponents.of(baseline());
-		List<String> expected = new ArrayList<>(List.of("scenario", "workspace", "examples", "rubric", "judge_version",
-			"tool_forbidden-text", "tool_pattern"));
+		List<String> expected = new ArrayList<>(List.of("scenario", "workspace", "examples", "rubric",
+			"evaluator_version", "tool_forbidden-text", "tool_pattern"));
 		for (int i = 0; i < baseline().testCases().size(); ++i)
 			expected.add("test_case_" + i);
 		requireThat(List.copyOf(record.components().keySet()).stream().sorted().toList(), "names").
@@ -411,7 +411,7 @@ public final class LintComponentsTest
 		LintInputs base = baseline();
 		LintInputs other = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
 			base.testCases(), base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion() + 1);
-		requireThat(changed(base, other), "changed").isEqualTo(List.of("judge_version"));
+		requireThat(changed(base, other), "changed").isEqualTo(List.of("evaluator_version"));
 	}
 
 	/**

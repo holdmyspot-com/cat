@@ -69,7 +69,7 @@ public final class AssertionLintPromptTest
 
 	/**
 	 * Checks that the lint instructions direct the linter to refuse a degree word that has no measurable condition
-	 * and to accept one that the assertion's {@code judge_reason} explains, and to give one row for each finding.
+	 * and to accept one that the assertion's {@code evaluator_reason} explains, and to give one row for each finding.
 	 */
 	@Test
 	public void directsDegreeWordFinding()
@@ -79,14 +79,14 @@ public final class AssertionLintPromptTest
 			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
 		requireThat(prompt, "prompt").contains("`degree_word_without_measurable_condition`").
 			contains("a measurable condition").contains("Name the word in `rationale`").
-			contains("`judge_reason` explains why no measurable condition").
+			contains("`evaluator_reason` explains why no measurable condition").
 			contains("one row for each finding of each judged assertion").
 			contains("one `no_finding` row for a judged assertion with none");
 	}
 
 	/**
-	 * Checks that the request holds each judged assertion's {@code judge_reason}, null for a judged assertion that has
-	 * none, and none for a mechanical assertion.
+	 * Checks that the request holds each judged assertion's {@code evaluator_reason}, null for a judged assertion that
+	 * has none, and none for a mechanical assertion.
 	 */
 	@Test
 	public void rendersEachJudgeReason()
@@ -108,10 +108,10 @@ public final class AssertionLintPromptTest
 		int start = prompt.indexOf("<assertions>") + "<assertions>".length();
 		JsonNode assertions = json.readTree(prompt.substring(start, prompt.indexOf("</assertions>", start)));
 
-		requireThat(assertions.get(0).get("judge_reason").asString(), "reasoned").
+		requireThat(assertions.get(0).get("evaluator_reason").asString(), "reasoned").
 			isEqualTo("No tool can say what brevity means here.");
-		requireThat(assertions.get(1).get("judge_reason").isNull(), "unreasoned").isTrue();
-		requireThat(assertions.get(2).has("judge_reason"), "mechanical").isFalse();
+		requireThat(assertions.get(1).get("evaluator_reason").isNull(), "unreasoned").isTrue();
+		requireThat(assertions.get(2).has("evaluator_reason"), "mechanical").isFalse();
 	}
 
 	/**

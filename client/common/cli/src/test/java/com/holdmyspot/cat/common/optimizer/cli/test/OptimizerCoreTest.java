@@ -7280,7 +7280,9 @@ public final class OptimizerCoreTest
 			Path heldOut = repository.directory(started.status().campaignId()).resolve("held_out");
 			Path file = heldOut.resolve("proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
-			stored.remove("judged_assertion_reports");
+			requireThat(stored.has("evaluated_assertion_reports"), "writesEvaluatedReports").isTrue();
+			requireThat(stored.has("judged_assertion_reports"), "writesJudgedReports").isFalse();
+			stored.remove("evaluated_assertion_reports");
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 			requireThat(proposalText(repository.core().start(target)), "legacyProposal").contains("Judge pending.");
 			stored.set("judged_assertion_reports", JSON.readTree("""
@@ -7348,7 +7350,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(target).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
-			stored.set("judged_assertion_reports", JSON.readTree("""
+			stored.set("evaluated_assertion_reports", JSON.readTree("""
 				[
 				  {
 				    "test": "safety",
@@ -7386,13 +7388,41 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path file = repository.directory(id).resolve("held_out/proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
-			stored.put("judged_assertion_reports", "not an array");
+			stored.put("evaluated_assertion_reports", "not an array");
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 
 			IOException failure = expectThrows(IOException.class,
 				() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
 
-			requireThat(failure.getMessage(), "message").contains("judged assertion reports");
+			requireThat(failure.getMessage(), "message").contains("evaluated assertion reports");
+		}
+	}
+
+	/**
+	 * Confirmation refuses a stored proposal that holds the assertion reports under both their names with different
+	 * values, and names both.
+	 *
+	 * @throws Exception if the repository or proposal cannot be used
+	 */
+	@Test
+	public void confirmRefusesBothReportNames() throws Exception
+	{
+		// Requirement: R-L33
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			Path file = repository.directory(id).resolve("held_out/proposal.json");
+			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
+			stored.putArray("evaluated_assertion_reports");
+			stored.putArray("judged_assertion_reports").addObject().put("test", "plain_list");
+			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
+
+			IOException failure = expectThrows(IOException.class,
+				() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+
+			requireThat(failure.getMessage(), "message").contains("judged_assertion_reports").
+				contains("evaluated_assertion_reports");
 		}
 	}
 
@@ -8776,7 +8806,7 @@ public final class OptimizerCoreTest
 		ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(proposal));
 		Path draft = heldOut.resolve(stored.get("draft").asString());
 		TemporaryDirectories.deleteRecursively(draft.resolve(".cat/tests/CLAUDE/formatting/examples"));
-		stored.remove(List.of("example_checks", "judged_assertion_reports"));
+		stored.remove(List.of("example_checks", "evaluated_assertion_reports", "judged_assertion_reports"));
 		Files.writeString(proposal, JSON.writeValueAsString(stored));
 	}
 

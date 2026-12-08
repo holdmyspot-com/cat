@@ -485,8 +485,8 @@ public final class ProposalTest
 			contains(OutputFile.name(PROMPT_SYSTEM)).contains(DraftDirectory.name(PROMPT_SYSTEM)).
 			contains(LAUNCHER + " contract check");
 		JsonNode outputSchema = readOutputSchema(prompt);
-		JsonNode judgeProperties = outputSchema.get("properties").get("judge").get("properties");
-		requireThat(List.copyOf(judgeProperties.propertyNames()), "judge.properties").
+		JsonNode judgeProperties = outputSchema.get("properties").get("evaluator").get("properties");
+		requireThat(List.copyOf(judgeProperties.propertyNames()), "evaluator.properties").
 			isEqualTo(List.of("rubric", "decision_rule"));
 		List<String> required = outputSchema.get("required").valueStream().map(JsonNode::asString).toList();
 		requireThat(required, "required").contains("scope_conditions").contains("requirements").
@@ -3697,7 +3697,7 @@ public final class ProposalTest
 		// Requirement: R-L14
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
 			put("statement", "The list contains {{expected_outcome}}.").put("tool", "pattern \"See below\"").
-			put("on_tool_failure", "judge"));
+			put("on_tool_failure", "evaluator"));
 
 		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 	}

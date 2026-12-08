@@ -373,6 +373,67 @@ public final class ScenarioTest
 	}
 
 	/**
+	 * Verifies that a scenario with the evaluator names and one with the names that earlier scenarios store load to the
+	 * same assertion, and that the rendered scenario holds only the evaluator names.
+	 *
+	 * @throws ScenarioFormatException if a scenario is refused
+	 */
+	@Test
+	public void readsEvaluatorNamesAndEarlierNamesAlike() throws ScenarioFormatException
+	{
+		// Requirement: R-L33
+		String assertion = """
+			## Assertions
+
+			### component_named
+
+			- **kind**: effect
+			- **tool**: `pattern "(?i)session store"`
+			- **on_tool_failure**: %s
+			- **description**: The reply names the session store in any wording.
+			- **%s**: The wording can be correct without matching this exact phrase.
+			""";
+		Scenario current = Scenario.parse(VARIABLES + TURN + assertion.formatted("evaluator", "evaluator_reason"));
+		Scenario earlier = Scenario.parse(VARIABLES + TURN + assertion.formatted("judge", "judge_reason"));
+
+		requireThat(earlier, "earlier").isEqualTo(current);
+		requireThat(current.assertions().getFirst().onToolFailure(), "onToolFailure").isEqualTo(OnToolFailure.JUDGE);
+		requireThat(current.assertions().getFirst().judgeReason(), "reason").
+			isEqualTo("The wording can be correct without matching this exact phrase.");
+		String rendered = earlier.render();
+		requireThat(rendered, "rendered").contains("- **on_tool_failure**: evaluator\n").
+			contains("- **evaluator_reason**: The wording").doesNotContain("judge");
+		requireThat(Scenario.parse(rendered), "parsed").isEqualTo(current);
+	}
+
+	/**
+	 * Verifies that a scenario that holds an assertion's reason under both names is refused with a message that names
+	 * both when the values differ, and read as one reason when they are equal.
+	 *
+	 * @throws ScenarioFormatException if the scenario with equal values is refused
+	 */
+	@Test
+	public void refusesTwoReasonNames() throws ScenarioFormatException
+	{
+		// Requirement: R-L33
+		String assertion = """
+			## Assertions
+
+			### summary_given
+
+			- **kind**: effect
+			- **description**: The reply summarizes the notes.
+			- **judge_reason**: Correctness needs meaning.
+			- **evaluator_reason**: %s
+			""";
+		String refusal = refusal(VARIABLES + TURN + assertion.formatted("Sufficiency needs meaning."));
+		requireThat(refusal, "refusal").contains("judge_reason").contains("evaluator_reason");
+
+		Scenario scenario = Scenario.parse(VARIABLES + TURN + assertion.formatted("Correctness needs meaning."));
+		requireThat(scenario.assertions().getFirst().judgeReason(), "reason").isEqualTo("Correctness needs meaning.");
+	}
+
+	/**
 	 * Verifies that {@code on_tool_failure} without a {@code tool}, or with a value other than {@code fail} or
 	 * {@code judge}, is refused at its line.
 	 */

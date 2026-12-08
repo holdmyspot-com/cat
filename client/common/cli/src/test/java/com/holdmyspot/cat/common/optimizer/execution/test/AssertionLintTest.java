@@ -184,10 +184,10 @@ public final class AssertionLintTest
 
 		requireThat(withTool.refusal("brevity").orElseThrow(), "withTool").
 			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the judge.").
-			contains("measurable condition").contains("`count`").contains("`judge_reason`");
+			contains("measurable condition").contains("`count`").contains("`evaluator_reason`");
 		requireThat(withoutTool.refusal("brevity").orElseThrow(), "withoutTool").
 			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the judge.").
-			contains("measurable condition").contains("`judge_reason`").doesNotContain("`count`");
+			contains("measurable condition").contains("`evaluator_reason`").doesNotContain("`count`");
 		requireThat(warning.refusal("brevity").isEmpty(), "warning").isTrue();
 	}
 

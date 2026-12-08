@@ -38,7 +38,7 @@ public final class DraftFixtures
 	 */
 	private static final Set<String> INLINE = Set.of("id", "turns", "time_limit_seconds", "expected_behavior",
 		"variables", "test_cases", "workspace_files", "regression_scenarios", "expected_outcome_tool",
-		"expected_outcome_judge_reason");
+		"expected_outcome_evaluator_reason");
 	private static final String FIXTURE_JUDGE_REASON = "This fixture's assertion cannot be decided " +
 		"from the trial record by a built-in tool.";
 
@@ -269,7 +269,7 @@ public final class DraftFixtures
 				continue;
 			}
 			if (tool != null && !tool.examinesOnlyReplies() && !assertion.path("on_tool_failure").asString().
-				equals("judge"))
+				equals("evaluator"))
 			{
 				continue;
 			}
@@ -373,10 +373,10 @@ public final class DraftFixtures
 			JsonNode tool = assertion.get("tool");
 			if (tool != null && tool.isString())
 				appendPair(text, "tool", "`" + tool.asString() + "`");
-			if (assertion.path("on_tool_failure").asString().equals("judge"))
-				appendPair(text, "on_tool_failure", "judge");
+			if (assertion.path("on_tool_failure").asString().equals("evaluator"))
+				appendPair(text, "on_tool_failure", "evaluator");
 			appendPair(text, "description", assertion.path("statement").asString());
-			if (tool == null || tool.isNull() || assertion.path("on_tool_failure").asString().equals("judge"))
+			if (tool == null || tool.isNull() || assertion.path("on_tool_failure").asString().equals("evaluator"))
 			{
 				// A judged assertion without the property is judged as actions; a null scope leaves the key out, as a
 				// scenario recorded before the key existed does
@@ -385,7 +385,8 @@ public final class DraftFixtures
 					appendPair(text, "evidence_scope", "actions");
 				else if (scope.isString())
 					appendPair(text, "evidence_scope", scope.asString());
-				appendPair(text, "judge_reason", assertion.path("judge_reason").asString(FIXTURE_JUDGE_REASON));
+				appendPair(text, "evaluator_reason",
+					assertion.path("evaluator_reason").asString(FIXTURE_JUDGE_REASON));
 			}
 		}
 		return text.toString();

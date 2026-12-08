@@ -50,11 +50,52 @@ public final class FixtureCampaignTest
 	{
 		// Requirement: R-E21
 		// Requirement: R-I4
-		try (TemporaryDirectories scope = new TemporaryDirectories();
-			InputStream committed = FixtureCampaignTest.class.getResourceAsStream("/optimizer/cli/campaign.json"))
+		requireThat(rewritten("/optimizer/cli/campaign.json"), "written").
+			isEqualTo(platformForm(committed("/optimizer/cli/campaign.json")));
+	}
+
+	/**
+	 * Verifies that the campaign that an earlier version stored, which names the judge, loads and is written with the
+	 * evaluator names, as the committed fixture holds.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void earlierNamesAreRewritten() throws IOException
+	{
+		// Requirement: R-L33
+		requireThat(rewritten("/optimizer/cli/campaign-earlier-names.json"), "written").
+			isEqualTo(platformForm(committed("/optimizer/cli/campaign.json")));
+	}
+
+	/**
+	 * Returns a committed fixture.
+	 *
+	 * @param resource the fixture's resource path
+	 * @return the fixture's text
+	 * @throws IOException if the fixture cannot be read
+	 */
+	private static String committed(String resource) throws IOException
+	{
+		try (InputStream stream = FixtureCampaignTest.class.getResourceAsStream(resource))
 		{
-			requireThat(committed, "committed").isNotNull();
-			String stored = new String(committed.readAllBytes(), StandardCharsets.UTF_8);
+			requireThat(stream, "committed").isNotNull();
+			return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+		}
+	}
+
+	/**
+	 * Loads a committed fixture and writes the campaign back.
+	 *
+	 * @param resource the fixture's resource path
+	 * @return the text that the store writes
+	 * @throws IOException if a file cannot be read or written
+	 */
+	private static String rewritten(String resource) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			String stored = committed(resource);
 			Path campaigns = scope.add(Files.createTempDirectory("fixture-campaign"));
 			Path written = campaigns.resolve(ID).resolve("held_out/campaign.json");
 			Files.createDirectories(written.getParent());
@@ -62,8 +103,7 @@ public final class FixtureCampaignTest
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign campaign = store.load(ID).orElseThrow();
 			store.replaceSnapshot(campaign);
-			String fresh = Files.readString(written, StandardCharsets.UTF_8);
-			requireThat(fresh, "written").isEqualTo(platformForm(stored));
+			return Files.readString(written, StandardCharsets.UTF_8);
 		}
 	}
 

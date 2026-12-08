@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.store.test.EarlierNames;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -426,6 +427,94 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that a contract is written with the evaluator names: the evaluator profile, each assertion's reason and
+	 * the value of {@code on_tool_failure}.
+	 */
+	@Test
+	public void writesEvaluatorNames()
+	{
+		// Requirement: R-L33
+		ProposalSchema schema = schema();
+		Contract contract = ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract());
+
+		JsonNode written = json.readTree(schema.toJson(contract));
+
+		requireThat(EarlierNames.find(written), "earlierNames").isEmpty();
+		requireThat(written.has("evaluator"), "hasEvaluator").isTrue();
+		JsonNode assertion = written.get("tests").get(0).get("assertions").get(0);
+		requireThat(assertion.get("on_tool_failure").asString(), "onToolFailure").isEqualTo("evaluator");
+		requireThat(assertion.get("evaluator_reason").asString(), "reason").isEqualTo("A pattern cannot tell.");
+		JsonNode definition = json.readTree(schema.toJson(contract, contract.tests().getFirst()));
+		requireThat(EarlierNames.find(definition), "definitionEarlierNames").isEmpty();
+	}
+
+	/**
+	 * Verifies that a contract that an earlier version wrote, with the judge's names, reads as the same contract, both
+	 * as a stored contract and as an authored proposal, and is written with the evaluator names.
+	 *
+	 * @throws InvalidProposalException if the earlier contract is rejected
+	 */
+	@Test
+	public void readsEarlierJudgeNames() throws InvalidProposalException
+	{
+		// Requirement: R-L33
+		ProposalSchema schema = schema();
+		Contract contract = ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract());
+		String current = schema.toJson(contract);
+		String earlier = json.writeValueAsString(EarlierNames.earlierForm(json.readTree(current)));
+		requireThat(EarlierNames.find(json.readTree(earlier)), "earlierNames").isNotEmpty();
+
+		Contract recorded = schema.parseRecorded(earlier, Set.of(Harness.CLAUDE));
+		Contract authored = schema.parse(earlier);
+
+		requireThat(recorded.tests(), "recordedTests").isEqualTo(contract.tests());
+		requireThat(recorded.judge(), "recordedEvaluator").isEqualTo(contract.judge());
+		requireThat(authored.tests(), "authoredTests").isEqualTo(contract.tests());
+		requireThat(authored.judge(), "authoredEvaluator").isEqualTo(contract.judge());
+		requireThat(json.readTree(schema.toJson(recorded)), "rewritten").isEqualTo(json.readTree(current));
+	}
+
+	/**
+	 * Verifies that a contract that names an assertion's reason or its evaluator under both names with different
+	 * values is refused with a problem that names both.
+	 */
+	@Test
+	public void refusesBothJudgeAndEvaluatorNames()
+	{
+		// Requirement: R-L33
+		ProposalSchema schema = schema();
+		ObjectNode reason = (ObjectNode) json.readTree(schema.toJson(
+			ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract())));
+		((ObjectNode) reason.get("tests").get(0).get("assertions").get(0)).put("judge_reason", "Another reason.");
+		ObjectNode profile = (ObjectNode) json.readTree(schema.toJson(ContractFixtures.contract()));
+		profile.set("judge", json.createObjectNode().put("model", "other"));
+
+		String reasonProblems = String.join(" | ", rejection(json.writeValueAsString(reason)).problems());
+		String profileProblems = String.join(" | ", rejection(json.writeValueAsString(profile)).problems());
+
+		requireThat(reasonProblems, "reasonProblems").contains("judge_reason").contains("evaluator_reason");
+		requireThat(profileProblems, "profileProblems").contains("judge").contains("evaluator");
+	}
+
+	/**
+	 * Verifies that the schema that the contract author reads offers only the evaluator names.
+	 */
+	@Test
+	public void schemaOffersEvaluatorNames()
+	{
+		// Requirement: R-L33
+		ProposalSchema schema = schema();
+
+		for (ObjectNode offered : List.of(schema.derivationSchema(), schema.proposalFileSchema()))
+		{
+			requireThat(offered.get("properties").has("evaluator"), "hasEvaluator").isTrue();
+			requireThat(offered.get("properties").has("judge"), "hasJudge").isFalse();
+			requireThat(offered.toString(), "schema").doesNotContain("\"judge_reason\"").
+				contains("\"evaluator_reason\"");
+		}
+	}
+
+	/**
 	 * Refuses both retired fields with directions to give a tool to a mapped assertion.
 	 */
 	@Test
@@ -442,6 +531,27 @@ public final class ProposalSchemaTest
 
 		requireThat(problems, "problems").contains("$.tests[1].expected_outcome_tool").
 			contains("$.tests[1].expected_outcome_judge_reason").contains("assertion of this test that names a requirement");
+	}
+
+	/**
+	 * Refuses the retired reason of the expected outcome assertion under its evaluator spelling too, and reads a
+	 * stored contract that holds it as the contract without it.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void retiredReasonHasEvaluatorSpelling() throws InvalidProposalException
+	{
+		// Requirement: R-L33
+		ProposalSchema schema = schema();
+		ObjectNode proposal = (ObjectNode) json.readTree(schema.toJson(ContractFixtures.contract()));
+		((ObjectNode) proposal.get("tests").get(1)).put("expected_outcome_evaluator_reason", "The answer is long.");
+
+		String problems = String.join(" | ", rejection(json.writeValueAsString(proposal)).problems());
+		Contract loaded = schema.parseRecorded(json.writeValueAsString(proposal), Set.of(Harness.CLAUDE));
+
+		requireThat(problems, "problems").contains("$.tests[1].expected_outcome_evaluator_reason");
+		requireThat(schema.toJson(loaded), "updatedProposal").doesNotContain("expected_outcome_evaluator_reason");
 	}
 
 	/**

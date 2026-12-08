@@ -75,7 +75,7 @@ public final class EvaluatorSelectionPromptTest
 		requireThat(tuning, "tuning").doesNotContain("{{count_rule}}").doesNotContain("{{assertion}}").
 			doesNotContain("{{result_schema}}").contains("Write at least 40 made-up trials.").
 			contains(SelectionFixture.ORIGINAL_TEXT).contains("\"evidence_scope\"").contains("\"response\"").
-			contains("\"judge_reason\"").contains("No tool can say what short means for this answer.").
+			contains("\"evaluator_reason\"").contains("No tool can say what short means for this answer.").
 			contains("\"too_long\"").contains("Explain the topic briefly.").contains("Explain {{topic}}.").
 			contains("\"number\"").contains("\"expected_outcome\"").contains("\"boundary_class\"").
 			doesNotContain("The main agent is named `root`");

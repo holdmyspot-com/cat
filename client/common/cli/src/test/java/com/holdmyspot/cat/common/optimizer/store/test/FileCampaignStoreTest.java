@@ -2951,6 +2951,41 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
+	 * A campaign's lint state names the evaluator that its trials ran under, and a lint state that an earlier version
+	 * stored under the judge's name loads.
+	 *
+	 * @throws IOException if the state cannot be written or read
+	 */
+	@Test
+	public void lintStateNamesTheEvaluator() throws IOException
+	{
+		// Requirement: R-L33
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-lint-state-names-"));
+			Path session = cleanup.add(Files.createTempDirectory("cat-lint-session-names-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			LintState state = lintState(session);
+			store.writeLintState(ID, state);
+			Path file = heldOutDirectory(campaigns).resolve("lint_state.json");
+			JsonNode written = JSON.readTree(Files.readString(file, UTF_8));
+			requireThat(EarlierNames.find(written), "earlierNames").isEmpty();
+			requireThat(written.toString(), "text").contains("\"evaluator_version\":2");
+
+			ObjectNode earlier = (ObjectNode) EarlierNames.earlierForm(written);
+			((ArrayNode) earlier.get("changed").get("formatting")).add("judge_version");
+			Files.writeString(file, JSON.writeValueAsString(earlier), UTF_8);
+
+			LintState loaded = store.readLintState(ID).orElseThrow();
+
+			requireThat(loaded.changed().get("formatting"), "changedComponents").
+				isEqualTo(List.of("scenario", "evaluator_version"));
+			requireThat(loaded.trials(), "trials").isEqualTo(state.trials());
+			requireThat(loaded.failures(), "failures").isEqualTo(state.failures());
+		}
+	}
+
+	/**
 	 * Returns a lint state that holds every kind of entry: a changed component, a check failure, a finding, a sound
 	 * report, a passed test, an ended and a pending lint trial, a repair round, the trial check's failures and a change
 	 * to the whole proposal.
