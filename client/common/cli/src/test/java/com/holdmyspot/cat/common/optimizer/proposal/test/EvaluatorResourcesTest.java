@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.proposal.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
+import java.io.UncheckedIOException;
 import java.util.List;
 import org.testng.annotations.Test;
 
@@ -27,12 +28,20 @@ public final class EvaluatorResourcesTest
 	{
 		// Requirement: R-L33
 		for (String name : List.of("evaluator.md", "response.md", "verdict.schema.json"))
-			requireThat(EvaluatorResourcesTest.class.getResource("/optimizer/evaluator/" + name), name).isNotNull();
+		{
+			requireThat(PromptTemplate.load("/optimizer/evaluator/" + name).text(), name).isNotBlank();
+		}
 		for (String name : List.of("judge.md", "response.md", "verdict.schema.json"))
 		{
-			requireThat(EvaluatorResourcesTest.class.getResource("/optimizer/judge/" + name), "earlier " + name).
-				isNull();
+			try
+			{
+				PromptTemplate.load("/optimizer/judge/" + name);
+				throw new AssertionError("The earlier folder still holds " + name);
+			}
+			catch (UncheckedIOException _)
+			{
+				// The file is gone
+			}
 		}
-		requireThat(PromptTemplate.load("/optimizer/evaluator/evaluator.md").text(), "prompt").isNotBlank();
 	}
 }

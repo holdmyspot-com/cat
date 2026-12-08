@@ -332,7 +332,7 @@ public abstract class CampaignStoreContract
 			requireThat(store.readSessionUsage(id), "beforeWrite").isEqualTo(List.of());
 
 			SessionUsageRecord started = new SessionUsageRecord(Harness.CODEX, OptimizationStage.JUDGE_SELECTION,
-				"judge", "assertion-evaluator-high", "session-1", "model-a", "effort-a", null);
+				"evaluator", "assertion-evaluator-high", "session-1", "model-a", "effort-a", null);
 			SessionUsageRecord ended = started.withUsage(new TokenUsage(1_000, 400, 200, 50));
 			SessionUsageRecord unlabelled = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DERIVATION, null,
 				null, null, null, null, new TokenUsage(0, 0, 0, 0));

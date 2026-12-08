@@ -533,7 +533,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Path file = heldOutDirectory(campaigns).resolve("campaign.json");
 			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
 			ObjectNode stored = (ObjectNode) root.get("lineages").get(0).get("contract");
-			requireThat(((ObjectNode) stored.get("judge")).remove("response_prompt"), "storedResponsePrompt").
+			requireThat(((ObjectNode) stored.get("evaluator")).remove("response_prompt"), "storedResponsePrompt").
 				isNotNull();
 			int removed = 0;
 			for (JsonNode test : stored.get("tests"))
@@ -637,7 +637,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 				((ObjectNode) profile).put("effort", "");
 			for (JsonNode cell : profiles.get("cells"))
 				((ObjectNode) cell).put("effort", "");
-			((ObjectNode) contract.get("judge")).put("effort", "");
+			((ObjectNode) contract.get("evaluator")).put("effort", "");
 			Files.writeString(file, JSON.writeValueAsString(root), UTF_8);
 
 			Campaign loaded = store.load(ID).orElseThrow();
@@ -2724,7 +2724,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 			ObjectNode root = (ObjectNode) JSON.readTree(original);
 			ObjectNode contract = (ObjectNode) root.get("lineages").get(0).get("contract");
-			((ObjectNode) contract.get("judge")).put("prompt", "A judge prompt that the file changed.");
+			((ObjectNode) contract.get("evaluator")).put("prompt", "A judge prompt that the file changed.");
 			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
 			requireThat(store.load(ID).orElseThrow().contract().judge().prompt(), "changed").
 				isEqualTo("A judge prompt that the file changed.");
@@ -2758,7 +2758,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			store.replaceSnapshot(new Builder().header(header(ID)).confirmed().working(1).build());
 			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
 			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(snapshot, UTF_8));
-			ObjectNode judge = (ObjectNode) root.get("lineages").get(0).get("contract").get("judge");
+			ObjectNode judge = (ObjectNode) root.get("lineages").get(0).get("contract").get("evaluator");
 			List<Integer> order = new ArrayList<>();
 			for (int i = 0; i < contracts; ++i)
 				order.add(i);

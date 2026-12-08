@@ -1109,14 +1109,14 @@ public final class CommandsTest
 		JsonNode applicabilityNode = latest.get("applicability");
 		requireThat(applicabilityNode.get("status").asString(), "applicability").isEqualTo("historical");
 		requireThat(applicabilityNode.get("prompt_content_changed").asBoolean(), "promptContentChanged").isTrue();
-		requireThat(applicabilityNode.get("changed").get(0).asString(), "changed").isEqualTo("judge");
+		requireThat(applicabilityNode.get("changed").get(0).asString(), "changed").isEqualTo("evaluator");
 		requireThat(applicabilityNode.get("unchecked").get(0).asString(), "unchecked").isEqualTo("model");
 		requireThat(json.get("harness").isNull(), "harnessIsNull").isTrue();
 		requireThat(json.get("summary").asString(), "summary").isEqualTo("""
 			Certification history of CLAUDE.md
 			Latest certification in provider-1: scope latest_versions (every cell of each model family's latest \
 			version)
-			Attempt 2: certified (historical; changed: prompt_content, judge)
+			Attempt 2: certified (historical; changed: prompt_content, evaluator)
 			  Not checked: trial model.
 
 			Certified for the following environment:

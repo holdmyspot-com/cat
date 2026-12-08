@@ -147,7 +147,7 @@ public final class AssertionLintPromptTest
 		requireThat(response.get("statement").asString(), "statement").
 			isEqualTo("Explain {{target}} using {{expected_outcome}}.");
 		requireThat(response.get("tool").asString(), "fallbackTool").isEqualTo("pattern {{target}}");
-		requireThat(response.get("on_tool_failure").asString(), "fallback").isEqualTo("judge");
+		requireThat(response.get("on_tool_failure").asString(), "fallback").isEqualTo("evaluator");
 		requireThat(response.get("evidence_scope").asString(), "responseScope").isEqualTo("response");
 		requireThat(response.get("requirement").get("description").asString(), "description").
 			isEqualTo(explain.description());

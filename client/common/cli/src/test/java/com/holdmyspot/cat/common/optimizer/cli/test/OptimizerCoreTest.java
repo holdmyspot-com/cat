@@ -7479,7 +7479,7 @@ public final class OptimizerCoreTest
 			requireThat(resumed.status().campaignId(), "campaignId").isEqualTo(id);
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "contractAuthors").
 				isEqualTo(2);
-			requireThat(resumed.message(), "message").contains("no longer validates").contains("$.judge");
+			requireThat(resumed.message(), "message").contains("no longer validates").contains("$.evaluator");
 			requireThat(proposalText(resumed), "proposal").isNotNull();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 		}
@@ -7500,7 +7500,7 @@ public final class OptimizerCoreTest
 		Path file = repository.directory(id).resolve("held_out/proposal.json");
 		ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 		ObjectNode derivation = (ObjectNode) JSON.readTree(stored.get("derivation").asString());
-		derivation.remove("judge");
+		derivation.remove(List.of("judge", "evaluator"));
 		stored.put("derivation", JSON.writeValueAsString(derivation));
 		Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 	}
@@ -10127,7 +10127,7 @@ public final class OptimizerCoreTest
 				Certification history of CLAUDE.md
 				Latest certification in claude: scope latest_versions (every cell of each model family's latest \
 				version)
-				Attempt 1: certified (historical; changed: judge)
+				Attempt 1: certified (historical; changed: evaluator)
 				  Not checked: trial model.
 				""");
 		}

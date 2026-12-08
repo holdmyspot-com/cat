@@ -325,7 +325,7 @@ public final class ScenarioTest
 
 			- **kind**: guard
 			- **description**: The reply states {{expected_outcome}}.
-			- **judge_reason**: Whether the reply states the expected result requires understanding its meaning.
+			- **evaluator_reason**: Whether the reply states the expected result requires understanding its meaning.
 			""");
 		requireThat(scenario.assertions(), "assertions").isEqualTo(List.of(new Assertion("answer_correct",
 			AssertionKind.GUARD, null, OnToolFailure.FAIL, "The reply states {{expected_outcome}}.",
@@ -349,9 +349,9 @@ public final class ScenarioTest
 
 			- **kind**: effect
 			- **tool**: `pattern "(?i)session store"`
-			- **on_tool_failure**: judge
+			- **on_tool_failure**: evaluator
 			- **description**: The reply names the session store in any wording.
-			- **judge_reason**: The wording can be correct without matching this exact phrase.
+			- **evaluator_reason**: The wording can be correct without matching this exact phrase.
 
 			### notes_read
 
@@ -368,7 +368,7 @@ public final class ScenarioTest
 				"The agent reads all of `docs/{{notes}}`.")));
 		String rendered = scenario.render();
 		requireThat(Scenario.parse(rendered), "parsed").isEqualTo(scenario);
-		requireThat(rendered, "rendered").contains("- **on_tool_failure**: judge\n");
+		requireThat(rendered, "rendered").contains("- **on_tool_failure**: evaluator\n");
 		requireThat(rendered.indexOf("on_tool_failure"), "first").isEqualTo(rendered.lastIndexOf("on_tool_failure"));
 	}
 

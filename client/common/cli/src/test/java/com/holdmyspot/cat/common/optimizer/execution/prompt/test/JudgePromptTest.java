@@ -511,7 +511,7 @@ public final class JudgePromptTest
 	{
 		AssertionEvaluatorProfile frozen = profile();
 		return new AssertionEvaluatorProfile(frozen.profile(), frozen.prompt(), frozen.rubric(), frozen.decisionRule(),
-			frozen.resultSchema(), PromptTemplate.load("/optimizer/judge/response.md").text());
+			frozen.resultSchema(), PromptTemplate.load("/optimizer/evaluator/response.md").text());
 	}
 
 	/**

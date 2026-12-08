@@ -307,7 +307,7 @@ public final class ContractFixtures
 		if (judge.responsePrompt() == null)
 		{
 			judge = new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
-				judge.resultSchema(), PromptTemplate.load("/optimizer/judge/response.md").text());
+				judge.resultSchema(), PromptTemplate.load("/optimizer/evaluator/response.md").text());
 		}
 		return new Contract(contract.requirements(), tests, contract.profiles(), judge, contract.limitations(),
 			contract.minimumPassRate(), contract.salt(), contract.dependents(), contract.referencedFiles());

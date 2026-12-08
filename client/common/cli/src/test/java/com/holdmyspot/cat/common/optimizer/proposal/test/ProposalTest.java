@@ -529,10 +529,10 @@ public final class ProposalTest
 		}
 		requireThat(derived.contract().judge().profile(), "judge.profile").isEqualTo(ROLE);
 		requireThat(derived.contract().judge().prompt(), "judge.prompt").
-			isEqualTo(PromptTemplate.load("/optimizer/judge/judge.md").text());
+			isEqualTo(PromptTemplate.load("/optimizer/evaluator/evaluator.md").text());
 		requireThat(json.readTree(derived.contract().judge().resultSchema()), "judge.resultSchema").
 			isEqualTo(json.readTree(PromptTemplateSecrets.getPromptTemplateAccess().
-				readResource("/optimizer/judge/verdict.schema.json")));
+				readResource("/optimizer/evaluator/verdict.schema.json")));
 		requireThat(derived.derivedSources(), "derivedSources").isEmpty();
 		requireThat(derived.scopeConditions(), "scopeConditions").isEqualTo(List.of(new ScopeCondition(
 			Outcome.UNSUPPORTED_OUTPUT, List.of("r1"), "CLAUDE.md asks for a diagram image with every summary.")));
@@ -641,7 +641,7 @@ public final class ProposalTest
 			{"/requirements/0/description"}, {"/requirements/0/source"},
 			{"/tests/0/applicability"},
 			{"/tests/1/uncovered_interactions/0"},
-			{"/judge/rubric"}, {"/judge/decision_rule"}, {"/limitations/0"}
+			{"/evaluator/rubric"}, {"/evaluator/decision_rule"}, {"/limitations/0"}
 		};
 	}
 
@@ -713,8 +713,8 @@ public final class ProposalTest
 		catch (InvalidProposalException e)
 		{
 			requireThat(e.problems(), "problems").
-				contains("$.judge.model: CAT supplies this field, so the contract author " + "must leave it out").
-				contains("$.judge.result_schema: CAT supplies this field, so the contract author must " +
+				contains("$.evaluator.model: CAT supplies this field, so the contract author " + "must leave it out").
+				contains("$.evaluator.result_schema: CAT supplies this field, so the contract author must " +
 				"leave it out");
 		}
 	}
@@ -801,8 +801,8 @@ public final class ProposalTest
 		String correction = request.followUp().orElseThrow().next(session(fixture("derivation-with-judge-fields.json"))).
 			orElseThrow();
 		requireThat(correction, "correction").contains(OutputFile.NAME).
-			contains("- $.judge.model: CAT supplies this field").
-			contains("- $.judge.result_schema: CAT supplies this field");
+			contains("- $.evaluator.model: CAT supplies this field").
+			contains("- $.evaluator.result_schema: CAT supplies this field");
 		requireThat(request.followUp().orElseThrow().next(session(fixture("derivation.json"))), "valid").isEmpty();
 	}
 
@@ -817,7 +817,7 @@ public final class ProposalTest
 	public void observesOnlyTheFinalValidProposal() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-I92
-		SessionResult.Completed first = replyExample("judge", "pass_item_kind", "A list with no items.");
+		SessionResult.Completed first = replyExample("evaluator", "pass_item_kind", "A list with no items.");
 		SessionResult.Completed corrected = session(fixture("derivation.json"));
 		List<List<String>> observed = new ArrayList<>();
 		Consumer<ProposalCheck.Assessment> observer = assessment ->
@@ -3714,7 +3714,7 @@ public final class ProposalTest
 		String tool = "pattern \"{{expected_outcome}}\"";
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
 			put("statement", "The list contains {{expected_outcome}}.").put("tool", tool).
-			put("on_tool_failure", "judge"));
+			put("on_tool_failure", "evaluator"));
 
 		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(),
 		SALT).contract();
@@ -3736,7 +3736,7 @@ public final class ProposalTest
 		// Requirement: R-L14
 		String reason = "Whether the requested tone is kept depends on meaning.";
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
-			put("evidence_scope", "response").put("judge_reason", reason));
+			put("evidence_scope", "response").put("evaluator_reason", reason));
 
 		requireThat(rendered(output), "proposal").contains("- Judged assertions:\n" +
 			"  - `keeps_requested_tone` (evidence scope `response`): " + reason + "\n");
@@ -3866,7 +3866,7 @@ public final class ProposalTest
 	public void replacesOneJudgedReport() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-L16, R-L19, R-L20
-		SessionResult.Completed result = replyExample("judge", "pass_item_kind", "{{expected_outcome}}");
+		SessionResult.Completed result = replyExample("evaluator", "pass_item_kind", "{{expected_outcome}}");
 		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		String assertionId = "keeps_requested_tone";
 		String exampleId = "fail_omits_answer";
@@ -4029,7 +4029,7 @@ public final class ProposalTest
 	@DataProvider
 	public Object[][] exampleToolFailureChoices()
 	{
-		return new Object[][]{{"fail"}, {"judge"}};
+		return new Object[][]{{"fail"}, {"evaluator"}};
 	}
 
 	/**
@@ -4123,7 +4123,7 @@ public final class ProposalTest
 	public void retainsOnlyReviewableExamples() throws IOException
 	{
 		// Requirement: R-L16
-		SessionResult.Completed result = replyExample("judge", "pass_item_kind", "A list with no items.");
+		SessionResult.Completed result = replyExample("evaluator", "pass_item_kind", "A list with no items.");
 		Path project = result.effects();
 		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
 		Path missing = draft.resolve(".cat/tests/CLAUDE/formatting/examples/uses_requested_tone/pass_casual_tone");
@@ -4434,7 +4434,7 @@ public final class ProposalTest
 			for (JsonNode assertion : test.get("assertions"))
 			{
 				if (assertion.get("id").asString().equals("lists_three_items"))
-					((ObjectNode) assertion).put("on_tool_failure", "judge");
+					((ObjectNode) assertion).put("on_tool_failure", "evaluator");
 			}
 		}
 
@@ -4464,12 +4464,12 @@ public final class ProposalTest
 				switch (assertion.get("id").asString())
 				{
 					case "keeps_requested_tone" -> item.put("evidence_scope", "response").
-						put("judge_reason", "Whether a tone is kept needs meaning.");
-					case "lists_three_items" -> item.put("on_tool_failure", "judge").
+						put("evaluator_reason", "Whether a tone is kept needs meaning.");
+					case "lists_three_items" -> item.put("on_tool_failure", "evaluator").
 						put("evidence_scope", "response").
-						put("judge_reason", "A count misses items written in another list style.");
+						put("evaluator_reason", "A count misses items written in another list style.");
 					case "asks_before_deleting" -> item.put("evidence_scope", "actions").
-						put("judge_reason", "Whether the question came before the deletion needs the tool activity.");
+						put("evaluator_reason", "Whether the question came before the deletion needs the tool activity.");
 					default ->
 					{
 					}

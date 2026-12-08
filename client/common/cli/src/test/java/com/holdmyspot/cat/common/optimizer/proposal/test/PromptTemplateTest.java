@@ -54,7 +54,7 @@ public final class PromptTemplateTest
 	public void briefsOmitSourceOnlyContent()
 	{
 		// Requirement: R-I10
-		for (String resource : List.of("/optimizer/judge/judge.md",
+		for (String resource : List.of("/optimizer/evaluator/evaluator.md",
 			"/optimizer/trial-failure-classifier/trial-failure-classifier.md",
 			"/optimizer/values/values.md", "/optimizer/prompt-author/prompt-author.md",
 			"/optimizer/proposal/contract-author.md", "/optimizer/proposal/test-revision.md"))

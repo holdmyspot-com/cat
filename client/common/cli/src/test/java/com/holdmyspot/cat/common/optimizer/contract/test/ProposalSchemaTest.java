@@ -155,7 +155,7 @@ public final class ProposalSchemaTest
 		ObjectNode stored = (ObjectNode) json.readTree(schema().toJson(ContractFixtures.contract()));
 		ObjectNode assertion = (ObjectNode) json.readTree("""
 			{"id":"avoids_disclaimer","kind":"guard","tool":"forbidden-text turn=1 \\"As an AI\\"",
-			 "on_tool_failure":"judge","statement":"The list has no disclaimer.","requirement_id":"r1"}
+			 "on_tool_failure":"evaluator","statement":"The list has no disclaimer.","requirement_id":"r1"}
 			""");
 		((ArrayNode) stored.get("tests").get(1).get("assertions")).add(assertion);
 
@@ -410,7 +410,7 @@ public final class ProposalSchemaTest
 		ObjectNode stored = (ObjectNode) json.readTree(schema().toJson(scoped));
 		requireThat(stored.get("tests").get(0).get("assertions").get(0).path("evidence_scope").asString(),
 			"storedScope").isEqualTo("response");
-		requireThat(stored.get("judge").path("response_prompt").asString(), "storedResponsePrompt").
+		requireThat(stored.get("evaluator").path("response_prompt").asString(), "storedResponsePrompt").
 			isEqualTo(scoped.judge().responsePrompt());
 
 		Contract loaded = schema().parse(json.writeValueAsString(stored));
@@ -471,7 +471,9 @@ public final class ProposalSchemaTest
 		requireThat(recorded.judge(), "recordedEvaluator").isEqualTo(contract.judge());
 		requireThat(authored.tests(), "authoredTests").isEqualTo(contract.tests());
 		requireThat(authored.judge(), "authoredEvaluator").isEqualTo(contract.judge());
-		requireThat(json.readTree(schema.toJson(recorded)), "rewritten").isEqualTo(json.readTree(current));
+		Contract currentRecorded = schema.parseRecorded(current, Set.of(Harness.CLAUDE));
+		requireThat(json.readTree(schema.toJson(recorded)), "rewritten").
+			isEqualTo(json.readTree(schema.toJson(currentRecorded)));
 	}
 
 	/**
@@ -650,7 +652,7 @@ public final class ProposalSchemaTest
 		// Requirement: R-C9
 		String[] onToolFailure = {"tests", "1", "assertions", "0", "on_tool_failure"};
 
-		requireThat(String.join(" | ", rejection(text(onToolFailure, "judge")).problems()), "problems").
+		requireThat(String.join(" | ", rejection(text(onToolFailure, "evaluator")).problems()), "problems").
 			contains("$.tests[1].assertions[0]").
 			contains("no tool");
 	}
@@ -1082,7 +1084,7 @@ public final class ProposalSchemaTest
 		for (JsonNode name : schema.get("required"))
 			required.add(name.asString());
 		requireThat(required, "required").isEqualTo(
-			Set.of("requirements", "tests", "trial_profiles", "judge", "limitations",
+			Set.of("requirements", "tests", "trial_profiles", "evaluator", "limitations",
 				"minimum_pass_rate", "salt"));
 	}
 
@@ -1129,7 +1131,7 @@ public final class ProposalSchemaTest
 					"text"}},
 				{"test case expected outcome", new String[]{"tests", "0", "test_cases", "0",
 					"expected_outcome"}},
-				{"judge", new String[]{"judge"}},
+				{"evaluator", new String[]{"evaluator"}},
 				{"limitations", new String[]{"limitations"}},
 				{"salt", new String[]{"salt"}}
 			};
@@ -1489,16 +1491,16 @@ public final class ProposalSchemaTest
 				"model", "prompt", "rubric", "decision_rule", "result_schema"
 			})
 		{
-			InvalidProposalException omitted = rejection(changed(new String[]{"judge", field}, null));
-			requireThat(String.join(" | ", omitted.problems()), "problems").contains("$.judge");
+			InvalidProposalException omitted = rejection(changed(new String[]{"evaluator", field}, null));
+			requireThat(String.join(" | ", omitted.problems()), "problems").contains("$.evaluator");
 		}
 		for (String field : new String[]
 			{
 				"model", "prompt", "rubric", "decision_rule"
 			})
-			rejection(text(new String[]{"judge", field}, "  "));
-		rejection(text(new String[]{"judge", "result_schema"}, "{}"));
-		rejection(changed(new String[]{"judge", "unexpected"}, json.getNodeFactory().stringNode("x")));
+			rejection(text(new String[]{"evaluator", field}, "  "));
+		rejection(text(new String[]{"evaluator", "result_schema"}, "{}"));
+		rejection(changed(new String[]{"evaluator", "unexpected"}, json.getNodeFactory().stringNode("x")));
 	}
 
 	/**
@@ -1530,7 +1532,7 @@ public final class ProposalSchemaTest
 	private AssertionEvaluatorProfile frozenJudge()
 	{
 		AssertionEvaluatorProfile judge = ContractFixtures.judge();
-		String prompt = json.readTree(ContractFixtures.resource("valid-proposal.json")).path("judge").
+		String prompt = json.readTree(ContractFixtures.resource("valid-proposal.json")).path("evaluator").
 			path("prompt").asString();
 		return new AssertionEvaluatorProfile(judge.profile(), prompt, judge.rubric(), judge.decisionRule(),
 			judge.resultSchema());

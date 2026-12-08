@@ -194,7 +194,7 @@ public final class VerdictKeyTest
 	{
 		AssertionEvaluatorProfile judge = ContractFixtures.judge();
 		return new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
-			judge.resultSchema(), PromptTemplate.load("/optimizer/judge/response.md").text());
+			judge.resultSchema(), PromptTemplate.load("/optimizer/evaluator/response.md").text());
 	}
 
 	/**

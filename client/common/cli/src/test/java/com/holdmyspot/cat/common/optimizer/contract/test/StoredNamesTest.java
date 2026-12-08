@@ -68,6 +68,34 @@ public final class StoredNamesTest
 	}
 
 	/**
+	 * Verifies that a property is read from either name without changing the object, and that both names with
+	 * different values are refused.
+	 */
+	@Test
+	public void getsEitherName()
+	{
+		// Requirement: R-L33
+		ObjectNode earlier = (ObjectNode) JSON.readTree("{\"judge\": {\"model\": \"a\"}}");
+		ObjectNode current = (ObjectNode) JSON.readTree("{\"evaluator\": {\"model\": \"a\"}}");
+		ObjectNode neither = (ObjectNode) JSON.readTree("{}");
+		ObjectNode both = (ObjectNode) JSON.readTree("{\"judge\": 1, \"evaluator\": 2}");
+
+		requireThat(StoredNames.get(earlier, "judge", "evaluator"), "earlier").isEqualTo(earlier.get("judge"));
+		requireThat(StoredNames.get(current, "judge", "evaluator"), "current").isEqualTo(current.get("evaluator"));
+		requireThat(StoredNames.get(neither, "judge", "evaluator"), "neither").isNull();
+		requireThat(earlier.has("judge"), "earlierKept").isTrue();
+		try
+		{
+			StoredNames.get(both, "judge", "evaluator");
+			throw new AssertionError("Different values were accepted");
+		}
+		catch (IllegalArgumentException e)
+		{
+			requireThat(e.getMessage(), "message").contains("judge").contains("evaluator");
+		}
+	}
+
+	/**
 	 * Verifies that both names with different values are refused with a message that names both.
 	 */
 	@Test
