@@ -5,7 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
@@ -138,7 +138,7 @@ final class SessionScript
 		return new JudgeProtocol()
 		{
 			@Override
-			public SessionRequest request(JudgeProfile profile, DrawnTestCase testCase,
+			public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase,
 				SessionResult.Completed evidence, List<JudgedAssertion> assertions, List<BuiltInToolResult> results,
 				String evidenceSection)
 			{

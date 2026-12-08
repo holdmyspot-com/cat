@@ -1,0 +1,9 @@
+name = "cat-assertion-evaluator-high"
+nickname_candidates = ["assertion-evaluator-high"]
+description = "High-tier CAT assertion evaluator of one trial against one assertion."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Assertion evaluator tier: high.
+<!-- cat:include common/assertion-evaluator.md -->
+'''

@@ -480,7 +480,7 @@ public final class ClaudeProfileInventoryTest
 			writeAgent(artifact, "executor-medium", "model: haiku\neffort: low\n");
 			writeAgent(artifact, "executor-high", "model: fable\neffort: high\n");
 
-			requireThat(new ClaudeProfileInventory(artifact).candidateJudgeProfiles(), "candidates").
+			requireThat(new ClaudeProfileInventory(artifact).candidateAssertionEvaluatorProfiles(), "candidates").
 				isEqualTo(List.of(new TrialProfile("haiku", "low")));
 		}
 	}

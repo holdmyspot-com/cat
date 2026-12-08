@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -73,7 +73,7 @@ public final class VerdictRecordsTest
 			store.replaceSnapshot(campaign);
 			String id = campaign.header().id();
 			VerdictRecords records = new VerdictRecords(store, id, Harness.CLAUDE, 1);
-			JudgeProfile judge = ContractFixtures.judge();
+			AssertionEvaluatorProfile judge = ContractFixtures.judge();
 			List<JudgedAssertion> assertions = List.of(ASKS_FIRST, NAMES_TARGET);
 			List<VerdictKey> first = records.keys(judge, testCase(), assertions,
 				completed(campaigns.resolve("first"), "Should I delete?"));

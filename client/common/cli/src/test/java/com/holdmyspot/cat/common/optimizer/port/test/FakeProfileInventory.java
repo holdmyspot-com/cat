@@ -198,7 +198,7 @@ public final class FakeProfileInventory implements ProfileInventory
 	}
 
 	@Override
-	public List<TrialProfile> candidateJudgeProfiles()
+	public List<TrialProfile> candidateAssertionEvaluatorProfiles()
 	{
 		return candidates;
 	}

@@ -277,7 +277,7 @@ public final class ClaudeProfileInventory implements ProfileInventory
 	}
 
 	@Override
-	public List<TrialProfile> candidateJudgeProfiles() throws IOException
+	public List<TrialProfile> candidateAssertionEvaluatorProfiles() throws IOException
 	{
 		TrialProfile role = roleProfile();
 		List<TrialProfile> candidates = new ArrayList<>();

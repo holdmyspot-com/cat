@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.proposal;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 
 import java.io.UncheckedIOException;
@@ -69,11 +69,11 @@ public final class JudgeTemplate
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if any of the arguments are blank
 	 */
-	public JudgeProfile profile(String rubric, String decisionRule)
+	public AssertionEvaluatorProfile profile(String rubric, String decisionRule)
 	{
 		requireThat(rubric, "rubric").isNotBlank();
 		requireThat(decisionRule, "decisionRule").isNotBlank();
-		return new JudgeProfile(role, prompt, rubric, decisionRule, resultSchema, responsePrompt);
+		return new AssertionEvaluatorProfile(role, prompt, rubric, decisionRule, resultSchema, responsePrompt);
 	}
 
 	/**

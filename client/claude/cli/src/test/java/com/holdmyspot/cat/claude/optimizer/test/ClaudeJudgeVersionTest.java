@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.JudgeVersionContent;
@@ -94,8 +94,8 @@ public final class ClaudeJudgeVersionTest
 					replace(effects.toString(), "<root>/effects").
 					replace(root.toString(), "<root>");
 				TrialProfile role = new ClaudeProfileInventory(ARTIFACT.toAbsolutePath().normalize()).roleProfile();
-				JudgeProfile judge = new JudgeTemplate(JsonMapper.builder().build(), role).profile("The reply is brief.",
-					"Pass only if every rubric item holds.");
+				AssertionEvaluatorProfile judge = new JudgeTemplate(JsonMapper.builder().build(),
+					role).profile("The reply is brief.", "Pass only if every rubric item holds.");
 				String child = sessions.readEvidence(CHILD).render();
 				VersionRegistry.requireRegistered(REGISTRY, "judge", sessions.judgeVersion(),
 					VersionRegistry.hash(JudgeVersionContent.of(judge, section + child)));

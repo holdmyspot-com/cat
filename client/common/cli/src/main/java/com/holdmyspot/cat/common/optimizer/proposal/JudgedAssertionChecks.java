@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
@@ -107,7 +107,7 @@ public final class JudgedAssertionChecks
 	 *   cannot be written
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	public Optional<ExampleResult> example(Sha256 key, JudgeProfile profile, PreparedExample prepared,
+	public Optional<ExampleResult> example(Sha256 key, AssertionEvaluatorProfile profile, PreparedExample prepared,
 		JudgedExample selected, Path project, Path scratch) throws IOException, InterruptedException
 	{
 		requireThat(key, "key").isNotNull();
@@ -164,7 +164,7 @@ public final class JudgedAssertionChecks
 	 *   written
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	public Optional<List<Finding>> review(Sha256 key, JudgeProfile profile, PromptTest test,
+	public Optional<List<Finding>> review(Sha256 key, AssertionEvaluatorProfile profile, PromptTest test,
 		Map<String, Requirement> requirements, Path judgeDirectory) throws IOException, InterruptedException
 	{
 		requireThat(key, "key").isNotNull();
@@ -204,7 +204,7 @@ public final class JudgedAssertionChecks
 	 * @throws IOException if the judge cannot start
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private Optional<SessionResult.Completed> run(SessionRequest request, JudgeProfile profile)
+	private Optional<SessionResult.Completed> run(SessionRequest request, AssertionEvaluatorProfile profile)
 		throws IOException, InterruptedException
 	{
 		requireThat(request.role(), "request.role()").isEqualTo(SessionRole.JUDGE);

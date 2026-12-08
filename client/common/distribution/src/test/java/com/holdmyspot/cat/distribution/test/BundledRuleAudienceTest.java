@@ -856,7 +856,7 @@ public final class BundledRuleAudienceTest
 
 	/**
 	 * Returns the tiers that a harness ships for each agent family that a delegation rule routes, as its agent
-	 * definitions declare them. The judge agents are the optimizer's, so they are left out.
+	 * definitions declare them. The assertion evaluator agents are the optimizer's, so they are left out.
 	 *
 	 * @param harness   the harness
 	 * @param extension the extension of the harness's agent definitions
@@ -886,9 +886,9 @@ public final class BundledRuleAudienceTest
 				collectTiers(contents.getPath("/agents"), definition, tiers);
 			}
 		}
-		// The judge agents are the optimizer's, which walks their tiers itself: no delegation rule routes them, and no
-		// parent's questions choose among them
-		tiers.remove("judge");
+		// The assertion evaluator agents are the optimizer's, which walks their tiers itself: no delegation rule routes
+		// them, and no parent's questions choose among them
+		tiers.remove("assertion-evaluator");
 		requireThat(tiers, harness + "ShippedAgents").isNotEmpty();
 		return tiers;
 	}

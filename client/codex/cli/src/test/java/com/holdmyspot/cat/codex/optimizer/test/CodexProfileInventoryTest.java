@@ -584,7 +584,7 @@ public final class CodexProfileInventoryTest
 			writeAgent(artifact, "executor-high", "model = \"gpt-6.2-astra\"\nmodel_reasoning_effort = \"high\"\n");
 
 			requireThat(new CodexProfileInventory(artifact, "codex", launcher("", new CopyOnWriteArrayList<>())).
-				candidateJudgeProfiles(), "candidates").isEqualTo(List.of(new TrialProfile("gpt-6-luna", "low")));
+				candidateAssertionEvaluatorProfiles(), "candidates").isEqualTo(List.of(new TrialProfile("gpt-6-luna", "low")));
 		}
 	}
 

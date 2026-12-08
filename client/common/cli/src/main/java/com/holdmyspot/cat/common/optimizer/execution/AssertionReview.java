@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -74,8 +74,8 @@ public final class AssertionReview
 	 * @throws NullPointerException if any argument or assertion is null
 	 * @throws IllegalArgumentException if the requirements omit one that a judged assertion checks
 	 */
-	public Optional<SessionRequest> request(Path judgeDirectory, JudgeProfile profile, List<MappedAssertion> assertions,
-		Map<String, Requirement> requirements)
+	public Optional<SessionRequest> request(Path judgeDirectory, AssertionEvaluatorProfile profile,
+		List<MappedAssertion> assertions, Map<String, Requirement> requirements)
 	{
 		requireThat(judgeDirectory, "judgeDirectory").isNotNull();
 		requireThat(profile, "profile").isNotNull();

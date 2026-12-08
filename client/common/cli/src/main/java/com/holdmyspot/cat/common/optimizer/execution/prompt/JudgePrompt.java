@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -84,7 +84,8 @@ public final class JudgePrompt implements JudgeProtocol
 	 *                                  assertions are of the response scope and the profile has no response prompt
 	 */
 	@Override
-	public SessionRequest request(JudgeProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
+	public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase,
+		SessionResult.Completed evidence,
 		List<JudgedAssertion> assertions, List<BuiltInToolResult> results, String evidenceSection)
 	{
 		requireThat(profile, "profile").isNotNull();

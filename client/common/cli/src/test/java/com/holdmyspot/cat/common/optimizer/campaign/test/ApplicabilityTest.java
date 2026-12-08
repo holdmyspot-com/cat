@@ -17,7 +17,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
@@ -235,8 +235,8 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Returns the current resolution of the judge agent per row, with whether a certification that recorded
-	 * {@code judge-low} at {@code haiku} and {@code medium} is stale under it.
+	 * Returns the current resolution of the assertion evaluator agent per row, with whether a certification that recorded
+	 * {@code assertion-evaluator-low} at {@code haiku} and {@code medium} is stale under it.
 	 *
 	 * @return the rows
 	 */
@@ -245,25 +245,26 @@ public final class ApplicabilityTest
 	{
 		return new Object[][]
 			{
-				{Optional.of(new JudgeTierResolution("judge-low", "haiku", "medium")), false},
-				{Optional.of(new JudgeTierResolution("judge-low", "sonnet", "medium")), true},
-				{Optional.of(new JudgeTierResolution("judge-low", "haiku", "high")), true},
+				{Optional.of(new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium")), false},
+				{Optional.of(new AssertionEvaluatorTierResolution("assertion-evaluator-low", "sonnet", "medium")), true},
+				{Optional.of(new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "high")), true},
 				{Optional.empty(), true}
 			};
 	}
 
 	/**
-	 * Verifies that a certification is stale when its judge agent no longer exists or now resolves to a different model
-	 * or effort, and valid while the resolution is unchanged.
+	 * Verifies that a certification is stale when its assertion evaluator agent no longer exists or now resolves to a
+	 * different model or effort, and valid while the resolution is unchanged.
 	 *
 	 * @param current the agent's resolution now
 	 * @param stale {@code true} if the certification is stale
 	 */
 	@Test(dataProvider = "judgeResolutions")
-	public void resolutionMismatchStalesCertification(Optional<JudgeTierResolution> current, boolean stale)
+	public void resolutionMismatchStalesCertification(Optional<AssertionEvaluatorTierResolution> current, boolean stale)
 	{
 		// Requirement: R-L32
-		JudgeTierResolution recorded = new JudgeTierResolution("judge-low", "haiku", "medium");
+		AssertionEvaluatorTierResolution recorded = new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku",
+			"medium");
 		requireThat(Applicability.certificationStale(recorded, current), "stale").isEqualTo(stale);
 	}
 
@@ -275,8 +276,10 @@ public final class ApplicabilityTest
 	public void verdictOutlivesResolutionMismatch()
 	{
 		// Requirement: R-L32
-		JudgeTierResolution recorded = new JudgeTierResolution("judge-low", "haiku", "medium");
-		Optional<JudgeTierResolution> current = Optional.of(new JudgeTierResolution("judge-low", "sonnet", "medium"));
+		AssertionEvaluatorTierResolution recorded = new AssertionEvaluatorTierResolution(
+			"assertion-evaluator-low", "haiku", "medium");
+		Optional<AssertionEvaluatorTierResolution> current = Optional.of(new AssertionEvaluatorTierResolution(
+			"assertion-evaluator-low", "sonnet", "medium"));
 		Sha256 snapshot = Builder.snapshot("candidate");
 
 		Applicability verdict = Applicability.of(snapshot, Builder.confirmedIdentity("model-a"), snapshot,

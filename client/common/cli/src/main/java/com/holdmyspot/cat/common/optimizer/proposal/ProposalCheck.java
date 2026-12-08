@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.ExpectedBehavior;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -235,7 +235,8 @@ public final class ProposalCheck
 	 * @param requirements the proposal's requirements, by identifier
 	 * @param tests the mechanically eligible tests, in proposal order
 	 */
-	public record JudgeInputs(JudgeProfile judge, Map<String, Requirement> requirements, List<PromptTest> tests)
+	public record JudgeInputs(AssertionEvaluatorProfile judge, Map<String, Requirement> requirements,
+		List<PromptTest> tests)
 	{
 		/**
 		 * Copies the requirements and tests used for judged checks.

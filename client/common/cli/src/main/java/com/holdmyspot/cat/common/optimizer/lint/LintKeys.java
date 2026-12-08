@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.lint;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -122,7 +122,7 @@ public final class LintKeys
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if the judge has no prompt for the assertion's evidence scope
 	 */
-	public static Sha256 judging(int judgeVersion, JudgeProfile judge, DrawnTestCase testCase,
+	public static Sha256 judging(int judgeVersion, AssertionEvaluatorProfile judge, DrawnTestCase testCase,
 		JudgedAssertion assertion)
 	{
 		requireThat(judge, "judge").isNotNull();

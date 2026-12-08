@@ -1,0 +1,9 @@
+name = "cat-assertion-evaluator-low"
+nickname_candidates = ["assertion-evaluator-low"]
+description = "Low-tier CAT assertion evaluator of one trial against one assertion."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+developer_instructions = '''
+Assertion evaluator tier: low.
+<!-- cat:include common/assertion-evaluator.md -->
+'''

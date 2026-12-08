@@ -11,5 +11,5 @@ agents that run them inherit their parent session's permissions.
 The body of the `executor-*` agents implements one delegated work item. It writes only within the delegation's write
 allowlist and worktree, and its wrappers grant write tools for that purpose.
 
-The body of the `judge-*` agents judges one trial against one assertion and changes no file. Each tier's wrapper binds
-its own model and effort and borrows nothing from the `executor-*` agents.
+The body of the `assertion-evaluator-*` agents evaluates one trial against one assertion and changes
+no file. Each tier's wrapper binds its own model and effort and borrows nothing from the `executor-*` agents.

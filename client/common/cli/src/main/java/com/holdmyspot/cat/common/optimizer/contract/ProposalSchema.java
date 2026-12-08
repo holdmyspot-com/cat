@@ -422,7 +422,8 @@ public final class ProposalSchema
 	 * @param requirements the proposal's requirements, by identifier
 	 * @param tests the tests that could be read, in proposal order
 	 */
-	public record DraftFacts(JudgeProfile judge, Map<String, Requirement> requirements, List<PromptTest> tests)
+	public record DraftFacts(AssertionEvaluatorProfile judge, Map<String, Requirement> requirements,
+		List<PromptTest> tests)
 	{
 		/**
 		 * Copies the requirements and tests of a draft.
@@ -469,7 +470,7 @@ public final class ProposalSchema
 		List<String> modelProblems = new ArrayList<>();
 		Builder builder = new Builder(modelProblems, seeds, committed, recorded);
 		List<Requirement> requirements = builder.requirements(draft.get("requirements"));
-		JudgeProfile judge = builder.judge(draft.get("judge"));
+		AssertionEvaluatorProfile judge = builder.judge(draft.get("judge"));
 		if (!modelProblems.isEmpty())
 			return Optional.empty();
 		Map<String, Requirement> byId = new HashMap<>();
@@ -680,7 +681,8 @@ public final class ProposalSchema
 	 * @throws NullPointerException if an argument is null
 	 * @throws IllegalArgumentException if a requirement that the test checks is missing
 	 */
-	public String judgedCheckDefinition(PromptTest test, Map<String, Requirement> requirements, JudgeProfile judge)
+	public String judgedCheckDefinition(PromptTest test, Map<String, Requirement> requirements,
+		AssertionEvaluatorProfile judge)
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(requirements, "requirements").isNotNull();
@@ -721,7 +723,7 @@ public final class ProposalSchema
 	 * @param judge the judge
 	 * @param node the object that receives the judge's properties
 	 */
-	private void write(JudgeProfile judge, ObjectNode node)
+	private void write(AssertionEvaluatorProfile judge, ObjectNode node)
 	{
 		write(judge.profile(), node);
 		node.put("prompt", judge.prompt());
@@ -1082,7 +1084,7 @@ public final class ProposalSchema
 			int problemsBefore = problems.size();
 			List<Requirement> requirements = requirements(root.get("requirements"));
 			List<PromptTest> tests = list(root.get("tests"), "$.tests", this::test);
-			JudgeProfile judge = judge(root.get("judge"));
+			AssertionEvaluatorProfile judge = judge(root.get("judge"));
 			List<Dependent> dependents = List.of();
 			JsonNode dependentsNode = root.get(DEPENDENTS);
 			if (dependentsNode != null && !dependentsNode.isNull())
@@ -1139,9 +1141,9 @@ public final class ProposalSchema
 		 * @param node the judge object
 		 * @return the judge, or null if a problem was added
 		 */
-		private JudgeProfile judge(JsonNode node)
+		private AssertionEvaluatorProfile judge(JsonNode node)
 		{
-			return attempt("$.judge", () -> new JudgeProfile(sessionProfile(node), text(node, "prompt"),
+			return attempt("$.judge", () -> new AssertionEvaluatorProfile(sessionProfile(node), text(node, "prompt"),
 				text(node, "rubric"), text(node, "decision_rule"), node.get("result_schema").toString(),
 				optionalText(node, "response_prompt")));
 		}

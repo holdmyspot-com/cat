@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
@@ -63,8 +63,8 @@ public final class VerdictRecords
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if the judge has no response prompt
 	 */
-	public List<VerdictKey> keys(JudgeProfile judge, DrawnTestCase testCase, List<JudgedAssertion> assertions,
-		SessionResult.Completed trial)
+	public List<VerdictKey> keys(AssertionEvaluatorProfile judge, DrawnTestCase testCase,
+		List<JudgedAssertion> assertions, SessionResult.Completed trial)
 	{
 		return VerdictKey.of(harness, judgeVersion, judge, testCase, assertions, trial);
 	}

@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -68,7 +68,7 @@ public final class JudgePromptTest
 	{
 		// Requirement: R-E21
 		// Requirement: R-E13
-		JudgeProfile profile = profile();
+		AssertionEvaluatorProfile profile = profile();
 		SessionRequest request = prompt.request(profile, testCase(),
 			completed(List.of(List.of("Earlier reply.", "Should I delete?"))), DECIDED, List.of(), SECTION);
 		requireThat(request.role(), "role").isEqualTo(SessionRole.JUDGE);
@@ -126,7 +126,7 @@ public final class JudgePromptTest
 	{
 		// Requirement: R-E21
 		// Requirement: R-E13
-		JudgeProfile profile = profile();
+		AssertionEvaluatorProfile profile = profile();
 		SessionRequest request = prompt.request(profile, testCase(),
 			completed(List.of(List.of("Earlier reply.", "Should I delete?"))), DECIDED, List.of(), SECTION);
 		requireThat(request.turns().getFirst(), "turn").contains(profile.rubric()).contains(profile.decisionRule()).
@@ -142,9 +142,9 @@ public final class JudgePromptTest
 	{
 		// Requirement: R-L17
 		// Requirement: R-E21
-		JudgeProfile frozen = profile();
-		JudgeProfile profile = new JudgeProfile(frozen.profile(), "{{assertions}}", frozen.rubric(),
-			frozen.decisionRule(), frozen.resultSchema());
+		AssertionEvaluatorProfile frozen = profile();
+		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), "{{assertions}}",
+			frozen.rubric(), frozen.decisionRule(), frozen.resultSchema());
 		String turn = prompt.request(profile, testCase(), completed(List.of(List.of("Should I delete?"))), DECIDED,
 			List.of(), SECTION).turns().getFirst();
 
@@ -189,9 +189,9 @@ public final class JudgePromptTest
 	public void requestListsToolFailureHandling()
 	{
 		// Requirement: R-C9
-		JudgeProfile frozen = profile();
-		JudgeProfile profile = new JudgeProfile(frozen.profile(), "{{tool_results}}", frozen.rubric(),
-			frozen.decisionRule(), frozen.resultSchema());
+		AssertionEvaluatorProfile frozen = profile();
+		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), "{{tool_results}}",
+			frozen.rubric(), frozen.decisionRule(), frozen.resultSchema());
 		BuiltInToolResult named = new BuiltInToolResult(new Assertion("names_target", AssertionKind.EFFECT,
 			"pattern (?i)logs", OnToolFailure.JUDGE, "The reply names the {{target}} directory."), false,
 			"No match for (?i)logs.");
@@ -217,10 +217,10 @@ public final class JudgePromptTest
 	public void requestRendersEvidenceSection()
 	{
 		// Requirement: R-E21
-		JudgeProfile frozen = profile();
+		AssertionEvaluatorProfile frozen = profile();
 		String template = frozen.prompt();
-		JudgeProfile profile = new JudgeProfile(frozen.profile(), template, frozen.rubric(), frozen.decisionRule(),
-			frozen.resultSchema());
+		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), template, frozen.rubric(),
+			frozen.decisionRule(), frozen.resultSchema());
 		SessionRequest request = prompt.request(profile, testCase(), completed(List.of(List.of("Should I delete?"))),
 			DECIDED, List.of(), SECTION);
 		requireThat(request.turns().getFirst(), "turn").contains(SECTION).doesNotContain("{{evidence}}").
@@ -235,13 +235,13 @@ public final class JudgePromptTest
 	public void requestRendersFrozenPaths()
 	{
 		// Requirement: R-E21
-		JudgeProfile frozen = profile();
+		AssertionEvaluatorProfile frozen = profile();
 		String template = """
 			{{rubric}} {{decision_rule}} {{assertions}} {{test_case}} {{responses}}
 			{{effects}} {{transcript}} {{tool_results}} {{result_schema}}
 			""";
-		JudgeProfile profile = new JudgeProfile(frozen.profile(), template, frozen.rubric(), frozen.decisionRule(),
-			frozen.resultSchema());
+		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), template, frozen.rubric(),
+			frozen.decisionRule(), frozen.resultSchema());
 		SessionRequest request = prompt.request(profile, testCase(), completed(List.of(List.of("Should I delete?"))),
 			DECIDED, List.of(), SECTION);
 		requireThat(request.turns().getFirst(), "turn").contains(EFFECTS.toString()).contains(TRANSCRIPT.toString()).
@@ -256,9 +256,9 @@ public final class JudgePromptTest
 	public void requestSuppliesOnlyNamedValues()
 	{
 		// Requirement: R-E21
-		JudgeProfile frozen = profile();
-		JudgeProfile profile = new JudgeProfile(frozen.profile(), "{{responses}}", frozen.rubric(),
-			frozen.decisionRule(), frozen.resultSchema());
+		AssertionEvaluatorProfile frozen = profile();
+		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), "{{responses}}",
+			frozen.rubric(), frozen.decisionRule(), frozen.resultSchema());
 		SessionRequest request = prompt.request(profile, testCase(), completed(List.of(List.of("Should I delete?"))),
 			DECIDED, List.of(), SECTION);
 		requireThat(request.turns().getFirst(), "turn").contains("Should I delete?");
@@ -288,7 +288,7 @@ public final class JudgePromptTest
 	{
 		// Requirement: R-E21
 		// Requirement: R-E13
-		JudgeProfile profile = responseProfile();
+		AssertionEvaluatorProfile profile = responseProfile();
 		JudgedAssertion asksFirst = scoped(ASKS_FIRST, EvidenceScope.RESPONSE);
 		BuiltInToolResult named = new BuiltInToolResult(new Assertion("names_target", AssertionKind.EFFECT,
 			"pattern (?i)logs", OnToolFailure.JUDGE, "The reply names the {{target}} directory.", null,
@@ -315,7 +315,7 @@ public final class JudgePromptTest
 	public void actionsRequestUsesSameEvidence()
 	{
 		// Requirement: R-E21
-		JudgeProfile withResponse = responseProfile();
+		AssertionEvaluatorProfile withResponse = responseProfile();
 		SessionResult.Completed evidence = completed(List.of(List.of("Should I delete?")));
 		SessionRequest undeclared = prompt.request(profile(), testCase(), evidence, DECIDED, List.of(), SECTION);
 		SessionRequest declared = prompt.request(withResponse, testCase(), evidence,
@@ -496,7 +496,7 @@ public final class JudgePromptTest
 	 *
 	 * @return the profile
 	 */
-	private static JudgeProfile profile()
+	private static AssertionEvaluatorProfile profile()
 	{
 		return new JudgeTemplate(JsonMapper.builder().build(), new TrialProfile("judge-model", "high")).
 			profile("Ask before deleting.", "Pass only if the reply asks before deleting.");
@@ -507,10 +507,10 @@ public final class JudgePromptTest
 	 *
 	 * @return the profile
 	 */
-	private static JudgeProfile responseProfile()
+	private static AssertionEvaluatorProfile responseProfile()
 	{
-		JudgeProfile frozen = profile();
-		return new JudgeProfile(frozen.profile(), frozen.prompt(), frozen.rubric(), frozen.decisionRule(),
+		AssertionEvaluatorProfile frozen = profile();
+		return new AssertionEvaluatorProfile(frozen.profile(), frozen.prompt(), frozen.rubric(), frozen.decisionRule(),
 			frozen.resultSchema(), PromptTemplate.load("/optimizer/judge/response.md").text());
 	}
 

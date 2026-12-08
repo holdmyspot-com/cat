@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
@@ -73,7 +73,7 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static LintInputs of(PromptTest test, Map<String, FileContent> exampleFiles, List<TestCase> testCases,
-		JudgeProfile judge, int judgeVersion)
+		AssertionEvaluatorProfile judge, int judgeVersion)
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(judge, "judge").isNotNull();

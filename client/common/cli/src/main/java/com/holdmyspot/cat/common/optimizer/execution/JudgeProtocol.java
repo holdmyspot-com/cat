@@ -1,7 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -37,7 +37,7 @@ public interface JudgeProtocol
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code assertions} is empty
 	 */
-	SessionRequest request(JudgeProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
+	SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
 		List<JudgedAssertion> assertions, List<BuiltInToolResult> results, String evidenceSection);
 
 	/**

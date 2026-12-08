@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.port.contract.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 
 import org.testng.annotations.DataProvider;
@@ -14,8 +14,8 @@ import org.testng.annotations.Test;
 public final class JudgeVersionContentTest
 {
 	private static final TrialProfile ROLE = new TrialProfile("judge-model", "high");
-	private static final JudgeProfile JUDGE = new JudgeProfile(ROLE, "Judge the trial.", "The reply is brief.",
-		"Pass only if every rubric item holds.", "{\"type\":\"object\"}", "Judge the replies.");
+	private static final AssertionEvaluatorProfile JUDGE = new AssertionEvaluatorProfile(ROLE, "Judge the trial.",
+		"The reply is brief.", "Pass only if every rubric item holds.", "{\"type\":\"object\"}", "Judge the replies.");
 	private static final String SECTION = "Effects directory: <effects>\n\nNo tool calls\n";
 
 	/**
@@ -35,19 +35,19 @@ public final class JudgeVersionContentTest
 	{
 		return new Object[][]
 			{
-				{"model", new JudgeProfile(new TrialProfile("other-model", "high"), JUDGE.prompt(), JUDGE.rubric(),
+				{"model", new AssertionEvaluatorProfile(new TrialProfile("other-model", "high"), JUDGE.prompt(), JUDGE.rubric(),
 					JUDGE.decisionRule(), JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
-				{"effort", new JudgeProfile(new TrialProfile("judge-model", "low"), JUDGE.prompt(), JUDGE.rubric(),
+				{"effort", new AssertionEvaluatorProfile(new TrialProfile("judge-model", "low"), JUDGE.prompt(), JUDGE.rubric(),
 					JUDGE.decisionRule(), JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
-				{"prompt", new JudgeProfile(ROLE, "Judge the reply.", JUDGE.rubric(), JUDGE.decisionRule(),
+				{"prompt", new AssertionEvaluatorProfile(ROLE, "Judge the reply.", JUDGE.rubric(), JUDGE.decisionRule(),
 					JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
-				{"rubric", new JudgeProfile(ROLE, JUDGE.prompt(), "The reply is polite.", JUDGE.decisionRule(),
+				{"rubric", new AssertionEvaluatorProfile(ROLE, JUDGE.prompt(), "The reply is polite.", JUDGE.decisionRule(),
 					JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
-				{"decisionRule", new JudgeProfile(ROLE, JUDGE.prompt(), JUDGE.rubric(), "Pass if any rubric item holds.",
-					JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
-				{"resultSchema", new JudgeProfile(ROLE, JUDGE.prompt(), JUDGE.rubric(), JUDGE.decisionRule(),
+				{"decisionRule", new AssertionEvaluatorProfile(ROLE, JUDGE.prompt(), JUDGE.rubric(),
+					"Pass if any rubric item holds.", JUDGE.resultSchema(), JUDGE.responsePrompt()), SECTION},
+				{"resultSchema", new AssertionEvaluatorProfile(ROLE, JUDGE.prompt(), JUDGE.rubric(), JUDGE.decisionRule(),
 					"{\"type\":\"array\"}", JUDGE.responsePrompt()), SECTION},
-				{"responsePrompt", new JudgeProfile(ROLE, JUDGE.prompt(), JUDGE.rubric(), JUDGE.decisionRule(),
+				{"responsePrompt", new AssertionEvaluatorProfile(ROLE, JUDGE.prompt(), JUDGE.rubric(), JUDGE.decisionRule(),
 					JUDGE.resultSchema(), "Judge the answers."), SECTION},
 				{"evidenceSection", JUDGE, SECTION + "File changes\n"}
 			};
@@ -62,7 +62,7 @@ public final class JudgeVersionContentTest
 	 * @param section the evidence section
 	 */
 	@Test(dataProvider = "changes")
-	public void changeAltersHash(String field, JudgeProfile judge, String section)
+	public void changeAltersHash(String field, AssertionEvaluatorProfile judge, String section)
 	{
 		// Requirement: R-M1
 		String original = VersionRegistry.hash(JudgeVersionContent.of(JUDGE, SECTION));

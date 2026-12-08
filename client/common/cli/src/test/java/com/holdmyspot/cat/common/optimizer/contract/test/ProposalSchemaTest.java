@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
@@ -1306,7 +1306,7 @@ public final class ProposalSchemaTest
 	{
 		// Requirement: R-E21
 		// Requirement: R-C5
-		JudgeProfile judge = schema().parse(ContractFixtures.resource("valid-proposal.json")).judge();
+		AssertionEvaluatorProfile judge = schema().parse(ContractFixtures.resource("valid-proposal.json")).judge();
 
 		requireThat(judge.profile(), "profile").isEqualTo(new TrialProfile("judge-model", "high"));
 		requireThat(judge.prompt(), "prompt").isEqualTo(frozenJudge().prompt());
@@ -1321,12 +1321,13 @@ public final class ProposalSchemaTest
 	 *
 	 * @return the frozen profile
 	 */
-	private JudgeProfile frozenJudge()
+	private AssertionEvaluatorProfile frozenJudge()
 	{
-		JudgeProfile judge = ContractFixtures.judge();
+		AssertionEvaluatorProfile judge = ContractFixtures.judge();
 		String prompt = json.readTree(ContractFixtures.resource("valid-proposal.json")).path("judge").
 			path("prompt").asString();
-		return new JudgeProfile(judge.profile(), prompt, judge.rubric(), judge.decisionRule(), judge.resultSchema());
+		return new AssertionEvaluatorProfile(judge.profile(), prompt, judge.rubric(), judge.decisionRule(),
+			judge.resultSchema());
 	}
 
 	/**

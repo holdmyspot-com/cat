@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
@@ -769,7 +769,8 @@ public final class LintChecksTest
 		}
 
 		@Override
-		public SessionRequest request(JudgeProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
+		public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase,
+			SessionResult.Completed evidence,
 			List<JudgedAssertion> assertions, List<BuiltInToolResult> results, String evidenceSection)
 		{
 			hook.accept(testCase);

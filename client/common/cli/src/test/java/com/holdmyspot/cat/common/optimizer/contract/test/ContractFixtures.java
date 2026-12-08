@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
@@ -302,10 +302,10 @@ public final class ContractFixtures
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
 				assertions, test.regressionScenarios(), test.workspaceFiles(), test.draft()));
 		}
-		JudgeProfile judge = contract.judge();
+		AssertionEvaluatorProfile judge = contract.judge();
 		if (judge.responsePrompt() == null)
 		{
-			judge = new JudgeProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
+			judge = new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
 				judge.resultSchema(), PromptTemplate.load("/optimizer/judge/response.md").text());
 		}
 		return new Contract(contract.requirements(), tests, contract.profiles(), judge, contract.limitations(),
@@ -499,7 +499,7 @@ public final class ContractFixtures
 	 *
 	 * @return the profile
 	 */
-	public static JudgeProfile judge()
+	public static AssertionEvaluatorProfile judge()
 	{
 		return new JudgeTemplate(JsonMapper.builder().build(), new TrialProfile("judge-model", "high")).
 			profile("The response follows the requirement.", "Pass only if every rubric item holds.");

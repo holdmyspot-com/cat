@@ -303,7 +303,7 @@ public final class CodexProfileInventory implements ProfileInventory
 	 *   not of version 6 or later
 	 */
 	@Override
-	public List<TrialProfile> candidateJudgeProfiles() throws IOException
+	public List<TrialProfile> candidateAssertionEvaluatorProfiles() throws IOException
 	{
 		TrialProfile role = roleProfile();
 		List<TrialProfile> candidates = new ArrayList<>();

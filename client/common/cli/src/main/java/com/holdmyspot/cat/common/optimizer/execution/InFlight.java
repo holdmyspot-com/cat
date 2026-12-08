@@ -4,7 +4,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -146,7 +146,7 @@ sealed interface InFlight
 	 */
 	record Judging(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence,
 		String evidenceSection, List<JudgedAssertion> assertions, List<BuiltInToolResult> results, int attempt,
-		int concurrency, JudgeProfile judge, Recording recording, TrialJudgments trial)
+		int concurrency, AssertionEvaluatorProfile judge, Recording recording, TrialJudgments trial)
 	{
 		/**
 		 * The stored verdicts of a judged trial's {@code response} assertions and the trials that wait for its judge

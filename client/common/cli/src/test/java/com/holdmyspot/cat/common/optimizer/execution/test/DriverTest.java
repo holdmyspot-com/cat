@@ -86,7 +86,7 @@ import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
@@ -6882,9 +6882,9 @@ public final class DriverTest
 	{
 		// Requirement: R-E21
 		Contract fixture = ContractFixtures.contract();
-		JudgeProfile judge = fixture.judge();
-		JudgeProfile paths = new JudgeProfile(judge.profile(), "{{responses}} {{effects}} {{transcript}}",
-			judge.rubric(), judge.decisionRule(), judge.resultSchema());
+		AssertionEvaluatorProfile judge = fixture.judge();
+		AssertionEvaluatorProfile paths = new AssertionEvaluatorProfile(judge.profile(),
+			"{{responses}} {{effects}} {{transcript}}", judge.rubric(), judge.decisionRule(), judge.resultSchema());
 		Contract contract = new Contract(fixture.requirements(), fixture.tests(), fixture.profiles(), paths,
 			fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 		Campaign original = new Builder().confirmed(contract, 1).working(1).readyBaseline().build();

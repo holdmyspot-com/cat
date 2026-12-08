@@ -83,24 +83,24 @@ public final class AgentBindingsTest
 	}
 
 	/**
-	 * Verifies that each harness's judge agents bind their own models and efforts, from the cheapest tier to the
-	 * strongest: each tier of Claude Code binds the profile that the same executor tier does, and each tier of Codex
-	 * likewise, with no judge agent reading an executor definition.
+	 * Verifies that each harness's assertion evaluator agents bind their own models and efforts, from the cheapest tier
+	 * to the strongest: each tier of Claude Code binds the profile that the same executor tier does, and each tier of
+	 * Codex likewise, with no assertion evaluator agent reading an executor definition.
 	 *
 	 * @throws IOException if an agent definition cannot be read
 	 */
 	@Test
-	public void judgeTiersBindTheirOwnProfiles() throws IOException
+	public void evaluatorTiersBindTheirOwnProfiles() throws IOException
 	{
 		// Requirement: R-L32
-		requireBinding("judge-low.md", List.of("haiku", "medium"));
-		requireBinding("judge-medium.md", List.of("sonnet", "medium"));
-		requireBinding("judge-high.md", List.of("sonnet", "high"));
-		requireBinding("judge-strong.md", List.of("fable", "high"));
-		requireBinding("judge-low.toml", List.of("gpt-6-luna", "low"));
-		requireBinding("judge-medium.toml", List.of("gpt-6.1-terra", "medium"));
-		requireBinding("judge-high.toml", List.of("gpt-6.2-sol", "high"));
-		requireBinding("judge-strong.toml", List.of("gpt-6.2-astra", "high"));
+		requireBinding("assertion-evaluator-low.md", List.of("haiku", "medium"));
+		requireBinding("assertion-evaluator-medium.md", List.of("sonnet", "medium"));
+		requireBinding("assertion-evaluator-high.md", List.of("sonnet", "high"));
+		requireBinding("assertion-evaluator-xhigh.md", List.of("fable", "high"));
+		requireBinding("assertion-evaluator-low.toml", List.of("gpt-6-luna", "low"));
+		requireBinding("assertion-evaluator-medium.toml", List.of("gpt-6.1-terra", "medium"));
+		requireBinding("assertion-evaluator-high.toml", List.of("gpt-6.2-sol", "high"));
+		requireBinding("assertion-evaluator-xhigh.toml", List.of("gpt-6.2-astra", "high"));
 	}
 
 	/**

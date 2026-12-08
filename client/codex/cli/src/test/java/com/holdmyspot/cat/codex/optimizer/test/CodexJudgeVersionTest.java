@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.JudgeVersionContent;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.VersionRegistry;
@@ -106,7 +106,7 @@ public final class CodexJudgeVersionTest
 					{
 						throw new IOException("Reading the role profile does not run Codex");
 					});
-				JudgeProfile judge = new JudgeTemplate(JsonMapper.builder().build(), inventory.roleProfile()).
+				AssertionEvaluatorProfile judge = new JudgeTemplate(JsonMapper.builder().build(), inventory.roleProfile()).
 					profile("The reply is brief.", "Pass only if every rubric item holds.");
 				String children = sessions.readEvidence(CHILDREN).render() + sessions.readEvidence(RUNNING).render();
 				VersionRegistry.requireRegistered(REGISTRY, "judge", sessions.judgeVersion(),

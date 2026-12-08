@@ -63,11 +63,11 @@ public final class TokenUsageProfileTest
 	{
 		SessionUsageRecord duplicated = record("s7", OptimizationStage.BASELINE, "trial", null, "m1", "e1", null);
 		return List.of(
-			record("s1", OptimizationStage.CERTIFICATION, "judge", "judge-low", "m1", "e1",
+			record("s1", OptimizationStage.CERTIFICATION, "judge", "assertion-evaluator-low", "m1", "e1",
 				new TokenUsage(1_000, 400, 200, 0)),
-			record("s2", OptimizationStage.CERTIFICATION, "judge", "judge-low", "m1", "e1",
+			record("s2", OptimizationStage.CERTIFICATION, "judge", "assertion-evaluator-low", "m1", "e1",
 				new TokenUsage(2_000, 0, 300, 0)),
-			record("s3", OptimizationStage.CERTIFICATION, "judge", "judge-strong", "m2", "e2",
+			record("s3", OptimizationStage.CERTIFICATION, "judge", "assertion-evaluator-xhigh", "m2", "e2",
 				new TokenUsage(5_000, 1_000, 700, 0)),
 			record("s4", OptimizationStage.DEVELOPMENT, "trial", null, "m1", "e1",
 				new TokenUsage(3_000, 100, 500, 0)),
@@ -129,18 +129,18 @@ public final class TokenUsageProfileTest
 		Subject reviewer = new Subject("assertion reviewer", null, "m1", "e1");
 		Subject trial = new Subject("trial", null, "m1", "e1");
 		Subject promptAuthor = new Subject("prompt author", null, "m2", "e2");
-		Subject low = new Subject("judge", "judge-low", null, null);
-		Subject strong = new Subject("judge", "judge-strong", null, null);
+		Subject low = new Subject("judge", "assertion-evaluator-low", null, null);
+		Subject xhigh = new Subject("judge", "assertion-evaluator-xhigh", null, null);
 		requireThat(profile.stageSubjects(), "stageSubjects").isEqualTo(List.of(
 			new StageSubjectUsage(OptimizationStage.LINT, reviewer, new Usage(1, 1, 10, 0, 5)),
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, promptAuthor, new Usage(1, 1, 4_000, 0, 1_000)),
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, trial, new Usage(1, 1, 3_000, 100, 500)),
 			new StageSubjectUsage(OptimizationStage.BASELINE, trial, new Usage(2, 1, 1_000, 0, 100)),
-			new StageSubjectUsage(OptimizationStage.CERTIFICATION, strong, new Usage(1, 1, 5_000, 1_000, 700)),
+			new StageSubjectUsage(OptimizationStage.CERTIFICATION, xhigh, new Usage(1, 1, 5_000, 1_000, 700)),
 			new StageSubjectUsage(OptimizationStage.CERTIFICATION, low, new Usage(2, 2, 3_000, 400, 500))));
 		requireThat(low.byAgent(), "lowByAgent").isTrue();
 		requireThat(trial.byAgent(), "trialByAgent").isFalse();
-		requireThat(low.label(), "lowLabel").isEqualTo("judge judge-low");
+		requireThat(low.label(), "lowLabel").isEqualTo("judge assertion-evaluator-low");
 		requireThat(trial.label(), "trialLabel").isEqualTo("trial on m1 at e1");
 	}
 
@@ -154,14 +154,16 @@ public final class TokenUsageProfileTest
 		// Requirement: R-E17
 		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, fixedRecords());
 		requireThat(profile.subjects(), "subjects").isEqualTo(List.of(
-			new SubjectUsage(new Subject("judge", "judge-strong", null, null), new Usage(1, 1, 5_000, 1_000, 700)),
+			new SubjectUsage(new Subject("judge", "assertion-evaluator-xhigh", null, null),
+				new Usage(1, 1, 5_000, 1_000, 700)),
 			new SubjectUsage(new Subject("prompt author", null, "m2", "e2"), new Usage(1, 1, 4_000, 0, 1_000)),
 			new SubjectUsage(new Subject("trial", null, "m1", "e1"), new Usage(3, 2, 4_000, 100, 600)),
-			new SubjectUsage(new Subject("judge", "judge-low", null, null), new Usage(2, 2, 3_000, 400, 500)),
+			new SubjectUsage(new Subject("judge", "assertion-evaluator-low", null, null),
+				new Usage(2, 2, 3_000, 400, 500)),
 			new SubjectUsage(new Subject("assertion reviewer", null, "m1", "e1"), new Usage(1, 1, 10, 0, 5))));
-		Usage strong = profile.subjects().getFirst().usage();
-		requireThat(sameShare(profile.tokenShare(strong), 5_700.0 / 18_815), "strongTokenShare").isTrue();
-		requireThat(sameShare(profile.sessionShare(strong), 1.0 / 8), "strongSessionShare").isTrue();
+		Usage xhigh = profile.subjects().getFirst().usage();
+		requireThat(sameShare(profile.tokenShare(xhigh), 5_700.0 / 18_815), "xhighTokenShare").isTrue();
+		requireThat(sameShare(profile.sessionShare(xhigh), 1.0 / 8), "xhighSessionShare").isTrue();
 	}
 
 	/**
@@ -185,8 +187,8 @@ public final class TokenUsageProfileTest
 			"listing").isTrue();
 		requireThat(text.stream().anyMatch(line -> line.contains("by role and by model and effort")),
 			"noAgentNote").isTrue();
-		requireThat(text.stream().anyMatch(line -> line.contains("judge judge-strong") && line.contains("30.3%")),
-			"strongRow").isTrue();
+		requireThat(text.stream().anyMatch(line -> line.contains("judge assertion-evaluator-xhigh") &&
+			line.contains("30.3%")), "xhighRow").isTrue();
 	}
 
 	/**

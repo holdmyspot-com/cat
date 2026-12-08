@@ -6,7 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -60,7 +60,7 @@ public record VerdictKey(Sha256 digest)
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if the judge has no response prompt
 	 */
-	public static List<VerdictKey> of(Harness harness, int judgeVersion, JudgeProfile judge,
+	public static List<VerdictKey> of(Harness harness, int judgeVersion, AssertionEvaluatorProfile judge,
 		DrawnTestCase testCase, List<JudgedAssertion> assertions, SessionResult.Completed trial)
 	{
 		requireThat(harness, "harness").isNotNull();
@@ -131,7 +131,7 @@ public record VerdictKey(Sha256 digest)
 	 * @param judge        the judge's profile
 	 * @throws IllegalArgumentException if the judge has no response prompt
 	 */
-	private static void writeJudge(Encoder encoder, Harness harness, int judgeVersion, JudgeProfile judge)
+	private static void writeJudge(Encoder encoder, Harness harness, int judgeVersion, AssertionEvaluatorProfile judge)
 	{
 		encoder.text(EnumNames.lowerCase(harness)).text(judge.profile().model()).text(judge.profile().effort()).
 			count(judgeVersion);

@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.cli;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
@@ -196,7 +196,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 			judgments.add(ExampleJudgment.of(result));
 		}
 
-		JudgeProfile reviewer = inputs.judge().withProfile(reviewProfile);
+		AssertionEvaluatorProfile reviewer = inputs.judge().withProfile(reviewProfile);
 		String reviewDefinition = schema.judgedCheckDefinition(test, inputs.requirements(), reviewer);
 		Sha256 key = Sha256.of(("review\n" + reviewDefinition).getBytes(StandardCharsets.UTF_8));
 		for (int count = attempts.failures(key); count < ATTEMPTS; ++count)

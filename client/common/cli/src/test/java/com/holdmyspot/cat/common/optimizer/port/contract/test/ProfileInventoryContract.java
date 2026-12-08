@@ -145,7 +145,7 @@ public final class ProfileInventoryContract
 	 */
 	public void candidatesAreDistinctAndCheaper() throws IOException
 	{
-		List<TrialProfile> candidates = subject.port().candidateJudgeProfiles();
+		List<TrialProfile> candidates = subject.port().candidateAssertionEvaluatorProfiles();
 		requireThat(candidates, "candidates").doesNotContain(subject.port().roleProfile());
 		requireThat(candidates.stream().distinct().count(), "distinctCandidates").isEqualTo((long) candidates.size());
 		for (TrialProfile candidate : candidates)

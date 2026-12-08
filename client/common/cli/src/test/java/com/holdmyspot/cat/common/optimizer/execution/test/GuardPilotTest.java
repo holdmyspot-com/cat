@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -2016,9 +2016,9 @@ public final class GuardPilotTest
 			Path directory = cleanup.add(Files.createTempDirectory("pilot-rubric"));
 			Map<String, PilotResult> first = pilot(new SessionScript(directory, _ -> "pass"), workspace(directory), 4).
 				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(16));
-			JudgeProfile judge = contract.judge();
+			AssertionEvaluatorProfile judge = contract.judge();
 			Contract revised = new Contract(contract.requirements(), contract.tests(), contract.profiles(),
-				new JudgeProfile(judge.profile(), judge.prompt(), judge.rubric() + " Capitalization is harmless.",
+				new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric() + " Capitalization is harmless.",
 					judge.decisionRule(), judge.resultSchema()), contract.limitations(),
 				contract.minimumPassRate(), contract.salt());
 			SessionScript sessions = new SessionScript(directory, _ -> "pass");

@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.port.contract.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 
 /**
  * The content that a harness's judge version stands for, in the form whose hash a judge version registry records.
@@ -28,7 +28,7 @@ public final class JudgeVersionContent
 	 * @return the content
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static String of(JudgeProfile judge, String evidenceSection)
+	public static String of(AssertionEvaluatorProfile judge, String evidenceSection)
 	{
 		requireThat(judge, "judge").isNotNull();
 		requireThat(evidenceSection, "evidenceSection").isNotNull();

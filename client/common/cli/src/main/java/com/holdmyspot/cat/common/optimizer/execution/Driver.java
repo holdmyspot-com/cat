@@ -56,7 +56,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
@@ -1185,7 +1185,7 @@ public final class Driver implements AutoCloseable
 		Instant now) throws IOException
 	{
 		Pending pending = trial.pending();
-		JudgeProfile judge = campaign.contract().judge();
+		AssertionEvaluatorProfile judge = campaign.contract().judge();
 		if (scope == EvidenceScope.ACTIONS)
 		{
 			queueSession(trial, assertions, judge, null);
@@ -1236,7 +1236,7 @@ public final class Driver implements AutoCloseable
 	 * @param recording the judge's stored verdicts, or {@code null} if the assertions are of the {@code actions}
 	 *   scope
 	 */
-	private void queueSession(TrialJudgments trial, List<JudgedAssertion> assertions, JudgeProfile judge,
+	private void queueSession(TrialJudgments trial, List<JudgedAssertion> assertions, AssertionEvaluatorProfile judge,
 		Judging.Recording recording)
 	{
 		Pending pending = trial.pending();
@@ -1252,7 +1252,8 @@ public final class Driver implements AutoCloseable
 	 * @param assertions the assertions, all of the {@code response} scope
 	 * @return the key of each assertion by its identifier
 	 */
-	private Map<String, VerdictKey> keys(JudgeProfile judge, Pending pending, List<JudgedAssertion> assertions)
+	private Map<String, VerdictKey> keys(AssertionEvaluatorProfile judge, Pending pending,
+		List<JudgedAssertion> assertions)
 	{
 		List<VerdictKey> keys = verdicts().keys(judge, pending.testCase(), assertions, pending.evidence());
 		Map<String, VerdictKey> byId = new LinkedHashMap<>();

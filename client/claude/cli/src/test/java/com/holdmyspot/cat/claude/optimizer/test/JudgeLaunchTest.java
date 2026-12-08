@@ -10,8 +10,8 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.adapter.fakes.test.RoleRuleFixtures;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -39,7 +39,7 @@ import org.testng.annotations.Test;
 public final class JudgeLaunchTest
 {
 	/**
-	 * The profile that the frozen judge was written under, which a judge agent's resolution replaces.
+	 * The profile that the frozen judge was written under, which an assertion evaluator agent's resolution replaces.
 	 */
 	private static final TrialProfile FROZEN_PROFILE = new TrialProfile("frozen-model", "frozen-effort");
 
@@ -51,7 +51,7 @@ public final class JudgeLaunchTest
 	}
 
 	/**
-	 * Returns the resolution of each judge agent.
+	 * Returns the resolution of each assertion evaluator agent.
 	 *
 	 * @return the resolutions
 	 */
@@ -60,25 +60,25 @@ public final class JudgeLaunchTest
 	{
 		return new Object[][]
 			{
-				{new JudgeTierResolution("judge-low", "haiku", "medium")},
-				{new JudgeTierResolution("judge-medium", "sonnet", "medium")},
-				{new JudgeTierResolution("judge-high", "sonnet", "high")},
-				{new JudgeTierResolution("judge-strong", "fable", "high")}
+				{new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium")},
+				{new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "sonnet", "medium")},
+				{new AssertionEvaluatorTierResolution("assertion-evaluator-high", "sonnet", "high")},
+				{new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high")}
 			};
 	}
 
 	/**
-	 * Verifies that a judge that runs under a judge agent's resolution launches with {@code --model} and
+	 * Verifies that a judge that runs under an assertion evaluator agent's resolution launches with {@code --model} and
 	 * {@code --effort} equal to the resolved values, and never with {@code --agent}.
 	 *
-	 * @param resolution the resolution of the judge agent
+	 * @param resolution the resolution of the assertion evaluator agent
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
 	 * @throws ExecutionException   if the session cannot determine a result
 	 * @throws TimeoutException     if the session does not finish
 	 */
 	@Test(dataProvider = "resolutions", timeOut = 120_000)
-	public void launchesWithResolvedModelAndEffort(JudgeTierResolution resolution)
+	public void launchesWithResolvedModelAndEffort(AssertionEvaluatorTierResolution resolution)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		// Requirement: R-L32
@@ -101,8 +101,9 @@ public final class JudgeLaunchTest
 				ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), "claude",
 					List.of(Turn.replies("ok")), input, output);
 			});
-			JudgeProfile frozen = new JudgeProfile(FROZEN_PROFILE, "prompt", "rubric", "decision rule", "{}");
-			JudgeProfile judge = frozen.withResolution(resolution);
+			AssertionEvaluatorProfile frozen = new AssertionEvaluatorProfile(FROZEN_PROFILE, "prompt", "rubric",
+				"decision rule", "{}");
+			AssertionEvaluatorProfile judge = frozen.withResolution(resolution);
 
 			sessions.start(new SessionRequest(SessionRole.JUDGE, partOf(SessionRole.JUDGE), source, List.of("go"),
 				List.of(), Duration.ofMinutes(5), judge.profile(), TestWorkspace.NONE, List.of())).completion().

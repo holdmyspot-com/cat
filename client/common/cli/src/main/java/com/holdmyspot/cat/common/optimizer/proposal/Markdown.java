@@ -17,7 +17,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -1018,7 +1018,7 @@ public final class Markdown
 	private void judge()
 	{
 		heading("Judge");
-		JudgeProfile judge = contract.judge();
+		AssertionEvaluatorProfile judge = contract.judge();
 		text.append("- Role profile: ").append(judge.profile().label()).
 			append(" (used by the contract author, judge and " + "prompt author sessions)\n").
 			append("- Prompt: CAT's judge prompt, which states the judge's authority and output rules; the prompt " +

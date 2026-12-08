@@ -34,7 +34,7 @@ import java.util.Set;
  *   no candidate changes them
  */
 public record Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
-	JudgeProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt,
+	AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt,
 	List<Dependent> dependents, List<Path> referencedFiles)
 {
 	/**
@@ -69,8 +69,8 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if the canonical constructor rejects the values
 	 */
-	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles, JudgeProfile judge,
-		List<String> limitations, BigDecimal minimumPassRate, long salt)
+	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
+		AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt)
 	{
 		this(requirements, tests, profiles, judge, limitations, minimumPassRate, salt, List.of());
 	}
@@ -92,7 +92,8 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if the canonical constructor rejects the values
 	 */
-	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles, JudgeProfile judge,
+	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
+		AssertionEvaluatorProfile judge,
 		List<String> limitations, BigDecimal minimumPassRate, long salt, List<Dependent> dependents)
 	{
 		this(requirements, tests, profiles, judge, limitations, minimumPassRate, salt, dependents, List.of());

@@ -9,7 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.ExpectedBehavior;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -80,14 +80,16 @@ public final class ContractTest
 	public void judgeProfileRejectsBlankFields()
 	{
 		// Requirement: R-C5
-		JudgeProfile valid = ContractFixtures.judge();
+		AssertionEvaluatorProfile valid = ContractFixtures.judge();
 		List<Runnable> blanks = List.of(
-			() -> new JudgeProfile(TrialProfile.UNBOUND, valid.prompt(), valid.rubric(), valid.decisionRule(),
+			() -> new AssertionEvaluatorProfile(TrialProfile.UNBOUND, valid.prompt(), valid.rubric(), valid.decisionRule(),
 				valid.resultSchema()),
-			() -> new JudgeProfile(valid.profile(), "", valid.rubric(), valid.decisionRule(), valid.resultSchema()),
-			() -> new JudgeProfile(valid.profile(), valid.prompt(), "", valid.decisionRule(), valid.resultSchema()),
-			() -> new JudgeProfile(valid.profile(), valid.prompt(), valid.rubric(), "", valid.resultSchema()),
-			() -> new JudgeProfile(valid.profile(), valid.prompt(), valid.rubric(), valid.decisionRule(), ""));
+			() -> new AssertionEvaluatorProfile(valid.profile(), "", valid.rubric(), valid.decisionRule(),
+				valid.resultSchema()),
+			() -> new AssertionEvaluatorProfile(valid.profile(), valid.prompt(), "", valid.decisionRule(),
+				valid.resultSchema()),
+			() -> new AssertionEvaluatorProfile(valid.profile(), valid.prompt(), valid.rubric(), "", valid.resultSchema()),
+			() -> new AssertionEvaluatorProfile(valid.profile(), valid.prompt(), valid.rubric(), valid.decisionRule(), ""));
 		for (Runnable blank : blanks)
 		{
 			boolean rejected = false;

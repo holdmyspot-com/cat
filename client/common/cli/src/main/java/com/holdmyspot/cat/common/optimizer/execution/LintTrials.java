@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -740,7 +740,7 @@ public final class LintTrials
 		 * The judge version of the harness that the trials run in, which reads their evidence.
 		 */
 		private final int judgeVersion;
-		private final JudgeProfile judgeProfile;
+		private final AssertionEvaluatorProfile judgeProfile;
 		/**
 		 * The trial of each position that ended; {@code null} for a trial that did not.
 		 */
@@ -763,7 +763,8 @@ public final class LintTrials
 		 * @param judgeProfile  the contract's judge
 		 */
 		LintBatch(PromptTest test, Cell cell, LintHarness conditions, List<TestCase> testCases, List<Sha256> plan,
-			Map<Integer, LintTrial> reused, Map<Integer, PilotTrialRecovery> undecided, JudgeProfile judgeProfile)
+			Map<Integer, LintTrial> reused, Map<Integer, PilotTrialRecovery> undecided,
+				AssertionEvaluatorProfile judgeProfile)
 		{
 			// A reused trial is decided again, so no trial counts as ended before the run
 			super(test, cell, conditions.trialSessions(), plan.size(), NOUN, 0, undecided);

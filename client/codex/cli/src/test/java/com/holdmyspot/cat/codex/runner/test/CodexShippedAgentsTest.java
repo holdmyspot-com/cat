@@ -19,10 +19,9 @@ public final class CodexShippedAgentsTest
 {
 	private static final Path ARTIFACT = Path.of("../plugin/src/main/resources");
 	/**
-	 * The agent tiers, from the weakest to the strongest. The implementer's strongest tier is {@code xhigh}, and the
-	 * judge's is {@code strong}.
+	 * The agent tiers, from the weakest to the strongest.
 	 */
-	private static final List<String> TIERS = List.of("low", "medium", "high", "xhigh", "strong");
+	private static final List<String> TIERS = List.of("low", "medium", "high", "xhigh");
 
 	/**
 	 * Creates the test.
@@ -33,7 +32,7 @@ public final class CodexShippedAgentsTest
 
 	/**
 	 * Verifies that the strongest shipped tier of every agent role selects {@code gpt-6.2-sol}, except
-	 * {@code executor-xhigh} and {@code judge-strong}, which select {@code gpt-6.2-astra}.
+	 * {@code executor-xhigh} and {@code assertion-evaluator-xhigh}, which select {@code gpt-6.2-astra}.
 	 *
 	 * @throws IOException if an agent definition cannot be read
 	 */
@@ -69,7 +68,7 @@ public final class CodexShippedAgentsTest
 		for (String agent : strongest.values())
 		{
 			models.put(agent, CodexAgentDefinition.load(ARTIFACT, agent).model());
-			if (agent.equals("executor-xhigh") || agent.equals("judge-strong"))
+			if (agent.equals("executor-xhigh") || agent.equals("assertion-evaluator-xhigh"))
 				expected.put(agent, "gpt-6.2-astra");
 			else
 				expected.put(agent, "gpt-6.2-sol");

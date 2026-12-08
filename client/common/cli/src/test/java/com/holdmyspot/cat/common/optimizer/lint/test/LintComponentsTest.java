@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.lint.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
@@ -451,8 +451,8 @@ public final class LintComponentsTest
 	public void judgeProfileLeavesTheRecordInForce()
 	{
 		PromptTest test = test();
-		JudgeProfile judge = ContractFixtures.judge();
-		JudgeProfile other = judge.withProfile(new TrialProfile("another-judge-model", "low"));
+		AssertionEvaluatorProfile judge = ContractFixtures.judge();
+		AssertionEvaluatorProfile other = judge.withProfile(new TrialProfile("another-judge-model", "low"));
 		LintInputs first = LintInputs.of(test, Map.of(), test.allTestCases(), judge, 3);
 		LintInputs second = LintInputs.of(test, Map.of(), test.allTestCases(), other, 3);
 		requireThat(LintComponents.of(first), "components").isEqualTo(LintComponents.of(second));
@@ -504,7 +504,7 @@ public final class LintComponentsTest
 			"inputComponents").isEqualTo(List.of("scenario", "workspaceFiles", "exampleFiles", "testCases", "rubric",
 			"decisionRule", "toolVersions", "judgeVersion"));
 		requireThat(parameterTypes(LintInputs.class, "of"), "factoryParameters").
-			isEqualTo(List.of(List.of(PromptTest.class, Map.class, List.class, JudgeProfile.class, int.class)));
+			isEqualTo(List.of(List.of(PromptTest.class, Map.class, List.class, AssertionEvaluatorProfile.class, int.class)));
 		requireThat(parameterTypes(LintComponents.class, "of"), "componentsParameters").
 			isEqualTo(List.of(List.of(LintInputs.class)));
 	}

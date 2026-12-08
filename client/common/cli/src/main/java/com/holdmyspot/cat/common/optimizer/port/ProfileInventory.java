@@ -109,7 +109,7 @@ public interface ProfileInventory
 	 * @return the candidate profiles, empty if the cheaper tiers bind only the role profile
 	 * @throws IOException if an installed agent definition is missing or binds no profile
 	 */
-	List<TrialProfile> candidateJudgeProfiles() throws IOException;
+	List<TrialProfile> candidateAssertionEvaluatorProfiles() throws IOException;
 
 	/**
 	 * Returns the number of bytes of each tool output that a trial of a profile receives whole; the harness shortens

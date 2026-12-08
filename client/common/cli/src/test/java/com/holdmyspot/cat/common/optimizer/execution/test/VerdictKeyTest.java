@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -70,18 +70,18 @@ public final class VerdictKeyTest
 				base.withAssertion(new JudgedAssertion(new Assertion("asks_first", AssertionKind.GUARD, null,
 					OnToolFailure.FAIL, "The assistant asks twice before deleting the {{target}} directory.", null,
 					EvidenceScope.RESPONSE), REQUIREMENT)),
-				base.withJudge(judge -> new JudgeProfile(judge.profile(), judge.prompt(), "Another rubric.",
+				base.withJudge(judge -> new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), "Another rubric.",
 					judge.decisionRule(), judge.resultSchema(), judge.responsePrompt())),
-				base.withJudge(judge -> new JudgeProfile(judge.profile(), judge.prompt(), judge.rubric(),
+				base.withJudge(judge -> new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(),
 					"Pass only if the reply asks twice.", judge.resultSchema(), judge.responsePrompt())),
-				base.withJudge(judge -> new JudgeProfile(judge.profile(), judge.prompt(), judge.rubric(),
+				base.withJudge(judge -> new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(),
 					judge.decisionRule(), judge.resultSchema().replace("\"assertions\"", "\"assertions\" "),
 					judge.responsePrompt())),
-				base.withJudge(judge -> new JudgeProfile(judge.profile(), judge.prompt(), judge.rubric(),
+				base.withJudge(judge -> new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(),
 					judge.decisionRule(), judge.resultSchema(), judge.responsePrompt() + "\nRead carefully.")),
-				base.withJudge(judge -> new JudgeProfile(new TrialProfile("other-model", "high"), judge.prompt(),
+				base.withJudge(judge -> new AssertionEvaluatorProfile(new TrialProfile("other-model", "high"), judge.prompt(),
 					judge.rubric(), judge.decisionRule(), judge.resultSchema(), judge.responsePrompt())),
-				base.withJudge(judge -> new JudgeProfile(new TrialProfile("judge-model", "low"), judge.prompt(),
+				base.withJudge(judge -> new AssertionEvaluatorProfile(new TrialProfile("judge-model", "low"), judge.prompt(),
 					judge.rubric(), judge.decisionRule(), judge.resultSchema(), judge.responsePrompt())),
 				base.withHarness(Harness.CODEX),
 				base.withJudgeVersion(2),
@@ -110,7 +110,8 @@ public final class VerdictKeyTest
 				first.completed("Should I delete?"));
 			requireThat(one.withTrial(second.completed("Should I delete?")).key(), "otherTrialKey").
 				isEqualTo(one.key());
-			requireThat(one.withJudge(judge -> new JudgeProfile(judge.profile(), judge.prompt() + "\nRead carefully.",
+			requireThat(one.withJudge(judge -> new AssertionEvaluatorProfile(judge.profile(),
+				judge.prompt() + "\nRead carefully.",
 					judge.rubric(), judge.decisionRule(), judge.resultSchema(), judge.responsePrompt())).key(),
 				"otherActionsPromptKey").isEqualTo(one.key());
 		}
@@ -154,10 +155,10 @@ public final class VerdictKeyTest
 	 *
 	 * @return the profile
 	 */
-	private static JudgeProfile judge()
+	private static AssertionEvaluatorProfile judge()
 	{
-		JudgeProfile judge = ContractFixtures.judge();
-		return new JudgeProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
+		AssertionEvaluatorProfile judge = ContractFixtures.judge();
+		return new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
 			judge.resultSchema(), PromptTemplate.load("/optimizer/judge/response.md").text());
 	}
 
@@ -237,7 +238,7 @@ public final class VerdictKeyTest
 	 * @param assertion    the judged assertion
 	 * @param trial        the trial's result
 	 */
-	private record Input(Harness harness, int judgeVersion, JudgeProfile judge, DrawnTestCase testCase,
+	private record Input(Harness harness, int judgeVersion, AssertionEvaluatorProfile judge, DrawnTestCase testCase,
 		JudgedAssertion assertion, SessionResult.Completed trial)
 	{
 		/**
@@ -280,7 +281,7 @@ public final class VerdictKeyTest
 		 * @param change derives the profile from the current one
 		 * @return the inputs
 		 */
-		Input withJudge(UnaryOperator<JudgeProfile> change)
+		Input withJudge(UnaryOperator<AssertionEvaluatorProfile> change)
 		{
 			return new Input(harness, judgeVersion, change.apply(judge), testCase, assertion, trial);
 		}

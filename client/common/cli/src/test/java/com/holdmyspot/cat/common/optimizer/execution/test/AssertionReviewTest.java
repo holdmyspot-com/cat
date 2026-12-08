@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -33,8 +33,8 @@ import tools.jackson.databind.json.JsonMapper;
 public final class AssertionReviewTest
 {
 	private static final Path JUDGE_DIRECTORY = Path.of("review", "judge");
-	private static final JudgeProfile FROZEN = new JudgeProfile(new TrialProfile("frozen-judge", "high"),
-		"Evaluate a trial.", "Judge the trial.", "Use the trial verdict.", "{}");
+	private static final AssertionEvaluatorProfile FROZEN = new AssertionEvaluatorProfile(new TrialProfile("frozen-judge",
+		"high"), "Evaluate a trial.", "Judge the trial.", "Use the trial verdict.", "{}");
 	private static final MappedAssertion FILE = new MappedAssertion(new Assertion("saved_file", AssertionKind.EFFECT,
 		null, OnToolFailure.FAIL, "The agent saved the file.", "Requires meaning.", EvidenceScope.RESPONSE), "save");
 	private static final MappedAssertion REPLY = new MappedAssertion(new Assertion("explained", AssertionKind.EFFECT,

@@ -30,7 +30,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
@@ -892,7 +892,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	private static String claim(Campaign campaign, Candidate candidate)
 	{
 		Contract contract = campaign.contract();
-		JudgeProfile judge = contract.judge();
+		AssertionEvaluatorProfile judge = contract.judge();
 		List<String> values = new ArrayList<>();
 		for (Map.Entry<String, String> entry : new TreeMap<>(conditions(campaign.identity())).entrySet())
 			values.add(entry.getKey() + "=" + entry.getValue());

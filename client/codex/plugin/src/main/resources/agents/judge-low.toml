@@ -1,9 +1,0 @@
-name = "cat-judge-low"
-nickname_candidates = ["judge-low"]
-description = "Low-tier CAT judge of one trial against one assertion."
-model = "gpt-6-luna"
-model_reasoning_effort = "low"
-developer_instructions = '''
-Judge tier: low.
-<!-- cat:include common/judge.md -->
-'''

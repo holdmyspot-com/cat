@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.cli;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.JudgeTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -12,12 +12,12 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Resolves a judge agent to the model and effort that its definition names, through a harness runner's
+ * Resolves an assertion evaluator agent to the model and effort that its definition names, through a harness runner's
  * {@code --resolve-profile}. The runner is behind {@link Runner}, so that a test supplies a fake.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if its runner is.
  */
-public final class JudgeTierResolver
+public final class AssertionEvaluatorTierResolver
 {
 	/**
 	 * What a runner command printed and how it ended.
@@ -82,7 +82,7 @@ public final class JudgeTierResolver
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code launcher} is blank
 	 */
-	public JudgeTierResolver(String launcher, Path artifact, Runner runner)
+	public AssertionEvaluatorTierResolver(String launcher, Path artifact, Runner runner)
 	{
 		requireThat(launcher, "launcher").isNotBlank();
 		requireThat(artifact, "artifact").isNotNull();
@@ -93,16 +93,16 @@ public final class JudgeTierResolver
 	}
 
 	/**
-	 * Resolves a judge agent.
+	 * Resolves an assertion evaluator agent.
 	 *
-	 * @param agent the agent's name, such as {@code judge-low}
+	 * @param agent the agent's name, such as {@code assertion-evaluator-low}
 	 * @return the agent's resolution, or empty if the artifact defines no such agent
 	 * @throws NullPointerException if {@code agent} is null
 	 * @throws IllegalArgumentException if {@code agent} is blank
 	 * @throws IOException if the runner fails, or prints a profile that is not for the agent
 	 * @throws InterruptedException if the thread is interrupted while it waits
 	 */
-	public Optional<JudgeTierResolution> resolve(String agent) throws IOException, InterruptedException
+	public Optional<AssertionEvaluatorTierResolution> resolve(String agent) throws IOException, InterruptedException
 	{
 		requireThat(agent, "agent").isNotBlank();
 		List<String> command = List.of(launcher, "--resolve-profile", "--artifact", artifact.toString(), "--agent",
@@ -127,7 +127,8 @@ public final class JudgeTierResolver
 	 * @return the agent's resolution
 	 * @throws IOException if the output does not name the agent, a model and an effort
 	 */
-	private static JudgeTierResolution parse(List<String> command, String agent, String stdout) throws IOException
+	private static AssertionEvaluatorTierResolution parse(List<String> command, String agent,
+		String stdout) throws IOException
 	{
 		Map<String, String> values = new HashMap<>();
 		for (String line : stdout.lines().toList())
@@ -145,6 +146,6 @@ public final class JudgeTierResolver
 			throw new IOException("The command " + command + " did not print the model and effort of " + agent +
 				": " + stdout.strip());
 		}
-		return new JudgeTierResolution(agent, model, effort);
+		return new AssertionEvaluatorTierResolution(agent, model, effort);
 	}
 }

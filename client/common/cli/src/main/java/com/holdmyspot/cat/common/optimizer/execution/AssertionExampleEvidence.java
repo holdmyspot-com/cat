@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
@@ -55,7 +55,7 @@ public final class AssertionExampleEvidence
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException if actions evidence cannot be read or written
 	 */
-	public SessionRequest request(JudgeProfile profile, DrawnTestCase testCase, RecordedTrial example,
+	public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase, RecordedTrial example,
 		JudgedAssertion assertion, Path scratch) throws IOException
 	{
 		requireThat(profile, "profile").isNotNull();

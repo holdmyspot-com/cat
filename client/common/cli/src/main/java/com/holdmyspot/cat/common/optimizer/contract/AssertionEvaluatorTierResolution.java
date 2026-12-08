@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.util.Optional;
 
 /**
- * A judge agent with the model and effort that its definition named when it was resolved.
+ * An assertion evaluator agent with the model and effort that its definition named when it was resolved.
  * <p>
  * A certification records the resolution that it was made under. It holds only while the agent, resolved again,
  * names the same model and effort: an edit to the definition that leaves both unchanged, such as to its description or
@@ -13,23 +13,23 @@ import java.util.Optional;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param agent the judge agent's name, such as {@code judge-low}
+ * @param agent the assertion evaluator agent's name, such as {@code assertion-evaluator-low}
  * @param model the model that the agent resolved to
  * @param effort the reasoning effort that the agent resolved to
  */
-public record JudgeTierResolution(String agent, String model, String effort)
+public record AssertionEvaluatorTierResolution(String agent, String model, String effort)
 {
 	/**
 	 * Creates a resolution.
 	 *
-	 * @param agent the judge agent's name
+	 * @param agent the assertion evaluator agent's name
 	 * @param model the model that the agent resolved to
 	 * @param effort the reasoning effort that the agent resolved to
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if any of the arguments are blank, or {@code model} or {@code effort} contain
 	 *   whitespace or the character {@code /}
 	 */
-	public JudgeTierResolution
+	public AssertionEvaluatorTierResolution
 	{
 		requireThat(agent, "agent").isNotBlank();
 		requireThat(model, "model").isNotBlank();
@@ -39,7 +39,7 @@ public record JudgeTierResolution(String agent, String model, String effort)
 	}
 
 	/**
-	 * Returns the profile that a judge session runs under.
+	 * Returns the profile that an assertion evaluator session runs under.
 	 *
 	 * @return the model and effort that the agent resolved to
 	 */
@@ -55,7 +55,7 @@ public record JudgeTierResolution(String agent, String model, String effort)
 	 * @return {@code true} if the agent exists and resolves to the same model and effort
 	 * @throws NullPointerException if {@code current} is null
 	 */
-	public boolean holdsFor(Optional<JudgeTierResolution> current)
+	public boolean holdsFor(Optional<AssertionEvaluatorTierResolution> current)
 	{
 		requireThat(current, "current").isNotNull();
 		return current.isPresent() && current.get().equals(this);

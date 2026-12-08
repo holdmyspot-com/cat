@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
@@ -94,7 +94,7 @@ public final class JudgedAssertionChecksTest
 		{"reviews":[{"assertion_id":"clear_subject","kind":"no_finding","rationale":"The scope fits.","tool":null}]}
 		""";
 	private final JsonMapper json = JsonMapper.builder().build();
-	private final JudgeProfile profile = new JudgeTemplate(json, new TrialProfile("frozen-judge", "high")).
+	private final AssertionEvaluatorProfile profile = new JudgeTemplate(json, new TrialProfile("frozen-judge", "high")).
 		profile("Check the required subject.", "Pass only when the evidence supports the assertion.");
 
 	/**

@@ -9,7 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -51,7 +51,7 @@ public final class AssertionExampleEvidenceTest
 	private static final List<List<String>> REPLIES = List.of(List.of("Checking River.", "River found."),
 		List.of("Location confirmed."), List.of());
 	private final JsonMapper json = JsonMapper.builder().build();
-	private final JudgeProfile profile = new JudgeTemplate(json, new TrialProfile("judge-model", "high")).
+	private final AssertionEvaluatorProfile profile = new JudgeTemplate(json, new TrialProfile("judge-model", "high")).
 		profile("Report the location accurately.", "Pass only when the evidence supports the assertion.");
 
 	/**

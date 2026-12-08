@@ -1,0 +1,9 @@
+name = "cat-assertion-evaluator-medium"
+nickname_candidates = ["assertion-evaluator-medium"]
+description = "Medium-tier CAT assertion evaluator of one trial against one assertion."
+model = "gpt-6.1-terra"
+model_reasoning_effort = "medium"
+developer_instructions = '''
+Assertion evaluator tier: medium.
+<!-- cat:include common/assertion-evaluator.md -->
+'''
