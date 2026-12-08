@@ -16,6 +16,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioParser;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 
@@ -43,10 +45,14 @@ import java.util.Set;
  * @param lintRecord     the record of what the test held when it passed lint, which delivery writes as
  *                       {@value LintRecordFile#NAME} beside the scenario, or empty if the test did not pass lint, in
  *                       which case delivery removes a recorded file
+ * @param calibration    the tuned-assertion cache of each evaluated assertion of the test that evaluator selection ran
+ *                       for, by assertion identifier, which delivery writes as {@value TunedAssertionCacheFiles#FOLDER}
+ *                       beside the scenario and which replaces every recorded cache of the test, or empty if evaluator
+ *                       selection did not run for the test, in which case delivery leaves the recorded caches alone
  */
 public record DeliveredTest(String id, Location location, Scenario scenario, String designGoals,
 	List<TestCase> testCases, List<WorkspaceFile> workspaceFiles, Optional<Draft> draft,
-	Optional<LintRecord> lintRecord)
+	Optional<LintRecord> lintRecord, Optional<Map<String, TunedAssertionCache>> calibration)
 {
 	/**
 	 * Creates a delivered test that the contract author wrote into the proposal itself.
@@ -90,7 +96,7 @@ public record DeliveredTest(String id, Location location, Scenario scenario, Str
 	}
 
 	/**
-	 * Creates a delivered test.
+	 * Creates a delivered test that evaluator selection did not run for.
 	 *
 	 * @param id             the prompt test's identifier
 	 * @param location       the prompt test's directory, relative to the project, and whether delivery creates it
@@ -106,6 +112,33 @@ public record DeliveredTest(String id, Location location, Scenario scenario, Str
 	 * @throws IllegalArgumentException if {@code id} is blank, {@code designGoals} is blank, {@code testCases} is
 	 *                                  empty, or the draft directory differs from the delivery location
 	 */
+	public DeliveredTest(String id, Location location, Scenario scenario, String designGoals,
+		List<TestCase> testCases, List<WorkspaceFile> workspaceFiles, Optional<Draft> draft,
+		Optional<LintRecord> lintRecord)
+	{
+		this(id, location, scenario, designGoals, testCases, workspaceFiles, draft, lintRecord, Optional.empty());
+	}
+
+	/**
+	 * Creates a delivered test.
+	 *
+	 * @param id             the prompt test's identifier
+	 * @param location       the prompt test's directory, relative to the project, and whether delivery creates it
+	 * @param scenario       the prompt test's scenario
+	 * @param designGoals    what a compliant response does, which a created scenario states as its design goals
+	 * @param testCases      every test case of the campaign for the prompt test, each once
+	 * @param workspaceFiles the files that the prompt test writes into each trial's workspace; for a prompt test with a
+	 *                       draft directory, each names its file there
+	 * @param draft          the test's draft with its scenario, copied workspace links and example files, or empty for a
+	 *                       prompt test that the contract author wrote into the proposal itself
+	 * @param lintRecord     the record of what the test held when it passed lint, or empty if it did not pass lint
+	 * @param calibration    the tuned-assertion cache of each assertion that evaluator selection ran for, or empty if it
+	 *                       did not run for the test
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code id} is blank, {@code designGoals} is blank, {@code testCases} is
+	 *                                  empty, the draft directory differs from the delivery location, or a cache is
+	 *                                  held under another assertion's identifier
+	 */
 	public DeliveredTest
 	{
 		requireThat(id, "id").isNotBlank();
@@ -118,6 +151,13 @@ public record DeliveredTest(String id, Location location, Scenario scenario, Str
 		workspaceFiles = List.copyOf(workspaceFiles);
 		requireThat(draft, "draft").isNotNull();
 		requireThat(lintRecord, "lintRecord").isNotNull();
+		requireThat(calibration, "calibration").isNotNull();
+		if (calibration.isPresent())
+		{
+			for (Map.Entry<String, TunedAssertionCache> cache : calibration.get().entrySet())
+				requireThat(cache.getValue().assertionId(), "cache.assertionId()").isEqualTo(cache.getKey(), "key");
+			calibration = Optional.of(Map.copyOf(calibration.get()));
+		}
 		if (draft.isPresent())
 			requireThat(draft.get().directory(), "draft.directory()").isEqualTo(location.directory(),
 				"location.directory()");
@@ -132,7 +172,21 @@ public record DeliveredTest(String id, Location location, Scenario scenario, Str
 	public DeliveredTest withLintRecord(LintRecord record)
 	{
 		return new DeliveredTest(id, location, scenario, designGoals, testCases, workspaceFiles, draft,
-			Optional.ofNullable(record));
+			Optional.ofNullable(record), calibration);
+	}
+
+	/**
+	 * Returns this test with the tuned-assertion caches that evaluator selection produced.
+	 *
+	 * @param caches the cache of each assertion that evaluator selection ran for, by assertion identifier
+	 * @return the test with the caches
+	 * @throws NullPointerException     if {@code caches} is null
+	 * @throws IllegalArgumentException if a cache is held under another assertion's identifier
+	 */
+	public DeliveredTest withCalibration(Map<String, TunedAssertionCache> caches)
+	{
+		return new DeliveredTest(id, location, scenario, designGoals, testCases, workspaceFiles, draft, lintRecord,
+			Optional.of(caches));
 	}
 
 	/**

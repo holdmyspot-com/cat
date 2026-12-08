@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Tests that evaluator selection shows an assertion evaluator the project that an actions assertion's made-up trial
@@ -59,9 +60,10 @@ public final class ActionsSelectionTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
-				script, List.of(fixture.harness("claude", fixture.tiers, script, root)));
+				script, List.of(fixture.harness("claude", fixture.tiers, script, root)), fixture.clock);
 			EvaluatorSelectionResult result = selection.select(fixture.test, fixture.evaluated(
-				SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), project, authorDirectory, scratch);
+				SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), project, authorDirectory, scratch,
+				Optional.empty());
 
 			requireThat(result.harnesses().getFirst().evaluator().model(), "evaluator").isEqualTo("model-low");
 			List<SessionRequest> evaluations = script.requests(SessionRole.EVALUATOR);

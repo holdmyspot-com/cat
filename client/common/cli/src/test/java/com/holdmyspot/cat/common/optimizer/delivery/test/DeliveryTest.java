@@ -48,6 +48,11 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Conflicted;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Delivered;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.UnownedChange;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
+import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
+import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Create;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Delete;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Edit;
@@ -81,6 +86,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -2048,6 +2054,152 @@ public final class DeliveryTest
 			Path replacement = fixture.resolve(replacedFile);
 			requireThat(LintRecordFile.read(JSON, Files.readAllBytes(replacement), replacement.toString()),
 				"replacement").isEqualTo(current);
+			requireThat(read(fixture.resolve(otherFile)), "other").isEqualTo("other");
+		}
+	}
+
+	/**
+	 * Returns the tuned-assertion cache of the assertion that {@link #promptTest} declares.
+	 *
+	 * @param tunedText the tuned text of the cache's one entry
+	 * @return the cache, keyed by the assertion's identifier
+	 */
+	private static Map<String, TunedAssertionCache> calibration(String tunedText)
+	{
+		TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
+			List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
+		CacheEntry entry = new CacheEntry("claude", "claude-low", "high", tunedText, List.of(),
+			AlteredAssertionCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+		return Map.of("summary_given", new TunedAssertionCache("summary_given", identity, List.of(), List.of(entry)));
+	}
+
+	/**
+	 * Reads the cache that delivery wrote for the assertion {@code summary_given}.
+	 *
+	 * @param fixture the fixture
+	 * @param test    the prompt test
+	 * @return the cache
+	 * @throws IOException             if a file cannot be read
+	 * @throws ScenarioFormatException if the files do not follow the format
+	 */
+	private static TunedAssertionCache readCalibration(Fixture fixture, DeliveredTest test)
+		throws IOException, ScenarioFormatException
+	{
+		Path folder = test.location().directory().resolve(TunedAssertionCacheFiles.FOLDER).resolve("summary_given");
+		Map<String, byte[]> files = new HashMap<>();
+		files.put(TunedAssertionCacheFiles.TUNING, Files.readAllBytes(fixture.resolve(folder.resolve(
+			TunedAssertionCacheFiles.TUNING))));
+		try (Stream<Path> entries = Files.list(fixture.resolve(folder.resolve(TunedAssertionCacheFiles.ENTRIES))))
+		{
+			for (Path entry : entries.toList())
+				files.put(TunedAssertionCacheFiles.ENTRIES + "/" + entry.getFileName(), Files.readAllBytes(entry));
+		}
+		return TunedAssertionCacheFiles.read(JSON, "summary_given", files);
+	}
+
+	/**
+	 * Delivery writes the tuned-assertion cache of each prompt test beside its scenario, under every label: the
+	 * shared assertion tuning trials and one file for each entry, in a folder named after the assertion, while the
+	 * scenario keeps the text that the user wrote.
+	 *
+	 * @throws IOException             if the fixture or delivery fails
+	 * @throws ScenarioFormatException if a written file cannot be read back
+	 */
+	@Test
+	public void writesTunedAssertionCaches() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-L34
+		String tuned = "The reply summarizes the notes in at most three sentences.";
+		List<Outcome> labels = new ArrayList<>(List.of(Outcome.CERTIFIED, Outcome.IMPROVED_NOT_CERTIFIED,
+			Outcome.NOT_CERTIFIED));
+		labels.add(null);
+		for (Outcome label : labels)
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = Fixture.create(template, cleanup).
+					recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8));
+				Overlay candidate = fixture.candidate();
+				Delivery delivery = fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario());
+				DeliveredTest created = promptTest("created_summary", true).withCalibration(calibration(tuned));
+				DeliveredTest edited = promptTest("release_notes", false).withCalibration(calibration(tuned));
+				DeliveredTest uncached = promptTest("uncached_summary", true);
+				DeliveryRequest request = null;
+				Overlay selected = Overlay.of(fixture.fork());
+				HistoryEntry entry = entry(DeliveryLabel.INCUMBENT_KEPT);
+				if (label == Outcome.CERTIFIED)
+				{
+					request = request(candidate, label);
+					selected = candidate;
+					entry = RECORD;
+				}
+				else if (label != null)
+				{
+					request = new DeliveryRequest(new Candidate(2, candidate.identity()), 0, label);
+					selected = candidate;
+					entry = entry(DeliveryLabel.valueOf(label.name()));
+				}
+
+				requireDelivered(delivery.deliver(CAMPAIGN, request, selected, candidate, fixture.promptSources(), entry,
+					List.of(created, edited, uncached)));
+
+				for (DeliveredTest test : List.of(created, edited))
+				{
+					TunedAssertionCache written = readCalibration(fixture, test);
+					requireThat(written, "cache").withContext(label, "label").
+						isEqualTo(test.calibration().get().get("summary_given"));
+					requireThat(read(fixture.resolve(test.location().directory().resolve("scenario.md"))), "scenario").
+						withContext(label, "label").contains("The reply summarizes the notes.").doesNotContain(tuned);
+				}
+				requireThat(Files.notExists(fixture.resolve(uncached.location().directory().
+					resolve(TunedAssertionCacheFiles.FOLDER))), "uncachedHasNone").withContext(label, "label").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Delivery replaces the recorded files of a prompt test's tuned-assertion caches with the ones that it carries, and
+	 * removes the files of an assertion that the prompt test no longer has, while the recorded caches of a prompt test
+	 * that carries none, and of one that the delivery does not carry, stay.
+	 *
+	 * @throws IOException             if the fixture or delivery fails
+	 * @throws ScenarioFormatException if a written file cannot be read back
+	 */
+	@Test
+	public void removesStaleTunedAssertionCaches() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-L34
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = Path.of(TunedAssertionCacheFiles.FOLDER);
+			Path removedFile = TESTS.resolve("release_notes").resolve(folder).resolve("removed_assertion").
+				resolve(TunedAssertionCacheFiles.TUNING);
+			Path oldEntryFile = TESTS.resolve("release_notes").resolve(folder).resolve("summary_given").
+				resolve(TunedAssertionCacheFiles.ENTRIES).resolve("old-pair.json");
+			Path keptFile = TESTS.resolve("replaced_summary").resolve(folder).resolve("summary_given").
+				resolve(TunedAssertionCacheFiles.TUNING);
+			Path otherFile = TESTS.resolve("other_test").resolve(folder).resolve("summary_given").
+				resolve(TunedAssertionCacheFiles.TUNING);
+			Fixture fixture = Fixture.create(template, cleanup).
+				recordFile(EDITED_SCENARIO, RECORDED_SCENARIO.getBytes(UTF_8)).
+				recordFile(removedFile, "removed".getBytes(UTF_8)).
+				recordFile(oldEntryFile, "old".getBytes(UTF_8)).
+				recordFile(keptFile, "kept".getBytes(UTF_8)).
+				recordFile(otherFile, "other".getBytes(UTF_8));
+			Overlay candidate = fixture.candidate();
+			DeliveredTest edited = promptTest("release_notes", false).
+				withCalibration(calibration("The reply summarizes the notes briefly."));
+			DeliveredTest uncached = promptTest("replaced_summary", false);
+
+			requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
+				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of(edited, uncached)));
+
+			requireThat(Files.notExists(fixture.resolve(removedFile)), "removedAssertionIsRemoved").isTrue();
+			requireThat(Files.notExists(fixture.resolve(oldEntryFile)), "oldEntryIsRemoved").isTrue();
+			requireThat(readCalibration(fixture, edited), "replacement").
+				isEqualTo(edited.calibration().get().get("summary_given"));
+			requireThat(read(fixture.resolve(keptFile)), "kept").isEqualTo("kept");
 			requireThat(read(fixture.resolve(otherFile)), "other").isEqualTo("other");
 		}
 	}

@@ -75,7 +75,7 @@ public final class EvaluatorCalibrationTest
 			requireThat(trial.expectedVerdict().name().toLowerCase(java.util.Locale.ROOT), "expected(" + trial.id() + ")").
 				isEqualTo(authored.get(number));
 		}
-		requireThat(result.changes().stream().map(change -> change.settlement().kind()).distinct().toList(),
+		requireThat(only(result).changes().stream().map(change -> change.settlement().kind()).distinct().toList(),
 			"settlementKinds").isEqualTo(List.of(AssertionRewrite.Kind.REWRITE));
 	}
 
@@ -148,14 +148,15 @@ public final class EvaluatorCalibrationTest
 		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
 		requireThat(only(result).evaluator().model(), "evaluator").isEqualTo(LOW);
 		requireThat(only(result).reason(), "reason").isNull();
-		requireThat(result.assertionText(), "assertionText").isEqualTo("The answer has at most 3 sentences, version 1.");
-		requireThat(result.rewrites().size(), "rewriteCount").isEqualTo(1);
-		requireThat(result.rewrites().getFirst().before(), "before").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
-		requireThat(result.rewrites().getFirst().measurableConditions().getFirst().condition(), "condition").
+		requireThat(only(result).assertionText(), "assertionText").
+			isEqualTo("The answer has at most 3 sentences, version 1.");
+		requireThat(only(result).rewrites().size(), "rewriteCount").isEqualTo(1);
+		requireThat(only(result).rewrites().getFirst().before(), "before").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
+		requireThat(only(result).rewrites().getFirst().measurableConditions().getFirst().condition(), "condition").
 			isEqualTo("at most 3 sentences");
-		requireThat(result.changes().stream().map(change -> change.settlement().trialId()).toList(), "changed").
+		requireThat(only(result).changes().stream().map(change -> change.settlement().trialId()).toList(), "changed").
 			isEqualTo(List.of("t0", "t1", "t2"));
-		requireThat(result.changes().stream().map(change -> change.settlement().reason()).toList(), "reasons").
+		requireThat(only(result).changes().stream().map(change -> change.settlement().reason()).toList(), "reasons").
 			isEqualTo(List.of("Text was loose.", "The trial was built wrong.", "The requirement does not decide it."));
 		requireThat(result.trials().size(), "remaining").isEqualTo(SelectionFixture.TRIALS - 1);
 		MadeUpTrial changed = trial(result, "t1");
@@ -213,7 +214,7 @@ public final class EvaluatorCalibrationTest
 
 	/**
 	 * Verifies that a rewrite that does not reduce the disagreements is never followed by another, that the next tier
-	 * then evaluates the same assertion tuning trials under the text as it stands, without a rewrite of its own, and
+	 * then evaluates the same assertion tuning trials under the text as it stands, and rewrites it once by itself, and
 	 * that the setting falls back to the xhigh-tier evaluator with the reason only when no earlier tier passes.
 	 *
 	 * @throws IOException if a session or a directory fails
@@ -227,9 +228,9 @@ public final class EvaluatorCalibrationTest
 			rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 		EvaluatorSelectionResult result = select(script);
 
-		// The cheapest tier makes one rewrite, which leaves three disagreements, so it makes no second. The next tiers
-		// evaluate the text as it stands and make none
-		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
+		// Each tier makes one rewrite, which leaves three disagreements, so it makes no second. The next tier starts from
+		// the text that the cheaper tier ended on
+		requireThat(script.rewrites(), "rewrites").isEqualTo(3);
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
 		requireThat(only(result).evaluator().agent(), "evaluator").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
 		requireThat(only(result).reason(), "reason").isEqualTo(EvaluatorSelection.REFINEMENT_EXHAUSTED);
@@ -267,7 +268,7 @@ public final class EvaluatorCalibrationTest
 		requireThat(script.rewrites(), "rewrites").isEqualTo(EvaluatorSelection.MAXIMUM_REWRITES);
 		requireThat(only(result).evaluator().model(), "evaluator").isEqualTo(MEDIUM);
 		requireThat(only(result).reason(), "reason").isNull();
-		requireThat(result.assertionText(), "assertionText").contains("version 6");
+		requireThat(only(result).assertionText(), "assertionText").contains("version 6");
 		requireThat(result.trials().size(), "trials").isEqualTo(SelectionFixture.TRIALS);
 		List<SessionRequest> mediumRequests = script.requests.stream().filter(request ->
 			request.role() == SessionRole.EVALUATOR && request.profile().model().equals(MEDIUM)).toList();
@@ -320,36 +321,37 @@ public final class EvaluatorCalibrationTest
 		SelectionScript script = new SelectionScript(fixture, evaluation -> disagreeOnFirstThree(evaluation, false),
 			rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 		EvaluatorSelectionResult result = select(script);
-		requireThat(result.rewrites(), "rewrites").isNotEmpty();
+		requireThat(only(result).rewrites(), "rewrites").isNotEmpty();
 
 		MadeUpTrialsProtocol protocol = new MadeUpTrialsProtocol(fixture.json);
 		SessionRequest request = protocol.request(Path.of("author"), SelectionFixture.AUTHORING,
-			MadeUpTrialsJob.CERTIFICATION, fixture.evaluated(result.assertionText(),
+			MadeUpTrialsJob.CERTIFICATION, fixture.evaluated(only(result).assertionText(),
 				com.holdmyspot.cat.common.optimizer.contract.EvidenceScope.RESPONSE), fixture.test,
 			fixture.developmentCases());
 		String turn = request.turns().getFirst();
 		requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
-		requireThat(turn, "turn").contains(result.assertionText()).contains("exactly 59 made-up trials").
+		requireThat(turn, "turn").contains(only(result).assertionText()).contains("exactly 59 made-up trials").
 			doesNotContain(SelectionFixture.ORIGINAL_TEXT);
 		for (MadeUpTrial trial : result.trials())
 			requireThat(turn, "turn").doesNotContain(trial.intent()).doesNotContain(trial.responses().getFirst().getFirst());
-		for (EvaluatorSelectionResult.Change change : result.changes())
+		for (EvaluatorSelectionResult.Change change : only(result).changes())
 			requireThat(turn, "turn").doesNotContain(change.settlement().reason());
 	}
 
 	/**
-	 * Verifies that the assertion tuning trials are written once, that the cheapest-tier disagreements of every
-	 * requested harness feed one rewrite session, that it yields one text, and that the evaluator of each harness reads
-	 * that text.
+	 * Verifies that the assertion tuning trials are written once, that each requested harness's cheapest tier starts
+	 * from the user's text, that only its own disagreements feed its rewrite session, and that the evaluator of each
+	 * harness reads its own text.
 	 *
-	 * @throws IOException if a session or a directory fails
+	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void harnessesShareOneRewrite() throws IOException, InterruptedException
+	public void harnessesRewriteFromOwnDisagreements() throws IOException, InterruptedException
 	{
 		// Requirement: R-L26
 		// Under the original text, claude's cheapest tier disagrees on trials 0 and 1 and codex's on trials 2 and 3
+		List<List<Integer>> rewritten = new ArrayList<>();
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
@@ -363,7 +365,7 @@ public final class EvaluatorCalibrationTest
 			return expected;
 		}, rewriting ->
 		{
-			requireThat(rewriting.disagreements(), "disagreements").isEqualTo(List.of(0, 1, 2, 3));
+			rewritten.add(rewriting.disagreements());
 			return SelectionScript.rewriteAll(fixture, rewriting);
 		});
 		Map<String, List<SessionRequest>> ran = new HashMap<>();
@@ -373,19 +375,19 @@ public final class EvaluatorCalibrationTest
 
 		// One session writes the assertion tuning trials, and each harness has one that writes its certification trials
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
-		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
-		requireThat(result.rewrites().size(), "rewriteCount").isEqualTo(1);
-		requireThat(result.assertionText(), "assertionText").isEqualTo("The answer has at most 3 sentences, version 1.");
-		String rewriteRequest = script.requests(SessionRole.ASSERTION_REWRITER).getFirst().turns().getFirst();
-		requireThat(rewriteRequest, "rewriteRequest").contains("claude").contains("codex");
+		requireThat(script.rewrites(), "rewrites").isEqualTo(2);
+		requireThat(rewritten, "rewrittenFrom").isEqualTo(List.of(List.of(0, 1), List.of(2, 3)));
 		requireThat(result.harnesses().stream().map(EvaluatorSelectionResult.HarnessSelection::harness).toList(),
 			"harnesses").isEqualTo(List.of("claude", "codex"));
 		for (EvaluatorSelectionResult.HarnessSelection harness : result.harnesses())
 		{
 			requireThat(harness.evaluator().agent(), harness.harness()).isEqualTo("assertion-evaluator-low");
 			requireThat(harness.reason(), harness.harness() + "Reason").isNull();
+			requireThat(harness.rewrites().size(), harness.harness() + "Rewrites").isEqualTo(1);
+			requireThat(harness.assertionText(), harness.harness() + "Text").
+				isEqualTo("The answer has at most 3 sentences, version 1.");
 			List<String> turns = ran.get(harness.harness()).stream().map(request -> request.turns().getFirst()).toList();
-			// Each evaluator reads the original text before the rewrite and the rewritten text after it, and no other. After
+			// Each evaluator reads the original text before its rewrite and the rewritten text after it, and no other. After
 			// it, it reads each assertion tuning trial twice and each of the 59 assertion certification trials once
 			requireThat(turns.stream().filter(turn -> turn.contains("version 1")).count(), harness.harness() + "Rewritten").
 				isEqualTo(2L * SelectionFixture.TRIALS + 59);
@@ -400,27 +402,22 @@ public final class EvaluatorCalibrationTest
 	}
 
 	/**
-	 * Verifies that a rewrite counts as a reduction only when the disagreements of every harness together fall: a
-	 * rewrite that fixes one harness's trial and breaks another harness's is not followed by a second, and each harness
-	 * then tries its next tier by itself, under the text as it stands.
+	 * Verifies that a rewrite that one harness's tier needs does not reach a harness whose cheapest tier agrees: that
+	 * harness keeps the user's text and its cheapest tier.
 	 *
-	 * @throws IOException if a session or a directory fails
+	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void rewriteMustReduceAcrossHarnesses() throws IOException, InterruptedException
+	public void agreeingHarnessIgnoresAnotherRewrite() throws IOException, InterruptedException
 	{
 		// Requirement: R-L26
-		// Claude's cheapest tier disagrees on trial 0 under the original text only. Codex's agrees with the original text
-		// and disagrees on trial 1 under every rewrite. Every tier above the cheapest agrees.
+		// Claude's cheapest tier disagrees on trial 0 under the original text only. Codex's agrees with every text.
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
-			if (evaluation.model().equals("claude-low") && evaluation.trial() == 0 && evaluation.version() == 0 ||
-				evaluation.model().equals("codex-low") && evaluation.trial() == 1 && evaluation.version() > 0)
-			{
+			if (evaluation.model().equals("claude-low") && evaluation.trial() == 0 && evaluation.version() == 0)
 				return opposite(expected);
-			}
 			return expected;
 		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 		EvaluatorSelectionResult result = selectIn(script, root -> List.of(
@@ -428,25 +425,26 @@ public final class EvaluatorCalibrationTest
 			fixture.harness("codex", SelectionFixture.tiersOf("codex"), script, root)));
 
 		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
-		requireThat(result.assertionText(), "assertionText").contains("version 1");
+		requireThat(result.harnesses().get(0).assertionText(), "claudeText").contains("version 1");
 		requireThat(result.harnesses().get(0).evaluator().model(), "claude").isEqualTo("claude-low");
-		requireThat(result.harnesses().get(1).evaluator().model(), "codex").isEqualTo("codex-medium");
+		requireThat(result.harnesses().get(1).evaluator().model(), "codex").isEqualTo("codex-low");
 		requireThat(result.harnesses().get(1).reason(), "codexReason").isNull();
+		requireThat(result.harnesses().get(1).assertionText(), "codexText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
 		for (SessionRequest request : script.requests(SessionRole.EVALUATOR))
 		{
-			if (request.profile().model().equals("codex-medium"))
-				requireThat(request.turns().getFirst(), "codexMedium").contains("version 1");
+			if (request.profile().model().startsWith("codex"))
+				requireThat(request.turns().getFirst(), "codexRequest").doesNotContain("version");
 		}
 		requireThat(SelectionFixture.evaluatorModels(script.requests).contains("claude-medium"), "claudeMedium").isFalse();
 	}
 
 	/**
-	 * Verifies that the next tier runs per harness: a harness whose cheapest tier still disagrees after the shared
-	 * rewrites tries its next tier, with the same text as every harness reads, while another harness keeps its cheapest
-	 * tier, and that a harness that no tier before the xhigh tier satisfies falls back to its xhigh-tier evaluator with
-	 * the reason, while the other harness's setting is unaffected.
+	 * Verifies that the next tier runs per harness: a harness whose cheapest tier still disagrees tries its next tier,
+	 * which starts from the cheaper tier's text, while another harness keeps its cheapest tier, and that a harness that
+	 * no tier before the xhigh tier satisfies falls back to its xhigh-tier evaluator with the reason, while the other
+	 * harness's setting is unaffected.
 	 *
-	 * @throws IOException if a session or a directory fails
+	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
@@ -469,8 +467,9 @@ public final class EvaluatorCalibrationTest
 			fixture.harness("claude", SelectionFixture.tiersOf("claude"), script, root),
 			fixture.harness("codex", SelectionFixture.tiersOf("codex"), script, root)));
 
-		// Two disagreements, then one, then one again
-		requireThat(script.rewrites(), "rewrites").isEqualTo(2);
+		// Each of claude's three tiers makes one rewrite, which leaves its one disagreement, and codex's cheapest tier
+		// makes one that fixes its one
+		requireThat(script.rewrites(), "rewrites").isEqualTo(4);
 		EvaluatorSelectionResult.HarnessSelection claude = result.harnesses().get(0);
 		requireThat(claude.evaluator().agent(), "claudeEvaluator").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
 		requireThat(claude.reason(), "claudeReason").isEqualTo(EvaluatorSelection.REFINEMENT_EXHAUSTED);
@@ -483,12 +482,9 @@ public final class EvaluatorCalibrationTest
 		List<String> models = SelectionFixture.evaluatorModels(script.requests);
 		requireThat(models.contains("codex-medium"), "codexMedium").isFalse();
 		requireThat(models.contains("claude-xhigh"), "claudeXhigh").isFalse();
-		for (SessionRequest request : script.requests(SessionRole.EVALUATOR))
-		{
-			String model = request.profile().model();
-			if (model.equals("claude-medium") || model.equals("claude-high"))
-				requireThat(request.turns().getFirst(), model).contains("version 2");
-		}
+		// Each tier starts from the text that the cheaper tier ended on
+		requireThat(firstTurn(script, "claude-medium"), "claudeMedium").contains("version 1");
+		requireThat(firstTurn(script, "claude-high"), "claudeHigh").contains("version 2");
 	}
 
 	/**
@@ -514,6 +510,19 @@ public final class EvaluatorCalibrationTest
 			requireThat(e.getMessage(), "message").contains(missing).contains("'claude'");
 			requireThat(script.requests(SessionRole.EVALUATOR), "evaluatorSessions").isEmpty();
 		}
+	}
+
+	/**
+	 * Returns the first request of a model's evaluator sessions.
+	 *
+	 * @param script the script
+	 * @param model  the model
+	 * @return the request's turn
+	 */
+	private static String firstTurn(SelectionScript script, String model)
+	{
+		return script.requests(SessionRole.EVALUATOR).stream().
+			filter(request -> request.profile().model().equals(model)).findFirst().orElseThrow().turns().getFirst();
 	}
 
 	/**
@@ -603,8 +612,9 @@ public final class EvaluatorCalibrationTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
-				script, harnesses.create(root));
-			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch);
+				script, harnesses.create(root), fixture.clock);
+			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch,
+				Optional.empty());
 		}
 	}
 

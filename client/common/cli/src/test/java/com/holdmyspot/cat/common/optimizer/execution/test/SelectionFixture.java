@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
@@ -29,6 +30,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,6 +57,7 @@ final class SelectionFixture
 	private static final List<String> LETTERS = List.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l");
 	private static final List<String> BOUNDARY_CLASSES = List.of("short_input", "long_input", "empty_input");
 	final JsonMapper json = JsonMapper.builder().build();
+	final ManualClock clock = new ManualClock(Instant.parse("2026-12-08T09:00:00Z"));
 	final Requirement requirement = new Requirement("explain_briefly", "Explain the topic briefly.", "prompt.md", null,
 		List.of("too_long", "off_topic"));
 	final PromptTest test;

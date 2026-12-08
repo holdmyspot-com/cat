@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -572,8 +573,9 @@ public final class CalibrationValidationTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
-				script, harnesses.create(root));
-			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch);
+				script, harnesses.create(root), fixture.clock);
+			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch,
+				Optional.empty());
 		}
 	}
 

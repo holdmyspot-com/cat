@@ -25,6 +25,8 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Delivered;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.UnownedChange;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.VerificationFailed;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Create;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange.Delete;
@@ -369,6 +371,11 @@ public final class Delivery
 	 * Each test's lint record is written as {@value LintRecordFile#NAME} beside its scenario. A test without one gets
 	 * none, and a forked {@value LintRecordFile#NAME} of a recorded test is removed as stale.
 	 * <p>
+	 * A test that carries tuned-assertion caches gets each as the files of {@code calibration/<assertion id>/} beside its
+	 * scenario, and every forked regular file in {@value TunedAssertionCacheFiles#FOLDER} that those caches do not
+	 * write is removed as stale, which deletes the folder of an assertion that the test no longer has. A test without
+	 * caches keeps its recorded ones.
+	 * <p>
 	 * A test that the contract author wrote into the proposal itself has its workspace files and links under
 	 * {@value PromptTestFiles#WORKSPACE}. A test that delivery creates gets a new scenario titled with its identifier. A
 	 * test that edits a recorded scenario keeps that scenario's title and design goals; a recorded scenario that does not
@@ -405,6 +412,34 @@ public final class Delivery
 				selected.fork().entry(lintFile).orElse(null) instanceof RegularFile)
 			{
 				deletedFiles.add(lintFile);
+			}
+
+			if (test.calibration().isPresent())
+			{
+				Path calibration = directory.resolve(TunedAssertionCacheFiles.FOLDER);
+				Set<Path> written = new HashSet<>();
+				for (TunedAssertionCache cache : test.calibration().get().values())
+				{
+					Path folder = calibration.resolve(cache.assertionId());
+					for (Entry<String, byte[]> file : TunedAssertionCacheFiles.write(json, cache).entrySet())
+					{
+						Path path = folder.resolve(file.getKey());
+						files.put(path, new FileContent(file.getValue()));
+						written.add(path);
+					}
+				}
+				if (!test.location().created())
+				{
+					for (Entry<Path, FileEntry> recorded : selected.fork().entries().entrySet())
+					{
+						Path path = recorded.getKey();
+						if (recorded.getValue() instanceof RegularFile && path.startsWith(calibration) &&
+							!written.contains(path))
+						{
+							deletedFiles.add(path);
+						}
+					}
+				}
 			}
 
 			Path scenarioPath = directory.resolve(PromptTestFiles.SCENARIO);

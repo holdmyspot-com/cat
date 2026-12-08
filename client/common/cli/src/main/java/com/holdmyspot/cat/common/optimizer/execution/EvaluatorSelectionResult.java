@@ -7,17 +7,15 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import java.util.List;
 
 /**
- * What evaluator selection decided for one evaluated assertion on its assertion tuning trials: the one text that every
- * requested harness's evaluator reads, and the certified evaluator of each harness.
+ * What evaluator selection decided for one evaluated assertion: the certified evaluator of each requested harness with
+ * the assertion text that it reads, and the tuned-assertion cache to store.
  *
- * @param assertionText the assertion's text after every rewrite, which every harness's evaluator reads
- * @param trials        the assertion tuning trials that remain, each with its final expected verdict
- * @param rewrites      each rewrite of the text, in order
- * @param changes       each settlement that the contract author made, in order
- * @param harnesses     the selection of each requested harness, in the order that the harnesses were given
+ * @param trials    the assertion tuning trials that remain, each with its final expected verdict
+ * @param harnesses the selection of each requested harness, in the order that the harnesses were given
+ * @param cache     the assertion's tuned-assertion cache after the selection: the trials, and the entries that remain
  */
-public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> trials, List<Rewrite> rewrites,
-	List<Change> changes, List<HarnessSelection> harnesses)
+public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSelection> harnesses,
+	TunedAssertionCache cache)
 {
 	/**
 	 * What evaluator selection decided for one harness.
@@ -31,18 +29,18 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 	 *                      validation, otherwise {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
-	 * @param assertionText the text that {@code evaluator} reads: the text of the harness's last rewrite, or the
-	 *                      shared text if it made none
-	 * @param trials        the assertion tuning trials that the harness's last tier was tuned on, each with its final
+	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified tier's
+	 *                      pair, or the text that the user wrote when {@code evaluator} is the xhigh-tier evaluator
+	 * @param trials        the assertion tuning trials as the harness's last tier left them, each with its final
 	 *                      expected verdict, including each mismatched assertion certification trial that joined them
-	 * @param rewrites      each rewrite of the text that the harness read, in order, the shared ones first
-	 * @param changes       each settlement that the contract author made for the harness, in order, the shared ones
-	 *                      first
+	 * @param rewrites      each rewrite of the text that the harness's tiers made, in order
+	 * @param changes       each settlement that the contract author made for the harness, in order
 	 * @param validation    the harness's validation on assertion certification trials
+	 * @param cacheUses     the cache entry of each tier that the harness tried, in order
 	 */
 	public record HarnessSelection(String harness, AssertionEvaluatorTierResolution evaluator, String reason,
 		List<TuningRecord> disagreements, String assertionText, List<MadeUpTrial> trials, List<Rewrite> rewrites,
-		List<Change> changes, Validation validation)
+		List<Change> changes, Validation validation, List<CacheUse> cacheUses)
 	{
 		/**
 		 * Creates a harness's selection.
@@ -56,6 +54,7 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 		 * @param rewrites      the rewrites
 		 * @param changes       the settlements
 		 * @param validation    the validation
+		 * @param cacheUses     the cache entry of each tier that the harness tried
 		 * @throws NullPointerException     if an argument other than {@code reason} is null
 		 * @throws IllegalArgumentException if a text is blank
 		 */
@@ -71,10 +70,43 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 			requireThat(rewrites, "rewrites").isNotNull();
 			requireThat(changes, "changes").isNotNull();
 			requireThat(validation, "validation").isNotNull();
+			requireThat(cacheUses, "cacheUses").isNotNull();
 			disagreements = List.copyOf(disagreements);
 			trials = List.copyOf(trials);
 			rewrites = List.copyOf(rewrites);
 			changes = List.copyOf(changes);
+			cacheUses = List.copyOf(cacheUses);
+		}
+	}
+
+	/**
+	 * The cache entry that a harness used for a tier that it tried.
+	 *
+	 * @param tier                    the tier whose pair the entry is for
+	 * @param reused                  {@code true} if the entry already existed and the harness reused it,
+	 *                                {@code false} if the harness tuned it
+	 * @param firstRoundDisagreements how many assertion tuning trials the pair disagreed with in the first round of the
+	 *                                entry's tuning, which decides nothing
+	 * @param check                   the altered-assertion check result of the entry
+	 */
+	public record CacheUse(AssertionEvaluatorTierResolution tier, boolean reused, int firstRoundDisagreements,
+		AlteredAssertionCheckResult check)
+	{
+		/**
+		 * Creates a use.
+		 *
+		 * @param tier                    the tier
+		 * @param reused                  whether the entry was reused
+		 * @param firstRoundDisagreements the number of disagreements in the first round
+		 * @param check                   the altered-assertion check result
+		 * @throws NullPointerException     if {@code tier} or {@code check} are null
+		 * @throws IllegalArgumentException if {@code firstRoundDisagreements} is negative
+		 */
+		public CacheUse
+		{
+			requireThat(tier, "tier").isNotNull();
+			requireThat(firstRoundDisagreements, "firstRoundDisagreements").isNotNegative();
+			requireThat(check, "check").isNotNull();
 		}
 	}
 
@@ -238,24 +270,18 @@ public record EvaluatorSelectionResult(String assertionText, List<MadeUpTrial> t
 	/**
 	 * Creates a result.
 	 *
-	 * @param assertionText the assertion's text after every rewrite
-	 * @param trials        the remaining assertion tuning trials
-	 * @param rewrites      the rewrites
-	 * @param changes       the settlements
-	 * @param harnesses     the selection of each harness
+	 * @param trials    the remaining assertion tuning trials
+	 * @param harnesses the selection of each harness
+	 * @param cache     the tuned-assertion cache to store
 	 * @throws NullPointerException     if an argument is null
-	 * @throws IllegalArgumentException if the text is blank or {@code harnesses} is empty
+	 * @throws IllegalArgumentException if {@code harnesses} is empty
 	 */
 	public EvaluatorSelectionResult
 	{
-		requireThat(assertionText, "assertionText").isNotBlank();
 		requireThat(trials, "trials").isNotNull();
-		requireThat(rewrites, "rewrites").isNotNull();
-		requireThat(changes, "changes").isNotNull();
 		requireThat(harnesses, "harnesses").isNotEmpty();
+		requireThat(cache, "cache").isNotNull();
 		trials = List.copyOf(trials);
-		rewrites = List.copyOf(rewrites);
-		changes = List.copyOf(changes);
 		harnesses = List.copyOf(harnesses);
 	}
 }
