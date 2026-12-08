@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 
@@ -16,10 +16,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The verdicts that a campaign's judges made of assertions of the response scope, each stored under the key of its
- * judged assertion and the replies that it read. A trial whose replies have a stored verdict takes it in place of a
- * judge session, and the first verdict stored under a key is final. The records belong to one campaign and are never
- * found by another.
+ * The verdicts that a campaign's evaluators made of assertions of the response scope, each stored under the key of its
+ * evaluated assertion and the replies that it read. A trial whose replies have a stored verdict takes it in place of a
+ * evaluator session, and the first verdict stored under a key is final. The records belong to one campaign and are
+ * never found by another.
  * <p>
  * <b>Thread Safety:</b> This class is as thread-safe as its store.
  */
@@ -28,19 +28,19 @@ public final class VerdictRecords
 	private final CampaignStore store;
 	private final String campaignId;
 	private final Harness harness;
-	private final int judgeVersion;
+	private final int evaluatorVersion;
 
 	/**
 	 * Creates the verdict records of a campaign.
 	 *
 	 * @param store        the store that holds the campaign
 	 * @param campaignId   the campaign's identifier
-	 * @param harness      the harness that runs the campaign's judges
-	 * @param judgeVersion the version of the harness's judge
+	 * @param harness      the harness that runs the campaign's evaluators
+	 * @param evaluatorVersion the version of the harness's evaluator
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code campaignId} is blank
 	 */
-	public VerdictRecords(CampaignStore store, String campaignId, Harness harness, int judgeVersion)
+	public VerdictRecords(CampaignStore store, String campaignId, Harness harness, int evaluatorVersion)
 	{
 		requireThat(store, "store").isNotNull();
 		requireThat(campaignId, "campaignId").isNotBlank();
@@ -48,31 +48,31 @@ public final class VerdictRecords
 		this.store = store;
 		this.campaignId = campaignId;
 		this.harness = harness;
-		this.judgeVersion = judgeVersion;
+		this.evaluatorVersion = evaluatorVersion;
 	}
 
 	/**
-	 * Returns the keys of the judged assertions of a trial of the response scope. An actions assertion's verdict is
+	 * Returns the keys of the evaluated assertions of a trial of the response scope. An actions assertion's verdict is
 	 * never looked up or recorded, so it needs no key.
 	 *
-	 * @param judge      the profile of the judge that decides the assertions
+	 * @param evaluator      the profile of the evaluator that decides the assertions
 	 * @param testCase   the trial's test case
-	 * @param assertions the assertions of the response scope that the judge decides
+	 * @param assertions the assertions of the response scope that the evaluator decides
 	 * @param trial      the trial session's result
 	 * @return the key of each assertion, in order
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if the judge has no response prompt
+	 * @throws IllegalArgumentException if the evaluator has no response prompt
 	 */
-	public List<VerdictKey> keys(AssertionEvaluatorProfile judge, DrawnTestCase testCase,
-		List<JudgedAssertion> assertions, SessionResult.Completed trial)
+	public List<VerdictKey> keys(AssertionEvaluatorProfile evaluator, DrawnTestCase testCase,
+		List<EvaluatedAssertion> assertions, SessionResult.Completed trial)
 	{
-		return VerdictKey.of(harness, judgeVersion, judge, testCase, assertions, trial);
+		return VerdictKey.of(harness, evaluatorVersion, evaluator, testCase, assertions, trial);
 	}
 
 	/**
 	 * Returns the verdict stored under a key.
 	 *
-	 * @param key the key of a judged assertion's evidence
+	 * @param key the key of an evaluated assertion's evidence
 	 * @return the verdict, or empty if none is stored
 	 * @throws NullPointerException if {@code key} is null
 	 * @throws IOException          if the verdict cannot be read
@@ -83,24 +83,24 @@ public final class VerdictRecords
 	}
 
 	/**
-	 * Returns a trial's judgment from the verdict that counts for each of its judged assertions. A verdict that another
-	 * trial's session made names that trial.
+	 * Returns a trial's evaluation from the verdict that counts for each of its evaluated assertions. A verdict that
+	 * another trial's session made names that trial.
 	 *
-	 * @param assertions the trial's judged assertions, in order
+	 * @param assertions the trial's evaluated assertions, in order
 	 * @param counted    the verdict that counts for each assertion, by assertion identifier
-	 * @param trial      the description of the trial that is judged
-	 * @return the judgment
+	 * @param trial      the description of the trial that is evaluated
+	 * @return the evaluation
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if an assertion has no verdict
 	 */
-	public static Judgment judgment(List<JudgedAssertion> assertions, Map<String, VerdictRecord> counted,
+	public static Evaluation evaluation(List<EvaluatedAssertion> assertions, Map<String, VerdictRecord> counted,
 		String trial)
 	{
 		requireThat(assertions, "assertions").isNotNull();
 		requireThat(counted, "counted").isNotNull();
 		requireThat(trial, "trial").isNotNull();
 		List<AssertionVerdict> verdicts = new ArrayList<>(assertions.size());
-		for (JudgedAssertion assertion : assertions)
+		for (EvaluatedAssertion assertion : assertions)
 		{
 			VerdictRecord record = counted.get(assertion.assertion().id());
 			requireThat(record, "counted.get(" + assertion.assertion().id() + ")").isNotNull();
@@ -112,13 +112,13 @@ public final class VerdictRecords
 			}
 			verdicts.add(verdict);
 		}
-		return AssertionVerdict.judgment(verdicts);
+		return AssertionVerdict.evaluation(verdicts);
 	}
 
 	/**
 	 * Stores a verdict under a key unless one is stored already.
 	 *
-	 * @param key     the key of a judged assertion's evidence
+	 * @param key     the key of an evaluated assertion's evidence
 	 * @param verdict the verdict
 	 * @return the verdict that counts for the key: {@code verdict}, or the verdict that was stored first
 	 * @throws NullPointerException if any of the arguments are null

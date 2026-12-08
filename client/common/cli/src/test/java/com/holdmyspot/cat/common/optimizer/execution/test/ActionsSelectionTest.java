@@ -58,11 +58,11 @@ public final class ActionsSelectionTest
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
 				script, List.of(fixture.harness("claude", fixture.tiers, script, root)));
-			EvaluatorSelectionResult result = selection.select(fixture.test, fixture.judged(
+			EvaluatorSelectionResult result = selection.select(fixture.test, fixture.evaluated(
 				SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), project, authorDirectory, scratch);
 
 			requireThat(result.harnesses().getFirst().evaluator().model(), "evaluator").isEqualTo("model-low");
-			List<SessionRequest> evaluations = script.requests(SessionRole.JUDGE);
+			List<SessionRequest> evaluations = script.requests(SessionRole.EVALUATOR);
 			requireThat(evaluations.size(), "evaluations").isEqualTo(2 * SelectionFixture.TRIALS);
 			for (SessionRequest request : evaluations)
 			{

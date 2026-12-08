@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
@@ -48,9 +48,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs the trials and judges of {@link TrialBatch}es that stay outside a campaign's counts, such as the guard pilot's
- * control trials, at most a ceiling of sessions at a time, and decides the trials with the proposed built-in tools and
- * judge.
+ * Runs the trials and evaluators of {@link TrialBatch}es that stay outside a campaign's counts, such as the guard
+ * pilot's control trials, at most a ceiling of sessions at a time, and decides the trials with the proposed built-in
+ * tools and evaluator.
  * <p>
  * A session that ends without an outcome is an infrastructure attempt, and its logical trial runs again with the same
  * test case. After {@value Campaign#INFRASTRUCTURE_FAILURE_LIMIT} infrastructure failures of one logical trial, the run
@@ -153,7 +153,7 @@ public final class TrialRun
 	private final Object checkpointLock = new Object();
 	private final SessionPort sessions;
 	private final Path target;
-	private final JudgeProtocol judge;
+	private final EvaluatorProtocol evaluator;
 	private final VerdictRecords verdicts;
 	private final GuardPilot.DirectoryRemoval directoryRemoval;
 	private final int ceiling;
@@ -195,9 +195,9 @@ public final class TrialRun
 	/**
 	 * Creates a run.
 	 *
-	 * @param sessions         the port that starts judges
+	 * @param sessions         the port that starts evaluators
 	 * @param target           the project-relative path of the target prompt file, which every staged source holds
-	 * @param judge            builds judge requests and reads their verdicts
+	 * @param evaluator            builds evaluator requests and reads their verdicts
 	 * @param verdicts         the campaign's verdict records
 	 * @param directoryRemoval deletes a passing trial's project copies
 	 * @param ceiling          the most sessions that run at a time
@@ -208,13 +208,13 @@ public final class TrialRun
 	 * @param slice            the slice's time bound, or {@code null} if the run lasts until every trial ends or the
 	 *                         run stops
 	 */
-	public TrialRun(SessionPort sessions, Path target, JudgeProtocol judge, VerdictRecords verdicts,
+	public TrialRun(SessionPort sessions, Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts,
 		GuardPilot.DirectoryRemoval directoryRemoval, int ceiling, String noun, Contract contract,
 		List<? extends TrialBatch> batches, Checkpoint checkpoint, PilotSlice slice)
 	{
 		this.sessions = sessions;
 		this.target = target;
-		this.judge = judge;
+		this.evaluator = evaluator;
 		this.verdicts = verdicts;
 		this.directoryRemoval = directoryRemoval;
 		this.ceiling = ceiling;
@@ -278,7 +278,7 @@ public final class TrialRun
 				switch (ended.job())
 				{
 					case TrialJob trial -> trialEnded(trial, ended.result(), ended.failure());
-					case JudgeJob judge -> judgeEnded(judge, ended.result(), ended.failure());
+					case EvaluatorJob evaluator -> evaluatorEnded(evaluator, ended.result(), ended.failure());
 				}
 				if (endedTrials() > endedBefore)
 					save();
@@ -450,7 +450,7 @@ public final class TrialRun
 	}
 
 	/**
-	 * Records noncharging cancellation intents before the run interrupts handles or drops queued judges.
+	 * Records noncharging cancellation intents before the run interrupts handles or drops queued evaluators.
 	 *
 	 * @param reason why the run cancelled the sessions
 	 * @throws IOException if those intents cannot be recorded
@@ -463,7 +463,7 @@ public final class TrialRun
 			changed |= job.batch().markDiscard(job.position(), intent);
 		for (Job job : queue)
 		{
-			if (job instanceof JudgeJob)
+			if (job instanceof EvaluatorJob)
 				changed |= job.batch().markDiscard(job.position(), intent);
 		}
 		if (changed)
@@ -550,7 +550,7 @@ public final class TrialRun
 
 	/**
 	 * Starts queued sessions while capacity is free and the run has not stopped. In a slice, a trial starts only if
-	 * the slice's admission rule admits it, and a judge starts until the grace period ends.
+	 * the slice's admission rule admits it, and an evaluator starts until the grace period ends.
 	 *
 	 * @throws IOException if a trial's source, the checkpoint or an earlier launch cannot be used
 	 */
@@ -574,13 +574,13 @@ public final class TrialRun
 					return;
 				job = new TrialJob(trial.batch(), trial.position(), trial.testCase(), claim);
 			}
-			else if (job instanceof JudgeJob judging)
+			else if (job instanceof EvaluatorJob evaluating)
 			{
-				// The trial runs again after another scope's judge failed, so its verdicts are not needed
-				if (judging.scopes().isAbandoned())
+				// The trial runs again after another scope's evaluator failed, so its verdicts are not needed
+				if (evaluating.scopes().isAbandoned())
 					continue;
-				// A session that ran since the judge was queued may have stored the verdicts that it needs
-				Optional<JudgeJob> rest = withStoredVerdicts(judging);
+				// A session that ran since the evaluator was queued may have stored the verdicts that it needs
+				Optional<EvaluatorJob> rest = withStoredVerdicts(evaluating);
 				if (rest.isEmpty())
 					continue;
 				job = rest.get();
@@ -588,8 +588,9 @@ public final class TrialRun
 			SessionRequest request = switch (job)
 			{
 				case TrialJob trial -> trialRequest(trial);
-				case JudgeJob judging -> judge.request(contract.judge(), judging.testCase(), judging.trial(),
-					judging.judged(), judging.results(), judging.section());
+				case EvaluatorJob evaluating -> evaluator.request(contract.evaluator(), evaluating.testCase(),
+					evaluating.trial(),
+					evaluating.evaluated(), evaluating.results(), evaluating.section());
 			};
 			if (slice != null)
 				startedAt.put(job, slice.clock().instant());
@@ -674,8 +675,8 @@ public final class TrialRun
 			Job job = candidates.next();
 			boolean startable = switch (job)
 			{
-				// An abandoned judge is dropped at once instead of waiting for a running session
-				case JudgeJob judging -> judging.scopes().isAbandoned() || !waitsForRunningJudge(judging);
+				// An abandoned evaluator is dropped at once instead of waiting for a running session
+				case EvaluatorJob evaluating -> evaluating.scopes().isAbandoned() || !waitsForRunningEvaluator(evaluating);
 				case TrialJob trial -> slice == null || isAdmitted(trial);
 			};
 			if (startable)
@@ -704,19 +705,19 @@ public final class TrialRun
 	 * Returns the name of a session's role.
 	 *
 	 * @param job the session's work
-	 * @return {@code trial} or {@code judge}
+	 * @return {@code trial} or {@code evaluator}
 	 */
 	private static String roleName(Job job)
 	{
 		return switch (job)
 		{
 			case TrialJob _ -> "trial";
-			case JudgeJob _ -> "judge";
+			case EvaluatorJob _ -> "evaluator";
 		};
 	}
 
 	/**
-	 * Consumes the end of a trial session. A completed trial's built-in tools decide it or send it to its judge.
+	 * Consumes the end of a trial session. A completed trial's built-in tools decide it or send it to its evaluator.
 	 *
 	 * @param trial the trial
 	 * @param result the session's result, or {@code null} if the session failed with an exception
@@ -748,12 +749,12 @@ public final class TrialRun
 	}
 
 	/**
-	 * Runs a completed trial's built-in tools, as {@link Driver} does for a campaign's trial: a tool that failed
-	 * under {@code on_tool_failure: fail} fails its own assertion and no other, so the trial still waits for a
-	 * judge of the assertions without a {@code tool} and the assertions whose failed tool leaves them to the judge.
-	 * A trial whose
-	 * tools decide every assertion starts no judge. A tool that the trial's record cannot decide makes the trial a
-	 * failed trial with a recorded reason. Unreadable or unrenderable evidence makes it an infrastructure attempt.
+	 * Runs a completed trial's built-in tools, as {@link Driver} does for a campaign's trial: a tool that failed under
+	 * {@code on_tool_failure: fail} fails its own assertion and no other, so the trial still waits for an evaluator of
+	 * the assertions without a {@code tool} and the assertions whose failed tool leaves them to the evaluator. A trial
+	 * whose tools decide every assertion starts no evaluator. A tool that the trial's record cannot decide makes the
+	 * trial a failed trial with a recorded reason. Unreadable or unrenderable evidence makes it an infrastructure
+	 * attempt.
 	 *
 	 * @param trial the trial
 	 * @param completed the trial session's result
@@ -769,7 +770,7 @@ public final class TrialRun
 		{
 			TrialEvidence evidence = TrialEvidence.read(batch.trialSessions(), completed);
 			results = batch.test().decide(testCase.testCase(), evidence);
-			if (contract.judge().prompt().contains("{{evidence}}"))
+			if (contract.evaluator().prompt().contains("{{evidence}}"))
 				section = evidence.render();
 		}
 		catch (UndecidableToolException e)
@@ -783,10 +784,10 @@ public final class TrialRun
 			infrastructureFailed(trial, "The built-in tools could not be decided: " + Driver.describe(e));
 			return;
 		}
-		List<JudgedAssertion> judged = JudgedAssertion.of(batch.test(), contract.requirements(), results);
-		if (judged.isEmpty())
+		List<EvaluatedAssertion> evaluated = EvaluatedAssertion.of(batch.test(), contract.requirements(), results);
+		if (evaluated.isEmpty())
 		{
-			// Every assertion has a tool that decided it, so no judge has anything to decide
+			// Every assertion has a tool that decided it, so no evaluator has anything to decide
 			boolean failed = results.stream().anyMatch(BuiltInToolResult::failsTrial);
 			Map<String, Boolean> assertions = new LinkedHashMap<>();
 			for (BuiltInToolResult result : results)
@@ -802,65 +803,66 @@ public final class TrialRun
 				deleteProjects(completed);
 			return;
 		}
-		// Each evidence scope is judged in its own session, the response scope first
-		TrialScopes scopes = new TrialScopes(judged);
-		Map<EvidenceScope, List<JudgedAssertion>> byScope = new EnumMap<>(EvidenceScope.class);
-		for (JudgedAssertion assertion : judged)
+		// Each evidence scope is evaluated in its own session, the response scope first
+		TrialScopes scopes = new TrialScopes(evaluated);
+		Map<EvidenceScope, List<EvaluatedAssertion>> byScope = new EnumMap<>(EvidenceScope.class);
+		for (EvaluatedAssertion assertion : evaluated)
 			byScope.computeIfAbsent(assertion.scope(), _ -> new ArrayList<>()).add(assertion);
-		List<JudgeJob> jobs = new ArrayList<>();
-		for (Map.Entry<EvidenceScope, List<JudgedAssertion>> entry : byScope.entrySet())
+		List<EvaluatorJob> jobs = new ArrayList<>();
+		for (Map.Entry<EvidenceScope, List<EvaluatedAssertion>> entry : byScope.entrySet())
 		{
-			List<JudgedAssertion> assertions = List.copyOf(entry.getValue());
+			List<EvaluatedAssertion> assertions = List.copyOf(entry.getValue());
 			Map<String, VerdictKey> byId = new LinkedHashMap<>();
 			if (entry.getKey() == EvidenceScope.RESPONSE)
 			{
-				List<VerdictKey> keys = verdicts.keys(contract.judge(), testCase, assertions, completed);
+				List<VerdictKey> keys = verdicts.keys(contract.evaluator(), testCase, assertions, completed);
 				for (int i = 0; i < assertions.size(); ++i)
 					byId.put(assertions.get(i).assertion().id(), keys.get(i));
 			}
 			Map<String, VerdictRecord> kept = batch.keptVerdicts(trial.position(), testCase, completed,
 				assertions);
-			List<JudgedAssertion> unkept = new ArrayList<>();
-			for (JudgedAssertion assertion : assertions)
+			List<EvaluatedAssertion> unkept = new ArrayList<>();
+			for (EvaluatedAssertion assertion : assertions)
 			{
 				if (!kept.containsKey(assertion.assertion().id()))
 					unkept.add(assertion);
 			}
-			JudgeJob judging = new JudgeJob(batch, trial.position(), testCase, completed, List.copyOf(unkept), results,
+			EvaluatorJob evaluating = new EvaluatorJob(batch, trial.position(), testCase, completed, List.copyOf(unkept),
+				results,
 				section, 1, assertions, Collections.unmodifiableMap(byId), Map.copyOf(kept), scopes);
-			Optional<JudgeJob> rest = withStoredVerdicts(judging);
+			Optional<EvaluatorJob> rest = withStoredVerdicts(evaluating);
 			if (rest.isPresent())
 				jobs.add(rest.get());
 		}
-		for (JudgeJob job : jobs.reversed())
+		for (EvaluatorJob job : jobs.reversed())
 			queue.addFirst(job);
 	}
 
 	/**
-	 * Takes the stored verdicts of a judged trial. A trial whose assertions all have one is decided by them and
-	 * starts no judge session; otherwise the session decides only the assertions without one.
+	 * Takes the stored verdicts of an evaluated trial. A trial whose assertions all have one is decided by them and
+	 * starts no evaluator session; otherwise the session decides only the assertions without one.
 	 *
-	 * @param judging the judged trial
-	 * @return the judge session that decides the rest, or empty if the stored verdicts decided the trial
+	 * @param evaluating the evaluated trial
+	 * @return the evaluator session that decides the rest, or empty if the stored verdicts decided the trial
 	 * @throws IOException if the stored verdicts cannot be read
 	 */
-	private Optional<JudgeJob> withStoredVerdicts(JudgeJob judging) throws IOException
+	private Optional<EvaluatorJob> withStoredVerdicts(EvaluatorJob evaluating) throws IOException
 	{
-		if (judging.keys().isEmpty())
+		if (evaluating.keys().isEmpty())
 		{
-			if (!judging.judged().isEmpty())
-				return Optional.of(judging);
+			if (!evaluating.evaluated().isEmpty())
+				return Optional.of(evaluating);
 			// The trial kept the verdict of every assertion of the scope
-			decided(judging, new ScopeDecision(VerdictRecords.judgment(judging.assertions(), judging.stored(),
-				judging.trialName()), judging.stored()));
+			decided(evaluating, new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), evaluating.stored(),
+				evaluating.trialName()), evaluating.stored()));
 			return Optional.empty();
 		}
-		Map<String, VerdictRecord> stored = new HashMap<>(judging.stored());
-		List<JudgedAssertion> missing = new ArrayList<>();
-		for (JudgedAssertion assertion : judging.judged())
+		Map<String, VerdictRecord> stored = new HashMap<>(evaluating.stored());
+		List<EvaluatedAssertion> missing = new ArrayList<>();
+		for (EvaluatedAssertion assertion : evaluating.evaluated())
 		{
 			String id = assertion.assertion().id();
-			Optional<VerdictRecord> found = verdicts.find(judging.keys().get(id));
+			Optional<VerdictRecord> found = verdicts.find(evaluating.keys().get(id));
 			if (found.isPresent())
 				stored.put(id, found.get());
 			else
@@ -868,34 +870,35 @@ public final class TrialRun
 		}
 		if (missing.isEmpty())
 		{
-			decided(judging, new ScopeDecision(VerdictRecords.judgment(judging.assertions(), stored,
-				judging.trialName()), stored));
+			decided(evaluating, new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), stored,
+				evaluating.trialName()), stored));
 			return Optional.empty();
 		}
-		return Optional.of(new JudgeJob(judging.batch(), judging.position(), judging.testCase(), judging.trial(),
-			List.copyOf(missing), judging.results(), judging.section(), judging.attempt(), judging.assertions(),
-			judging.keys(), Map.copyOf(stored), judging.scopes()));
+		return Optional.of(new EvaluatorJob(evaluating.batch(), evaluating.position(), evaluating.testCase(),
+			evaluating.trial(),
+			List.copyOf(missing), evaluating.results(), evaluating.section(), evaluating.attempt(), evaluating.assertions(),
+			evaluating.keys(), Map.copyOf(stored), evaluating.scopes()));
 	}
 
 	/**
-	 * Indicates whether a judge session waits for a running one that decides one of its assertions' keys, so that
+	 * Indicates whether an evaluator session waits for a running one that decides one of its assertions' keys, so that
 	 * it takes that session's verdict instead of deciding the same evidence again.
 	 *
-	 * @param judging the judged trial
-	 * @return {@code true} if a running judge session decides one of the keys of {@code judging}
+	 * @param evaluating the evaluated trial
+	 * @return {@code true} if a running evaluator session decides one of the keys of {@code evaluating}
 	 */
-	private boolean waitsForRunningJudge(JudgeJob judging)
+	private boolean waitsForRunningEvaluator(EvaluatorJob evaluating)
 	{
-		if (judging.keys().isEmpty())
+		if (evaluating.keys().isEmpty())
 			return false;
 		Set<VerdictKey> needed = new HashSet<>();
-		for (JudgedAssertion assertion : judging.judged())
-			needed.add(judging.keys().get(assertion.assertion().id()));
+		for (EvaluatedAssertion assertion : evaluating.evaluated())
+			needed.add(evaluating.keys().get(assertion.assertion().id()));
 		for (Job running : inFlight.keySet())
 		{
-			if (running instanceof JudgeJob other && !other.keys().isEmpty())
+			if (running instanceof EvaluatorJob other && !other.keys().isEmpty())
 			{
-				for (JudgedAssertion assertion : other.judged())
+				for (EvaluatedAssertion assertion : other.evaluated())
 				{
 					if (needed.contains(other.keys().get(assertion.assertion().id())))
 						return true;
@@ -906,71 +909,71 @@ public final class TrialRun
 	}
 
 	/**
-	 * Consumes the end of a judge session. A valid judgment decides the trial; any other result reruns the judge
-	 * until it has failed {@value Driver#JUDGE_ATTEMPTS} times.
+	 * Consumes the end of an evaluator session. A valid evaluation decides the trial; any other result reruns the
+	 * evaluator until it has failed {@value Driver#EVALUATOR_ATTEMPTS} times.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @param result the session's result, or {@code null} if the session failed with an exception
 	 * @param failure the exception, or {@code null}
 	 * @throws IOException if the checkpoint fails or the original launch has not settled
 	 */
-	private void judgeEnded(JudgeJob judging, SessionResult result, Throwable failure) throws IOException
+	private void evaluatorEnded(EvaluatorJob evaluating, SessionResult result, Throwable failure) throws IOException
 	{
-		// The trial runs again after another scope's judge failed, so this session's verdicts are not needed
-		if (judging.scopes().isAbandoned())
+		// The trial runs again after another scope's evaluator failed, so this session's verdicts are not needed
+		if (evaluating.scopes().isAbandoned())
 			return;
 		switch (result)
 		{
-			case null -> sessionFailed(judging, "The judge session failed: " + Driver.describe(failure));
+			case null -> sessionFailed(evaluating, "The evaluator session failed: " + Driver.describe(failure));
 			case SessionResult.Completed completed ->
 			{
-				Optional<List<AssertionVerdict>> decided = judge.verdicts(completed, judging.judged());
+				Optional<List<AssertionVerdict>> decided = evaluator.verdicts(completed, evaluating.evaluated());
 				if (decided.isEmpty())
 				{
-					sessionFailed(judging, "The judge's output does not match its result schema");
+					sessionFailed(evaluating, "The evaluator's output does not match its result schema");
 					return;
 				}
-				decided(judging, recorded(judging, decided.get()));
+				decided(evaluating, recorded(evaluating, decided.get()));
 			}
-			// A rate limit is not a failure of the judge, which reruns once the shared hold ends
-			case SessionResult.RateLimited _ -> queue.addFirst(judging);
-			case SessionResult.Refused refused -> refused(judging, refused);
-			// Like an interrupted trial, an interrupted judge is not an attempt of the judge or of its trial
-			case SessionResult.Interrupted _ -> stopCancelled(judging, "The judge session was interrupted");
-			case SessionResult.Failed failed -> sessionFailed(judging, failed.reason());
-			case SessionResult.LaunchRefused refused -> stopCancelled(judging, refused.reason());
+			// A rate limit is not a failure of the evaluator, which reruns once the shared hold ends
+			case SessionResult.RateLimited _ -> queue.addFirst(evaluating);
+			case SessionResult.Refused refused -> refused(evaluating, refused);
+			// Like an interrupted trial, an interrupted evaluator is not an attempt of the evaluator or of its trial
+			case SessionResult.Interrupted _ -> stopCancelled(evaluating, "The evaluator session was interrupted");
+			case SessionResult.Failed failed -> sessionFailed(evaluating, failed.reason());
+			case SessionResult.LaunchRefused refused -> stopCancelled(evaluating, refused.reason());
 		}
 	}
 
 	/**
-	 * Stores the verdicts of a judge session under their keys and returns the trial's judgment. The first verdict
+	 * Stores the verdicts of an evaluator session under their keys and returns the trial's evaluation. The first verdict
 	 * stored under a key counts, so a verdict that another trial's session stored first replaces this session's.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @param decided the session's verdict of each assertion that it decides
-	 * @return the scope's judgment and the verdict that counts for each of its assertions
+	 * @return the scope's evaluation and the verdict that counts for each of its assertions
 	 * @throws IOException if the verdicts cannot be stored
 	 */
-	private ScopeDecision recorded(JudgeJob judging, List<AssertionVerdict> decided) throws IOException
+	private ScopeDecision recorded(EvaluatorJob evaluating, List<AssertionVerdict> decided) throws IOException
 	{
-		TrialProfile profile = contract.judge().profile();
-		String trial = judging.trialName();
-		Map<String, VerdictRecord> counted = new HashMap<>(judging.stored());
-		if (judging.keys().isEmpty())
+		TrialProfile profile = contract.evaluator().profile();
+		String trial = evaluating.trialName();
+		Map<String, VerdictRecord> counted = new HashMap<>(evaluating.stored());
+		if (evaluating.keys().isEmpty())
 		{
 			for (AssertionVerdict verdict : decided)
 				counted.put(verdict.assertion(), new VerdictRecord(verdict, profile.model(), profile.effort(), trial));
-			if (judging.stored().isEmpty())
-				return new ScopeDecision(AssertionVerdict.judgment(decided), counted);
-			return new ScopeDecision(VerdictRecords.judgment(judging.assertions(), counted, trial), counted);
+			if (evaluating.stored().isEmpty())
+				return new ScopeDecision(AssertionVerdict.evaluation(decided), counted);
+			return new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), counted, trial), counted);
 		}
 		for (AssertionVerdict verdict : decided)
 		{
-			VerdictKey key = judging.keys().get(verdict.assertion());
+			VerdictKey key = evaluating.keys().get(verdict.assertion());
 			counted.put(verdict.assertion(), verdicts.write(key, new VerdictRecord(verdict, profile.model(),
 				profile.effort(), trial)));
 		}
-		return new ScopeDecision(VerdictRecords.judgment(judging.assertions(), counted, trial), counted);
+		return new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), counted, trial), counted);
 	}
 
 	/**
@@ -978,36 +981,37 @@ public final class TrialRun
 	 * trial that passes every assertion has its effects and its copy of the initial project deleted if its batch
 	 * deletes them; a trial that fails one keeps them as the evidence of its failure.
 	 *
-	 * @param judging the judged trial
-	 * @param scope   the judge's verdict of the scope's assertions
+	 * @param evaluating the evaluated trial
+	 * @param scope   the evaluator's verdict of the scope's assertions
 	 */
-	private void decided(JudgeJob judging, ScopeDecision scope)
+	private void decided(EvaluatorJob evaluating, ScopeDecision scope)
 	{
-		Optional<Judgment> trialJudgment = judging.scopes().decide(judging.scope(), scope);
-		if (trialJudgment.isEmpty())
+		Optional<Evaluation> trialEvaluation = evaluating.scopes().decide(evaluating.scope(), scope);
+		if (trialEvaluation.isEmpty())
 			return;
-		Judgment judgment = trialJudgment.get();
+		Evaluation evaluation = trialEvaluation.get();
 		Set<String> failed = new HashSet<>();
-		for (FailedAssertion failure : judgment.failures())
+		for (FailedAssertion failure : evaluation.failures())
 			failed.add(failure.assertionId());
 		Map<String, Boolean> assertions = new LinkedHashMap<>();
-		for (BuiltInToolResult result : judging.results())
+		for (BuiltInToolResult result : evaluating.results())
 			assertions.put(result.assertion().id(), result.passed());
-		for (JudgedAssertion assertion : judging.scopes().assertions())
+		for (EvaluatedAssertion assertion : evaluating.scopes().assertions())
 		{
 			String id = assertion.assertion().id();
 			assertions.put(id, !failed.contains(id));
 		}
-		List<BuiltInToolResult> failedTools = Driver.failedTools(judging.results());
-		String record = judgment.rationale();
+		List<BuiltInToolResult> failedTools = Driver.failedTools(evaluating.results());
+		String record = evaluation.rationale();
 		if (!failedTools.isEmpty())
 			record = Driver.toolRecord("Failed built-in tools:", failedTools) + "\n\n" + record;
-		TrialBatch batch = judging.batch();
-		batch.decided(new TrialDecision(judging.position(), judging.testCase(), judging.trial(), judging.results(),
-			judging.scopes().assertions(), judging.scopes().verdicts(), assertions, record));
+		TrialBatch batch = evaluating.batch();
+		batch.decided(new TrialDecision(evaluating.position(), evaluating.testCase(), evaluating.trial(),
+			evaluating.results(),
+			evaluating.scopes().assertions(), evaluating.scopes().verdicts(), assertions, record));
 		if (assertions.containsValue(false) || !batch.deletesPassingProjects())
 			return;
-		deleteProjects(judging.trial());
+		deleteProjects(evaluating.trial());
 	}
 
 	/**
@@ -1034,8 +1038,8 @@ public final class TrialRun
 	}
 
 	/**
-	 * Consumes a session that failed to start or ended without a usable result. A judge reruns until it has
-	 * failed {@value Driver#JUDGE_ATTEMPTS} times; then, like a failed trial, its trial is an infrastructure
+	 * Consumes a session that failed to start or ended without a usable result. An evaluator reruns until it has
+	 * failed {@value Driver#EVALUATOR_ATTEMPTS} times; then, like a failed trial, its trial is an infrastructure
 	 * attempt.
 	 *
 	 * @param job the session's work
@@ -1047,11 +1051,12 @@ public final class TrialRun
 		switch (job)
 		{
 			case TrialJob trial -> infrastructureFailed(trial, reason);
-			case JudgeJob judging when judging.attempt() < Driver.JUDGE_ATTEMPTS -> queue.addFirst(judging.retry());
-			case JudgeJob judging ->
+			case EvaluatorJob evaluating when evaluating.attempt() < Driver.EVALUATOR_ATTEMPTS ->
+				queue.addFirst(evaluating.retry());
+			case EvaluatorJob evaluating ->
 			{
-				judging.scopes().abandon();
-				infrastructureFailed(judging, "The judge failed " + Driver.JUDGE_ATTEMPTS + " times. Last " +
+				evaluating.scopes().abandon();
+				infrastructureFailed(evaluating, "The evaluator failed " + Driver.EVALUATOR_ATTEMPTS + " times. Last " +
 					"failure: " + reason);
 			}
 		}
@@ -1144,7 +1149,7 @@ public final class TrialRun
 	/**
 	 * Returns the same logical trial ready for a fresh launch.
 	 *
-	 * @param job the job that ran or judged the trial
+	 * @param job the job that ran or evaluated the trial
 	 * @return the original assignment without an earlier launch to resume
 	 */
 	private static TrialJob fresh(Job job)
@@ -1202,14 +1207,14 @@ public final class TrialRun
 		TrialBatch batch();
 
 		/**
-		 * Returns the position of the trial that the session runs or judges.
+		 * Returns the position of the trial that the session runs or evaluates.
 		 *
 		 * @return the position
 		 */
 		int position();
 
 		/**
-		 * Returns the test case of the trial that the session runs or judges.
+		 * Returns the test case of the trial that the session runs or evaluates.
 		 *
 		 * @return the test case
 		 */
@@ -1230,37 +1235,37 @@ public final class TrialRun
 	}
 
 	/**
-	 * A judge of a completed trial.
+	 * An evaluator of a completed trial.
 	 *
 	 * @param batch the batch that the trial belongs to
 	 * @param position the trial's position
 	 * @param testCase the trial's test case
 	 * @param trial the trial session's result
-	 * @param judged the assertions that the judge session decides: those of {@code assertions} without a stored
+	 * @param evaluated the assertions that the evaluator session decides: those of {@code assertions} without a stored
 	 *   verdict
 	 * @param results the results of the trial's built-in tools
-	 * @param section the rendered trial evidence, or empty if the judge template does not name it
-	 * @param attempt the number of this judge attempt, starting at 1
-	 * @param assertions every judged assertion of the trial of the session's evidence scope, in order
+	 * @param section the rendered trial evidence, or empty if the evaluator template does not name it
+	 * @param attempt the number of this evaluator attempt, starting at 1
+	 * @param assertions every evaluated assertion of the trial of the session's evidence scope, in order
 	 * @param keys the key of each of {@code assertions} by its identifier, or empty for assertions of the
 	 *   {@code actions} scope, whose verdicts are never recorded
 	 * @param stored the stored verdicts of the other assertions, by assertion identifier
 	 * @param scopes the verdicts of the trial's evidence scopes, which every scope's session shares
 	 */
-	private record JudgeJob(TrialBatch batch, int position, DrawnTestCase testCase, SessionResult.Completed trial,
-		List<JudgedAssertion> judged, List<BuiltInToolResult> results, String section, int attempt,
-		List<JudgedAssertion> assertions, Map<String, VerdictKey> keys, Map<String, VerdictRecord> stored,
+	private record EvaluatorJob(TrialBatch batch, int position, DrawnTestCase testCase, SessionResult.Completed trial,
+		List<EvaluatedAssertion> evaluated, List<BuiltInToolResult> results, String section, int attempt,
+		List<EvaluatedAssertion> assertions, Map<String, VerdictKey> keys, Map<String, VerdictRecord> stored,
 		TrialScopes scopes)
 		implements Job
 	{
 		/**
-		 * Returns the next attempt of the judge.
+		 * Returns the next attempt of the evaluator.
 		 *
 		 * @return the attempt
 		 */
-		JudgeJob retry()
+		EvaluatorJob retry()
 		{
-			return new JudgeJob(batch, position, testCase, trial, judged, results, section, attempt + 1, assertions,
+			return new EvaluatorJob(batch, position, testCase, trial, evaluated, results, section, attempt + 1, assertions,
 				keys, stored, scopes);
 		}
 
@@ -1286,43 +1291,43 @@ public final class TrialRun
 	}
 
 	/**
-	 * The verdicts of a control trial's evidence scopes, each of which its own judge session decides. The trial is
+	 * The verdicts of a control trial's evidence scopes, each of which its own evaluator session decides. The trial is
 	 * decided once every scope is.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is not thread-safe. The run's thread is its only user.
 	 */
 	private static final class TrialScopes
 	{
-		private final List<JudgedAssertion> assertions;
+		private final List<EvaluatedAssertion> assertions;
 		private final Set<EvidenceScope> scopes = EnumSet.noneOf(EvidenceScope.class);
-		private final Map<EvidenceScope, Judgment> decided = new EnumMap<>(EvidenceScope.class);
+		private final Map<EvidenceScope, Evaluation> decided = new EnumMap<>(EvidenceScope.class);
 		private final Map<String, VerdictRecord> verdicts = new HashMap<>();
 		private boolean abandoned;
 
 		/**
 		 * Creates the verdicts of a trial whose scopes are not decided yet.
 		 *
-		 * @param assertions every judged assertion of the trial, in order
+		 * @param assertions every evaluated assertion of the trial, in order
 		 */
-		TrialScopes(List<JudgedAssertion> assertions)
+		TrialScopes(List<EvaluatedAssertion> assertions)
 		{
 			this.assertions = List.copyOf(assertions);
-			for (JudgedAssertion assertion : assertions)
+			for (EvaluatedAssertion assertion : assertions)
 				scopes.add(assertion.scope());
 		}
 
 		/**
-		 * Returns every judged assertion of the trial.
+		 * Returns every evaluated assertion of the trial.
 		 *
 		 * @return the assertions, in order
 		 */
-		List<JudgedAssertion> assertions()
+		List<EvaluatedAssertion> assertions()
 		{
 			return assertions;
 		}
 
 		/**
-		 * Returns the verdict that counts for each judged assertion of the decided scopes.
+		 * Returns the verdict that counts for each evaluated assertion of the decided scopes.
 		 *
 		 * @return the verdicts by assertion identifier
 		 */
@@ -1338,17 +1343,17 @@ public final class TrialRun
 		 * @param decision the verdict of the scope's assertions
 		 * @return the trial's verdict once every scope is decided, the {@code response} scope's first, or empty
 		 */
-		Optional<Judgment> decide(EvidenceScope scope, ScopeDecision decision)
+		Optional<Evaluation> decide(EvidenceScope scope, ScopeDecision decision)
 		{
-			decided.put(scope, decision.judgment());
+			decided.put(scope, decision.evaluation());
 			verdicts.putAll(decision.verdicts());
 			if (!decided.keySet().equals(scopes))
 				return Optional.empty();
-			return Optional.of(TrialJudgments.merged(List.copyOf(decided.values())));
+			return Optional.of(TrialEvaluations.merged(List.copyOf(decided.values())));
 		}
 
 		/**
-		 * Drops the trial's verdicts because a scope's judge could not decide it, so that the trial runs again and the
+		 * Drops the trial's verdicts because a scope's evaluator could not decide it, so that the trial runs again and the
 		 * other scopes' sessions are ignored.
 		 */
 		void abandon()
@@ -1357,7 +1362,7 @@ public final class TrialRun
 		}
 
 		/**
-		 * Indicates whether a scope's judge failure dropped the trial's verdicts.
+		 * Indicates whether a scope's evaluator failure dropped the trial's verdicts.
 		 *
 		 * @return {@code true} if they are abandoned
 		 */
@@ -1370,10 +1375,10 @@ public final class TrialRun
 	/**
 	 * The verdict of one evidence scope of a trial.
 	 *
-	 * @param judgment the verdict of the scope's assertions
+	 * @param evaluation the verdict of the scope's assertions
 	 * @param verdicts the verdict that counts for each of the scope's assertions, by assertion identifier
 	 */
-	private record ScopeDecision(Judgment judgment, Map<String, VerdictRecord> verdicts)
+	private record ScopeDecision(Evaluation evaluation, Map<String, VerdictRecord> verdicts)
 	{
 	}
 

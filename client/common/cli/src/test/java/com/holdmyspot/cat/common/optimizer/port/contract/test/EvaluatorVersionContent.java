@@ -5,43 +5,44 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 
 /**
- * The content that a harness's judge version stands for, in the form whose hash a judge version registry records.
+ * The content that a harness's evaluator version stands for, in the form whose hash an evaluator version registry
+ * records.
  * <p>
- * The content holds every text field of the judge profile, including the response prompt when the profile has one, and
- * the evidence section that the harness renders for fixed harness events. It does not hold the profile's model and
+ * The content holds every text field of the evaluator profile, including the response prompt when the profile has one,
+ * and the evidence section that the harness renders for fixed harness events. It does not hold the profile's model and
  * effort: each evaluator setting of a contract records those with the evaluator agent that resolved to them.
  * <p>
  * Each value is preceded by its name and length, so that no change can move text from one field to another without
  * changing the content.
  */
-public final class JudgeVersionContent
+public final class EvaluatorVersionContent
 {
 	/**
 	 * Prevents instantiation.
 	 */
-	private JudgeVersionContent()
+	private EvaluatorVersionContent()
 	{
 	}
 
 	/**
-	 * Returns the content of a judge.
+	 * Returns the content of an evaluator.
 	 *
-	 * @param judge the judge profile
+	 * @param evaluator the evaluator profile
 	 * @param evidenceSection the evidence section that the harness renders for fixed harness events
 	 * @return the content
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static String of(AssertionEvaluatorProfile judge, String evidenceSection)
+	public static String of(AssertionEvaluatorProfile evaluator, String evidenceSection)
 	{
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(evidenceSection, "evidenceSection").isNotNull();
 		StringBuilder content = new StringBuilder();
-		append(content, "prompt", judge.prompt());
-		append(content, "rubric", judge.rubric());
-		append(content, "decision_rule", judge.decisionRule());
-		append(content, "result_schema", judge.resultSchema());
-		if (judge.responsePrompt() != null)
-			append(content, "response_prompt", judge.responsePrompt());
+		append(content, "prompt", evaluator.prompt());
+		append(content, "rubric", evaluator.rubric());
+		append(content, "decision_rule", evaluator.decisionRule());
+		append(content, "result_schema", evaluator.resultSchema());
+		if (evaluator.responsePrompt() != null)
+			append(content, "response_prompt", evaluator.responsePrompt());
 		append(content, "evidence_section", evidenceSection);
 		return content.toString();
 	}

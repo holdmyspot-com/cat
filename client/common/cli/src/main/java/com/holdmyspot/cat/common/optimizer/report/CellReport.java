@@ -31,7 +31,7 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 	Threshold comparison, List<ErrorBar> errorBars, Optional<Harness> harness)
 {
 	/**
-	 * The candidate's observed pass rate under the frozen judge.
+	 * The candidate's observed pass rate under the frozen evaluator.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *

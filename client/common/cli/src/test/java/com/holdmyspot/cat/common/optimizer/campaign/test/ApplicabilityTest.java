@@ -63,7 +63,7 @@ public final class ApplicabilityTest
 			{
 				{MeasurementCondition.CONTRACT},
 				{MeasurementCondition.GENERATOR},
-				{MeasurementCondition.JUDGE},
+				{MeasurementCondition.EVALUATOR},
 				{MeasurementCondition.MODEL},
 				{MeasurementCondition.REASONING},
 				{MeasurementCondition.PROVIDER},
@@ -202,38 +202,38 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Returns the current judge version per row, with the applicability of a certification whose recorded judge
-	 * version is {@code judge-1}.
+	 * Returns the current evaluator version per row, with the applicability of a certification whose recorded evaluator
+	 * version is {@code evaluator-1}.
 	 *
 	 * @return the rows
 	 */
 	@DataProvider
-	public static Object[][] judgeVersions()
+	public static Object[][] evaluatorVersions()
 	{
 		return new Object[][]
 			{
-				{"judge-1", Applicability.Status.CURRENT},
-				{"judge-2", Applicability.Status.HISTORICAL}
+				{"evaluator-1", Applicability.Status.CURRENT},
+				{"evaluator-2", Applicability.Status.HISTORICAL}
 			};
 	}
 
 	/**
-	 * Verifies that a certification stays current while its judge version is unchanged and is historical under a new
-	 * judge version.
+	 * Verifies that a certification stays current while its evaluator version is unchanged and is historical under a new
+	 * evaluator version.
 	 *
-	 * @param currentJudge the current judge version
+	 * @param currentEvaluator the current evaluator version
 	 * @param expected the certification's applicability
 	 */
-	@Test(dataProvider = "judgeVersions")
-	public void judgeVersionDecidesApplicability(String currentJudge, Applicability.Status expected)
+	@Test(dataProvider = "evaluatorVersions")
+	public void evaluatorVersionDecidesApplicability(String currentEvaluator, Applicability.Status expected)
 	{
 		// Requirement: R-M2
 		CertificationAttempt attempt = certifiedAttempt();
-		requireThat(attempt.identity().values().get(MeasurementCondition.JUDGE), "recordedJudge").
-			isEqualTo("judge-1");
+		requireThat(attempt.identity().values().get(MeasurementCondition.EVALUATOR), "recordedEvaluator").
+			isEqualTo("evaluator-1");
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
 		values.putAll(attempt.identity().values());
-		values.put(MeasurementCondition.JUDGE, currentJudge);
+		values.put(MeasurementCondition.EVALUATOR, currentEvaluator);
 		Applicability applicability = Applicability.of(attempt, attempt.candidate().snapshot(),
 			new MeasurementIdentity(values, attempt.identity().cells()),
 			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE));
@@ -247,7 +247,7 @@ public final class ApplicabilityTest
 	 * @return the rows
 	 */
 	@DataProvider
-	public static Object[][] judgeResolutions()
+	public static Object[][] evaluatorResolutions()
 	{
 		return new Object[][]
 			{
@@ -265,7 +265,7 @@ public final class ApplicabilityTest
 	 * @param current the agent's resolution now
 	 * @param stale {@code true} if the certification is stale
 	 */
-	@Test(dataProvider = "judgeResolutions")
+	@Test(dataProvider = "evaluatorResolutions")
 	public void resolutionMismatchStalesCertification(Optional<AssertionEvaluatorTierResolution> current, boolean stale)
 	{
 		// Requirement: R-L32
@@ -275,7 +275,7 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Verifies that a verdict that was recorded under the earlier model and effort stays current after the judge
+	 * Verifies that a verdict that was recorded under the earlier model and effort stays current after the evaluator
 	 * agent's resolution changes, while the certification that used the agent is stale.
 	 */
 	@Test
@@ -413,7 +413,7 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * A certification record compared with a changed prompt file, judge version and session environment version is
+	 * A certification record compared with a changed prompt file, evaluator version and session environment version is
 	 * historical and names each change. The trial model, which only a session observes, is unchecked rather than
 	 * changed.
 	 */
@@ -424,7 +424,7 @@ public final class ApplicabilityTest
 		CertificationRecord record = record();
 		Map<MeasurementCondition, String> known = new EnumMap<>(MeasurementCondition.class);
 		known.put(MeasurementCondition.PROVIDER, "claude");
-		known.put(MeasurementCondition.JUDGE, "judge-2");
+		known.put(MeasurementCondition.EVALUATOR, "evaluator-2");
 		known.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION, "environment-2");
 
 		Applicability applicability = record.applicability(Map.of(Path.of("CLAUDE.md"), hash("prompt v3")),
@@ -432,7 +432,7 @@ public final class ApplicabilityTest
 
 		requireThat(applicability.status(), "status").isEqualTo(Applicability.Status.HISTORICAL);
 		requireThat(applicability.promptContentChanged(), "promptContentChanged").isTrue();
-		requireThat(applicability.changed(), "changed").containsExactly(List.of(MeasurementCondition.JUDGE,
+		requireThat(applicability.changed(), "changed").containsExactly(List.of(MeasurementCondition.EVALUATOR,
 			MeasurementCondition.SESSION_ENVIRONMENT_VERSION));
 		requireThat(applicability.unchecked(), "unchecked").containsExactly(List.of(MeasurementCondition.MODEL));
 		requireThat(applicability.parameters(), "parameters").isEmpty();
@@ -449,7 +449,7 @@ public final class ApplicabilityTest
 		CertificationRecord record = record();
 		Map<MeasurementCondition, String> known = new EnumMap<>(MeasurementCondition.class);
 		known.put(MeasurementCondition.PROVIDER, "claude");
-		known.put(MeasurementCondition.JUDGE, "judge-1");
+		known.put(MeasurementCondition.EVALUATOR, "evaluator-1");
 		known.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION, "environment-1");
 
 		Applicability applicability = record.applicability(Map.of(Path.of("CLAUDE.md"), hash("prompt v2")),
@@ -473,7 +473,7 @@ public final class ApplicabilityTest
 		CertificationRecord record = record("codex");
 		Map<MeasurementCondition, String> known = new EnumMap<>(MeasurementCondition.class);
 		known.put(MeasurementCondition.PROVIDER, "claude");
-		known.put(MeasurementCondition.JUDGE, "judge-2");
+		known.put(MeasurementCondition.EVALUATOR, "evaluator-2");
 		known.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION, "environment-2");
 		MeasurementIdentity identity = new MeasurementIdentity(known);
 
@@ -484,7 +484,7 @@ public final class ApplicabilityTest
 
 		requireThat(unchanged.status(), "unchangedStatus").isEqualTo(Applicability.Status.CURRENT);
 		requireThat(unchanged.changed(), "unchangedChanged").isEmpty();
-		requireThat(unchanged.unchecked(), "unchecked").contains(MeasurementCondition.JUDGE).
+		requireThat(unchanged.unchecked(), "unchecked").contains(MeasurementCondition.EVALUATOR).
 			contains(MeasurementCondition.PROVIDER).contains(MeasurementCondition.SESSION_ENVIRONMENT_VERSION);
 		requireThat(edited.status(), "editedStatus").isEqualTo(Applicability.Status.HISTORICAL);
 		requireThat(edited.promptContentChanged(), "promptContentChanged").isTrue();
@@ -493,8 +493,8 @@ public final class ApplicabilityTest
 
 	/**
 	 * Returns the record of a first certification of {@code CLAUDE.md} by Claude Code under the current parameters,
-	 * measured with the trial model {@code model-a}, judge version {@code judge-1} and session environment version
-	 * {@code environment-1}.
+	 * measured with the trial model {@code model-a}, evaluator version {@code evaluator-1} and session environment
+	 * version {@code environment-1}.
 	 *
 	 * @return the record
 	 */
@@ -505,7 +505,7 @@ public final class ApplicabilityTest
 
 	/**
 	 * Returns the record of a first certification of {@code CLAUDE.md} under the current parameters, measured with
-	 * the trial model {@code model-a}, judge version {@code judge-1} and session environment version
+	 * the trial model {@code model-a}, evaluator version {@code evaluator-1} and session environment version
 	 * {@code environment-1}.
 	 *
 	 * @param harness the model provider that the record names
@@ -515,7 +515,7 @@ public final class ApplicabilityTest
 	{
 		Map<MeasurementCondition, String> recorded = new EnumMap<>(MeasurementCondition.class);
 		recorded.put(MeasurementCondition.PROVIDER, harness);
-		recorded.put(MeasurementCondition.JUDGE, "judge-1");
+		recorded.put(MeasurementCondition.EVALUATOR, "evaluator-1");
 		recorded.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION, "environment-1");
 		recorded.put(MeasurementCondition.MODEL, "model-a");
 		return new CertificationRecord(Path.of("CLAUDE.md"), 1, CertificationScope.LATEST_VERSIONS,

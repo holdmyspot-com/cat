@@ -505,7 +505,7 @@ public final class ClaudeProcessTest
 	/**
 	 * Verifies that Claude's {@code idle} state after the turn's reply ends a conversation turn although a background
 	 * task is still listed, and that the same lines leave a standard turn open, because each standard turn's reply is
-	 * judged and a child's completion can restart the root.
+	 * evaluated and a child's completion can restart the root.
 	 */
 	@Test
 	public void conversationEndsAtIdleWhileTaskListed()

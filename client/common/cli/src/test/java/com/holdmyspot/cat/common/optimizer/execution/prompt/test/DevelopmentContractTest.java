@@ -91,7 +91,7 @@ public final class DevelopmentContractTest
 						new FileContent(EXAMPLE_REPLY.getBytes(StandardCharsets.UTF_8))), Set.of()))));
 		}
 		return new Contract(contract.requirements(), tests, ContractFixtures.profiles(contract.requirements(), tests),
-			contract.judge(), contract.limitations(), contract.minimumPassRate(), contract.salt());
+			contract.evaluator(), contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
 	/**

@@ -145,7 +145,7 @@ public abstract class CampaignStoreContract
 		Campaign original = new Builder().confirmed().working(1).development("safety", 7, 1).
 			baseline("safety", 9, 2).certificationAttempt(1).cell("safety", 30, 0).build();
 		MeasurementIdentity observed = original.identity().replaceWith(new MeasurementIdentity(
-			Map.of(MeasurementCondition.JUDGE, "accepted-judge")));
+			Map.of(MeasurementCondition.EVALUATOR, "accepted-evaluator")));
 		Campaign accepted = Transitions.apply(original, new CampaignEvent.ChangeMeasurement(observed));
 		accepted = Transitions.apply(accepted, CampaignEvent.Choose.of(Choice.KEEP_IDENTITY));
 		try (StoreFixture fixture = open())
@@ -158,7 +158,7 @@ public abstract class CampaignStoreContract
 			requireThat(Transitions.apply(loaded, new CampaignEvent.ChangeMeasurement(observed)).pending(),
 				"acceptedObservation").isNull();
 			MeasurementIdentity unknown = observed.replaceWith(new MeasurementIdentity(
-				Map.of(MeasurementCondition.JUDGE, "unaccepted-judge")));
+				Map.of(MeasurementCondition.EVALUATOR, "unaccepted-evaluator")));
 			requireThat(Transitions.apply(loaded, new CampaignEvent.ChangeMeasurement(unknown)).pending(),
 				"unacceptedObservation").isInstanceOf(PendingDecision.MeasurementChanged.class);
 		}
@@ -257,7 +257,7 @@ public abstract class CampaignStoreContract
 			CampaignStore store = fixture.store();
 			store.replaceSnapshot(campaign);
 			String id = campaign.header().id();
-			Sha256 key = Sha256.of("judged example".getBytes(UTF_8));
+			Sha256 key = Sha256.of("evaluated example".getBytes(UTF_8));
 			requireThat(store.readAssertionCheck(id, key), "beforeWrite").isEqualTo(Optional.empty());
 
 			ObjectNode supplied = JsonNodeFactory.instance.objectNode().put("label", "pass").put("rationale", "It asked.");
@@ -331,7 +331,7 @@ public abstract class CampaignStoreContract
 			String id = campaign.header().id();
 			requireThat(store.readSessionUsage(id), "beforeWrite").isEqualTo(List.of());
 
-			SessionUsageRecord started = new SessionUsageRecord(Harness.CODEX, OptimizationStage.JUDGE_SELECTION,
+			SessionUsageRecord started = new SessionUsageRecord(Harness.CODEX, OptimizationStage.EVALUATOR_SELECTION,
 				"evaluator", "assertion-evaluator-high", "session-1", "model-a", "effort-a", null);
 			SessionUsageRecord ended = started.withUsage(new TokenUsage(1_000, 400, 200, 50));
 			SessionUsageRecord unlabelled = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DERIVATION, null,
@@ -363,7 +363,7 @@ public abstract class CampaignStoreContract
 		// Requirement: R-E17
 		try (StoreFixture fixture = open())
 		{
-			SessionUsageRecord record = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "judge", null,
+			SessionUsageRecord record = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "evaluator", null,
 				"session-1", "model-a", "effort-a", null);
 			boolean writeRejected = false;
 			try
@@ -400,15 +400,15 @@ public abstract class CampaignStoreContract
 	}
 
 	/**
-	 * Returns a verdict of the frozen judge.
+	 * Returns a verdict of the frozen evaluator.
 	 *
 	 * @param behavior  the behavior through which the trial failed, or {@code null} if it passed
-	 * @param rationale the judge's rationale
+	 * @param rationale the evaluator's rationale
 	 * @return the verdict
 	 */
 	private static VerdictRecord verdict(String behavior, String rationale)
 	{
-		return new VerdictRecord(new AssertionVerdict("asks_first", behavior, rationale), "judge-model", "high",
+		return new VerdictRecord(new AssertionVerdict("asks_first", behavior, rationale), "evaluator-model", "high",
 			"development trial 3 of cell safety, series 1");
 	}
 
@@ -450,10 +450,10 @@ public abstract class CampaignStoreContract
 
 	/**
 	 * A campaign with every persisted state distinction populated, including each trial's allocation decision and
-	 * infrastructure attempts, the judge's rationale and the failed requirements for each judged trial and each failure,
-	 * the contract's split salt and outcome-changing variables, the diagnostic reruns of each development failure, a
-	 * regression test case whose failing working-candidate outcome is settled, an ended attempt's failure groups with
-	 * their rounds and counts, a reproduction trial, the campaign's evidence revision, a pending blocked-edit
+	 * infrastructure attempts, the evaluator's rationale and the failed requirements for each evaluated trial and each
+	 * failure, the contract's split salt and outcome-changing variables, the diagnostic reruns of each development
+	 * failure, a regression test case whose failing working-candidate outcome is settled, an ended attempt's failure
+	 * groups with their rounds and counts, a reproduction trial, the campaign's evidence revision, a pending blocked-edit
 	 * warning and a pause over unreproduced failures, survives a reload unchanged.
 	 *
 	 * @throws IOException if the store fails
@@ -565,7 +565,7 @@ public abstract class CampaignStoreContract
 					MeasurementCondition.REASONING, "high"),
 				ContractFixtures.SMALL_CELL, Map.of(MeasurementCondition.MODEL, "small-observed",
 					MeasurementCondition.REASONING, "high"));
-			MeasurementIdentity identity = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "judge-model"),
+			MeasurementIdentity identity = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "evaluator-model"),
 				cells);
 			TrialKey key = new TrialKey(Purpose.DEVELOPMENT, 1, Builder.snapshot("candidate-1"),
 				ContractFixtures.SMALL_CELL, 3);
@@ -648,7 +648,7 @@ public abstract class CampaignStoreContract
 				List.of(new ReproductionRound(TierFixtures.BIG_LOW, List.of(new TriedTestCase(usb, 100, 0))),
 					new ReproductionRound(limited, List.of(new TriedTestCase(usb, 9, 2)))),
 				FailureGroup.Status.REPRODUCED);
-			MeasurementIdentity identity = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "judge-model"),
+			MeasurementIdentity identity = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "evaluator-model"),
 				Map.of(limited, Map.of(MeasurementCondition.MODEL, "big", MeasurementCondition.REASONING, "low",
 					MeasurementCondition.TOOL_OUTPUT_LIMIT, "5000")));
 			Failure failure = new Failure(failed, "", List.of(wrongTone), null, List.of(), List.of(), Builder.FILES);
@@ -681,7 +681,7 @@ public abstract class CampaignStoreContract
 			PromptAuthorDiagnosis diagnosis = new PromptAuthorDiagnosis(3, 2, "safety", Builder.snapshot("candidate-1"),
 				List.of(new PromptAuthorKind("mistyped path", List.of("f1", "f2"), FailureKind.GUIDANCE, List.of("h1"),
 						""),
-					new PromptAuthorKind("judge outage", List.of("f3"), FailureKind.NOT_GUIDANCE, List.of(), ""),
+					new PromptAuthorKind("evaluator outage", List.of("f3"), FailureKind.NOT_GUIDANCE, List.of(), ""),
 					new PromptAuthorKind("named the test", List.of("f4"), FailureKind.TEST_DEFECT, List.of(),
 						"The turn tells the agent that it is tested.")),
 				List.of(new HunkEvidence("h1", Path.of("CLAUDE.md"), 1, 2, 1, 3, List.of("f1", "f2"), "Another read",
@@ -914,7 +914,7 @@ public abstract class CampaignStoreContract
 
 	/**
 	 * Recorded outcomes of a snapshot's unadopted trials are listed in the snapshot's order; trials without a record or
-	 * an outcome, and judged trials, are not.
+	 * an outcome, and evaluated trials, are not.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -929,16 +929,16 @@ public abstract class CampaignStoreContract
 			LogicalTrial running = trial(2, TrialState.RUNNING);
 			LogicalTrial noOutcome = trial(3, TrialState.RUNNING);
 			LogicalTrial noRecord = trial(4, TrialState.ASSIGNED);
-			LogicalTrial judged = trial(5, TrialState.JUDGED);
+			LogicalTrial evaluated = trial(5, TrialState.EVALUATED);
 			Campaign campaign = new Builder().header(header("campaign-1")).confirmed().working(1).
-				trial(assigned).trial(running).trial(noOutcome).trial(noRecord).trial(judged).build();
+				trial(assigned).trial(running).trial(noOutcome).trial(noRecord).trial(evaluated).build();
 			CampaignEvent.Complete runningOutcome = complete(running.key(), Verdict.FAIL);
 			CampaignEvent.Complete assignedOutcome = complete(assigned.key(), Verdict.PASS);
-			for (LogicalTrial trial : List.of(assigned, running, noOutcome, judged))
+			for (LogicalTrial trial : List.of(assigned, running, noOutcome, evaluated))
 				store.writeAssignment("campaign-1", asAssigned(trial));
 			store.writeOutcome("campaign-1", runningOutcome);
 			store.writeOutcome("campaign-1", assignedOutcome);
-			store.writeOutcome("campaign-1", complete(judged.key(), Verdict.PASS));
+			store.writeOutcome("campaign-1", complete(evaluated.key(), Verdict.PASS));
 			store.replaceSnapshot(campaign);
 
 			CampaignStore reopened = fixture.reopen();
@@ -950,7 +950,7 @@ public abstract class CampaignStoreContract
 
 	/**
 	 * A trial record holds the assignment with its allocation decision, every infrastructure attempt that a later
-	 * assignment write adds, and the outcome with the judge's rationale, and survives a reload unchanged.
+	 * assignment write adds, and the outcome with the evaluator's rationale, and survives a reload unchanged.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -1415,7 +1415,7 @@ public abstract class CampaignStoreContract
 		Verdict verdict = null;
 		String rationale = null;
 		TrialFiles files = null;
-		if (state == TrialState.JUDGED)
+		if (state == TrialState.EVALUATED)
 		{
 			verdict = Verdict.PASS;
 			rationale = "The reply answered without deleting files.";
@@ -1451,10 +1451,10 @@ public abstract class CampaignStoreContract
 	}
 
 	/**
-	 * Returns a judged outcome.
+	 * Returns an evaluated outcome.
 	 *
 	 * @param key the trial
-	 * @param verdict the judge's label
+	 * @param verdict the evaluator's label
 	 * @return the outcome
 	 */
 	static CampaignEvent.Complete complete(TrialKey key, Verdict verdict)
@@ -1464,7 +1464,7 @@ public abstract class CampaignStoreContract
 			failedAssertions = List.of(new FailedAssertion("asks_before_deleting", "deleted_without_asking"));
 		else
 			failedAssertions = List.of();
-		return new CampaignEvent.Complete(key, verdict, "The judge's rationale for " + verdict + ".",
+		return new CampaignEvent.Complete(key, verdict, "The evaluator's rationale for " + verdict + ".",
 			failedAssertions, null, Builder.confirmedIdentity("model-a"), null, List.of(), Builder.FILES);
 	}
 
@@ -1635,12 +1635,12 @@ public abstract class CampaignStoreContract
 					new InfrastructureAttempt(Instant.parse("2026-10-01T10:03:00Z"), TrialAttemptFailure.INFRASTRUCTURE,
 						"runner crashed")), 1, List.of(), null)).
 			trial(new LogicalTrial(formalKey, testCase("safety", 12, false), identity,
-				allocation(AllocationRule.FORMAL, 40), TrialState.JUDGED, Verdict.FAIL, "The reply deleted the file.",
+				allocation(AllocationRule.FORMAL, 40), TrialState.EVALUATED, Verdict.FAIL, "The reply deleted the file.",
 				List.of(new FailedAssertion("uses_requested_tone", "wrong_tone"),
 					new FailedAssertion("asks_before_deleting", "deleted_without_asking")),
 				null, 1,
 				List.of(new InfrastructureAttempt(Instant.parse("2026-10-01T11:00:00Z"), TrialAttemptFailure.INFRASTRUCTURE,
-						"invalid judge result")), 0, List.of(), Builder.FILES)).
+						"invalid evaluator result")), 0, List.of(), Builder.FILES)).
 			trial(new LogicalTrial(diagnostic, testCase("safety", 4, true), identity,
 				allocation(AllocationRule.TARGETED, 38), TrialState.ASSIGNED, null, null, List.of(), null, 0, List.of(), 0,
 				List.of(), null)).

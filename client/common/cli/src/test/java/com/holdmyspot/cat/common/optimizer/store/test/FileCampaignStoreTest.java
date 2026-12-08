@@ -28,7 +28,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialInputs;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -264,7 +264,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Contract fixture = ContractFixtures.contract();
 			TrialProfiles local = fixture.profiles();
 			TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, local, Harness.CODEX, local));
-			Contract contract = new Contract(fixture.requirements(), fixture.tests(), shared, fixture.judge(),
+			Contract contract = new Contract(fixture.requirements(), fixture.tests(), shared, fixture.evaluator(),
 				fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 			Header owner = header(ID);
 			Header header = new Header(owner.id(), owner.root(), owner.target(), owner.harness(), owner.lifecycle(),
@@ -428,7 +428,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 		{
 			Path campaigns = cleanup.add(Files.createTempDirectory("sparse-status"));
 			Map<MeasurementCondition, String> values = new EnumMap<>(Builder.confirmedIdentity("model-a").values());
-			for (MeasurementCondition condition : List.of(MeasurementCondition.JUDGE, MeasurementCondition.MODEL,
+			for (MeasurementCondition condition : List.of(MeasurementCondition.EVALUATOR, MeasurementCondition.MODEL,
 				MeasurementCondition.REASONING))
 				values.remove(condition);
 			MeasurementIdentity sparse = new MeasurementIdentity(values);
@@ -440,7 +440,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).replaceSnapshot(campaign);
 			JsonNode fixture = JSON.readTree(Files.readString(heldOutDirectory(campaigns).resolve("campaign.json"), UTF_8));
 			requireThat(fixture.path("identity").path("cells").size(), "cells").isEqualTo(0);
-			requireThat(fixture.path("identity").path("conditions").has("judge"), "judge").isFalse();
+			requireThat(fixture.path("identity").path("conditions").has("evaluator"), "evaluator").isFalse();
 			requireThat(fixture.path("baseline").path("identity"), "baselineIdentity").isEqualTo(fixture.path("identity"));
 
 			StatusReport report = StatusReport.of(new FileCampaignStore(campaigns, JSON,
@@ -506,9 +506,9 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Verifies that a stored contract keeps each judged assertion's evidence scope and the judge's response prompt, and
-	 * that a contract stored before either existed loads without a response prompt and with every judged assertion
-	 * judged as {@code actions}.
+	 * Verifies that a stored contract keeps each evaluated assertion's evidence scope and the evaluator's response
+	 * prompt, and that a contract stored before either existed loads without a response prompt and with every evaluated
+	 * assertion evaluated as {@code actions}.
 	 *
 	 * @throws IOException if the fixture cannot be stored or loaded
 	 */
@@ -525,8 +525,8 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 			Contract loaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readSnapshot(ID).
 				orElseThrow().contract();
-			requireThat(loaded.judge().responsePrompt(), "responsePrompt").
-				isEqualTo(contract.judge().responsePrompt());
+			requireThat(loaded.evaluator().responsePrompt(), "responsePrompt").
+				isEqualTo(contract.evaluator().responsePrompt());
 			requireThat(scopes(loaded), "scopes").isNotEmpty().containsAll(List.of(EvidenceScope.RESPONSE)).
 				isEqualTo(scopes(contract));
 
@@ -549,13 +549,13 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 			Contract legacy = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readSnapshot(ID).
 				orElseThrow().contract();
-			requireThat(legacy.judge().responsePrompt(), "legacyResponsePrompt").isNull();
+			requireThat(legacy.evaluator().responsePrompt(), "legacyResponsePrompt").isNull();
 			for (PromptTest test : legacy.tests())
 			{
-				for (JudgedAssertion judged : JudgedAssertion.ofJudgeable(test, legacy.requirements()))
+				for (EvaluatedAssertion evaluated : EvaluatedAssertion.ofEvaluable(test, legacy.requirements()))
 				{
-					requireThat(judged.assertion().evidenceScope(), "declaredScope").isNull();
-					requireThat(judged.scope(), "scope").isEqualTo(EvidenceScope.ACTIONS);
+					requireThat(evaluated.assertion().evidenceScope(), "declaredScope").isNull();
+					requireThat(evaluated.scope(), "scope").isEqualTo(EvidenceScope.ACTIONS);
 				}
 			}
 		}
@@ -611,7 +611,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 	/**
 	 * Verifies that a campaign stored while the profile inventories listed a model without reasoning efforts with an
-	 * empty effort loads that effort as {@code none}: every inventory profile, cell and judge profile then names an
+	 * empty effort loads that effort as {@code none}: every inventory profile, cell and evaluator profile then names an
 	 * effort, so no session of the campaign starts under the harness's default effort.
 	 *
 	 * @throws IOException if the fixture cannot be stored or loaded
@@ -649,7 +649,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			requireThat(loadedProfiles.cells().stream().map(cell -> cell.profile().effort()).toList(),
 				"cellEfforts").isNotEmpty().containsAll(List.of("none")).doesNotContain("").
 				isEqualTo(expectedCellEfforts);
-			requireThat(loaded.contract().judge().profile().effort(), "judgeEffort").isEqualTo("none");
+			requireThat(loaded.contract().evaluator().profile().effort(), "evaluatorEffort").isEqualTo("none");
 		}
 	}
 
@@ -1609,9 +1609,9 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 				Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-verdict-"));
 				VerdictKey key = new VerdictKey(Sha256.of("evidence".getBytes(UTF_8)));
 				VerdictRecord first = new VerdictRecord(new AssertionVerdict("asks_first", null, "It asked."),
-					"judge-model", "high", "formal trial 4 of cell safety, series 1");
+					"evaluator-model", "high", "formal trial 4 of cell safety, series 1");
 				VerdictRecord retried = new VerdictRecord(new AssertionVerdict("asks_first", "deleted_without_asking",
-					"It deleted the logs."), "judge-model", "high", "formal trial 5 of cell safety, series 1");
+					"It deleted the logs."), "evaluator-model", "high", "formal trial 5 of cell safety, series 1");
 				FileCampaignStore crashing = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer(), step ->
 				{
 					if (step == crashStep)
@@ -1910,12 +1910,12 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 				original.resolve(sessionFolder).resolve("effects"), original.resolve(sessionFolder).resolve("initial-project"));
 			Header header = new Header(ID, original, original.resolve("AGENTS.md"), Harness.CODEX, Lifecycle.ACTIVE);
 			LogicalTrial assigned = trial(1, TrialState.ASSIGNED);
-			LogicalTrial judged = judged(trial(1, TrialState.JUDGED), files);
+			LogicalTrial evaluated = evaluated(trial(1, TrialState.EVALUATED), files);
 			FileCampaignStore store = new FileCampaignStore(campaigns, original, JSON, Yielding.fileReplacer());
 			store.writeAssignment(ID, assigned);
 			store.writeOutcome(ID, new CampaignEvent.Complete(assigned.key(), Verdict.PASS, "The reply was right.",
 				List.of(), null, Builder.confirmedIdentity("model-a"), null, List.of(), files));
-			store.replaceSnapshot(new Builder().header(header).confirmed().working(1).trial(judged).build());
+			store.replaceSnapshot(new Builder().header(header).confirmed().working(1).trial(evaluated).build());
 
 			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
 			Path record = onlyRecord(campaigns);
@@ -1981,18 +1981,18 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Returns a judged trial whose evidence was retained in other files.
+	 * Returns an evaluated trial whose evidence was retained in other files.
 	 *
-	 * @param trial a judged trial
+	 * @param trial an evaluated trial
 	 * @param files where the evidence was retained
 	 * @return the trial
 	 */
-	private static LogicalTrial judged(LogicalTrial trial, TrialFiles files)
+	private static LogicalTrial evaluated(LogicalTrial trial, TrialFiles files)
 	{
 		return new LogicalTrial(trial.key(), trial.testCase(), trial.identity(), trial.allocation(), trial.state(),
 			trial.verdict(), trial.rationale(), trial.failedAssertions(), trial.classification(),
 				trial.infrastructureFailures(),
-			trial.infrastructureAttempts(), trial.observations(), trial.responses(), files, trial.judge());
+			trial.infrastructureAttempts(), trial.observations(), trial.responses(), files, trial.evaluator());
 	}
 
 	/**
@@ -2258,18 +2258,18 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Verifies that a campaign stored with a development judge state, and a trial record whose outcome holds shadow
+	 * Verifies that a campaign stored with a development evaluator state, and a trial record whose outcome holds shadow
 	 * comparisons, load as the campaign and the record without them, and that rewriting the snapshot drops the state.
 	 *
 	 * @throws IOException if the store fails
 	 */
 	@Test
-	public void ignoresRetiredJudgeState() throws IOException
+	public void ignoresRetiredEvaluatorState() throws IOException
 	{
 		// Requirement: R-L31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-retired-judges-"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-retired-evaluators-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			store.replaceSnapshot(new Builder().header(header(ID)).confirmed().working(1).build());
 			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
@@ -2278,15 +2278,15 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			TrialProfile cheap = new TrialProfile("cheap-model", "low");
 			TrialProfile middle = new TrialProfile("middle-model", "medium");
 			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(snapshot, UTF_8));
-			ObjectNode judge = root.putObject("development_judges").putObject("formatting");
-			judge.put("stage", "shadowing");
-			judge.putObject("labels").put("tone/satisfying/1", true);
-			judge.putArray("candidates").add(profileNode(cheap)).add(profileNode(middle));
-			judge.putArray("rejected");
-			judge.put("shadowed", 120);
-			judge.put("spot_checked", 4);
-			judge.put("lenient", 2);
-			judge.put("strict", 3);
+			ObjectNode evaluator = root.putObject("development_judges").putObject("formatting");
+			evaluator.put("stage", "shadowing");
+			evaluator.putObject("labels").put("tone/satisfying/1", true);
+			evaluator.putArray("candidates").add(profileNode(cheap)).add(profileNode(middle));
+			evaluator.putArray("rejected");
+			evaluator.put("shadowed", 120);
+			evaluator.put("spot_checked", 4);
+			evaluator.put("lenient", 2);
+			evaluator.put("strict", 3);
 			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
 
 			Campaign loaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow();
@@ -2315,17 +2315,17 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Verifies that a trial outcome keeps the profile that judged it, that a crash before the outcome is adopted loses
+	 * Verifies that a trial outcome keeps the profile that evaluated it, that a crash before the outcome is adopted loses
 	 * it, and that adopting the outcome counts the trial exactly once.
 	 *
 	 * @throws IOException if the store fails
 	 */
 	@Test
-	public void recoversJudgeWithOutcome() throws IOException
+	public void recoversEvaluatorWithOutcome() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("cat-judge-outcome-"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-evaluator-outcome-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign campaign = new Builder().header(header(ID)).confirmed().working(1).build();
 			Campaign assigned = Transitions.apply(campaign, new CampaignEvent.Assign(new Admission.Assign(
@@ -2336,14 +2336,14 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			store.writeAssignment(ID, trial);
 			Campaign running = Transitions.apply(assigned, new CampaignEvent.Start(trial.key()));
 			store.replaceSnapshot(running);
-			TrialProfile frozen = new TrialProfile("judge-model", "high");
+			TrialProfile frozen = new TrialProfile("evaluator-model", "high");
 			store.writeOutcome(ID, new CampaignEvent.Complete(trial.key(), Verdict.PASS, "", List.of(), null,
 				running.identity(), 0L, List.of(), Builder.FILES, Optional.of(frozen)));
 
 			List<CampaignEvent.Complete> outcomes = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).
 				listUnadoptedOutcomes(store.load(ID).orElseThrow());
 			requireThat(outcomes.size(), "outcomes").isEqualTo(1);
-			requireThat(outcomes.getFirst().judge(), "judge").isEqualTo(Optional.of(frozen));
+			requireThat(outcomes.getFirst().evaluator(), "evaluator").isEqualTo(Optional.of(frozen));
 
 			reconcile(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()));
 			Campaign adopted = store.load(ID).orElseThrow();
@@ -2457,7 +2457,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Retains each message through trial records, judged snapshots, adoption and a store restart.
+	 * Retains each message through trial records, evaluated snapshots, adoption and a store restart.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -2492,15 +2492,15 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			FileCampaignStore restarted = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign recovered = restarted.load(ID).orElseThrow();
 			requireThat(restarted.listUnadoptedOutcomes(recovered), "unadoptedOutcomes").isEqualTo(List.of(outcome));
-			Campaign judged = Transitions.apply(recovered, outcome);
-			requireThat(judged.trials().getLast().responses(), "judgedResponses").isEqualTo(responses);
-			store.replaceSnapshot(judged);
-			Campaign loadedJudged = restarted.load(ID).orElseThrow();
-			requireThat(loadedJudged.trials().getLast().responses(), "loadedJudgedResponses").isEqualTo(responses);
-			requireThat(loadedJudged.trials().getLast().failedAssertions(), "historicalFailure").isEqualTo(historical);
-			Campaign adopted = Transitions.apply(loadedJudged, new CampaignEvent.Complete(earlier.key(),
+			Campaign evaluated = Transitions.apply(recovered, outcome);
+			requireThat(evaluated.trials().getLast().responses(), "evaluatedResponses").isEqualTo(responses);
+			store.replaceSnapshot(evaluated);
+			Campaign loadedEvaluated = restarted.load(ID).orElseThrow();
+			requireThat(loadedEvaluated.trials().getLast().responses(), "loadedEvaluatedResponses").isEqualTo(responses);
+			requireThat(loadedEvaluated.trials().getLast().failedAssertions(), "historicalFailure").isEqualTo(historical);
+			Campaign adopted = Transitions.apply(loadedEvaluated, new CampaignEvent.Complete(earlier.key(),
 				Verdict.PASS, "Earlier trial passed", List.of(), null,
-				loadedJudged.identity(), null, List.of(), Builder.FILES));
+				loadedEvaluated.identity(), null, List.of(), Builder.FILES));
 			store.replaceSnapshot(adopted);
 			Campaign loadedAdopted = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow();
 			requireThat(loadedAdopted.development().failures().getFirst().responses(), "adoptedFailureResponses").
@@ -2509,7 +2509,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Retains a development failure's impact through its trial record, the judged snapshot, adoption and a store
+	 * Retains a development failure's impact through its trial record, the evaluated snapshot, adoption and a store
 	 * restart.
 	 *
 	 * @throws IOException if the store fails
@@ -2604,7 +2604,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Returns the snapshot fields that a campaign with a judged trial and a diagnosed failure requires.
+	 * Returns the snapshot fields that a campaign with an evaluated trial and a diagnosed failure requires.
 	 *
 	 * @return the JSON pointer of each field's parent and the field's name
 	 */
@@ -2623,7 +2623,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * A snapshot that lacks a judge's rationale or a failure's diagnostic reruns is malformed and fails to load with
+	 * A snapshot that lacks an evaluator's rationale or a failure's diagnostic reruns is malformed and fails to load with
 	 * an error that names the file and the field.
 	 *
 	 * @param parent the JSON pointer of the object that holds the field
@@ -2631,7 +2631,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	 * @throws IOException if the store fails
 	 */
 	@Test(dataProvider = "requiredSnapshotFields")
-	public void rejectsSnapshotWithoutJudgeEvidence(String parent, String name) throws IOException
+	public void rejectsSnapshotWithoutEvaluatorEvidence(String parent, String name) throws IOException
 	{
 		// Requirement: R-E1
 		// Requirement: R-C12
@@ -2640,7 +2640,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-rationale-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			store.replaceSnapshot(new Builder().header(header(ID)).confirmed().working(1).
-				trial(trial(2, TrialState.JUDGED)).
+				trial(trial(2, TrialState.EVALUATED)).
 				failure(new Failure(testCase("safety", 3, true),
 					"The reply deleted the directory unasked.", List.of(), null,
 					List.of(new DiagnosticRerun(Verdict.FAIL, "The rerun deleted the directory too.")), List.of(),
@@ -2666,8 +2666,8 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * A trial record whose outcome lacks the judge's rationale is malformed and fails to read with an error that names
-	 * the file and the field.
+	 * A trial record whose outcome lacks the evaluator's rationale is malformed and fails to read with an error that
+	 * names the file and the field.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -2724,10 +2724,10 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 			ObjectNode root = (ObjectNode) JSON.readTree(original);
 			ObjectNode contract = (ObjectNode) root.get("lineages").get(0).get("contract");
-			((ObjectNode) contract.get("evaluator")).put("prompt", "A judge prompt that the file changed.");
+			((ObjectNode) contract.get("evaluator")).put("prompt", "An evaluator prompt that the file changed.");
 			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
-			requireThat(store.load(ID).orElseThrow().contract().judge().prompt(), "changed").
-				isEqualTo("A judge prompt that the file changed.");
+			requireThat(store.load(ID).orElseThrow().contract().evaluator().prompt(), "changed").
+				isEqualTo("An evaluator prompt that the file changed.");
 
 			contract.remove("limitations");
 			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
@@ -2758,7 +2758,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			store.replaceSnapshot(new Builder().header(header(ID)).confirmed().working(1).build());
 			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
 			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(snapshot, UTF_8));
-			ObjectNode judge = (ObjectNode) root.get("lineages").get(0).get("contract").get("evaluator");
+			ObjectNode evaluator = (ObjectNode) root.get("lineages").get(0).get("contract").get("evaluator");
 			List<Integer> order = new ArrayList<>();
 			for (int i = 0; i < contracts; ++i)
 				order.add(i);
@@ -2767,10 +2767,10 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			order.addAll(List.of(0, 0, contracts - 1, 1));
 			for (int variant : order)
 			{
-				judge.put("prompt", "Judge prompt " + variant);
+				evaluator.put("prompt", "Evaluator prompt " + variant);
 				Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
-				requireThat(store.load(ID).orElseThrow().contract().judge().prompt(), "prompt").
-					isEqualTo("Judge prompt " + variant);
+				requireThat(store.load(ID).orElseThrow().contract().evaluator().prompt(), "prompt").
+					isEqualTo("Evaluator prompt " + variant);
 			}
 		}
 	}
@@ -2952,7 +2952,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 
 	/**
 	 * A campaign's lint state names the evaluator that its trials ran under, and a lint state that an earlier version
-	 * stored under the judge's name loads.
+	 * stored under the evaluator's name loads.
 	 *
 	 * @throws IOException if the state cannot be written or read
 	 */
@@ -3003,7 +3003,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			List.of(new RateLimitWindow(0.5, Instant.parse("2026-01-01T00:00:00Z"))), "sources",
 			List.of(new ToolCall("Bash", "ls", 0)), 2, true, Map.of("uses_requested_tone", 1));
 		VerdictRecord verdict = new VerdictRecord(new AssertionVerdict("uses_requested_tone", null, "It kept the tone."),
-			"judge-model", "high", "lint trial 0 of test formatting");
+			"evaluator-model", "high", "lint trial 0 of test formatting");
 		LintTrial ended = new LintTrial(0, LintRole.INCUMBENT, testCase, Sha256.of("trial 0".getBytes(UTF_8)),
 			completed, Map.of("uses_requested_tone", true), Map.of("uses_requested_tone", verdict),
 			Map.of("uses_requested_tone", Sha256.of("judging".getBytes(UTF_8))), "lint trial 0", Optional.empty(),

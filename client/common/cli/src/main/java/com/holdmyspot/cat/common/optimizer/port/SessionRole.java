@@ -12,9 +12,9 @@ public enum SessionRole
 	 */
 	TRIAL,
 	/**
-	 * Judges one trial's evidence against the frozen rubric.
+	 * Evaluates one trial's evidence against the frozen rubric.
 	 */
-	JUDGE,
+	EVALUATOR,
 	/**
 	 * Decides whether a failed development trial left the user without the turn's result.
 	 */
@@ -48,6 +48,6 @@ public enum SessionRole
 	 */
 	public String label()
 	{
-		return name().toLowerCase(Locale.ROOT).replace("judge", "evaluator").replace('_', ' ');
+		return name().toLowerCase(Locale.ROOT).replace('_', ' ');
 	}
 }

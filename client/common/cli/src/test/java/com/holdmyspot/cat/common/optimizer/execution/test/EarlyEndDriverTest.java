@@ -47,8 +47,9 @@ public final class EarlyEndDriverTest
 	private static final String FIRST_REPLY = "first_reply";
 
 	/**
-	 * A passing early-ended session enters development evidence as one ordinary pass, without a judge, infrastructure
-	 * retry or interruption, and its persisted outcome records the skipped turn and assertion settlement turns.
+	 * A passing early-ended session enters development evidence as one ordinary pass, without an evaluator,
+	 * infrastructure retry or interruption, and its persisted outcome records the skipped turn and assertion settlement
+	 * turns.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -80,10 +81,10 @@ public final class EarlyEndDriverTest
 			requireThat(record.outcome().verdict(), "verdict").isEqualTo(Verdict.PASS);
 			requireThat(record.outcome().endedEarly(), "endedEarly").isTrue();
 			requireThat(record.outcome().responses(), "responses").isEqualTo(List.of(List.of("pass")));
-			requireThat(record.outcome().judge(), "judge").isEmpty();
+			requireThat(record.outcome().evaluator(), "evaluator").isEmpty();
 			requireThat(record.outcome().rationale(), "rationale").startsWith("Passed built-in tools:");
 			requireEndNote(record.outcome().rationale());
-			requireNoJudge(harness);
+			requireNoEvaluator(harness);
 		}
 	}
 
@@ -128,7 +129,7 @@ public final class EarlyEndDriverTest
 			FakeSession classifier = harness.sessions().sessions().stream().
 				filter(session -> session.request().role() == SessionRole.TRIAL_FAILURE_CLASSIFIER).findFirst().orElseThrow();
 			requireEndNote(classifier.request().turns().getFirst());
-			requireNoJudge(harness);
+			requireNoEvaluator(harness);
 		}
 	}
 
@@ -154,7 +155,7 @@ public final class EarlyEndDriverTest
 				"exact-text turn=1 pass", "The first reply is pass."), requirement.id())), List.of(), List.of());
 		List<Requirement> requirements = List.of(requirement);
 		List<PromptTest> tests = List.of(test);
-		return new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests), fixture.judge(),
+		return new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests), fixture.evaluator(),
 			fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 	}
 
@@ -188,14 +189,14 @@ public final class EarlyEndDriverTest
 	}
 
 	/**
-	 * Checks that tools decided every trial without starting a judge session.
+	 * Checks that tools decided every trial without starting an evaluator session.
 	 *
 	 * @param harness the test's recorded session requests
 	 */
-	private static void requireNoJudge(DriverHarness harness)
+	private static void requireNoEvaluator(DriverHarness harness)
 	{
-		List<FakeSession> judges = harness.sessions().sessions().stream().
-			filter(session -> session.request().role() == SessionRole.JUDGE).toList();
-		requireThat(judges, "judgeSessions").isEmpty();
+		List<FakeSession> evaluators = harness.sessions().sessions().stream().
+			filter(session -> session.request().role() == SessionRole.EVALUATOR).toList();
+		requireThat(evaluators, "evaluatorSessions").isEmpty();
 	}
 }

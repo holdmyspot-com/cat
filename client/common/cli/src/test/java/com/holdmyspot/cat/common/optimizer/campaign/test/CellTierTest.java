@@ -167,7 +167,7 @@ public final class CellTierTest
 			new TrialProfile("big", "high")).withScope(CertificationScope.WEAKEST_CELL).profiles();
 		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
 			codex.profiles()));
-		Contract contract = new Contract(codex.requirements(), codex.tests(), shared, codex.judge(),
+		Contract contract = new Contract(codex.requirements(), codex.tests(), shared, codex.evaluator(),
 			codex.limitations(), codex.minimumPassRate(), codex.salt());
 
 		List<String> expected = List.of("claude:" + BIG_LOW, "claude:" + SAFETY,

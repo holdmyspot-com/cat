@@ -117,7 +117,7 @@ public final class PromptTemplateTest
 	 * harnesses: only the command text as the harness reported it, such as Codex's {@code /bin/bash -lc '<script>'}
 	 * with the whole script as one shell word, with no working directory and no expanded variable, substitution or
 	 * relative path, so that a tool decides only from text that appears and a requirement that depends on an
-	 * unresolved path goes to a judged assertion.
+	 * unresolved path goes to an evaluated assertion.
 	 */
 	@Test
 	public void authorInstructionsDescribeShellCommands()
@@ -131,15 +131,15 @@ public final class PromptTemplateTest
 			contains("CAT records no working directory").
 			contains("expands no variable, command substitution or `~`").
 			contains("the text does not tell which directory a command ran in or which path a variable named").
-			contains("give a requirement that depends on such a path to a judged assertion").
+			contains("give a requirement that depends on such a path to an evaluated assertion").
 			contains("CAT refuses an example `tool` entry whose `command` is true and whose `input` is a JSON object");
 	}
 
 	/**
 	 * Verifies that the instructions of the contract author and of the test revision author, with the shared prompt
 	 * test rules that their briefs include, tell the author to split an assertion about an action between a built-in
-	 * tool that decides whether the action happened and a narrow judged assertion that decides only the part that
-	 * needs meaning, and to name that part in the judged assertion's judge reason.
+	 * tool that decides whether the action happened and a narrow evaluated assertion that decides only the part that
+	 * needs meaning, and to name that part in the evaluated assertion's evaluator reason.
 	 */
 	@Test
 	public void authorInstructionsStateTheActionSplit()
@@ -152,8 +152,8 @@ public final class PromptTemplateTest
 			requireThat(brief, resource).
 				contains("Where a requirement is about what the agent does, split its assertions wherever you can: " +
 					"a built-in tool decides whether the action happened").
-				contains("a narrow judged assertion decides only the part that needs meaning").
-				contains("That judged assertion's description states only that part, and its `evaluator_reason` " +
+				contains("a narrow evaluated assertion decides only the part that needs meaning").
+				contains("That evaluated assertion's description states only that part, and its `evaluator_reason` " +
 					"names that part.");
 		}
 	}

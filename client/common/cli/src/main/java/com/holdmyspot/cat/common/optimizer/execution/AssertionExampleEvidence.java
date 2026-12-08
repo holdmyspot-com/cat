@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
@@ -19,44 +19,45 @@ import java.util.List;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Prepares a frozen judge request for one rendered assertion example.
+ * Prepares a frozen evaluator request for one rendered assertion example.
  */
 public final class AssertionExampleEvidence
 {
 	private final JsonMapper json;
-	private final JudgeProtocol judge;
+	private final EvaluatorProtocol evaluator;
 
 	/**
 	 * Creates the request builder.
 	 *
 	 * @param json the operation-owned mapper
-	 * @param judge the protocol for the frozen judge
+	 * @param evaluator the protocol for the frozen evaluator
 	 * @throws NullPointerException if any argument is null
 	 */
-	public AssertionExampleEvidence(JsonMapper json, JudgeProtocol judge)
+	public AssertionExampleEvidence(JsonMapper json, EvaluatorProtocol evaluator)
 	{
 		requireThat(json, "json").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		this.json = json;
-		this.judge = judge;
+		this.evaluator = evaluator;
 	}
 
 	/**
-	 * Builds the request that judges an example using its assertion's evidence scope. An actions request uses the
+	 * Builds the request that evaluates an example using its assertion's evidence scope. An actions request uses the
 	 * example's normalized activity in the transcript slot. A response request uses the replies and the supplied case.
-	 * The caller keeps the rendered example and scratch directory available until the judge finishes with the request.
+	 * The caller keeps the rendered example and scratch directory available until the evaluator finishes with the
+	 * request.
 	 *
-	 * @param profile the frozen judge profile
+	 * @param profile the frozen evaluator profile
 	 * @param testCase the drawn test case whose values filled the example
 	 * @param example the rendered example
-	 * @param assertion the only assertion the judge decides
+	 * @param assertion the only assertion the evaluator decides
 	 * @param scratch an existing directory owned by the caller
-	 * @return the judge request
+	 * @return the evaluator request
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException if actions evidence cannot be read or written
 	 */
 	public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase, RecordedTrial example,
-		JudgedAssertion assertion, Path scratch) throws IOException
+		EvaluatedAssertion assertion, Path scratch) throws IOException
 	{
 		requireThat(profile, "profile").isNotNull();
 		requireThat(testCase, "testCase").isNotNull();
@@ -74,11 +75,11 @@ public final class AssertionExampleEvidence
 		}
 		SessionResult.Completed evidence = new SessionResult.Completed(activity, example.replies(), example.effects(),
 			example.initialProject(), null, null, null, List.of(), "none", List.of());
-		return judge.request(profile, testCase, evidence, List.of(assertion), List.of(), section);
+		return evaluator.request(profile, testCase, evidence, List.of(assertion), List.of(), section);
 	}
 
 	/**
-	 * Adds the example's evidence description after the paths that the judge protocol remaps.
+	 * Adds the example's evidence description after the paths that the evaluator protocol remaps.
 	 *
 	 * @param example the rendered example
 	 * @param activity the example's materialized activity path

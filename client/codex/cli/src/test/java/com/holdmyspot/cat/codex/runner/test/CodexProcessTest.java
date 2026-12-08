@@ -269,7 +269,7 @@ public final class CodexProcessTest
 		try (TemporaryDirectories directories = new TemporaryDirectories();
 			CodexProcess process = server.start(directories))
 		{
-			HarnessProcessResult result = process.sendTurn("Judge the evidence.");
+			HarnessProcessResult result = process.sendTurn("Evaluate the evidence.");
 
 			requireThat(result.completed(), "completed").isTrue();
 			requireThat(result.assistantResponse(), "assistantResponse").isEqualTo("{\"verdict\":\"fail\"}");
@@ -710,7 +710,7 @@ public final class CodexProcessTest
 			{
 				try
 				{
-					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Judge the evidence."));
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Evaluate the evidence."));
 					server.awaitTurnRequest();
 					expectThrows(TimeoutException.class, () -> turn.get(100, TimeUnit.MILLISECONDS));
 					requireThat(server.process.isAlive(), "childAliveAfterOutputEnds").isTrue();
@@ -749,7 +749,7 @@ public final class CodexProcessTest
 		try (TemporaryDirectories directories = new TemporaryDirectories();
 			CodexProcess process = server.start(directories))
 		{
-			HarnessProcessResult result = process.sendTurn("Judge the evidence.");
+			HarnessProcessResult result = process.sendTurn("Evaluate the evidence.");
 
 			requireThat(result.completed(), "completed").isFalse();
 			requireThat(result.standardError(), "standardError").isEqualTo(

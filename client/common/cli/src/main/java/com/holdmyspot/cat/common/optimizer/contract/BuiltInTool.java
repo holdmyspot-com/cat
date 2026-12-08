@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * A built-in tool: CAT decides an assertion from a trial's record without a judge, as the assertion's {@code tool}
+ * A built-in tool: CAT decides an assertion from a trial's record without an evaluator, as the assertion's {@code tool}
  * names.
  * <p>
  * Each tool detects one behavior, which names the failure that development groups. Its arguments may hold
@@ -126,8 +126,8 @@ public sealed interface BuiltInTool
 	}
 
 	/**
-	 * Indicates whether the tool examines only the trial's replies, so that a judge that reads only the replies holds
-	 * everything that the tool observes.
+	 * Indicates whether the tool examines only the trial's replies, so that an evaluator that reads only the replies
+	 * holds everything that the tool observes.
 	 *
 	 * @return {@code true} for a tool that examines reply text
 	 */

@@ -24,14 +24,14 @@ import java.util.Set;
  * @param testId        the prompt test
  * @param harness       the harness that the trials ran in
  * @param cellId        the cell that the trials ran in
- * @param judgeVersion  the judge version of the harness that the trials ran in, which reads their evidence
+ * @param evaluatorVersion  the evaluator version of the harness that the trials ran in, which reads their evidence
  * @param plan          the digest of everything that shapes each trial's session, by position
  * @param trials        the trials that ended, in position order
  * @param stopReason    why the trials stopped before every trial ended, or {@code null} if they did not
  * @param paused        {@code true} if the trials paused for the user's choice to retry or to stop
  * @param pendingTrials the recovery state of each trial that has not ended and has one, by position
  */
-public record LintResult(String testId, Harness harness, String cellId, int judgeVersion, List<Sha256> plan,
+public record LintResult(String testId, Harness harness, String cellId, int evaluatorVersion, List<Sha256> plan,
 	List<LintTrial> trials, String stopReason, boolean paused, Map<Integer, PilotTrialRecovery> pendingTrials)
 {
 	/**
@@ -40,7 +40,7 @@ public record LintResult(String testId, Harness harness, String cellId, int judg
 	 * @param testId        the prompt test
 	 * @param harness       the harness that the trials ran in
 	 * @param cellId        the cell that the trials ran in
-	 * @param judgeVersion  the judge version of the harness that the trials ran in, which reads their evidence
+	 * @param evaluatorVersion  the evaluator version of the harness that the trials ran in, which reads their evidence
 	 * @param plan          the digest of everything that shapes each trial's session, by position
 	 * @param trials        the trials that ended
 	 * @param stopReason    why the trials stopped before every trial ended, or {@code null} if they did not

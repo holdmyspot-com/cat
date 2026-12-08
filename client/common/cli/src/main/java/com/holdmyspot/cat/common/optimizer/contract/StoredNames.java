@@ -6,7 +6,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The names that CAT stores for the assertion evaluator, and how to read the judge names that earlier versions stored.
+ * The names that CAT stores for the assertion evaluator, and how to read the evaluator names that earlier versions
+ * stored.
  */
 public final class StoredNames
 {

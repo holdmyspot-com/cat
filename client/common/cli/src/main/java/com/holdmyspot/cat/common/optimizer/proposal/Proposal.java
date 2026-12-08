@@ -471,7 +471,7 @@ public final class Proposal
 			limitations.add(LinkReport.STAGING_CONSEQUENCE);
 		limitations.addAll(pluginHooksLimits(plugin));
 		Contract contract = new Contract(proposed.requirements(), proposed.tests(), proposed.profiles(),
-			proposed.judge(), limitations, proposed.minimumPassRate(), proposed.salt(),
+			proposed.evaluator(), limitations, proposed.minimumPassRate(), proposed.salt(),
 			proposed.dependents(), proposed.referencedFiles());
 		Map<CertificationScope, Campaign> previews = new LinkedHashMap<>();
 		if (contract.profiles().testsWithoutRankedCell().isEmpty())

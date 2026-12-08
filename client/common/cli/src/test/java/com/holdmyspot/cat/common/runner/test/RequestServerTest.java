@@ -1345,18 +1345,18 @@ public final class RequestServerTest
 	}
 
 	/**
-	 * Verifies that a served judge request extracts both evidence trees at the paths that its prompt and runner use.
+	 * Verifies that a served evaluator request extracts both evidence trees at the paths that its prompt and runner use.
 	 *
 	 * @throws IOException          if the fixture cannot be created or a request cannot be served
 	 * @throws InterruptedException if the test is interrupted
 	 */
 	@Test(timeOut = 60_000)
-	public void servedJudgeReceivesEvidenceTrees() throws IOException, InterruptedException
+	public void servedEvaluatorReceivesEvidenceTrees() throws IOException, InterruptedException
 	{
 		try (Fixture fixture = new Fixture())
 		{
 			Path probe = Files.createDirectories(fixture.project.resolve("evidence-probe"));
-			Path judge = Files.createDirectory(probe.resolve("judge"));
+			Path evaluator = Files.createDirectory(probe.resolve("evaluator"));
 			Path effects = Files.createDirectory(probe.resolve("effects"));
 			Path artifacts = Files.createDirectory(probe.resolve("artifacts"));
 			String shipping = "shipping-slip-3164\n";
@@ -1390,7 +1390,7 @@ public final class RequestServerTest
 					}
 					return child.start(arguments);
 				};
-				List<String> arguments = List.of("--project", judge.toString(), "--results",
+				List<String> arguments = List.of("--project", evaluator.toString(), "--results",
 					fixture.root.resolve("optimizer-nested-sessions").toString(), "--model", "haiku", "--effort", "low",
 					"--held-out", "--deny-read", fixture.project.toString(), "--read-only-evidence", effects.toString(),
 					"--read-only-evidence", artifacts.toString());

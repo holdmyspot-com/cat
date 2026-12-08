@@ -52,8 +52,8 @@ import tools.jackson.databind.node.ObjectNode;
  * The session's project receives a draft directory, which holds a copy of every recorded prompt test of the target, and
  * a context file for the contract tools. The request names the campaign's target, the user's goal, the files that load
  * in production, the trial plugins, the hook registrations, the draft directory, the proposal file and the launcher
- * that provides the contract tools. The contract author writes each prompt test as files in the draft directory and
- * the rest of the proposal to the proposal file, which follows the proposal file schema without the judge fields that
+ * that provides the contract tools. The contract author writes each prompt test as files in the draft directory and the
+ * rest of the proposal to the proposal file, which follows the proposal file schema without the evaluator fields that
  * CAT owns, plus the contract author's additional findings.
  * <p>
  * When the session ends, CAT validates the proposal file with the draft directory through {@link ProposalCheck},
@@ -92,7 +92,7 @@ public final class ContractAuthorProtocol
 	{
 	};
 	private final JsonMapper json;
-	private final JudgeTemplate judge;
+	private final EvaluatorTemplate evaluator;
 	private final OutputFile outputFile;
 	private final PromptTemplate prompt;
 	private final String outputSchema;
@@ -123,7 +123,7 @@ public final class ContractAuthorProtocol
 	 *
 	 * @param json              the operation-owned JSON mapper
 	 * @param schema            the proposal schema
-	 * @param judge             the judge fields that CAT adds to every proposal
+	 * @param evaluator             the evaluator fields that CAT adds to every proposal
 	 * @param scenarios         the available recorded scenarios, of which CAT supplies and checks those of the target
 	 * @param target            the absolute path of the campaign's target, a prompt file or a directory of prompt
 	 *                          files
@@ -140,12 +140,12 @@ public final class ContractAuthorProtocol
 	 *                                  {@code target} or {@code launcher} are relative
 	 * @throws UncheckedIOException     if a packaged prompt or schema cannot be read
 	 */
-	public ContractAuthorProtocol(JsonMapper json, ProposalSchema schema, JudgeTemplate judge,
+	public ContractAuthorProtocol(JsonMapper json, ProposalSchema schema, EvaluatorTemplate evaluator,
 		RegressionScenarios scenarios, Path target, String goal, boolean reportsExitStatus,
 		List<TrialPlugin> trialPlugins, Path launcher,
 		Function<TrialProfile, OptionalLong> toolOutputBytes)
 	{
-		this(json, schema, judge, scenarios, target, goal, reportsExitStatus, trialPlugins(trialPlugins), launcher,
+		this(json, schema, evaluator, scenarios, target, goal, reportsExitStatus, trialPlugins(trialPlugins), launcher,
 			toolOutputBytes);
 	}
 
@@ -154,7 +154,7 @@ public final class ContractAuthorProtocol
 	 *
 	 * @param json              the operation-owned JSON mapper
 	 * @param schema            the proposal schema
-	 * @param judge             the judge fields that CAT adds to every proposal
+	 * @param evaluator             the evaluator fields that CAT adds to every proposal
 	 * @param scenarios         the available recorded scenarios, of which CAT supplies and checks those of the target
 	 * @param target            the absolute path of the campaign's target, a prompt file or a directory of prompt
 	 *                          files
@@ -171,12 +171,12 @@ public final class ContractAuthorProtocol
 	 *                                  {@code target} or {@code launcher} are relative
 	 * @throws UncheckedIOException     if a packaged prompt or schema cannot be read
 	 */
-	public ContractAuthorProtocol(JsonMapper json, ProposalSchema schema, JudgeTemplate judge,
+	public ContractAuthorProtocol(JsonMapper json, ProposalSchema schema, EvaluatorTemplate evaluator,
 		RegressionScenarios scenarios, Path target, String goal, boolean reportsExitStatus,
 		Map<Harness, List<TrialPlugin>> trialPlugins, Path launcher,
 		Function<TrialProfile, OptionalLong> toolOutputBytes)
 	{
-		this(json, schema, judge, scenarios, target, goal, reportsExitStatus, trialPlugins(trialPlugins), launcher,
+		this(json, schema, evaluator, scenarios, target, goal, reportsExitStatus, trialPlugins(trialPlugins), launcher,
 			toolOutputBytes);
 	}
 
@@ -185,7 +185,7 @@ public final class ContractAuthorProtocol
 	 *
 	 * @param json the operation-owned JSON mapper
 	 * @param schema the proposal schema
-	 * @param judge the judge fields that CAT owns
+	 * @param evaluator the evaluator fields that CAT owns
 	 * @param scenarios the recorded scenarios
 	 * @param target the absolute path of the campaign's target
 	 * @param goal the user's goal, or {@code null}
@@ -194,14 +194,14 @@ public final class ContractAuthorProtocol
 	 * @param launcher the absolute launcher path
 	 * @param toolOutputBytes the tool output limit by trial profile
 	 */
-	private ContractAuthorProtocol(JsonMapper json, ProposalSchema schema, JudgeTemplate judge,
+	private ContractAuthorProtocol(JsonMapper json, ProposalSchema schema, EvaluatorTemplate evaluator,
 		RegressionScenarios scenarios, Path target, String goal, boolean reportsExitStatus,
 		String trialPlugins, Path launcher,
 		Function<TrialProfile, OptionalLong> toolOutputBytes)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(schema, "schema").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(scenarios, "scenarios").isNotNull();
 		requireThat(target, "target").isNotNull();
 		requireThat(target.isAbsolute(), "target.isAbsolute()").isTrue();
@@ -211,13 +211,13 @@ public final class ContractAuthorProtocol
 		requireThat(launcher.isAbsolute(), "launcher.isAbsolute()").isTrue();
 		requireThat(toolOutputBytes, "toolOutputBytes").isNotNull();
 		this.json = json;
-		this.judge = judge;
+		this.evaluator = evaluator;
 		this.scenarios = scenarios.of(target);
 		this.target = target.normalize();
 		this.goal = goal;
 		this.reportsExitStatus = reportsExitStatus;
 		this.recorded = ProposalCheck.recorded(this.scenarios);
-		this.check = new ProposalCheck(json, schema, judge, relativeTarget(), reportsExitStatus, recorded);
+		this.check = new ProposalCheck(json, schema, evaluator, relativeTarget(), reportsExitStatus, recorded);
 		this.launcher = launcher;
 		this.toolOutputBytes = toolOutputBytes;
 		this.trialPlugins = trialPlugins;
@@ -243,7 +243,7 @@ public final class ContractAuthorProtocol
 
 	/**
 	 * Returns the schema of the proposal file that a contract author writes: the proposal file schema without the
-	 * judge fields that CAT owns, plus the contract author's findings.
+	 * evaluator fields that CAT owns, plus the contract author's findings.
 	 *
 	 * @param json   the operation-owned JSON mapper
 	 * @param schema the proposal schema
@@ -252,16 +252,16 @@ public final class ContractAuthorProtocol
 	private static String outputSchema(JsonMapper json, ProposalSchema schema)
 	{
 		ObjectNode root = schema.proposalFileSchema();
-		ObjectNode judgeSchema = (ObjectNode) root.get("properties").get("evaluator");
-		((ObjectNode) judgeSchema.get("properties")).remove(JudgeTemplate.OWNED_FIELDS);
-		ArrayNode judgeRequired = json.createArrayNode();
-		for (JsonNode name : judgeSchema.get("required"))
+		ObjectNode evaluatorSchema = (ObjectNode) root.get("properties").get("evaluator");
+		((ObjectNode) evaluatorSchema.get("properties")).remove(EvaluatorTemplate.OWNED_FIELDS);
+		ArrayNode evaluatorRequired = json.createArrayNode();
+		for (JsonNode name : evaluatorSchema.get("required"))
 		{
-			if (!JudgeTemplate.OWNED_FIELDS.contains(name.asString()))
-				judgeRequired.add(name);
+			if (!EvaluatorTemplate.OWNED_FIELDS.contains(name.asString()))
+				evaluatorRequired.add(name);
 		}
-		judgeSchema.set("required", judgeRequired);
-		judgeSchema.put("description", "The rubric and decision rule of the evaluator profile. CAT supplies the " +
+		evaluatorSchema.set("required", evaluatorRequired);
+		evaluatorSchema.put("description", "The rubric and decision rule of the evaluator profile. CAT supplies the " +
 			"role profile, prompt and result schema.");
 
 		JsonNode findings = json.readTree(PromptTemplate.readResource(FINDINGS_RESOURCE));
@@ -717,7 +717,7 @@ public final class ContractAuthorProtocol
 	 */
 	TrialProfile role()
 	{
-		return judge.role();
+		return evaluator.role();
 	}
 
 	/**

@@ -28,7 +28,7 @@ public record BuiltInToolResult(Assertion assertion, boolean passed, String obse
 	}
 
 	/**
-	 * Indicates whether the result fails the trial without a judge.
+	 * Indicates whether the result fails the trial without an evaluator.
 	 *
 	 * @return {@code true} if the tool failed and its assertion's {@code on_tool_failure} is
 	 *   {@link OnToolFailure#FAIL}
@@ -39,14 +39,14 @@ public record BuiltInToolResult(Assertion assertion, boolean passed, String obse
 	}
 
 	/**
-	 * Indicates whether the result leaves its assertion to the judge.
+	 * Indicates whether the result leaves its assertion to the evaluator.
 	 *
 	 * @return {@code true} if the tool failed and its assertion's {@code on_tool_failure} is
-	 *   {@link OnToolFailure#JUDGE}
+	 *   {@link OnToolFailure#EVALUATOR}
 	 */
-	public boolean leftToJudge()
+	public boolean leftToEvaluate()
 	{
-		return !passed && assertion.onToolFailure() == OnToolFailure.JUDGE;
+		return !passed && assertion.onToolFailure() == OnToolFailure.EVALUATOR;
 	}
 
 	/**

@@ -160,15 +160,14 @@ public interface SessionPort
 	String sessionEnvironmentRelease();
 
 	/**
-	 * Returns the version of the judge that this port's sessions run: the judge's role profile, its prompt, rubric,
-	 * decision rule and result schema, and the evidence section that
-	 * {@link com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection} renders from what
-	 * {@link #readEvidence(Path)} reads for the same harness events. A release of CAT changes it whenever any of them
-	 * changes.
+	 * Returns the version of the evaluator that this port's sessions run: the evaluator's role profile, its prompt,
+	 * rubric, decision rule and result schema, and the evidence section that {@link
+	 * com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection} renders from what {@link #readEvidence(Path)} reads
+	 * for the same harness events. A release of CAT changes it whenever any of them changes.
 	 *
-	 * @return the harness's judge version
+	 * @return the harness's evaluator version
 	 */
-	int judgeVersion();
+	int evaluatorVersion();
 
 	/**
 	 * Reads a completed trial's activity from its harness events: every tool call of the main agent and its children

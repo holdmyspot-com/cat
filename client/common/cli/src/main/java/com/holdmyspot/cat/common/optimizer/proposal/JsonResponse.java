@@ -14,8 +14,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Extracts the JSON object that a judge or contract author session returns. Claude was observed wrapping judge JSON in
- * Markdown code fences, while Codex returned bare objects.
+ * Extracts the JSON object that an evaluator or contract author session returns. Claude was observed wrapping evaluator
+ * JSON in Markdown code fences, while Codex returned bare objects.
  * <p>
  * The output is the session's final response when that response is exactly one JSON object, either bare or alone
  * inside one Markdown code fence. Any other final response has no output: prose around the object, two objects, an

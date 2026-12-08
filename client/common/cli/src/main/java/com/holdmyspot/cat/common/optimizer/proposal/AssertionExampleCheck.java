@@ -8,7 +8,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param testId the prompt test identifier
  * @param assertionId the assertion identifier
  * @param exampleId the example identifier
- * @param tool the built-in tool's name, or null when the judge decides the assertion
+ * @param tool the built-in tool's name, or null when the evaluator decides the assertion
  * @param passed whether the tool passed, or false when there is no tool
  */
 public record AssertionExampleCheck(String testId, String assertionId, String exampleId, String tool, boolean passed)
@@ -19,7 +19,7 @@ public record AssertionExampleCheck(String testId, String assertionId, String ex
 	 * @param testId the prompt test identifier
 	 * @param assertionId the assertion identifier
 	 * @param exampleId the example identifier
-	 * @param tool the built-in tool's name, or null when the judge decides the assertion
+	 * @param tool the built-in tool's name, or null when the evaluator decides the assertion
 	 * @param passed whether the tool passed, or false when there is no tool
 	 * @throws NullPointerException if a required argument is null
 	 * @throws IllegalArgumentException if an identifier is blank or a missing tool passed

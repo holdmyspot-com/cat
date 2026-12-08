@@ -11,62 +11,62 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * An assertion that the judge decides, with the requirement that it checks and the behaviors through which a trial
+ * An assertion that the evaluator decides, with the requirement that it checks and the behaviors through which a trial
  * can fail it.
  *
- * @param assertion   the assertion, which has no {@code tool} or leaves a failure of its tool to the judge
+ * @param assertion   the assertion, which has no {@code tool} or leaves a failure of its tool to the evaluator
  * @param requirement the requirement that the assertion checks
  */
-public record JudgedAssertion(Assertion assertion, Requirement requirement)
+public record EvaluatedAssertion(Assertion assertion, Requirement requirement)
 {
 	/**
-	 * Creates a judged assertion.
+	 * Creates an evaluated assertion.
 	 *
-	 * @param assertion   the assertion, which has no {@code tool} or leaves a failure of its tool to the judge
+	 * @param assertion   the assertion, which has no {@code tool} or leaves a failure of its tool to the evaluator
 	 * @param requirement the requirement that the assertion checks
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if a failure of {@code assertion}'s {@code tool} fails the trial
 	 */
-	public JudgedAssertion
+	public EvaluatedAssertion
 	{
 		requireThat(assertion, "assertion").isNotNull();
 		requireThat(requirement, "requirement").isNotNull();
 		if (assertion.tool() != null && assertion.onToolFailure() == OnToolFailure.FAIL)
 		{
 			throw new IllegalArgumentException("The assertion '" + assertion.id() + "' has a tool whose failure fails " +
-				"the trial, so no judge decides it");
+				"the trial, so no evaluator decides it");
 		}
 	}
 
 	/**
-	 * Returns the assertions of a test that the judge decides in one trial.
+	 * Returns the assertions of a test that the evaluator decides in one trial.
 	 *
 	 * @param test         the prompt test
 	 * @param requirements every requirement of the contract
 	 * @param results      the results of the trial's built-in tools
-	 * @return the test's assertions without a {@code tool} or whose result {@link BuiltInToolResult#leftToJudge()
-	 *   leaves them to the judge}, in the test's order, or empty if built-in tools decided every assertion
+	 * @return the test's assertions without a {@code tool} or whose result {@link BuiltInToolResult#leftToEvaluate()
+	 *   leaves them to the evaluator}, in the test's order, or empty if built-in tools decided every assertion
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if an assertion checks a requirement that {@code requirements} does not list
 	 */
-	public static List<JudgedAssertion> of(PromptTest test, List<Requirement> requirements,
+	public static List<EvaluatedAssertion> of(PromptTest test, List<Requirement> requirements,
 		List<BuiltInToolResult> results)
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(requirements, "requirements").isNotNull();
 		requireThat(results, "results").isNotNull();
-		Set<String> leftToJudge = new HashSet<>();
+		Set<String> leftToEvaluate = new HashSet<>();
 		for (BuiltInToolResult result : results)
 		{
-			if (result.leftToJudge())
-				leftToJudge.add(result.assertion().id());
+			if (result.leftToEvaluate())
+				leftToEvaluate.add(result.assertion().id());
 		}
-		return select(test, requirements, assertion -> assertion.tool() == null || leftToJudge.contains(assertion.id()));
+		return select(test, requirements, assertion -> assertion.tool() == null || leftToEvaluate.contains(assertion.id()));
 	}
 
 	/**
-	 * Returns every assertion of a test that the judge may decide, whatever a trial's built-in tools found: those
-	 * without a {@code tool}, and those whose {@code tool} leaves its failure to the judge.
+	 * Returns every assertion of a test that the evaluator may decide, whatever a trial's built-in tools found: those
+	 * without a {@code tool}, and those whose {@code tool} leaves its failure to the evaluator.
 	 *
 	 * @param test         the prompt test
 	 * @param requirements every requirement of the contract
@@ -75,12 +75,12 @@ public record JudgedAssertion(Assertion assertion, Requirement requirement)
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if an assertion checks a requirement that {@code requirements} does not list
 	 */
-	public static List<JudgedAssertion> ofJudgeable(PromptTest test, List<Requirement> requirements)
+	public static List<EvaluatedAssertion> ofEvaluable(PromptTest test, List<Requirement> requirements)
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(requirements, "requirements").isNotNull();
 		return select(test, requirements,
-			assertion -> assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE);
+			assertion -> assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR);
 	}
 
 	/**
@@ -88,18 +88,18 @@ public record JudgedAssertion(Assertion assertion, Requirement requirement)
 	 *
 	 * @param test         the prompt test
 	 * @param requirements every requirement of the contract
-	 * @param decided      returns {@code true} for an assertion that the judge decides
+	 * @param decided      returns {@code true} for an assertion that the evaluator decides
 	 * @return the selected assertions in the test's order
 	 * @throws IllegalArgumentException if a selected assertion checks a requirement that {@code requirements} does not
 	 *                                  list
 	 */
-	private static List<JudgedAssertion> select(PromptTest test, List<Requirement> requirements,
+	private static List<EvaluatedAssertion> select(PromptTest test, List<Requirement> requirements,
 		Predicate<Assertion> decided)
 	{
 		Map<String, Requirement> requirementById = new HashMap<>();
 		for (Requirement requirement : requirements)
 			requirementById.put(requirement.id(), requirement);
-		List<JudgedAssertion> judged = new ArrayList<>();
+		List<EvaluatedAssertion> evaluated = new ArrayList<>();
 		for (MappedAssertion mapped : test.assertions())
 		{
 			if (!decided.test(mapped.assertion()))
@@ -110,13 +110,13 @@ public record JudgedAssertion(Assertion assertion, Requirement requirement)
 				throw new IllegalArgumentException("The assertion '" + mapped.assertion().id() + "' checks the " +
 					"requirement '" + mapped.requirementId() + "', which is not listed");
 			}
-			judged.add(new JudgedAssertion(mapped.assertion(), requirement));
+			evaluated.add(new EvaluatedAssertion(mapped.assertion(), requirement));
 		}
-		return judged;
+		return evaluated;
 	}
 
 	/**
-	 * Returns what the assertion's judge reads.
+	 * Returns what the assertion's evaluator reads.
 	 *
 	 * @return the assertion's declared scope, or {@link EvidenceScope#ACTIONS} if it declares none: an assertion of a
 	 *   contract that predates the declaration

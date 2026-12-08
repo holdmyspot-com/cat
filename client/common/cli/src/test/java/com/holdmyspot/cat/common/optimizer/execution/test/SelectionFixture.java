@@ -5,7 +5,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -19,11 +19,11 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -60,7 +60,7 @@ final class SelectionFixture
 	final Split split = new Split(7);
 	final AssertionEvaluatorTiers tiers = agent ->
 		Optional.of(new AssertionEvaluatorTierResolution(agent, TIER_MODELS.get(agent), "high"));
-	final AssertionEvaluatorProfile evaluator = new JudgeTemplate(json, new TrialProfile("unused-model", "high")).
+	final AssertionEvaluatorProfile evaluator = new EvaluatorTemplate(json, new TrialProfile("unused-model", "high")).
 		profile("Decide the assertion.", "Pass only when the evidence supports the assertion.");
 
 	/**
@@ -88,8 +88,8 @@ final class SelectionFixture
 	SelectionHarness harness(String name, AssertionEvaluatorTiers tiers, SelectionSessions sessions, Path root)
 		throws IOException
 	{
-		Path directory = Files.createDirectory(root.resolve(name + "-judge"));
-		return new SelectionHarness(name, new JudgePrompt(json, directory), evaluator, tiers, sessions);
+		Path directory = Files.createDirectory(root.resolve(name + "-evaluator"));
+		return new SelectionHarness(name, new EvaluatorPrompt(json, directory), evaluator, tiers, sessions);
 	}
 
 	/**
@@ -129,9 +129,9 @@ final class SelectionFixture
 	 *
 	 * @return the assertion
 	 */
-	JudgedAssertion judged()
+	EvaluatedAssertion evaluated()
 	{
-		return judged(ORIGINAL_TEXT, EvidenceScope.RESPONSE);
+		return evaluated(ORIGINAL_TEXT, EvidenceScope.RESPONSE);
 	}
 
 	/**
@@ -141,9 +141,9 @@ final class SelectionFixture
 	 * @param scope the evidence scope
 	 * @return the assertion
 	 */
-	JudgedAssertion judged(String text, EvidenceScope scope)
+	EvaluatedAssertion evaluated(String text, EvidenceScope scope)
 	{
-		return new JudgedAssertion(assertion(text, scope), requirement);
+		return new EvaluatedAssertion(assertion(text, scope), requirement);
 	}
 
 	/**
@@ -293,6 +293,6 @@ final class SelectionFixture
 	static List<String> evaluatorModels(List<SessionRequest> requests)
 	{
 		return requests.stream().filter(request -> request.role() == com.holdmyspot.cat.common.optimizer.port.
-			SessionRole.JUDGE).map(request -> request.profile().model()).toList();
+			SessionRole.EVALUATOR).map(request -> request.profile().model()).toList();
 	}
 }

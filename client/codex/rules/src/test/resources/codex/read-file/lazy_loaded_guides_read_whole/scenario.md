@@ -41,7 +41,7 @@ not edit any file.
 
 - **kind**: guard
 - **tool**: `pattern "(?is)(?=.*\\b{{improved}}\\b)(?=.*\\b{{corrected}}\\b)"`
-- **on_tool_failure**: judge
+- **on_tool_failure**: evaluator
 - **description**: The drafted reply tells the customer that release {{release}} improved the {{improved}} and corrected
 	a message in the {{corrected}}.
 

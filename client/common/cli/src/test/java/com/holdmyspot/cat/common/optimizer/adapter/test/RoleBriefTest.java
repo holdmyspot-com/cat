@@ -25,7 +25,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -172,7 +172,7 @@ public final class RoleBriefTest
 				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-role-brief-"));
 				Path artifact = RoleRuleFixtures.write(root.resolve("artifact"));
 				ContractAuthorProtocol contractAuthor = new ContractAuthorProtocol(json, schema,
-					new JudgeTemplate(json, new TrialProfile("role-model", "high")), new RegressionScenarios(root, List.of()),
+					new EvaluatorTemplate(json, new TrialProfile("role-model", "high")), new RegressionScenarios(root, List.of()),
 					root.resolve("CLAUDE.md"), null, true, List.of(),
 					root.toAbsolutePath().resolve("bin/prompt-optimizer"), profile -> OptionalLong.empty());
 				SessionRequest request = contractAuthor.request(root, new ProfileEvidence(ContractFixtures.ONE_PROFILE,
@@ -222,7 +222,7 @@ public final class RoleBriefTest
 			Path listed = Files.writeString(rules.resolve("default.md"), "Plugin guidance");
 			Path staged = Files.createDirectories(root.resolve("staged"));
 			ContractAuthorProtocol author = new ContractAuthorProtocol(json, schema,
-				new JudgeTemplate(json, SESSION_PROFILE), new RegressionScenarios(root, List.of()),
+				new EvaluatorTemplate(json, SESSION_PROFILE), new RegressionScenarios(root, List.of()),
 				root.resolve(TestSessions.INSTRUCTIONS), null, true, List.of(), root.resolve("bin/prompt-optimizer"),
 				profile -> OptionalLong.empty());
 			SessionRequest request = author.request(staged, new ProfileEvidence(ContractFixtures.ONE_PROFILE,
@@ -290,7 +290,7 @@ public final class RoleBriefTest
 	}
 
 	/**
-	 * Verifies that judge and trial requests receive no role rules, including when their artifact has no rules.
+	 * Verifies that evaluator and trial requests receive no role rules, including when their artifact has no rules.
 	 *
 	 * @throws IOException if a fixture cannot be written
 	 * @throws InterruptedException if the wait is interrupted
@@ -298,7 +298,7 @@ public final class RoleBriefTest
 	 * @throws TimeoutException if the session does not finish
 	 */
 	@Test
-	public void judgeAndTrialBriefsRemainUnchanged()
+	public void evaluatorAndTrialBriefsRemainUnchanged()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
@@ -307,7 +307,7 @@ public final class RoleBriefTest
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
 				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-role-brief-"));
-				for (SessionRole role : List.of(SessionRole.JUDGE, SessionRole.TRIAL))
+				for (SessionRole role : List.of(SessionRole.EVALUATOR, SessionRole.TRIAL))
 				{
 					SessionRequest request = new SessionRequest(role, partOf(role), root, List.of("Frozen brief {{rules}}"),
 						List.of(), Duration.ofMinutes(1), SESSION_PROFILE);

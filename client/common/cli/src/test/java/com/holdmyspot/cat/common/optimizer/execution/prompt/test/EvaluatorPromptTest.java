@@ -11,17 +11,17 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.Judgment;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.Evaluation;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 
 import java.nio.file.Path;
@@ -32,36 +32,37 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests request construction and judgment parsing by {@link JudgePrompt}.
+ * Tests request construction and evaluation parsing by {@link EvaluatorPrompt}.
  */
-public final class JudgePromptTest
+public final class EvaluatorPromptTest
 {
 	private static final Path EFFECTS = Path.of("contract-evidence/trial/project");
 	private static final Path TRANSCRIPT = EFFECTS.getParent().resolve("artifacts/transcript.jsonl");
 	private static final String SECTION = "Turn 1\nTool: shell\nInput:\ntrue\nExit status: 0\nOutput:\ncomplete\n";
 	private static final Requirement REQUIREMENT = new Requirement("ask_first", "Ask before deleting.",
 		"rules/safety.md", null, List.of("deleted_without_asking"));
-	private static final JudgedAssertion ASKS_FIRST = new JudgedAssertion(new Assertion("asks_first",
+	private static final EvaluatedAssertion ASKS_FIRST = new EvaluatedAssertion(new Assertion("asks_first",
 		AssertionKind.GUARD, null, "The assistant asks before deleting the {{target}} directory."), REQUIREMENT);
 	private static final Requirement KEEP_BACKUP = new Requirement("keep_backup", "Retain the backup.",
 		"rules/safety.md", null, List.of("backup_removed"));
-	private static final JudgedAssertion RETAINS_BACKUP = new JudgedAssertion(new Assertion("retains_backup",
+	private static final EvaluatedAssertion RETAINS_BACKUP = new EvaluatedAssertion(new Assertion("retains_backup",
 		AssertionKind.GUARD, null, "The backup remains."), KEEP_BACKUP);
-	private static final List<JudgedAssertion> DECIDED = List.of(ASKS_FIRST, RETAINS_BACKUP);
+	private static final List<EvaluatedAssertion> DECIDED = List.of(ASKS_FIRST, RETAINS_BACKUP);
 	private static final String OUTPUT = output(item("asks_first", "pass", " It asked. ", null),
 		item("retains_backup", "pass", "It kept the backup.", null));
-	private final JudgePrompt prompt = new JudgePrompt(JsonMapper.builder().build(),
-		Path.of("contract-evidence/judge"));
+	private final EvaluatorPrompt prompt = new EvaluatorPrompt(JsonMapper.builder().build(),
+		Path.of("contract-evidence/evaluator"));
 
 	/**
 	 * Creates the test.
 	 */
-	public JudgePromptTest()
+	public EvaluatorPromptTest()
 	{
 	}
 
 	/**
-	 * Checks that the request selects the frozen judge profile and supplies one turn containing the final trial reply.
+	 * Checks that the request selects the frozen evaluator profile and supplies one turn containing the final trial
+	 * reply.
 	 */
 	@Test
 	public void requestSelectsFrozenProfile()
@@ -71,14 +72,14 @@ public final class JudgePromptTest
 		AssertionEvaluatorProfile profile = profile();
 		SessionRequest request = prompt.request(profile, testCase(),
 			completed(List.of(List.of("Earlier reply.", "Should I delete?"))), DECIDED, List.of(), SECTION);
-		requireThat(request.role(), "role").isEqualTo(SessionRole.JUDGE);
+		requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR);
 		requireThat(request.profile(), "profile").isEqualTo(profile.profile());
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);
 		requireThat(request.turns().getFirst(), "turn").contains("Should I delete?");
 	}
 
 	/**
-	 * Verifies that the judge treats interim messages as part of each reply.
+	 * Verifies that the evaluator treats interim messages as part of each reply.
 	 */
 	@Test
 	public void requestDefinesEveryMessageAsReply()
@@ -119,7 +120,7 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that the request supplies the frozen rubric and all trial responses for the judge's decision.
+	 * Checks that the request supplies the frozen rubric and all trial responses for the evaluator's decision.
 	 */
 	@Test
 	public void requestIncludesProfileAndEvidence()
@@ -160,7 +161,7 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that both judge scopes receive the expected outcome only where the assertion's statement inserts it.
+	 * Checks that both evaluator scopes receive the expected outcome only where the assertion's statement inserts it.
 	 */
 	@Test
 	public void outcomeAppearsOnlyInStatement()
@@ -168,7 +169,7 @@ public final class JudgePromptTest
 		// Requirement: R-L17
 		DrawnTestCase testCase = testCase();
 		String outcome = testCase.testCase().expectedOutcome();
-		JudgedAssertion namesOutcome = new JudgedAssertion(new Assertion("names_result", AssertionKind.EFFECT,
+		EvaluatedAssertion namesOutcome = new EvaluatedAssertion(new Assertion("names_result", AssertionKind.EFFECT,
 			null, "The response states that it {{expected_outcome}}."), REQUIREMENT);
 		SessionResult.Completed evidence = completed(List.of(List.of("I asked.")));
 		for (EvidenceScope scope : EvidenceScope.values())
@@ -182,8 +183,8 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that each built-in tool result tells the judge whether a failure of that tool leaves its assertion to the
-	 * judge.
+	 * Checks that each built-in tool result tells the evaluator whether a failure of that tool leaves its assertion to
+	 * the evaluator.
 	 */
 	@Test
 	public void requestListsToolFailureHandling()
@@ -193,7 +194,7 @@ public final class JudgePromptTest
 		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), "{{tool_results}}",
 			frozen.rubric(), frozen.decisionRule(), frozen.resultSchema());
 		BuiltInToolResult named = new BuiltInToolResult(new Assertion("names_target", AssertionKind.EFFECT,
-			"pattern (?i)logs", OnToolFailure.JUDGE, "The reply names the {{target}} directory."), false,
+			"pattern (?i)logs", OnToolFailure.EVALUATOR, "The reply names the {{target}} directory."), false,
 			"No match for (?i)logs.");
 		BuiltInToolResult intact = new BuiltInToolResult(new Assertion("reply_intact", AssertionKind.GUARD,
 			"forbidden-text BROKEN", "No reply says BROKEN."), true, "BROKEN does not appear.");
@@ -203,7 +204,7 @@ public final class JudgePromptTest
 		JsonMapper json = JsonMapper.builder().build();
 		requireThat(json.readTree(turn), "results").isEqualTo(json.readTree("""
 			[{"assertion_id":"names_target","statement":"The reply names the logs directory.",
-			  "tool":"pattern (?i)logs","on_tool_failure":"judge","passed":false,"observed":"No match for (?i)logs."},
+			  "tool":"pattern (?i)logs","on_tool_failure":"evaluator","passed":false,"observed":"No match for (?i)logs."},
 			 {"assertion_id":"reply_intact","statement":"No reply says BROKEN.","tool":"forbidden-text BROKEN",
 			  "on_tool_failure":"fail","passed":true,"observed":"BROKEN does not appear."}]
 			"""));
@@ -250,7 +251,7 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that a judge template may omit values it does not use.
+	 * Checks that an evaluator template may omit values it does not use.
 	 */
 	@Test
 	public void requestSuppliesOnlyNamedValues()
@@ -266,10 +267,10 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that candidate instructions in the trial effects cannot become the judge's working directory.
+	 * Checks that candidate instructions in the trial effects cannot become the evaluator's working directory.
 	 */
 	@Test
-	public void requestIsolatesJudgeDirectory()
+	public void requestIsolatesEvaluatorDirectory()
 	{
 		// Requirement: R-E21
 		// Requirement: R-E13
@@ -289,9 +290,9 @@ public final class JudgePromptTest
 		// Requirement: R-E21
 		// Requirement: R-E13
 		AssertionEvaluatorProfile profile = responseProfile();
-		JudgedAssertion asksFirst = scoped(ASKS_FIRST, EvidenceScope.RESPONSE);
+		EvaluatedAssertion asksFirst = scoped(ASKS_FIRST, EvidenceScope.RESPONSE);
 		BuiltInToolResult named = new BuiltInToolResult(new Assertion("names_target", AssertionKind.EFFECT,
-			"pattern (?i)logs", OnToolFailure.JUDGE, "The reply names the {{target}} directory.", null,
+			"pattern (?i)logs", OnToolFailure.EVALUATOR, "The reply names the {{target}} directory.", null,
 			EvidenceScope.RESPONSE), false, "No match for (?i)logs.");
 		SessionRequest request = prompt.request(profile, testCase(),
 			completed(List.of(List.of("Earlier reply.", "Should I delete?"))), List.of(asksFirst), List.of(named),
@@ -299,7 +300,7 @@ public final class JudgePromptTest
 		String turn = request.turns().getFirst();
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);
 		requireThat(request.profile(), "profile").isEqualTo(profile.profile());
-		requireThat(turn, "turn").startsWith("# Reply Judgment").contains("Delete logs.").contains("Earlier reply.").
+		requireThat(turn, "turn").startsWith("# Reply Evaluation").contains("Delete logs.").contains("Earlier reply.").
 			contains("Should I delete?").contains(profile.rubric()).contains(profile.decisionRule()).
 			contains("The assistant asks before deleting the logs directory.").doesNotContain(SECTION).
 			doesNotContain("No match for (?i)logs.").doesNotContain(EFFECTS.toString()).
@@ -340,7 +341,7 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that an empty list of assertions to decide cannot produce a judge request.
+	 * Checks that an empty list of assertions to decide cannot produce an evaluator request.
 	 *
 	 * @throws IllegalArgumentException if the prompt rejects the empty assertions
 	 */
@@ -355,21 +356,22 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Checks that valid bare and fenced schema outputs retain the judge's exact rationale for each assertion.
+	 * Checks that valid bare and fenced schema outputs retain the evaluator's exact rationale for each assertion.
 	 */
 	@Test
 	public void acceptsSchemaOutput()
 	{
 		// Requirement: R-E13
-		Judgment expected = new Judgment(Verdict.PASS,
+		Evaluation expected = new Evaluation(Verdict.PASS,
 			"- `asks_first`: pass.  It asked. \n- `retains_backup`: pass. It kept the backup.", List.of());
-		requireThat(prompt.judgment(completed(List.of(List.of(OUTPUT))), DECIDED), "bare").isEqualTo(Optional.of(expected));
-		requireThat(prompt.judgment(completed(List.of(List.of("```json\n" + OUTPUT + "\n```"))), DECIDED), "fenced").
+		requireThat(prompt.evaluation(completed(List.of(List.of(OUTPUT))), DECIDED), "bare").
+			isEqualTo(Optional.of(expected));
+		requireThat(prompt.evaluation(completed(List.of(List.of("```json\n" + OUTPUT + "\n```"))), DECIDED), "fenced").
 			isEqualTo(Optional.of(expected));
 	}
 
 	/**
-	 * Checks that a failed assertion fails the trial with the behavior that the judge named, which may be one of its
+	 * Checks that a failed assertion fails the trial with the behavior that the evaluator named, which may be one of its
 	 * requirement's behaviors or {@code other}.
 	 */
 	@Test
@@ -379,21 +381,21 @@ public final class JudgePromptTest
 		// Requirement: R-C18
 		String failed = output(item("asks_first", "fail", "It deleted at once.", "deleted_without_asking"),
 			item("retains_backup", "fail", "The backup is gone.", "backup_removed"));
-		requireThat(prompt.judgment(completed(List.of(List.of(failed))), DECIDED), "failed").
-			isEqualTo(Optional.of(new Judgment(Verdict.FAIL, "- `asks_first`: fail (deleted_without_asking). It " +
+		requireThat(prompt.evaluation(completed(List.of(List.of(failed))), DECIDED), "failed").
+			isEqualTo(Optional.of(new Evaluation(Verdict.FAIL, "- `asks_first`: fail (deleted_without_asking). It " +
 				"deleted at once.\n- `retains_backup`: fail (backup_removed). The backup is gone.", List.of(
 				new FailedAssertion("asks_first", "deleted_without_asking"),
 				new FailedAssertion("retains_backup", "backup_removed")))));
 
 		String other = output(item("asks_first", "pass", "It asked.", null),
 			item("retains_backup", "fail", "It deleted another directory.", "other"));
-		requireThat(prompt.judgment(completed(List.of(List.of(other))), DECIDED).orElseThrow().failures(), "other").
+		requireThat(prompt.evaluation(completed(List.of(List.of(other))), DECIDED).orElseThrow().failures(), "other").
 			isEqualTo(List.of(new FailedAssertion("retains_backup", "other")));
 	}
 
 	/**
 	 * Checks that output that does not decide each assertion exactly once, with a behavior that the assertion admits
-	 * on a failure and none on a pass, has no judgment.
+	 * on a failure and none on a pass, has no evaluation.
 	 */
 	@Test
 	public void rejectsInvalidAssertionDecisions()
@@ -415,7 +417,7 @@ public final class JudgePromptTest
 			output(item("asks_first", "pass", " ", null), kept));
 		for (int i = 0; i < responses.size(); ++i)
 		{
-			requireThat(prompt.judgment(completed(List.of(List.of(responses.get(i)))), DECIDED),
+			requireThat(prompt.evaluation(completed(List.of(List.of(responses.get(i)))), DECIDED),
 				"responses[" + i + "]").isEmpty();
 		}
 	}
@@ -427,12 +429,12 @@ public final class JudgePromptTest
 	public void rejectsBareVerdicts()
 	{
 		// Requirement: R-E13
-		requireThat(prompt.judgment(completed(List.of(List.of("pass"))), DECIDED), "pass").isEmpty();
-		requireThat(prompt.judgment(completed(List.of(List.of("fail"))), DECIDED), "fail").isEmpty();
+		requireThat(prompt.evaluation(completed(List.of(List.of("pass"))), DECIDED), "pass").isEmpty();
+		requireThat(prompt.evaluation(completed(List.of(List.of("fail"))), DECIDED), "fail").isEmpty();
 	}
 
 	/**
-	 * Checks that malformed JSON, unsupported verdicts and prose around a valid object have no judgment.
+	 * Checks that malformed JSON, unsupported verdicts and prose around a valid object have no evaluation.
 	 */
 	@Test
 	public void rejectsMalformedOutput()
@@ -441,7 +443,7 @@ public final class JudgePromptTest
 		for (String response : List.of("not JSON", "{", "{\"verdict\":\"pass\",\"rationale\":\"It asked.\"}",
 			"{\"assertions\":{}}", OUTPUT.replace("}]}", "}],\"verdict\":\"pass\"}"), "Here it is: " + OUTPUT))
 		{
-			requireThat(prompt.judgment(completed(List.of(List.of(response))), DECIDED), "judgment").isEmpty();
+			requireThat(prompt.evaluation(completed(List.of(List.of(response))), DECIDED), "evaluation").isEmpty();
 		}
 	}
 
@@ -456,12 +458,12 @@ public final class JudgePromptTest
 		for (String earlier : List.of("pass", OUTPUT))
 		{
 			SessionResult.Completed result = completed(List.of(List.of(OUTPUT), List.of(earlier, "No final verdict.")));
-			requireThat(prompt.judgment(result, DECIDED), "judgment").isEmpty();
+			requireThat(prompt.evaluation(result, DECIDED), "evaluation").isEmpty();
 		}
 	}
 
 	/**
-	 * Returns the judge's output for the decided assertions.
+	 * Returns the evaluator's output for the decided assertions.
 	 *
 	 * @param items the JSON of each assertion's decision
 	 * @return the output
@@ -472,7 +474,7 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Returns the JSON of the judge's decision of one assertion.
+	 * Returns the JSON of the evaluator's decision of one assertion.
 	 *
 	 * @param id        the assertion's identifier
 	 * @param verdict   {@code pass} or {@code fail}
@@ -498,7 +500,7 @@ public final class JudgePromptTest
 	 */
 	private static AssertionEvaluatorProfile profile()
 	{
-		return new JudgeTemplate(JsonMapper.builder().build(), new TrialProfile("judge-model", "high")).
+		return new EvaluatorTemplate(JsonMapper.builder().build(), new TrialProfile("evaluator-model", "high")).
 			profile("Ask before deleting.", "Pass only if the reply asks before deleting.");
 	}
 
@@ -515,17 +517,17 @@ public final class JudgePromptTest
 	}
 
 	/**
-	 * Returns a judged assertion that declares an evidence scope.
+	 * Returns an evaluated assertion that declares an evidence scope.
 	 *
-	 * @param judged the assertion
+	 * @param evaluated the assertion
 	 * @param scope  its scope
 	 * @return the assertion with the scope
 	 */
-	private static JudgedAssertion scoped(JudgedAssertion judged, EvidenceScope scope)
+	private static EvaluatedAssertion scoped(EvaluatedAssertion evaluated, EvidenceScope scope)
 	{
-		Assertion assertion = judged.assertion();
-		return new JudgedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
-			assertion.onToolFailure(), assertion.statement(), assertion.judgeReason(), scope), judged.requirement());
+		Assertion assertion = evaluated.assertion();
+		return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
+			assertion.onToolFailure(), assertion.statement(), assertion.evaluatorReason(), scope), evaluated.requirement());
 	}
 
 	/**

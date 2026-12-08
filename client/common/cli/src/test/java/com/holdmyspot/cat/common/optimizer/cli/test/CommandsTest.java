@@ -1086,7 +1086,7 @@ public final class CommandsTest
 		CertificationRecord first = certificationRecord(1);
 		CertificationRecord record = certificationRecord(2);
 		Applicability applicability = new Applicability(Applicability.Status.HISTORICAL, true,
-			List.of(MeasurementCondition.JUDGE), List.of(), List.of(MeasurementCondition.MODEL));
+			List.of(MeasurementCondition.EVALUATOR), List.of(), List.of(MeasurementCondition.MODEL));
 		JsonNode json;
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

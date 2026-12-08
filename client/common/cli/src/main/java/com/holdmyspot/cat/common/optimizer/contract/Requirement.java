@@ -22,7 +22,7 @@ import java.util.List;
 public record Requirement(String id, String description, String source, String trigger, List<String> behaviors)
 {
 	/**
-	 * The behavior that a judge names when a reply fails a requirement in a way that the requirement does not list.
+	 * The behavior that an evaluator names when a reply fails a requirement in a way that the requirement does not list.
 	 */
 	public static final String OTHER_BEHAVIOR = "other";
 	/**
@@ -64,14 +64,14 @@ public record Requirement(String id, String description, String source, String t
 			if (behavior.equals(OTHER_BEHAVIOR))
 			{
 				throw new IllegalArgumentException("The requirement '" + id + "' lists the behavior '" +
-					OTHER_BEHAVIOR + "', which a judge names for a failure that no listed behavior describes");
+					OTHER_BEHAVIOR + "', which an evaluator names for a failure that no listed behavior describes");
 			}
 		}
 		behaviors = List.copyOf(behaviors);
 	}
 
 	/**
-	 * Indicates whether a judge may name a behavior for a failure of this requirement.
+	 * Indicates whether an evaluator may name a behavior for a failure of this requirement.
 	 *
 	 * @param behavior a behavior
 	 * @return {@code true} if the requirement lists the behavior or it is {@value #OTHER_BEHAVIOR}

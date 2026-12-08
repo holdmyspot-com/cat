@@ -14,7 +14,7 @@ import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
- * Verifies how the hook check judges the hooks that it ran, from how each hook ended in the user's sessions and in a
+ * Verifies how the hook check evaluates the hooks that it ran, from how each hook ended in the user's sessions and in a
  * trial's workspace. The outcomes are given, in place of the processes that the check starts.
  */
 public final class HookComparisonTest

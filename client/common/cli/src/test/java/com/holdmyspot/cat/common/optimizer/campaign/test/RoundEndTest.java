@@ -365,7 +365,7 @@ public final class RoundEndTest
 	}
 
 	/**
-	 * Returns the judged outcome of a trial that fails only on one test case's content.
+	 * Returns the evaluated outcome of a trial that fails only on one test case's content.
 	 *
 	 * @param ran the test case that the trial ran
 	 * @param failing the test case whose content fails

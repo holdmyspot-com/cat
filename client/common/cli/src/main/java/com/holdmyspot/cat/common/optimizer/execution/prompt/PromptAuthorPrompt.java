@@ -258,7 +258,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 			requirements.add(requirement.id());
 		FollowUp correct = result -> correction(result, requirements);
 		return new SessionRequest(SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT, copy, List.of(turn), readOnly,
-			TIME_LIMIT, brief.contract().judge().profile(), TestWorkspace.NONE, List.of(), Optional.of(correct));
+			TIME_LIMIT, brief.contract().evaluator().profile(), TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
 
 	/**

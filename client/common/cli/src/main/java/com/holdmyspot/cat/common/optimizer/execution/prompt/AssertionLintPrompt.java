@@ -19,7 +19,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Renders a lint of the evidence scope and split of each judged assertion in one prompt test.
+ * Renders a lint of the evidence scope and split of each evaluated assertion in one prompt test.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -47,13 +47,13 @@ public final class AssertionLintPrompt
 
 	/**
 	 * Renders the test's declared assertions, their tools, and the scope, requirement and {@code evaluator_reason} of
-	 * each judged assertion. Statement and tool placeholders keep their original form.
+	 * each evaluated assertion. Statement and tool placeholders keep their original form.
 	 *
 	 * @param assertions the test's declared assertions
 	 * @param requirementById the requirements of the contract, by id
 	 * @return the linter's prompt
 	 * @throws NullPointerException if any of the arguments or assertions is null
-	 * @throws IllegalArgumentException if the requirements omit one that a judged assertion checks
+	 * @throws IllegalArgumentException if the requirements omit one that an evaluated assertion checks
 	 */
 	public String render(List<MappedAssertion> assertions, Map<String, Requirement> requirementById)
 	{
@@ -79,7 +79,7 @@ public final class AssertionLintPrompt
 						mapped.requirementId() + "', which is not listed");
 				}
 				declaration.put("evidence_scope", EnumNames.lowerCase(scope)).
-					put("evaluator_reason", assertion.judgeReason()).
+					put("evaluator_reason", assertion.evaluatorReason()).
 					putObject("requirement").
 					put("description", requirement.description()).
 					put("trigger", requirement.trigger());

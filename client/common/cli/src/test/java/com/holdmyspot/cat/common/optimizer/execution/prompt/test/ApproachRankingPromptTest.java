@@ -88,7 +88,7 @@ public final class ApproachRankingPromptTest
 		String turn = request.turns().getFirst();
 		requireThat(request.role(), "role").isEqualTo(SessionRole.PROMPT_APPROACH_RANKER);
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
-		requireThat(request.profile(), "profile").isEqualTo(brief.contract().judge().profile());
+		requireThat(request.profile(), "profile").isEqualTo(brief.contract().evaluator().profile());
 		requireThat(request.plugins(), "plugins").isEmpty();
 		requireThat(request.readOnly(), "readOnly").isEmpty();
 		requireThat(turn, "brief").contains(failure.rationale()).contains("| 1 | safety | promoted |").

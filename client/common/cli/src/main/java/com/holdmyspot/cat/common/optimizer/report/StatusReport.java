@@ -146,7 +146,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * The limitations that every result carries.
 	 */
 	private static final List<String> FIXED_LIMITATIONS = List.of(
-		"A pass means the frozen judge accepted the response. It is not actual compliance, and the judge is not " +
+		"A pass means the frozen evaluator accepted the response. It is not actual compliance, and the evaluator is not " +
 			"calibrated against human review.",
 		"The benchmark covers the contract's tests. It does not cover usage frequencies or scenarios that the " +
 			"contract omits.",
@@ -892,14 +892,16 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	private static String claim(Campaign campaign, Candidate candidate)
 	{
 		Contract contract = campaign.contract();
-		AssertionEvaluatorProfile judge = contract.judge();
+		AssertionEvaluatorProfile evaluator = contract.evaluator();
 		List<String> values = new ArrayList<>();
 		for (Map.Entry<String, String> entry : new TreeMap<>(conditions(campaign.identity())).entrySet())
 			values.add(entry.getKey() + "=" + entry.getValue());
 		List<Cell> scopeCells = CellTier.scopeCells(contract);
-		String claim = "The pass rates describe candidate " + candidate.number() + " under the frozen judge running in " +
-			campaign.header().harness().productName() + " (role profile " + judge.profile().label() + "; decision rule: " +
-			judge.decisionRule() + ") on the held-out part " +
+		String claim = "The pass rates describe candidate " + candidate.number() +
+			" under the frozen evaluator running in " +
+			campaign.header().harness().productName() + " (role profile " + evaluator.profile().label() +
+				"; decision rule: " +
+			evaluator.decisionRule() + ") on the held-out part " +
 			"of the balanced benchmark of " + scopeCells.size() + " cells, whose weights are testing assumptions, not " +
 			"usage frequencies, under the measured conditions " + String.join(", ", values) + ".";
 		if (contract.profiles().scope() != CertificationScope.WEAKEST_CELL)

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.testng.annotations.Test;
 
 /**
- * Tests the support code of {@link CommandProcessContract}, not production code: how the contract judges a process
+ * Tests the support code of {@link CommandProcessContract}, not production code: how the contract evaluates a process
  * whose exit future completes before the process reports that it is no longer alive.
  * <p>
  * The lagging process models what a CI probe observed on Windows with JDK 27 when four child JVMs were destroyed at

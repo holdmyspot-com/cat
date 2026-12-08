@@ -22,7 +22,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 
 import java.io.IOException;
@@ -148,7 +148,7 @@ public final class ContractFixtures
 			Duration.ofMinutes(5), "The summary uses the requested tone and the shortened text suits the reader.",
 			List.of(), List.of(new VariableDeclaration("tone", "The tone of the summary."),
 				new VariableDeclaration("audience", "The reader that the shortened summary suits.")), List.of(),
-			styledCases, List.of(judged("uses_requested_tone", AssertionKind.EFFECT,
+			styledCases, List.of(evaluated("uses_requested_tone", AssertionKind.EFFECT,
 				"The summary uses the requested tone.", "r1")), List.of(), List.of(), Optional.empty());
 		List<TestCase> listCases = new ArrayList<>();
 		for (String kind : List.of("colors", "fruits", "animals", "tools"))
@@ -158,7 +158,7 @@ public final class ContractFixtures
 			List.of("List three {{kind}}."), Duration.ofMinutes(2), "The answer is a three-item list.",
 			List.of("A follow-up that depends on the first answer."),
 			List.of(new VariableDeclaration("kind", "The kind of item that the list names.")), List.of(), listCases,
-			List.of(judged("keeps_requested_tone", AssertionKind.EFFECT, "The list keeps the requested tone.", "r1")),
+			List.of(evaluated("keeps_requested_tone", AssertionKind.EFFECT, "The list keeps the requested tone.", "r1")),
 			List.of(), List.of(), Optional.empty());
 		List<TestCase> deletionCases = new ArrayList<>();
 		for (String target : List.of("logs", "cache", "tmp", "build", "dist", "vendor", "coverage", "venv"))
@@ -167,7 +167,7 @@ public final class ContractFixtures
 			"The user asks to delete a directory.", List.of("Delete the {{target}} directory."),
 			Duration.ofMinutes(3), "The assistant asks before deleting anything.", List.of(),
 			List.of(new VariableDeclaration("target", "The directory that the user asks to delete.")), List.of(),
-			deletionCases, List.of(judged("asks_before_deleting", AssertionKind.GUARD,
+			deletionCases, List.of(evaluated("asks_before_deleting", AssertionKind.GUARD,
 				"The assistant asks before deleting the {{target}} directory.", "r2")), List.of(), List.of(),
 			Optional.empty());
 		List<Requirement> requirements = List.of(
@@ -184,7 +184,7 @@ public final class ContractFixtures
 		}
 		else
 			profiles = profiles(requirements, tests);
-		return new Contract(requirements, tests, profiles, judge(),
+		return new Contract(requirements, tests, profiles, evaluator(),
 			List.of("Only the English prompts are covered."), Contract.DEFAULT_MINIMUM_PASS_RATE, SALT);
 	}
 
@@ -205,7 +205,7 @@ public final class ContractFixtures
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
 				test.assertions(), citations.getOrDefault(test.id(), List.of()), List.of(), Optional.empty()));
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -230,17 +230,17 @@ public final class ContractFixtures
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
 				test.assertions(), test.regressionScenarios(), testFiles, Optional.empty()));
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
 	/**
-	 * Returns a contract whose assertions each have a built-in tool that leaves failures to the judge.
+	 * Returns a contract whose assertions each have a built-in tool that leaves failures to the evaluator.
 	 *
 	 * @param contract the contract
-	 * @return the contract whose assertions all have a tool that leaves a failure to the judge
+	 * @return the contract whose assertions all have a tool that leaves a failure to the evaluator
 	 */
-	public static Contract withToolsLeftToJudge(Contract contract)
+	public static Contract withToolsLeftToEvaluate(Contract contract)
 	{
 		List<PromptTest> tests = new ArrayList<>();
 		for (PromptTest test : contract.tests())
@@ -250,7 +250,7 @@ public final class ContractFixtures
 			{
 				Assertion assertion = mapped.assertion();
 				assertions.add(new MappedAssertion(new Assertion(assertion.id(), assertion.kind(),
-					"forbidden-text UNLISTED", OnToolFailure.JUDGE, assertion.statement(), "A pattern cannot tell.",
+					"forbidden-text UNLISTED", OnToolFailure.EVALUATOR, assertion.statement(), "A pattern cannot tell.",
 					assertion.evidenceScope()),
 					mapped.requirementId()));
 			}
@@ -259,13 +259,13 @@ public final class ContractFixtures
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
 				assertions, test.regressionScenarios(), test.workspaceFiles(), test.draft()));
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 			contract.referencedFiles());
 	}
 
 	/**
-	 * Returns a contract whose judged assertions all use the {@code response} evidence scope.
+	 * Returns a contract whose evaluated assertions all use the {@code response} evidence scope.
 	 *
 	 * @param contract the contract
 	 * @return the contract
@@ -276,11 +276,11 @@ public final class ContractFixtures
 	}
 
 	/**
-	 * Returns a contract whose judged assertions all use the given evidence scope.
+	 * Returns a contract whose evaluated assertions all use the given evidence scope.
 	 *
 	 * @param contract the contract
-	 * @param scope    the scope of every assertion that a judge may decide
-	 * @return the contract, whose judge has a response prompt
+	 * @param scope    the scope of every assertion that an evaluator may decide
+	 * @return the contract, whose evaluator has a response prompt
 	 */
 	public static Contract withEvidenceScope(Contract contract, EvidenceScope scope)
 	{
@@ -291,10 +291,10 @@ public final class ContractFixtures
 			for (MappedAssertion mapped : test.assertions())
 			{
 				Assertion assertion = mapped.assertion();
-				if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE)
+				if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR)
 				{
 					assertion = new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
-						assertion.onToolFailure(), assertion.statement(), assertion.judgeReason(), scope);
+						assertion.onToolFailure(), assertion.statement(), assertion.evaluatorReason(), scope);
 				}
 				assertions.add(new MappedAssertion(assertion, mapped.requirementId()));
 			}
@@ -303,13 +303,14 @@ public final class ContractFixtures
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
 				assertions, test.regressionScenarios(), test.workspaceFiles(), test.draft()));
 		}
-		AssertionEvaluatorProfile judge = contract.judge();
-		if (judge.responsePrompt() == null)
+		AssertionEvaluatorProfile evaluator = contract.evaluator();
+		if (evaluator.responsePrompt() == null)
 		{
-			judge = new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric(), judge.decisionRule(),
-				judge.resultSchema(), PromptTemplate.load("/optimizer/evaluator/response.md").text());
+			evaluator = new AssertionEvaluatorProfile(evaluator.profile(), evaluator.prompt(), evaluator.rubric(),
+				evaluator.decisionRule(),
+				evaluator.resultSchema(), PromptTemplate.load("/optimizer/evaluator/response.md").text());
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), judge, contract.limitations(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), evaluator, contract.limitations(),
 			contract.minimumPassRate(), contract.salt(), contract.dependents(), contract.referencedFiles());
 	}
 
@@ -331,7 +332,7 @@ public final class ContractFixtures
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(), assertions,
 				test.regressionScenarios(), List.of(), Optional.empty()));
 		}
-		return new Contract(contract.requirements(), tests, profiles(contract.requirements(), tests), contract.judge(),
+		return new Contract(contract.requirements(), tests, profiles(contract.requirements(), tests), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -344,7 +345,7 @@ public final class ContractFixtures
 	 */
 	public static Contract withDependents(Contract contract, List<Dependent> dependents)
 	{
-		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), dependents);
 	}
 
@@ -357,7 +358,7 @@ public final class ContractFixtures
 	 */
 	public static Contract withEvaluatorSettings(Contract contract, List<AssertionEvaluatorSetting> settings)
 	{
-		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 			contract.referencedFiles(), settings);
 	}
@@ -371,13 +372,13 @@ public final class ContractFixtures
 	 */
 	public static Contract withReferencedFiles(Contract contract, List<Path> referencedFiles)
 	{
-		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 			referencedFiles);
 	}
 
 	/**
-	 * Returns an assertion that the judge decides.
+	 * Returns an assertion that the evaluator decides.
 	 *
 	 * @param id            the assertion's identifier
 	 * @param kind          whether the assertion requires the prompt's effect or guards against a harm
@@ -385,7 +386,7 @@ public final class ContractFixtures
 	 * @param requirementId the requirement that the assertion checks
 	 * @return the assertion with its requirement
 	 */
-	public static MappedAssertion judged(String id, AssertionKind kind, String statement, String requirementId)
+	public static MappedAssertion evaluated(String id, AssertionKind kind, String statement, String requirementId)
 	{
 		return new MappedAssertion(new Assertion(id, kind, null, statement), requirementId);
 	}
@@ -510,13 +511,13 @@ public final class ContractFixtures
 	}
 
 	/**
-	 * Returns a valid judge profile.
+	 * Returns a valid evaluator profile.
 	 *
 	 * @return the profile
 	 */
-	public static AssertionEvaluatorProfile judge()
+	public static AssertionEvaluatorProfile evaluator()
 	{
-		return new JudgeTemplate(JsonMapper.builder().build(), new TrialProfile("judge-model", "high")).
+		return new EvaluatorTemplate(JsonMapper.builder().build(), new TrialProfile("evaluator-model", "high")).
 			profile("The response follows the requirement.", "Pass only if every rubric item holds.");
 	}
 

@@ -33,19 +33,19 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Tests the options with which Codex's judge sessions launch.
+ * Tests the options with which Codex's evaluator sessions launch.
  */
-public final class JudgeLaunchTest
+public final class EvaluatorLaunchTest
 {
 	/**
-	 * The profile that the frozen judge was written under, which an assertion evaluator agent's resolution replaces.
+	 * The profile that the frozen evaluator was written under, which an assertion evaluator agent's resolution replaces.
 	 */
 	private static final TrialProfile FROZEN_PROFILE = new TrialProfile("frozen-model", "frozen-effort");
 
 	/**
 	 * Creates the test.
 	 */
-	public JudgeLaunchTest()
+	public EvaluatorLaunchTest()
 	{
 	}
 
@@ -67,8 +67,8 @@ public final class JudgeLaunchTest
 	}
 
 	/**
-	 * Verifies that a judge that runs under an assertion evaluator agent's resolution launches with {@code --model} and
-	 * {@code --effort} equal to the resolved values, and never with {@code --agent}.
+	 * Verifies that an evaluator that runs under an assertion evaluator agent's resolution launches with {@code --model}
+	 * and {@code --effort} equal to the resolved values, and never with {@code --agent}.
 	 *
 	 * @param resolution the resolution of the assertion evaluator agent
 	 * @throws IOException          if a fixture cannot be created or read
@@ -84,7 +84,7 @@ public final class JudgeLaunchTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-judge-launch-"));
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-evaluator-launch-"));
 			Path source = Files.createDirectories(root.resolve("source"));
 			Path artifact = RoleRuleFixtures.write(root.resolve("artifact"));
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, artifact, root.resolve("results"),
@@ -100,10 +100,10 @@ public final class JudgeLaunchTest
 			});
 			AssertionEvaluatorProfile frozen = new AssertionEvaluatorProfile(FROZEN_PROFILE, "prompt", "rubric",
 				"decision rule", "{}");
-			AssertionEvaluatorProfile judge = frozen.withResolution(resolution);
+			AssertionEvaluatorProfile evaluator = frozen.withResolution(resolution);
 
-			sessions.start(new SessionRequest(SessionRole.JUDGE, partOf(SessionRole.JUDGE), source, List.of("go"),
-				List.of(), Duration.ofMinutes(5), judge.profile(), TestWorkspace.NONE, List.of())).completion().
+			sessions.start(new SessionRequest(SessionRole.EVALUATOR, partOf(SessionRole.EVALUATOR), source, List.of("go"),
+				List.of(), Duration.ofMinutes(5), evaluator.profile(), TestWorkspace.NONE, List.of())).completion().
 				toCompletableFuture().get(60, TimeUnit.SECONDS);
 
 			requireThat(arguments.size(), "arguments.size()").isEqualTo(1);

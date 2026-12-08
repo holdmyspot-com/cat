@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewriteProtocol;
@@ -55,7 +55,7 @@ public final class AssertionRewritePrompt
 	 * @return the author's prompt
 	 * @throws NullPointerException if any argument is null
 	 */
-	public String render(JudgedAssertion assertion, List<TuningRecord> trials, PromptTest test, List<TestCase> cases)
+	public String render(EvaluatedAssertion assertion, List<TuningRecord> trials, PromptTest test, List<TestCase> cases)
 	{
 		requireThat(assertion, "assertion").isNotNull();
 		requireThat(trials, "trials").isNotNull();

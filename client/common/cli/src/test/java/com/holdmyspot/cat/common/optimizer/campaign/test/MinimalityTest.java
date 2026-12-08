@@ -184,8 +184,8 @@ public final class MinimalityTest
 	}
 
 	/**
-	 * A reduction plans its regression replays at once and is judged by the same pooled rule as the attempt it reduces:
-	 * one regression failure that the working candidate's paired replays show to be likely does not reject it.
+	 * A reduction plans its regression replays at once and is evaluated by the same pooled rule as the attempt it
+	 * reduces: one regression failure that the working candidate's paired replays show to be likely does not reject it.
 	 */
 	// Requirement: R-D11
 	@Test

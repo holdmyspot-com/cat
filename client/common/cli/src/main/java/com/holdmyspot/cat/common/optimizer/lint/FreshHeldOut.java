@@ -20,11 +20,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The new test cases that replace the held-out ones that lint trials ran. A lint trial's agent and judge read a test
- * case's input and the reply to it, so a held-out test case that a lint trial ran no longer withholds anything from
- * the contract author, who reads lint evidence while it repairs the test. Once the test passes lint, one contract
- * author session writes new test cases for every such test. The test's earlier test cases all count as development
- * from then on, and the new ones are split like any others.
+ * The new test cases that replace the held-out ones that lint trials ran. A lint trial's agent and evaluator read a
+ * test case's input and the reply to it, so a held-out test case that a lint trial ran no longer withholds anything
+ * from the contract author, who reads lint evidence while it repairs the test. Once the test passes lint, one contract
+ * author session writes new test cases for every such test. The test's earlier test cases all count as development from
+ * then on, and the new ones are split like any others.
  * <p>
  * <b>Thread Safety:</b> This class is stateless and thread-safe.
  */
@@ -132,7 +132,7 @@ public final class FreshHeldOut
 
 	/**
 	 * Runs the checks that run no trial on a contract whose tests hold new sets: held-out secrecy, staging, assertion
-	 * preparation and sufficiency. A failure of a test goes to a lint repair round. The judged checks do not run
+	 * preparation and sufficiency. A failure of a test goes to a lint repair round. The evaluated checks do not run
 	 * again, because a new set changes no assertion.
 	 *
 	 * @param checks   the checks

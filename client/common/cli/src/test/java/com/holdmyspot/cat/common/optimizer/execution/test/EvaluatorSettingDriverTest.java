@@ -105,11 +105,11 @@ public final class EvaluatorSettingDriverTest
 	}
 
 	/**
-	 * Runs development trials of a campaign until they have an outcome, judging every one as a pass.
+	 * Runs development trials of a campaign until they have an outcome, evaluating every one as a pass.
 	 *
 	 * @param contract the confirmed contract
 	 * @param tiers changes the harness's assertion evaluator agents before the driver starts
-	 * @return the judge sessions that the driver started, by the assertions that each decides
+	 * @return the evaluator sessions that the driver started, by the assertions that each decides
 	 * @throws IOException if the test directory cannot be used
 	 */
 	private static Map<List<String>, List<TrialProfile>> run(Contract contract,
@@ -124,7 +124,7 @@ public final class EvaluatorSettingDriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("evaluator")), campaign);
 			tiers.accept(harness.evaluatorTiers());
 			harness.trials(_ -> harness.completed("a reply", DriverHarness.MODEL));
-			harness.judges(request -> harness.judged(request, Verdict.PASS, "The scope holds."));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.PASS, "The scope holds."));
 			int before = outcomes(harness.campaign());
 			try (Driver driver = harness.open())
 			{
@@ -135,7 +135,7 @@ public final class EvaluatorSettingDriverTest
 			for (FakeSession session : harness.sessions().sessions())
 			{
 				SessionRequest request = session.request();
-				if (request.role() != SessionRole.JUDGE)
+				if (request.role() != SessionRole.EVALUATOR)
 					continue;
 				List<String> ids = new ArrayList<>();
 				for (JsonNode assertion : harness.decidedAssertions(request))
@@ -221,7 +221,7 @@ public final class EvaluatorSettingDriverTest
 
 	/**
 	 * Verifies that a contract without settings evaluates every assertion under the xhigh evaluator, whatever the
-	 * profile that its judge froze.
+	 * profile that its evaluator froze.
 	 *
 	 * @param scope the scope of the assertions
 	 * @throws IOException if the test directory cannot be used
@@ -231,7 +231,7 @@ public final class EvaluatorSettingDriverTest
 	{
 		// Requirement: R-L25
 		Contract contract = contract(scope, null, null);
-		TrialProfile frozen = contract.judge().profile();
+		TrialProfile frozen = contract.evaluator().profile();
 		requireThat(frozen, "frozen").isNotEqualTo(XHIGH.profile());
 		Map<List<String>, List<TrialProfile>> sessions = run(contract, tiers -> tiers.define(XHIGH));
 
@@ -289,7 +289,7 @@ public final class EvaluatorSettingDriverTest
 
 	/**
 	 * Verifies that the slice's token usage profile binds the xhigh row to the xhigh-tier evaluator agent's
-	 * resolution, not to the judge profile that the contract froze, and has the row for a campaign that waits for its
+	 * resolution, not to the evaluator profile that the contract froze, and has the row for a campaign that waits for its
 	 * first confirmed contract.
 	 *
 	 * @param confirmed whether the campaign has a confirmed contract

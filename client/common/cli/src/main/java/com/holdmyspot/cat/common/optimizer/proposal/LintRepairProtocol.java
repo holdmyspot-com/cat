@@ -924,7 +924,7 @@ public final class LintRepairProtocol
 	 * @param role            what the trial ran on
 	 * @param replies         the agent's replies, by turn
 	 * @param activity        what the agent did, such as its tool calls
-	 * @param rationale       the judge's rationale, or an empty string if no judge decided the trial
+	 * @param rationale       the evaluator's rationale, or an empty string if no evaluator decided the trial
 	 */
 	public record TrialEvidence(int testCase, String expectedOutcome, LintRole role, List<String> replies,
 		String activity, String rationale)
@@ -937,7 +937,7 @@ public final class LintRepairProtocol
 		 * @param role            what the trial ran on
 		 * @param replies         the agent's replies, by turn
 		 * @param activity        what the agent did
-		 * @param rationale       the judge's rationale, or an empty string if no judge decided the trial
+		 * @param rationale       the evaluator's rationale, or an empty string if no evaluator decided the trial
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code testCase} is negative
 		 */

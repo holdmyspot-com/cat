@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
@@ -22,10 +22,10 @@ import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidencePrompt;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionExampleEvidence;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -39,7 +39,7 @@ import java.util.stream.Stream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests the judge requests built from an assertion example.
+ * Tests the evaluator requests built from an assertion example.
  */
 public final class AssertionExampleEvidenceTest
 {
@@ -51,7 +51,8 @@ public final class AssertionExampleEvidenceTest
 	private static final List<List<String>> REPLIES = List.of(List.of("Checking River.", "River found."),
 		List.of("Location confirmed."), List.of());
 	private final JsonMapper json = JsonMapper.builder().build();
-	private final AssertionEvaluatorProfile profile = new JudgeTemplate(json, new TrialProfile("judge-model", "high")).
+	private final AssertionEvaluatorProfile profile = new EvaluatorTemplate(json, new TrialProfile("evaluator-model",
+		"high")).
 		profile("Report the location accurately.", "Pass only when the evidence supports the assertion.");
 
 	/**
@@ -62,7 +63,7 @@ public final class AssertionExampleEvidenceTest
 	}
 
 	/**
-	 * Checks that the actions judge gets the example's replies, normalized activity and project changes.
+	 * Checks that the actions evaluator gets the example's replies, normalized activity and project changes.
 	 *
 	 * @throws IOException if the example cannot be prepared or read
 	 */
@@ -73,7 +74,7 @@ public final class AssertionExampleEvidenceTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("example-evidence"));
 			Path rendered = Files.createDirectory(root.resolve("rendered"));
-			Path scratch = Files.createDirectory(root.resolve("judge-evidence"));
+			Path scratch = Files.createDirectory(root.resolve("evaluator-evidence"));
 			RecordedTrial example = example(root, rendered);
 			SessionRequest request = request(root, scratch, example, EvidenceScope.ACTIONS);
 			EvidencePrompt prompt = request.evidencePrompt().orElseThrow();
@@ -99,7 +100,7 @@ public final class AssertionExampleEvidenceTest
 			requireThat(json.readTree(prompt.values().get("responses")), "responses").isEqualTo(json.valueToTree(REPLIES));
 			requireThat(json.readTree(prompt.values().get("assertions")).size(), "assertionCount").isEqualTo(1);
 			requireThat(request.profile(), "profile").isEqualTo(profile.profile());
-			requireThat(request.role(), "role").isEqualTo(SessionRole.JUDGE);
+			requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR);
 			requireThat(request.part(), "part").isEqualTo(Part.HELD_OUT);
 
 			Path offered = Path.of("offered");
@@ -111,7 +112,7 @@ public final class AssertionExampleEvidenceTest
 	}
 
 	/**
-	 * Checks that a response judge gets the filled statement and replies, with no evidence directory or file.
+	 * Checks that a response evaluator gets the filled statement and replies, with no evidence directory or file.
 	 *
 	 * @throws IOException if the example cannot be prepared or read
 	 */
@@ -122,7 +123,7 @@ public final class AssertionExampleEvidenceTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("example-evidence"));
 			Path rendered = Files.createDirectory(root.resolve("rendered"));
-			Path scratch = Files.createDirectory(root.resolve("judge-evidence"));
+			Path scratch = Files.createDirectory(root.resolve("evaluator-evidence"));
 			RecordedTrial example = example(root, rendered);
 			SessionRequest request = request(root, scratch, example, EvidenceScope.RESPONSE);
 			requireThat(request.readOnly(), "readOnly").isEmpty();
@@ -134,7 +135,7 @@ public final class AssertionExampleEvidenceTest
 				doesNotContain("New location River").doesNotContain("File changes").
 				doesNotContain(root.toString());
 			int start = turn.indexOf("\n\n[", turn.indexOf("The trial agent's reply"));
-			int end = turn.indexOf("\n\n### How to judge", start);
+			int end = turn.indexOf("\n\n### How to evaluate", start);
 			requireThat(json.readTree(turn.substring(start, end)), "responses").isEqualTo(json.valueToTree(REPLIES));
 			try (Stream<Path> children = Files.list(scratch))
 			{
@@ -181,7 +182,7 @@ public final class AssertionExampleEvidenceTest
 	 * @param scratch the evidence directory
 	 * @param example the rendered record
 	 * @param scope the assertion's evidence scope
-	 * @return the judge request
+	 * @return the evaluator request
 	 * @throws IOException if the request's evidence cannot be prepared
 	 */
 	private SessionRequest request(Path root, Path scratch, RecordedTrial example, EvidenceScope scope)
@@ -189,11 +190,12 @@ public final class AssertionExampleEvidenceTest
 	{
 		Assertion assertion = new Assertion("supports_location", AssertionKind.EFFECT, null, OnToolFailure.FAIL,
 			"The evidence supports the {{label}} location and this outcome. {{expected_outcome}}",
-			"Judge the meaning of the evidence.", scope);
+			"Evaluate the meaning of the evidence.", scope);
 		Requirement requirement = new Requirement("report_location", "Report the location.", "prompt.md", null,
 			List.of("incorrect_location"));
-		Path judgeDirectory = Files.createDirectory(root.resolve("judge"));
-		AssertionExampleEvidence evidence = new AssertionExampleEvidence(json, new JudgePrompt(json, judgeDirectory));
-		return evidence.request(profile, DRAWN, example, new JudgedAssertion(assertion, requirement), scratch);
+		Path evaluatorDirectory = Files.createDirectory(root.resolve("evaluator"));
+		AssertionExampleEvidence evidence = new AssertionExampleEvidence(json, new EvaluatorPrompt(json,
+			evaluatorDirectory));
+		return evidence.request(profile, DRAWN, example, new EvaluatedAssertion(assertion, requirement), scratch);
 	}
 }

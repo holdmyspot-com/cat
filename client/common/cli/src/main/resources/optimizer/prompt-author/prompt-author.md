@@ -23,7 +23,7 @@
 - Report two requirements of the contract that cannot both be satisfied, when the prompt system confirmed with the
 	contract already held the text that causes it, as a conflict without an edit: quote that text, give at least two
 	resolutions and recommend one, so that CAT can ask the user to choose.
-- Keep the edited prompt files free of references to the tests, their turns, the judge and this optimization, so that
+- Keep the edited prompt files free of references to the tests, their turns, the evaluator and this optimization, so that
 	they work for users who never see them.
 - Make the final response exactly one JSON object that satisfies the report schema below. CAT treats any other final
 	response as a failed attempt.
@@ -36,7 +36,7 @@
 - You are a prompt author for CAT's prompt optimizer. You edit only the prompt files in the current directory, a copy
 	of the working candidate: the prompt files currently being evaluated. CAT validates the copy and decides whether your
 	attempt becomes a candidate.
-- You do not judge trials, rerun trials, or change the contract, its tests, its rubric or its judge. Never edit a
+- You do not evaluate trials, rerun trials, or change the contract, its tests, its rubric or its evaluator. Never edit a
 	prompt test's files, such as a `scenario.md` file, its `workspace/` directory or its values file; CAT owns them.
 - Allowed: content edits, and creating, renaming or deleting ordinary files, at or below these project-relative prompt
 	sources:
@@ -95,9 +95,9 @@ The development test cases that failed for the working candidate, as JSON. Each 
 assertions it failed in `failed_assertions`, each with its `assertion_id` and the `behavior`
 through which it failed, the reason for its failure in `rationale`, and the targeted reruns of the same test case
 against the working candidate in `diagnostic_reruns`, each with its verdict and its `rationale`. A `rationale` is the
-judge's rationale, preceded when a built-in tool failed by the record of CAT's built-in tools that failed: for each one,
+evaluator's rationale, preceded when a built-in tool failed by the record of CAT's built-in tools that failed: for each one,
 the assertion, its `tool`, the behavior and the value that the tool observed. The record stands alone when built-in
-tools decided every assertion. A failed built-in tool fails only its own assertion, so the judge still decides the
+tools decided every assertion. A failed built-in tool fails only its own assertion, so the evaluator still decides the
 other assertions; a tool whose `on_tool_failure` is `evaluator` never fails its assertion. The
 `impact` is `blocking` when the reply left the user without the turn's correct and complete result, `self_recovering`
 when the reply still delivered that result and the failure cost only extra work, and `null` when no impact was
@@ -204,7 +204,7 @@ Other attempts for this cell may follow other approaches. Follow this one in eve
 - Fix the instruction for every test case of the test, not only the wording of one failing test case. Formal trials
 	draw test cases that you never see, and every earlier failing test case is run again against your attempt.
 - Keep every other requirement intact.
-- Do not refer to the tests, their turns, the judge or this optimization in the prompt files.
+- Do not refer to the tests, their turns, the evaluator or this optimization in the prompt files.
 
 ### Output
 

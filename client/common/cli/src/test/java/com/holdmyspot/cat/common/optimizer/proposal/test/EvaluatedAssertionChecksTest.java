@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -24,7 +24,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -32,11 +32,11 @@ import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.Disposition;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
-import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.JudgedExample;
+import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.EvaluatedExample;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.PreparedExample;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgedAssertionChecks;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatedAssertionChecks;
 import com.holdmyspot.cat.common.optimizer.store.test.InMemoryCampaignStore;
 
 import java.io.IOException;
@@ -55,9 +55,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Tests proposal assertion checks with a model-free judge callback.
+ * Tests proposal assertion checks with a model-free evaluator callback.
  */
-public final class JudgedAssertionChecksTest
+public final class EvaluatedAssertionChecksTest
 {
 	private static final String CAMPAIGN = "campaign";
 	private static final String ASSERTION_ID = "clear_subject";
@@ -65,7 +65,7 @@ public final class JudgedAssertionChecksTest
 	private static final String EXAMPLE_ID = "fail_missing";
 	private static final String EXPECTED_OUTCOME = "The private Budget report is complete.";
 	private static final String REPLY = "The reply omits Budget.";
-	private static final String RATIONALE = "The judge found the subject clear.";
+	private static final String RATIONALE = "The evaluator found the subject clear.";
 	private static final Sha256 EXAMPLE_KEY = Sha256.of("example".getBytes(UTF_8));
 	private static final Sha256 LINT_KEY = Sha256.of("review".getBytes(UTF_8));
 	private static final Requirement REQUIREMENT = new Requirement("clarity", "Report the requested subject.",
@@ -73,18 +73,18 @@ public final class JudgedAssertionChecksTest
 	private static final Map<String, Requirement> REQUIREMENTS = Map.of(REQUIREMENT.id(), REQUIREMENT);
 	private static final MappedAssertion RESPONSE = new MappedAssertion(new Assertion(ASSERTION_ID,
 		AssertionKind.EFFECT, null, OnToolFailure.FAIL,
-		"The reply identifies the subject and gives this outcome. {{expected_outcome}}", "Meaning needs a judge.",
+		"The reply identifies the subject and gives this outcome. {{expected_outcome}}", "Meaning needs an evaluator.",
 		EvidenceScope.RESPONSE), REQUIREMENT.id());
 	private static final MappedAssertion ACTIONS = new MappedAssertion(new Assertion(ASSERTION_ID,
 		AssertionKind.EFFECT, null, OnToolFailure.FAIL, "The report contains the requested subject.",
-		"Meaning needs a judge.", EvidenceScope.ACTIONS), REQUIREMENT.id());
+		"Meaning needs an evaluator.", EvidenceScope.ACTIONS), REQUIREMENT.id());
 	private static final MappedAssertion MECHANICAL = new MappedAssertion(new Assertion("exact",
 		AssertionKind.EFFECT, "exact-text Yes.", "The reply says Yes."), REQUIREMENT.id());
 	private static final TestCase CASE = ContractFixtures.testCase(EXPECTED_OUTCOME, "complete",
 		Map.of("subject", "Budget"));
 	private static final String PASS = """
 		{"assertions":[{"id":"clear_subject","verdict":"pass","behavior":null,
-		"rationale":"The judge found the subject clear."}]}
+		"rationale":"The evaluator found the subject clear."}]}
 		""";
 	private static final String FINDING = """
 		{"reviews":[{"assertion_id":"clear_subject","kind":"response_depends_on_actions",
@@ -94,13 +94,14 @@ public final class JudgedAssertionChecksTest
 		{"reviews":[{"assertion_id":"clear_subject","kind":"no_finding","rationale":"The scope fits.","tool":null}]}
 		""";
 	private final JsonMapper json = JsonMapper.builder().build();
-	private final AssertionEvaluatorProfile profile = new JudgeTemplate(json, new TrialProfile("frozen-judge", "high")).
+	private final AssertionEvaluatorProfile profile = new EvaluatorTemplate(json, new TrialProfile("frozen-evaluator",
+		"high")).
 		profile("Check the required subject.", "Pass only when the evidence supports the assertion.");
 
 	/**
 	 * Creates the test.
 	 */
-	public JudgedAssertionChecksTest()
+	public EvaluatedAssertionChecksTest()
 	{
 	}
 
@@ -115,14 +116,14 @@ public final class JudgedAssertionChecksTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("judged-assertion-checks"));
+			Path root = cleanup.add(Files.createTempDirectory("evaluated-assertion-checks"));
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			PreparedExample prepared = prepare(test(List.of(RESPONSE)), project);
-			JudgedExample example = selected(prepared);
+			EvaluatedExample example = selected(prepared);
 			InMemoryCampaignStore store = new InMemoryCampaignStore();
 			AtomicInteger requests = new AtomicInteger();
-			JudgedAssertionChecks checks = new JudgedAssertionChecks(json, new JudgePrompt(json, root), store,
+			EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, root), store,
 				CAMPAIGN, request ->
 				{
 					requests.incrementAndGet();
@@ -157,12 +158,12 @@ public final class JudgedAssertionChecksTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("judged-assertion-checks"));
+			Path root = cleanup.add(Files.createTempDirectory("evaluated-assertion-checks"));
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			PreparedExample prepared = prepare(test(List.of(ACTIONS)), project);
 			InMemoryCampaignStore store = new InMemoryCampaignStore();
-			JudgedAssertionChecks checks = new JudgedAssertionChecks(json, new JudgePrompt(json, root), store,
+			EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, root), store,
 				CAMPAIGN, request ->
 				{
 					assertHeldOut(request);
@@ -183,7 +184,7 @@ public final class JudgedAssertionChecksTest
 	/**
 	 * Runs one lint with no case or evidence access, retaining a complete lint even if it has no findings.
 	 *
-	 * @param output the complete judge result
+	 * @param output the complete evaluator result
 	 * @param findings the findings that result represents
 	 * @throws IOException if the lint cannot be read or written
 	 * @throws InterruptedException if the check is interrupted
@@ -192,10 +193,10 @@ public final class JudgedAssertionChecksTest
 	public void recordsAndReusesTheReview(String output, List<Finding> findings)
 		throws IOException, InterruptedException
 	{
-		Path directory = Path.of("judge");
+		Path directory = Path.of("evaluator");
 		InMemoryCampaignStore store = new InMemoryCampaignStore();
 		AtomicInteger requests = new AtomicInteger();
-		JudgedAssertionChecks checks = new JudgedAssertionChecks(json, new JudgePrompt(json, directory), store,
+		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, directory), store,
 			CAMPAIGN, request ->
 			{
 				requests.incrementAndGet();
@@ -241,12 +242,12 @@ public final class JudgedAssertionChecksTest
 	@Test
 	public void skipsMechanicalOnlyReview() throws IOException, InterruptedException
 	{
-		Path directory = Path.of("judge");
+		Path directory = Path.of("evaluator");
 		InMemoryCampaignStore store = new InMemoryCampaignStore();
-		JudgedAssertionChecks checks = new JudgedAssertionChecks(json, new JudgePrompt(json, directory), store,
+		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, directory), store,
 			CAMPAIGN, _ ->
 			{
-				throw new AssertionError("The mechanical test cannot start a judge session");
+				throw new AssertionError("The mechanical test cannot start an evaluator session");
 			});
 
 		requireThat(checks.lint(LINT_KEY, profile, test(List.of(MECHANICAL)), REQUIREMENTS, directory), "result").
@@ -268,14 +269,14 @@ public final class JudgedAssertionChecksTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("judged-assertion-checks"));
+			Path root = cleanup.add(Files.createTempDirectory("evaluated-assertion-checks"));
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			PromptTest test = test(List.of(RESPONSE));
 			PreparedExample prepared = prepare(test, project);
 			InMemoryCampaignStore store = new InMemoryCampaignStore();
 			AtomicInteger requests = new AtomicInteger();
-			JudgedAssertionChecks checks = new JudgedAssertionChecks(json, new JudgePrompt(json, root), store,
+			EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, root), store,
 				CAMPAIGN, _ ->
 				{
 					requests.incrementAndGet();
@@ -293,7 +294,7 @@ public final class JudgedAssertionChecksTest
 	}
 
 	/**
-	 * Returns representative unsuccessful judge results.
+	 * Returns representative unsuccessful evaluator results.
 	 *
 	 * @return the incomplete result cases
 	 */
@@ -313,19 +314,19 @@ public final class JudgedAssertionChecksTest
 	}
 
 	/**
-	 * Checks the identity of the judge request.
+	 * Checks the identity of the evaluator request.
 	 *
 	 * @param request the dispatched request
 	 */
 	private void assertHeldOut(SessionRequest request)
 	{
-		requireThat(request.role(), "role").isEqualTo(SessionRole.JUDGE);
+		requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR);
 		requireThat(request.part(), "part").isEqualTo(Part.HELD_OUT);
 		requireThat(request.profile(), "profile").isEqualTo(profile.profile());
 	}
 
 	/**
-	 * Gives the judge one response as though a session finished.
+	 * Gives the evaluator one response as though a session finished.
 	 *
 	 * @param response the final reply
 	 * @return the completed result
@@ -337,7 +338,7 @@ public final class JudgedAssertionChecksTest
 	}
 
 	/**
-	 * Creates the prompt test whose designated example a judge will check.
+	 * Creates the prompt test whose designated example an evaluator will check.
 	 *
 	 * @param assertions the test's declared assertions
 	 * @return the test
@@ -377,14 +378,14 @@ public final class JudgedAssertionChecksTest
 	}
 
 	/**
-	 * Binds the prepared example to the one judged assertion.
+	 * Binds the prepared example to the one evaluated assertion.
 	 *
 	 * @param prepared the example bound to its case
 	 * @return the selected assertion and example
 	 */
-	private static JudgedExample selected(PreparedExample prepared)
+	private static EvaluatedExample selected(PreparedExample prepared)
 	{
 		Assertion assertion = prepared.test().assertions().getFirst().assertion();
-		return new JudgedExample(prepared.test(), new JudgedAssertion(assertion, REQUIREMENT), prepared.check());
+		return new EvaluatedExample(prepared.test(), new EvaluatedAssertion(assertion, REQUIREMENT), prepared.check());
 	}
 }

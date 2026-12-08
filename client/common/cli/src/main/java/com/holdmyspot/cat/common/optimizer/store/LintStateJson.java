@@ -75,6 +75,11 @@ final class LintStateJson
 	private static final String TRIALS = "trials";
 	private static final String REASON = "reason";
 	private static final String INFRASTRUCTURE_ATTEMPTS = "infrastructure_attempts";
+	private static final String EVALUATING = "evaluating";
+	/**
+	 * The name that earlier versions stored for {@link #EVALUATING}.
+	 */
+	private static final String EARLIER_EVALUATING = "judging";
 
 	/**
 	 * Prevents instantiation.
@@ -356,7 +361,7 @@ final class LintStateJson
 		node.put("test", result.testId());
 		node.put("harness", result.harness().commandName());
 		node.put("cell", result.cellId());
-		node.put(LintComponents.JUDGE_VERSION, result.judgeVersion());
+		node.put(LintComponents.EVALUATOR_VERSION, result.evaluatorVersion());
 		ArrayNode plan = node.putArray("plan");
 		for (Sha256 key : result.plan())
 			plan.add(key.hex());
@@ -382,10 +387,27 @@ final class LintStateJson
 	 */
 	private static int readEvaluatorVersion(JsonNode node)
 	{
-		StoredNames.get(node, "judge_version", LintComponents.JUDGE_VERSION);
-		if (node.has(LintComponents.JUDGE_VERSION))
-			return integer(node, LintComponents.JUDGE_VERSION);
+		StoredNames.get(node, "judge_version", LintComponents.EVALUATOR_VERSION);
+		if (node.has(LintComponents.EVALUATOR_VERSION))
+			return integer(node, LintComponents.EVALUATOR_VERSION);
 		return integer(node, "judge_version");
+	}
+
+	/**
+	 * Reads the digests of the inputs that each assertion's evaluator saw, which earlier versions stored as
+	 * {@code judging}.
+	 *
+	 * @param node the lint trial document
+	 * @return the digests
+	 * @throws IllegalArgumentException if the document holds the digests under both names with different values or
+	 *                                  holds none
+	 */
+	private static JsonNode evaluatingField(JsonNode node)
+	{
+		JsonNode stored = StoredNames.get(node, EARLIER_EVALUATING, EVALUATING);
+		if (stored == null || stored.isNull())
+			throw new IllegalArgumentException(EVALUATING + ": must have a value");
+		return stored;
 	}
 
 	/**
@@ -439,8 +461,8 @@ final class LintStateJson
 		ObjectNode verdicts = node.putObject("verdicts");
 		trial.verdicts().forEach((assertion, verdict) -> verdicts.set(assertion,
 			VerdictRecordJson.write(json, verdict)));
-		ObjectNode judging = node.putObject("judging");
-		trial.judging().forEach((assertion, digest) -> judging.put(assertion, digest.hex()));
+		ObjectNode evaluating = node.putObject(EVALUATING);
+		trial.evaluating().forEach((assertion, digest) -> evaluating.put(assertion, digest.hex()));
 		node.put("record", trial.record());
 		if (trial.failure().isPresent())
 			node.set("failure", writeFinding(json, trial.failure().get()));
@@ -472,14 +494,14 @@ final class LintStateJson
 		Map<String, VerdictRecord> verdicts = new LinkedHashMap<>();
 		for (Map.Entry<String, JsonNode> entry : field(node, "verdicts").properties())
 			verdicts.put(entry.getKey(), VerdictRecordJson.read(entry.getValue()));
-		Map<String, Sha256> judging = new LinkedHashMap<>();
-		for (Map.Entry<String, JsonNode> entry : field(node, "judging").properties())
-			judging.put(entry.getKey(), new Sha256(stringValue(entry.getValue(), "judging")));
+		Map<String, Sha256> evaluating = new LinkedHashMap<>();
+		for (Map.Entry<String, JsonNode> entry : evaluatingField(node).properties())
+			evaluating.put(entry.getKey(), new Sha256(stringValue(entry.getValue(), EVALUATING)));
 		Optional<LintFinding> failure = Optional.ofNullable(nullable(node, "failure")).
 			map(LintStateJson::readFinding);
 		return new LintTrial(integer(node, "position"), EnumNames.parse(text(node, "role"), LintRole.class),
 			testCase, new Sha256(text(node, "reuse_key")), readSession(field(node, "session")), assertions, verdicts,
-			judging, text(node, "record"), failure, attempts(node));
+			evaluating, text(node, "record"), failure, attempts(node));
 	}
 
 	/**

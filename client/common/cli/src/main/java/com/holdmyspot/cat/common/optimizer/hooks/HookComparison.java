@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Judges the hooks that run before the model acts from how each one ended in the user's sessions and in a trial's
+ * Evaluates the hooks that run before the model acts from how each one ended in the user's sessions and in a trial's
  * workspace. A hook that succeeds in the user's sessions and fails in trials fails the check; any other hook whose
  * output differs is a difference that the proposal lists.
  */

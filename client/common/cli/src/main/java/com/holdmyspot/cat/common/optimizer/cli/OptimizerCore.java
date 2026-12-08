@@ -80,7 +80,7 @@ import com.holdmyspot.cat.common.optimizer.execution.LintSources;
 import com.holdmyspot.cat.common.optimizer.execution.LintTrials;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
@@ -120,8 +120,8 @@ import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgedAssertionChecks;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatedAssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.PluginCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.PluginMapping;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
@@ -550,14 +550,14 @@ public final class OptimizerCore implements Core
 		boolean reportsExitStatus = scope.sessions().reportsExitStatus();
 		if (!harnesses.isEmpty())
 			reportsExitStatus = harnesses.values().stream().allMatch(harness -> harness.runtime().reportsExitStatus());
-		JudgeTemplate judge = new JudgeTemplate(scope.json(), scope.evaluatorTiers().xhigh().profile());
+		EvaluatorTemplate evaluator = new EvaluatorTemplate(scope.json(), scope.evaluatorTiers().xhigh().profile());
 		RegressionScenarios scenarios = regressionScenarios(root);
 		if (!harnesses.isEmpty())
 		{
-			return new ContractAuthorProtocol(scope.json(), schema, judge, scenarios, header.target(), header.goal(),
+			return new ContractAuthorProtocol(scope.json(), schema, evaluator, scenarios, header.target(), header.goal(),
 				reportsExitStatus, harnessPlugins(campaign), scope.launcher(), scope.profiles()::toolOutputBytes);
 		}
-		return new ContractAuthorProtocol(scope.json(), schema, judge, scenarios, header.target(), header.goal(),
+		return new ContractAuthorProtocol(scope.json(), schema, evaluator, scenarios, header.target(), header.goal(),
 			reportsExitStatus, campaign.plugins().orElseThrow(), scope.launcher(), scope.profiles()::toolOutputBytes);
 	}
 
@@ -2656,7 +2656,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign, which awaits a test revision and no contract revision
-	 * @param harnesses the verified harness reports, including any judge upgrade for example migration
+	 * @param harnesses the verified harness reports, including any evaluator upgrade for example migration
 	 * @param lock the campaign's write lock, which the caller holds
 	 * @param sliceStart when the command started, which bounds the guard pilot of the revised contract
 	 * @return a notice for the user if a session failed or its result is invalid, so that the remaining requests stay
@@ -2810,7 +2810,7 @@ public final class OptimizerCore implements Core
 				outcome = protocol.result(completed, staged, examination, checks);
 				if (outcome instanceof TestRevisionProtocol.Result.Revised revised)
 				{
-					// The judged checks run while this call holds the session's assessment; a refusal opens a lint
+					// The evaluated checks run while this call holds the session's assessment; a refusal opens a lint
 					// repair round instead of ending the test revision
 					LintState earlier = store.readLintState(id).orElseGet(LintState::start);
 					if (revisions.isEmpty())
@@ -2852,7 +2852,7 @@ public final class OptimizerCore implements Core
 			if (linted != null && linted.pause() instanceof LintFlow.Outcome.Paused paused)
 			{
 				// The session's result stays kept and the revision is not stored, so that `retry` examines the test
-				// again from that result and runs the judged checks that the pause held back
+				// again from that result and runs the evaluated checks that the pause held back
 				Campaign pausedCampaign = Transitions.apply(require(store, id, true),
 					new CampaignEvent.LintPaused(paused.decision()));
 				store.replaceSnapshot(pausedCampaign);
@@ -2867,7 +2867,7 @@ public final class OptimizerCore implements Core
 					PromptTest after = revised.proposal().contract().findTest(request.test()).orElseThrow();
 					revisions.add(new TestRevision(campaign.lineage().number(), request.test(), before.scenario().render(),
 						after.scenario().render(), revised.reasons()));
-					current = revised.proposal().withJudgedReports(current.judgedReports()).withJudgedReport(
+					current = revised.proposal().withEvaluatedReports(current.evaluatedReports()).withEvaluatedReport(
 						request.test(), checks.reports().getOrDefault(request.test(), DerivedProposal.TestReport.EMPTY));
 					revisionFile.write(current, stored, revisions, blocked);
 					store.writeLintState(id, Objects.requireNonNull(linted).state());
@@ -3081,7 +3081,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Renders the evidence section of each failure of a test revision request, as a judge receives it, against the
+	 * Renders the evidence section of each failure of a test revision request, as an evaluator receives it, against the
 	 * project as the failure's trial started. A failure whose trial's transcript, effects or initial project are no
 	 * longer retained has no section.
 	 *
@@ -3464,8 +3464,8 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Verifies that the first proposal's pilot in each harness still matches the current judge and trial conditions.
-	 * The harness probe alone does not verify the owner judge version that a sole harness's pilot used.
+	 * Verifies that the first proposal's pilot in each harness still matches the current evaluator and trial conditions.
+	 * The harness probe alone does not verify the owner evaluator version that a sole harness's pilot used.
 	 *
 	 * @param campaign the campaign awaiting confirmation
 	 * @param fork the proposal's frozen sources
@@ -4378,7 +4378,7 @@ public final class OptimizerCore implements Core
 		try
 		{
 			derived = protocol.proposal(completed, staged, profiles, editablePaths, salt, checks);
-			// The judged checks run while this call holds the contract author's assessment; a refusal opens a lint
+			// The evaluated checks run while this call holds the contract author's assessment; a refusal opens a lint
 			// repair round instead of ending the derivation
 			Set<String> tests = new HashSet<>();
 			for (PromptTest test : derived.contract().tests())
@@ -4391,7 +4391,7 @@ public final class OptimizerCore implements Core
 			if (previous != null)
 			{
 				// A test whose lint record still matches was not checked again, so it keeps its earlier report
-				for (Map.Entry<String, DerivedProposal.TestReport> entry : previous.judgedReports().entrySet())
+				for (Map.Entry<String, DerivedProposal.TestReport> entry : previous.evaluatedReports().entrySet())
 				{
 					List<String> changed = linted.state().changed().get(entry.getKey());
 					if (changed != null && changed.isEmpty())
@@ -4401,7 +4401,7 @@ public final class OptimizerCore implements Core
 			reports.putAll(checks.reports());
 			Contract checked = derived.contract();
 			reports.keySet().removeIf(test -> checked.findTest(test).isEmpty());
-			derived = derived.withJudgedReports(reports);
+			derived = derived.withEvaluatedReports(reports);
 		}
 		catch (AssertionCheckRun.Interrupted e)
 		{
@@ -4417,7 +4417,7 @@ public final class OptimizerCore implements Core
 		if (linted.pause() instanceof LintFlow.Outcome.Paused paused)
 		{
 			// The contract author's result stays kept and the proposal is not stored, so that `retry` derives it again
-			// from that result and runs the judged checks that the pause held back
+			// from that result and runs the evaluated checks that the pause held back
 			if (campaign.pending() instanceof PendingDecision.ContractRevision)
 				campaign = Transitions.apply(campaign, new CampaignEvent.ProposeRevision());
 			campaign = Transitions.apply(campaign, new CampaignEvent.LintResumed());
@@ -4776,7 +4776,7 @@ public final class OptimizerCore implements Core
 		Harness starting = campaign.header().harness();
 		SessionPort owner = sessions(campaign);
 		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, harnesses);
-		JudgePrompt judge = judgePrompt(campaign);
+		EvaluatorPrompt evaluator = evaluatorPrompt(campaign);
 		Path relative = relativeTarget(campaign);
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
 			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
@@ -4806,11 +4806,11 @@ public final class OptimizerCore implements Core
 						trialSelection(root, campaign, proposal));
 				}
 			};
-			VerdictRecords verdicts = new VerdictRecords(store, id, starting, owner.judgeVersion());
-			trials = new LintTrials(owner, trialPorts, fork.workspace(), relative, judge, verdicts, scope.json(),
+			VerdictRecords verdicts = new VerdictRecords(store, id, starting, owner.evaluatorVersion());
+			trials = new LintTrials(owner, trialPorts, fork.workspace(), relative, evaluator, verdicts, scope.json(),
 				campaign.ceiling());
 		}
-		LintChecks checks = new LintChecks(judge, scope.calibrator(), new HeldOutSecrecy(LaunchDenials.of(owner)),
+		LintChecks checks = new LintChecks(evaluator, scope.calibrator(), new HeldOutSecrecy(LaunchDenials.of(owner)),
 			scope.temporaryDirectory());
 		LintFlow.Sessions sessions = new LintFlow.Sessions()
 		{
@@ -4837,14 +4837,14 @@ public final class OptimizerCore implements Core
 				return assertionChecks(store, campaign, staging.stage(), owner, sliceStart);
 			}
 		};
-		LintFlow.JudgeVersions judgeVersions = (contract, test) ->
+		LintFlow.EvaluatorVersions evaluatorVersions = (contract, test) ->
 		{
 			Harness harness = LintTrials.lintHarness(contract, starting, test).orElse(starting);
-			return trialPorts.getOrDefault(harness, owner).judgeVersion();
+			return trialPorts.getOrDefault(harness, owner).evaluatorVersion();
 		};
 		return new LintFlow(new LintFlow.Inputs(scope.json(), schema, contractAuthor(root, campaign, harnesses),
 			store, id, root, relative, staging, profiles, checks, heldOutLayout(id, owner), trials, trialCheck,
-			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), judgeVersions, sessions,
+			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), evaluatorVersions, sessions,
 			proposals, again));
 	}
 
@@ -5149,12 +5149,12 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Binds the pilot to the owning judge and each selected harness's trial port.
+	 * Binds the pilot to the owning evaluator and each selected harness's trial port.
 	 *
 	 * @param campaign the campaign
 	 * @param fork the proposal's frozen sources
 	 * @return the guard pilot
-	 * @throws IOException if the trial ports or judge prompt cannot be read
+	 * @throws IOException if the trial ports or evaluator prompt cannot be read
 	 */
 	private GuardPilot guardPilot(Campaign campaign, ForkView fork) throws IOException
 	{
@@ -5168,7 +5168,7 @@ public final class OptimizerCore implements Core
 	 * @param fork the frozen sources
 	 * @param harnesses the verified harness reports
 	 * @return the guard pilot
-	 * @throws IOException if the trial ports or judge prompt cannot be read
+	 * @throws IOException if the trial ports or evaluator prompt cannot be read
 	 */
 	private GuardPilot guardPilot(Campaign campaign, ForkView fork, Map<Harness, HarnessMetadata> harnesses)
 		throws IOException
@@ -5185,9 +5185,9 @@ public final class OptimizerCore implements Core
 			throw new IllegalStateException("The store of campaign " + campaign.header().id() + " is not open", e);
 		}
 		VerdictRecords verdicts = new VerdictRecords(store, campaign.header().id(), campaign.header().harness(),
-			owner.judgeVersion());
+			owner.evaluatorVersion());
 		return new GuardPilot(owner, trialSessions(campaign, owner, harnesses), fork.workspace(), relativeTarget(campaign),
-			judgePrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
+			evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
 	}
 
 	/**
@@ -5585,7 +5585,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Verifies the harness pins and allows only a newer judge version while migrating assertion examples.
+	 * Verifies the harness pins and allows only a newer evaluator version while migrating assertion examples.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
@@ -5614,9 +5614,9 @@ public final class OptimizerCore implements Core
 			Harness harness = entry.getKey();
 			HarnessMetadata observed = entry.getValue();
 			HarnessMetadata expected = pinned.get(harness);
-			int judgeVersion = observed.runtime().judgeVersion();
-			if (migratingExamples && judgeVersion > expected.runtime().judgeVersion())
-				expected = expected.withJudgeVersion(judgeVersion);
+			int evaluatorVersion = observed.runtime().evaluatorVersion();
+			if (migratingExamples && evaluatorVersion > expected.runtime().evaluatorVersion())
+				expected = expected.withEvaluatorVersion(evaluatorVersion);
 			if (!observed.matchesPinned(expected))
 			{
 				throw new CommandRefusedException(harness.productName() +
@@ -5705,7 +5705,7 @@ public final class OptimizerCore implements Core
 	 * @param harnesses the harness runtime and loader evidence
 	 * @param campaign the campaign with pinned trial plugins
 	 * @param workspace the frozen plugin bases
-	 * @param migratingExamples whether the new lineage incorporates the current judge version
+	 * @param migratingExamples whether the new lineage incorporates the current evaluator version
 	 * @return the confirmation events
 	 * @throws IOException if a plugin manifest cannot be read
 	 */
@@ -5724,8 +5724,8 @@ public final class OptimizerCore implements Core
 				MeasurementIdentity environment;
 				if (harnesses.isEmpty())
 				{
-					environment = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE,
-						String.valueOf(scope.sessions().judgeVersion())));
+					environment = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR,
+						String.valueOf(scope.sessions().evaluatorVersion())));
 				}
 				else
 					environment = harnessEnvironment(confirm.contract(), harnesses, harnessPlugins(campaign), workspace);
@@ -5770,7 +5770,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Records the completed author's usage once its judged validation has finished.
+	 * Records the completed author's usage once its evaluated validation has finished.
 	 *
 	 * @param store the campaign store
 	 * @param campaign the current campaign
@@ -5823,7 +5823,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Creates the held-out checks of the author draft and uses the frozen judge on the campaign's session port.
+	 * Creates the held-out checks of the author draft and uses the frozen evaluator on the campaign's session port.
 	 *
 	 * @param store the campaign store
 	 * @param campaign the campaign whose assertion check records are used
@@ -5831,17 +5831,17 @@ public final class OptimizerCore implements Core
 	 * @param port the campaign's session port
 	 * @param sliceStart when the command started
 	 * @return the check run shared by the first draft and its correction
-	 * @throws IOException if the private judge directory cannot be created
+	 * @throws IOException if the private evaluator directory cannot be created
 	 */
 	private AssertionCheckRun assertionChecks(CampaignStore store, Campaign campaign, Path project, SessionPort port,
 		Instant sliceStart) throws IOException
 	{
 		String id = campaign.header().id();
-		Path directory = heldOutDirectory(id).resolve("assertion_judge");
+		Path directory = heldOutDirectory(id).resolve("assertion_evaluator");
 		Files.createDirectories(directory);
 		PilotSlice slice = new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart);
-		JudgedAssertionChecks checks = new JudgedAssertionChecks(scope.json(), new JudgePrompt(scope.json(),
-			directory), store, id, request -> assertionJudge(port, request, slice));
+		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(scope.json(), new EvaluatorPrompt(scope.json(),
+			directory), store, id, request -> assertionEvaluator(port, request, slice));
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
 			assertionAttempts(campaign), scope.profiles().assertionLintProfile());
 	}
@@ -5874,23 +5874,23 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Runs the frozen judge once, retrying a provider hold without charging another infrastructure attempt.
+	 * Runs the frozen evaluator once, retrying a provider hold without charging another infrastructure attempt.
 	 *
 	 * @param port the campaign's session port
-	 * @param request the held-out judge request
+	 * @param request the held-out evaluator request
 	 * @param slice the command's admission and grace settings
 	 * @return a completed or failed infrastructure attempt
 	 * @throws IOException if the shared capacity or interrupt signal cannot be read
-	 * @throws InterruptedException if the judge or the command is interrupted
+	 * @throws InterruptedException if the evaluator or the command is interrupted
 	 */
-	private SessionResult assertionJudge(SessionPort port, SessionRequest request, PilotSlice slice)
+	private SessionResult assertionEvaluator(SessionPort port, SessionRequest request, PilotSlice slice)
 		throws IOException, InterruptedException
 	{
 		Instant heldUntil = Instant.MIN;
 		Pause poll = scope.waiting().every(slice.settings().pollInterval());
 		while (true)
 		{
-			checkJudgeSlice(slice, slice.deadline());
+			checkEvaluatorSlice(slice, slice.deadline());
 			Instant now = slice.clock().instant();
 			Instant sharedHold = port.sharedHoldUntil(now).orElse(now);
 			Instant until = heldUntil;
@@ -5899,23 +5899,23 @@ public final class OptimizerCore implements Core
 			if (now.isBefore(until))
 			{
 				if (!until.isBefore(slice.deadline()))
-					throw new AssertionCheckRun.Deferred("The assertion judge is on hold until " + until + ".");
+					throw new AssertionCheckRun.Deferred("The assertion evaluator is on hold until " + until + ".");
 				poll.pause();
 				continue;
 			}
 
-			SessionResult result = awaitAssertionJudge(port.start(request), slice);
+			SessionResult result = awaitAssertionEvaluator(port.start(request), slice);
 			switch (result)
 			{
 				case SessionResult.RateLimited limited -> heldUntil = limited.hold().endsAt();
 				case SessionResult.Refused refused ->
 				{
 					if (refused.afterLongestHold())
-						throw new AssertionCheckRun.Deferred("The provider refused the assertion judge after a hold.");
+						throw new AssertionCheckRun.Deferred("The provider refused the assertion evaluator after a hold.");
 					heldUntil = refused.hold().endsAt();
 				}
 				case SessionResult.LaunchRefused refused -> throw new AssertionCheckRun.Deferred(refused.reason());
-				case SessionResult.Interrupted _ -> throw new InterruptedException("The assertion judge was interrupted.");
+				case SessionResult.Interrupted _ -> throw new InterruptedException("The assertion evaluator was interrupted.");
 				case SessionResult.Completed _, SessionResult.Failed _ ->
 				{
 					return result;
@@ -5925,15 +5925,15 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Waits for a judge only through the slice's grace period and cancels on an interrupt.
+	 * Waits for an evaluator only through the slice's grace period and cancels on an interrupt.
 	 *
-	 * @param handle the running judge
+	 * @param handle the running evaluator
 	 * @param slice the command's slice
 	 * @return the session result
 	 * @throws IOException if the interrupt signal cannot be read
 	 * @throws InterruptedException if the command or the session is interrupted
 	 */
-	private SessionResult awaitAssertionJudge(SessionHandle handle, PilotSlice slice)
+	private SessionResult awaitAssertionEvaluator(SessionHandle handle, PilotSlice slice)
 		throws IOException, InterruptedException
 	{
 		try
@@ -5947,13 +5947,13 @@ public final class OptimizerCore implements Core
 				}
 				catch (TimeoutException _)
 				{
-					checkJudgeSlice(slice, slice.graceEnd());
+					checkEvaluatorSlice(slice, slice.graceEnd());
 				}
 			}
 		}
 		catch (ExecutionException e)
 		{
-			return new SessionResult.Failed("The assertion judge session failed: " + e.getCause(), List.of());
+			return new SessionResult.Failed("The assertion evaluator session failed: " + e.getCause(), List.of());
 		}
 		catch (IOException | InterruptedException | AssertionCheckRun.Deferred e)
 		{
@@ -5970,7 +5970,7 @@ public final class OptimizerCore implements Core
 	 * @throws IOException if the interrupt signal cannot be read
 	 * @throws InterruptedException if the host interrupted the command
 	 */
-	private static void checkJudgeSlice(PilotSlice slice, Instant deadline) throws IOException, InterruptedException
+	private static void checkEvaluatorSlice(PilotSlice slice, Instant deadline) throws IOException, InterruptedException
 	{
 		if (slice.interrupts().isInterruptedAfter(slice.start()))
 			throw new InterruptedException("The host interrupted the assertion checks.");
@@ -6388,7 +6388,7 @@ public final class OptimizerCore implements Core
 	 * <p>
 	 * The xhigh binding is the model and effort of the xhigh-tier assertion evaluator agent of the harness that started
 	 * the campaign, whether or not the campaign has a confirmed contract. Another harness cannot resolve that
-	 * harness's agents, so it binds a confirmed campaign's row to the judge profile that the contract froze and gives
+	 * harness's agents, so it binds a confirmed campaign's row to the evaluator profile that the contract froze and gives
 	 * an unconfirmed campaign none.
 	 *
 	 * @param root the project root
@@ -6402,7 +6402,7 @@ public final class OptimizerCore implements Core
 		if (campaign.header().harness() == scope.harness())
 			bindings = TokenUsageBindings.of(scope.harness(), scope.evaluatorTiers());
 		else if (campaign.isConfirmed())
-			bindings = Map.of(campaign.header().harness(), campaign.contract().judge().profile());
+			bindings = Map.of(campaign.header().harness(), campaign.contract().evaluator().profile());
 		String id = campaign.header().id();
 		// The campaign may belong to another session, whose store holds its session usage records
 		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
@@ -6504,17 +6504,18 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the judge protocol of a campaign, which writes each judge's evidence under the campaign's directory.
+	 * Returns the evaluator protocol of a campaign, which writes each evaluator's evidence under the campaign's
+	 * directory.
 	 *
 	 * @param campaign the campaign
 	 * @return the protocol
-	 * @throws IOException if the judge's directory cannot be created
+	 * @throws IOException if the evaluator's directory cannot be created
 	 */
-	private JudgePrompt judgePrompt(Campaign campaign) throws IOException
+	private EvaluatorPrompt evaluatorPrompt(Campaign campaign) throws IOException
 	{
-		Path judgeDirectory = campaignDirectory(campaign.header().id()).resolve("judge");
-		Files.createDirectories(judgeDirectory);
-		return new JudgePrompt(scope.json(), judgeDirectory);
+		Path evaluatorDirectory = campaignDirectory(campaign.header().id()).resolve("evaluator");
+		Files.createDirectories(evaluatorDirectory);
+		return new EvaluatorPrompt(scope.json(), evaluatorDirectory);
 	}
 
 	/**
@@ -6540,7 +6541,7 @@ public final class OptimizerCore implements Core
 		Path valuesDirectory = directory.resolve("values");
 		Files.createDirectories(valuesDirectory);
 		Set<Path> promptSources = promptSources(root, campaign);
-		JudgePrompt judge = judgePrompt(campaign);
+		EvaluatorPrompt evaluator = evaluatorPrompt(campaign);
 		TrialFailureClassifierPrompt classifier = new TrialFailureClassifierPrompt(scope.json(), classifierDirectory);
 		PromptAuthorPrompt promptAuthor = new PromptAuthorPrompt(scope.json(), schema, promptSources,
 			loaderFiles(campaign));
@@ -6553,7 +6554,7 @@ public final class OptimizerCore implements Core
 			harnesses = trialSessions(campaign, owner);
 		return new DriverContext(scope.fileLocks(), store, owner, fork.workspace(), runInterrupts(),
 			scope.clock(),
-			new FileCandidateOverlays(directory, inventory, fork::version, scope.json(), scope.fileReplacer()), judge,
+			new FileCandidateOverlays(directory, inventory, fork::version, scope.json(), scope.fileReplacer()), evaluator,
 				classifier,
 			new ApproachRankingPrompt(scope.json(), classifierDirectory), promptAuthor, values,
 			new Delivery(store, fork.workspace(), scope.forks(), scope.json(), scope.fileReplacer(),
@@ -6628,8 +6629,8 @@ public final class OptimizerCore implements Core
 				cells.put(stress.id(), local);
 		}
 		Map<MeasurementCondition, String> shared = new EnumMap<>(campaignEnvironment().values());
-		shared.put(MeasurementCondition.JUDGE_HARNESS, scope.harness().commandName());
-		shared.put(MeasurementCondition.JUDGE, String.valueOf(scope.sessions().judgeVersion()));
+		shared.put(MeasurementCondition.EVALUATOR_HARNESS, scope.harness().commandName());
+		shared.put(MeasurementCondition.EVALUATOR, String.valueOf(scope.sessions().evaluatorVersion()));
 		return new MeasurementIdentity(shared, cells);
 	}
 
@@ -6672,8 +6673,8 @@ public final class OptimizerCore implements Core
 	 * write will be checked against: the editable files of the campaign's target, the files that load in trials and
 	 * the loader files, over the fork's inventory. The stored proposal does not hold the harnesses' evidence yet, so
 	 * the loader files come from the harnesses that this derivation observed, which the proposal stores. The fork
-	 * does not hold a Git-ignored derived source yet, so each file that loads in trials is judged as confirmation will
-	 * judge it, at the file that it resolves to: a symbolic link on disk is followed. A link to a file outside the
+	 * does not hold a Git-ignored derived source yet, so each file that loads in trials is evaluated as confirmation will
+	 * evaluate it, at the file that it resolves to: a symbolic link on disk is followed. A link to a file outside the
 	 * project stays read-only. A link to a file inside the project is editable, as is its target, unless the target
 	 * is loader configuration, because confirmation makes the target of a link that is a prompt source a prompt file.
 	 * A link that cannot be resolved, such as a dangling link or a link cycle, stays read-only.
@@ -6853,7 +6854,7 @@ public final class OptimizerCore implements Core
 		values.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION,
 			String.valueOf(scope.sessions().sessionEnvironmentVersion()));
 		values.put(MeasurementCondition.SESSION_ENVIRONMENT_RELEASE, scope.sessions().sessionEnvironmentRelease());
-		values.put(MeasurementCondition.JUDGE, String.valueOf(scope.sessions().judgeVersion()));
+		values.put(MeasurementCondition.EVALUATOR, String.valueOf(scope.sessions().evaluatorVersion()));
 		values.put(MeasurementCondition.RUNNER_VERSION, PluginInfo.CAT_VERSION);
 		values.put(MeasurementCondition.CAT_VERSION, PluginInfo.CAT_VERSION);
 		LoaderIdentity loader = LoaderIdentity.read(scope.loaderConfiguration(), files::entry, scope.userLoaderSettings());

@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The persisted record of one logical trial: its assignment, every infrastructure attempt and, once judged, its
+ * The persisted record of one logical trial: its assignment, every infrastructure attempt and, once evaluated, its
  * outcome.
  *
  * @param key the trial's key
@@ -21,7 +21,7 @@ import java.util.List;
  * @param identity the measurement conditions at assignment
  * @param allocation the allocation decision that assigned the trial
  * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
- * @param outcome the judged outcome, or null if the trial has none yet
+ * @param outcome the evaluated outcome, or null if the trial has none yet
  * @param sessions the record of each finished trial session, in completion order
  */
 public record TrialRecord(TrialKey key, DrawnTestCase testCase, MeasurementIdentity identity, Allocation allocation,
@@ -35,7 +35,7 @@ public record TrialRecord(TrialKey key, DrawnTestCase testCase, MeasurementIdent
 	 * @param identity the measurement conditions at assignment
 	 * @param allocation the allocation decision that assigned the trial
 	 * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
-	 * @param outcome the judged outcome, or null if the trial has none yet
+	 * @param outcome the evaluated outcome, or null if the trial has none yet
 	 * @param sessions the record of each finished trial session, in completion order
 	 * @throws NullPointerException if any argument other than {@code outcome} is null
 	 * @throws IllegalArgumentException if {@code outcome} belongs to a different trial
@@ -57,15 +57,15 @@ public record TrialRecord(TrialKey key, DrawnTestCase testCase, MeasurementIdent
 	/**
 	 * Returns this record with an outcome.
 	 *
-	 * @param judged the outcome
+	 * @param evaluated the outcome
 	 * @return the updated record
-	 * @throws NullPointerException if {@code judged} is null
-	 * @throws IllegalArgumentException if {@code judged} belongs to a different trial
+	 * @throws NullPointerException if {@code evaluated} is null
+	 * @throws IllegalArgumentException if {@code evaluated} belongs to a different trial
 	 */
-	TrialRecord withOutcome(CampaignEvent.Complete judged)
+	TrialRecord withOutcome(CampaignEvent.Complete evaluated)
 	{
-		requireThat(judged, "judged").isNotNull();
-		return new TrialRecord(key, testCase, identity, allocation, infrastructureAttempts, judged, sessions);
+		requireThat(evaluated, "evaluated").isNotNull();
+		return new TrialRecord(key, testCase, identity, allocation, infrastructureAttempts, evaluated, sessions);
 	}
 
 	/**

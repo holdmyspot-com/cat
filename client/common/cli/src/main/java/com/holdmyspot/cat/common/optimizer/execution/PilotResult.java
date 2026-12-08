@@ -24,9 +24,9 @@ import java.util.Set;
  *   whose test has another identity no longer applies
  * @param cellId the cell that the trials ran in
  * @param control the identity of the conditions that the trials ran in: the control source's files, the session
- *   environment version and the judge version
+ *   environment version and the evaluator version
  * @param seed the seed of the development stream that draws the trials' test cases, which a resumed pilot draws again
- * @param trials the trials that the proposed built-in tools or judge decided, in draw order
+ * @param trials the trials that the proposed built-in tools or evaluator decided, in draw order
  * @param failedTrials why each trial that the proposed built-in tools could not decide ended, one entry per trial
  * @param stopReason why the pilot stopped before running every trial, or {@code null} if it ran every trial
  * @param paused {@code true} if the pilot stopped because one of its trials ended without an outcome too many times,
@@ -49,7 +49,7 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param cellId the cell that the trials ran in
 	 * @param control the identity of the conditions that the trials ran in
 	 * @param seed the seed of the development stream that draws the trials' test cases
-	 * @param trials the trials that the proposed built-in tools or judge decided, in draw order
+	 * @param trials the trials that the proposed built-in tools or evaluator decided, in draw order
 	 * @param failedTrials why each trial that the proposed built-in tools could not decide ended, one entry per trial
 	 * @param stopReason why the pilot stopped before running every trial, or {@code null} if it ran every trial
 	 * @param paused {@code true} if the pilot stopped because one of its trials ended without an outcome too many times
@@ -104,7 +104,7 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param cellId the cell that the trials ran in
 	 * @param control the identity of the conditions that the trials ran in
 	 * @param seed the seed of the development stream that draws the trials' test cases
-	 * @param trials the trials that the proposed built-in tools or judge decided, in draw order
+	 * @param trials the trials that the proposed built-in tools or evaluator decided, in draw order
 	 * @param failedTrials why each trial that the proposed built-in tools could not decide ended, one entry per trial
 	 * @param stopReason why the pilot stopped before running every trial, or {@code null} if it ran every trial
 	 * @param paused {@code true} if the pilot stopped because one of its trials ended without an outcome too many times
@@ -156,7 +156,7 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param cellId the cell that the trials ran in
 	 * @param control the identity of the conditions that the trials ran in
 	 * @param seed the seed of the development stream that draws the trials' test cases
-	 * @param trials the trials that the proposed built-in tools or judge decided, in draw order
+	 * @param trials the trials that the proposed built-in tools or evaluator decided, in draw order
 	 * @param failedTrials why each trial that the proposed built-in tools could not decide ended, one entry per trial
 	 * @param stopReason why the pilot stopped before running every trial, or {@code null} if it ran every trial
 	 * @param paused {@code true} if the pilot stopped because one of its trials ended without an outcome too many times
@@ -305,7 +305,7 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param definition the current identity of the prompt test and the requirements that it checks
 	 * @param cellId the test's current weakest cell
 	 * @param control the identity of the current conditions of control trials: the control source's files, the
-	 *   session environment version and the judge version
+	 *   session environment version and the evaluator version
 	 * @return {@code true} if the pilot need not run again
 	 * @throws NullPointerException if any of the arguments are null
 	 */
@@ -322,7 +322,7 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param definition the current identity of the prompt test and the requirements that it checks
 	 * @param cellId the test's current weakest cell
 	 * @param control the identity of the current conditions of control trials: the control source's files, the
-	 *   session environment version and the judge version
+	 *   session environment version and the evaluator version
 	 * @return {@code true} if the trials still describe the test
 	 * @throws NullPointerException if any of the arguments are null
 	 */

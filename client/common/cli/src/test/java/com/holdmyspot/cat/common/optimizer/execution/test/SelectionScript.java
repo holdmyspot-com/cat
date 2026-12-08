@@ -156,7 +156,7 @@ final class SelectionScript implements SelectionSessions
 		{
 			case MADE_UP_TRIALS_AUTHOR -> SelectionFixture.completed(fixture.json.writeValueAsString(
 				authoring.apply(fixture.trials(trialsWritten, fixture.developmentCases().size()))));
-			case JUDGE -> evaluate(request, turn);
+			case EVALUATOR -> evaluate(request, turn);
 			case ASSERTION_REWRITER -> rewrite(turn);
 			default -> throw new AssertionError("Unexpected session: " + request.role());
 		};

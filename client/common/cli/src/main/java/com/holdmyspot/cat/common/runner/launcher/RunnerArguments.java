@@ -40,8 +40,8 @@ public final class RunnerArguments
 	 */
 	public static final String HELD_OUT_OPTION = "--held-out";
 	/**
-	 * The launch option that states that a prompt optimizer requests the session as a trial, judge or other session of
-	 * a campaign, which a request server or a nested session's runner refuses while the requesting session has no
+	 * The launch option that states that a prompt optimizer requests the session as a trial, evaluator or other session
+	 * of a campaign, which a request server or a nested session's runner refuses while the requesting session has no
 	 * sandbox.
 	 */
 	public static final String OPTIMIZER_SESSION_OPTION = "--optimizer-session";

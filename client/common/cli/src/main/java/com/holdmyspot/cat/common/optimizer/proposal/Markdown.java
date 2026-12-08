@@ -43,7 +43,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRevision;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
-import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
+import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
@@ -189,7 +189,7 @@ public final class Markdown
 		tests();
 		proposalLint();
 		trialProfiles();
-		judge();
+		evaluator();
 		controlSource();
 		trialPlugins();
 		guardPilot();
@@ -431,7 +431,7 @@ public final class Markdown
 	{
 		text.append("\n### Test `").append(test.id()).append("`\n\n").
 			append("- Risk rank: ").append(test.riskRank().position()).append(" (1 is the riskiest)\n");
-		TestReport report = derived.judgedReports().getOrDefault(test.id(), TestReport.EMPTY);
+		TestReport report = derived.evaluatedReports().getOrDefault(test.id(), TestReport.EMPTY);
 		requirements(test, report.findings());
 		assertionExamples(test, report.examples());
 		if (!test.absentTriggers().isEmpty())
@@ -469,12 +469,12 @@ public final class Markdown
 	}
 
 	/**
-	 * Lists the mechanical results and judge decisions for the test's assertion examples.
+	 * Lists the mechanical results and evaluator decisions for the test's assertion examples.
 	 *
 	 * @param test the prompt test
-	 * @param judgments the example decisions returned by the judge
+	 * @param evaluations the example decisions returned by the evaluator
 	 */
-	private void assertionExamples(PromptTest test, List<ExampleJudgment> judgments)
+	private void assertionExamples(PromptTest test, List<ExampleEvaluation> evaluations)
 	{
 		List<AssertionExampleCheck> checks = derived.exampleChecks().stream().
 			filter(check -> check.testId().equals(test.id())).toList();
@@ -498,46 +498,46 @@ public final class Markdown
 					text.append(" failed.");
 				if (check.passed() || test.assertions().stream().noneMatch(mapped ->
 					mapped.assertion().id().equals(check.assertionId()) &&
-						mapped.assertion().onToolFailure() == OnToolFailure.JUDGE))
+						mapped.assertion().onToolFailure() == OnToolFailure.EVALUATOR))
 				{
 					text.append('\n');
 					continue;
 				}
 				text.append(' ');
 			}
-			ExampleJudgment judgment = judgments.stream().filter(candidate ->
+			ExampleEvaluation evaluation = evaluations.stream().filter(candidate ->
 				candidate.assertionId().equals(check.assertionId()) && candidate.exampleId().equals(check.exampleId())).
 				findFirst().orElse(null);
-			exampleJudgment(judgment);
+			exampleEvaluation(evaluation);
 		}
 	}
 
 	/**
-	 * Ends an example's line with the judge's label and rationale, or indicates that its decision is pending.
+	 * Ends an example's line with the evaluator's label and rationale, or indicates that its decision is pending.
 	 *
-	 * @param judgment the judge decision, or {@code null} if pending
+	 * @param evaluation the evaluator decision, or {@code null} if pending
 	 */
-	private void exampleJudgment(ExampleJudgment judgment)
+	private void exampleEvaluation(ExampleEvaluation evaluation)
 	{
-		if (judgment == null)
+		if (evaluation == null)
 		{
-			text.append("Judge pending.\n");
+			text.append("Evaluator pending.\n");
 			return;
 		}
-		boolean passingExample = judgment.exampleId().startsWith("pass_");
-		if (judgment.label() == Verdict.PASS)
+		boolean passingExample = evaluation.exampleId().startsWith("pass_");
+		if (evaluation.label() == Verdict.PASS)
 		{
-			text.append("Judge passed. ");
+			text.append("Evaluator passed. ");
 			if (!passingExample)
 				text.append("Refusal. ");
 		}
 		else
 		{
-			text.append("Judge failed. ");
+			text.append("Evaluator failed. ");
 			if (passingExample)
 				text.append("Warning. ");
 		}
-		text.append(judgment.rationale()).append('\n');
+		text.append(evaluation.rationale()).append('\n');
 	}
 
 	/**
@@ -749,7 +749,7 @@ public final class Markdown
 		if (changed == null)
 			text.append("  - Lint record: none\n");
 		else if (changed.isEmpty())
-			text.append("  - Unchanged since its lint record, so it ran no judged check and no lint trial\n");
+			text.append("  - Unchanged since its lint record, so it ran no evaluated check and no lint trial\n");
 		else
 		{
 			text.append("  - Changed since its lint record: ").
@@ -760,7 +760,7 @@ public final class Markdown
 		if (failures != null)
 		{
 			for (LintCheck check : List.of(LintCheck.STAGING, LintCheck.ASSERTION_PREPARATION, LintCheck.SUFFICIENCY,
-				LintCheck.JUDGED_ASSERTIONS, LintCheck.NEW_TEST_CASES))
+				LintCheck.EVALUATED_ASSERTIONS, LintCheck.NEW_TEST_CASES))
 			{
 				List<String> evidence = failures.stream().filter(failure -> failure.check() == check).
 					map(LintFailure::evidence).toList();
@@ -770,7 +770,7 @@ public final class Markdown
 				text.append("  - Check ").append(check).append(": ");
 				if (!evidence.isEmpty())
 					text.append("failed: ").append(String.join("; ", evidence)).append('\n');
-				else if (check == LintCheck.JUDGED_ASSERTIONS && changed != null && changed.isEmpty())
+				else if (check == LintCheck.EVALUATED_ASSERTIONS && changed != null && changed.isEmpty())
 					text.append("not run, because the lint record matches\n");
 				else
 					text.append("passed\n");
@@ -871,10 +871,10 @@ public final class Markdown
 
 	/**
 	 * Lists a test's requirements and its assertions: each declared one with its kind, the requirement it checks and
-	 * what decides it, the built-in tool, the judge or both.
+	 * what decides it, the built-in tool, the evaluator or both.
 	 *
 	 * @param test the prompt test
-	 * @param findings the findings about its judged assertions
+	 * @param findings the findings about its evaluated assertions
 	 */
 	private void requirements(PromptTest test, List<Finding> findings)
 	{
@@ -890,23 +890,23 @@ public final class Markdown
 				append(assertion.statement()).append(' ');
 			decider(assertion);
 		}
-		text.append("- Judged assertions:\n");
+		text.append("- Evaluated assertions:\n");
 		boolean any = false;
 		for (MappedAssertion mapped : test.assertions())
 		{
 			Assertion assertion = mapped.assertion();
-			if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE)
+			if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR)
 			{
-				// An assertion of a contract that predates the scope is judged as actions
+				// An assertion of a contract that predates the scope is evaluated as actions
 				EvidenceScope scope = assertion.evidenceScope();
 				if (scope == null)
 					scope = EvidenceScope.ACTIONS;
 				text.append("  - `").append(assertion.id()).append("` (evidence scope `").
 					append(EnumNames.lowerCase(scope)).append("`): ");
-				if (assertion.judgeReason() == null)
+				if (assertion.evaluatorReason() == null)
 					text.append("No built-in tool can decide this assertion.");
 				else
-					text.append(assertion.judgeReason());
+					text.append(assertion.evaluatorReason());
 				text.append('\n');
 				findings.stream().filter(finding -> warnsAbout(finding, assertion)).forEach(this::reviewWarning);
 				any = true;
@@ -928,7 +928,7 @@ public final class Markdown
 		StringJoiner warnings = new StringJoiner("\n", "\n\n### Assertion lint warnings\n\n", "").setEmptyValue("");
 		for (PromptTest test : tests)
 		{
-			TestReport report = proposal.judgedReports().get(test.id());
+			TestReport report = proposal.evaluatedReports().get(test.id());
 			if (report == null || report.findings().isEmpty())
 				continue;
 			for (MappedAssertion mapped : test.assertions())
@@ -988,7 +988,7 @@ public final class Markdown
 	{
 		if (assertion.tool() == null)
 		{
-			text.append("The judge decides it.\n");
+			text.append("The evaluator decides it.\n");
 			return;
 		}
 		text.append("The built-in tool `").append(assertion.tool());
@@ -996,7 +996,7 @@ public final class Markdown
 		{
 			case FAIL -> text.append("` decides it; a failure is the behavior `").
 				append(assertion.builtInTool().orElseThrow().behavior()).append("`.\n");
-			case JUDGE -> text.append("` decides it when it passes; when it fails, the judge decides it.\n");
+			case EVALUATOR -> text.append("` decides it when it passes; when it fails, the evaluator decides it.\n");
 		}
 	}
 
@@ -1013,19 +1013,19 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows the judge profile.
+	 * Shows the evaluator profile.
 	 */
-	private void judge()
+	private void evaluator()
 	{
-		heading("Judge");
-		AssertionEvaluatorProfile judge = contract.judge();
-		text.append("- Role profile: ").append(judge.profile().label()).
-			append(" (used by the contract author, judge and " + "prompt author sessions)\n").
-			append("- Prompt: CAT's judge prompt, which states the judge's authority and output rules; the prompt " +
+		heading("Evaluator");
+		AssertionEvaluatorProfile evaluator = contract.evaluator();
+		text.append("- Role profile: ").append(evaluator.profile().label()).
+			append(" (used by the contract author, evaluator and " + "prompt author sessions)\n").
+			append("- Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the prompt " +
 				"system cannot change it\n").
-			append("- Rubric: ").append(judge.rubric()).append('\n').
-			append("- Decision rule: ").append(judge.decisionRule()).append('\n').
-			append("- Result schema: `").append(judge.resultSchema()).append("`\n");
+			append("- Rubric: ").append(evaluator.rubric()).append('\n').
+			append("- Decision rule: ").append(evaluator.decisionRule()).append('\n').
+			append("- Result schema: `").append(evaluator.resultSchema()).append("`\n");
 	}
 
 	/**
@@ -1384,7 +1384,7 @@ public final class Markdown
 	{
 		heading("Volume");
 		text.append("At most ").append(ceiling).append(" nested sessions run at once, including " +
-			"judges and prompt authors, within the harness capacity that every CAT process shares. Concurrency " +
+			"evaluators and prompt authors, within the harness capacity that every CAT process shares. Concurrency " +
 			"starts at 1 and grows gradually.\n");
 	}
 
@@ -1431,7 +1431,7 @@ public final class Markdown
 		RemainingWork remaining = RemainingWork.of(preview);
 		int trials = remaining.total();
 		text.append("At least ").append(2 * trials).append(" nested sessions remain if every trial passes: ").
-			append(trials).append(" trials, each with one trial session and one judge session. Failures add " +
+			append(trials).append(" trials, each with one trial session and one evaluator session. Failures add " +
 				"reruns, prompt author sessions and promotion replays.\n\n").
 			append("Minimum trials by cell:\n\n");
 		Map<String, List<Cell>> byTrials = new LinkedHashMap<>();

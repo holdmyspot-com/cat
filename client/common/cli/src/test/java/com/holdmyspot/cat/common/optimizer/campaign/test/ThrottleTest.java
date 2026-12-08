@@ -152,7 +152,7 @@ public final class ThrottleTest
 		Contract base = ContractFixtures.contract();
 		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, base.profiles(),
 			Harness.CODEX, base.profiles()));
-		Contract contract = new Contract(base.requirements(), base.tests(), shared, base.judge(), base.limitations(),
+		Contract contract = new Contract(base.requirements(), base.tests(), shared, base.evaluator(), base.limitations(),
 			base.minimumPassRate(), base.salt());
 		Campaign campaign = new Builder().confirmed(contract, 1).window(1).ceiling(1).build();
 		String heldCell = shared.forHarness(Harness.CLAUDE).cells().getFirst().id();

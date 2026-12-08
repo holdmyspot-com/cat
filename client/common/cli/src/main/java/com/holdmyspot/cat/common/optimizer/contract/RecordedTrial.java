@@ -70,7 +70,7 @@ public class RecordedTrial implements TrialRecord
 	}
 
 	/**
-	 * Returns the normalized activity available to the judge.
+	 * Returns the normalized activity available to the evaluator.
 	 *
 	 * @return the normalized activity
 	 */

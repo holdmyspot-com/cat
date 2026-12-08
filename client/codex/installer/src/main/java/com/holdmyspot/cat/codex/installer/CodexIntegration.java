@@ -1271,8 +1271,8 @@ public final class CodexIntegration implements HarnessIntegration
 
 	/**
 	 * Tells how the user adds to Codex's sandbox the read entries that keep sandboxed commands from writing some
-	 * folders, as install adds them for the other harness's CAT folders, judging from the {@code config.toml} of a Codex
-	 * home alone. The caller decides whether that file selects the sandbox of the sessions in question.
+	 * folders, as install adds them for the other harness's CAT folders, evaluating from the {@code config.toml} of a
+	 * Codex home alone. The caller decides whether that file selects the sandbox of the sessions in question.
 	 *
 	 * @param home    the absolute Codex home
 	 * @param folders the absolute folders

@@ -63,11 +63,11 @@ public final class TokenUsageProfileTest
 	{
 		SessionUsageRecord duplicated = record("s7", OptimizationStage.BASELINE, "trial", null, "m1", "e1", null);
 		return List.of(
-			record("s1", OptimizationStage.CERTIFICATION, "judge", "assertion-evaluator-low", "m1", "e1",
+			record("s1", OptimizationStage.CERTIFICATION, "evaluator", "assertion-evaluator-low", "m1", "e1",
 				new TokenUsage(1_000, 400, 200, 0)),
-			record("s2", OptimizationStage.CERTIFICATION, "judge", "assertion-evaluator-low", "m1", "e1",
+			record("s2", OptimizationStage.CERTIFICATION, "evaluator", "assertion-evaluator-low", "m1", "e1",
 				new TokenUsage(2_000, 0, 300, 0)),
-			record("s3", OptimizationStage.CERTIFICATION, "judge", "assertion-evaluator-xhigh", "m2", "e2",
+			record("s3", OptimizationStage.CERTIFICATION, "evaluator", "assertion-evaluator-xhigh", "m2", "e2",
 				new TokenUsage(5_000, 1_000, 700, 0)),
 			record("s4", OptimizationStage.DEVELOPMENT, "trial", null, "m1", "e1",
 				new TokenUsage(3_000, 100, 500, 0)),
@@ -129,8 +129,8 @@ public final class TokenUsageProfileTest
 		Subject linter = new Subject("assertion linter", null, "m1", "e1");
 		Subject trial = new Subject("trial", null, "m1", "e1");
 		Subject promptAuthor = new Subject("prompt author", null, "m2", "e2");
-		Subject low = new Subject("judge", "assertion-evaluator-low", null, null);
-		Subject xhigh = new Subject("judge", "assertion-evaluator-xhigh", null, null);
+		Subject low = new Subject("evaluator", "assertion-evaluator-low", null, null);
+		Subject xhigh = new Subject("evaluator", "assertion-evaluator-xhigh", null, null);
 		requireThat(profile.stageSubjects(), "stageSubjects").isEqualTo(List.of(
 			new StageSubjectUsage(OptimizationStage.LINT, linter, new Usage(1, 1, 10, 0, 5)),
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, promptAuthor, new Usage(1, 1, 4_000, 0, 1_000)),
@@ -140,12 +140,12 @@ public final class TokenUsageProfileTest
 			new StageSubjectUsage(OptimizationStage.CERTIFICATION, low, new Usage(2, 2, 3_000, 400, 500))));
 		requireThat(low.byAgent(), "lowByAgent").isTrue();
 		requireThat(trial.byAgent(), "trialByAgent").isFalse();
-		requireThat(low.label(), "lowLabel").isEqualTo("judge assertion-evaluator-low");
+		requireThat(low.label(), "lowLabel").isEqualTo("evaluator assertion-evaluator-low");
 		requireThat(trial.label(), "trialLabel").isEqualTo("trial on m1 at e1");
 	}
 
 	/**
-	 * Verifies the usage of each agent or role across all stages: the judge rows by tier, the other roles by role and
+	 * Verifies the usage of each agent or role across all stages: the evaluator rows by tier, the other roles by role and
 	 * model and effort, each with its share.
 	 */
 	@Test
@@ -154,11 +154,11 @@ public final class TokenUsageProfileTest
 		// Requirement: R-E17
 		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, fixedRecords());
 		requireThat(profile.subjects(), "subjects").isEqualTo(List.of(
-			new SubjectUsage(new Subject("judge", "assertion-evaluator-xhigh", null, null),
+			new SubjectUsage(new Subject("evaluator", "assertion-evaluator-xhigh", null, null),
 				new Usage(1, 1, 5_000, 1_000, 700)),
 			new SubjectUsage(new Subject("prompt author", null, "m2", "e2"), new Usage(1, 1, 4_000, 0, 1_000)),
 			new SubjectUsage(new Subject("trial", null, "m1", "e1"), new Usage(3, 2, 4_000, 100, 600)),
-			new SubjectUsage(new Subject("judge", "assertion-evaluator-low", null, null),
+			new SubjectUsage(new Subject("evaluator", "assertion-evaluator-low", null, null),
 				new Usage(2, 2, 3_000, 400, 500)),
 			new SubjectUsage(new Subject("assertion linter", null, "m1", "e1"), new Usage(1, 1, 10, 0, 5))));
 		Usage xhigh = profile.subjects().getFirst().usage();
@@ -187,7 +187,7 @@ public final class TokenUsageProfileTest
 			"listing").isTrue();
 		requireThat(text.stream().anyMatch(line -> line.contains("by role and by model and effort")),
 			"noAgentNote").isTrue();
-		requireThat(text.stream().anyMatch(line -> line.contains("judge assertion-evaluator-xhigh") &&
+		requireThat(text.stream().anyMatch(line -> line.contains("evaluator assertion-evaluator-xhigh") &&
 			line.contains("30.3%")), "xhighRow").isTrue();
 	}
 
@@ -216,7 +216,7 @@ public final class TokenUsageProfileTest
 		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, fixedRecords());
 		requireThat(profile.bindings(), "bindings").isEqualTo(BINDINGS);
 		Map<String, XhighCounts> roles = profile.xhigh().get(Harness.CLAUDE);
-		requireThat(roles.get("judge"), "judge").isEqualTo(new XhighCounts(3, 2, 0));
+		requireThat(roles.get("evaluator"), "evaluator").isEqualTo(new XhighCounts(3, 2, 0));
 		requireThat(roles.get("trial"), "trial").isEqualTo(new XhighCounts(3, 3, 0));
 		requireThat(roles.get("prompt author"), "promptAuthor").isEqualTo(new XhighCounts(1, 0, 0));
 		requireThat(roles.get("assertion linter"), "linter").isEqualTo(new XhighCounts(1, 1, 0));
@@ -225,9 +225,9 @@ public final class TokenUsageProfileTest
 	}
 
 	/**
-	 * Verifies that the xhigh row reproduces the count and share of the retained benchmark campaigns: 1,021 of the
-	 * 2,369 directly started sessions, 43.1 percent, of which 917 are labelled judge and 104 carry no role label, with
-	 * one more session whose effort is not retained and each session ID counted once.
+	 * Verifies that the xhigh row reproduces the count and share of the retained benchmark campaigns: 1,021 of the 2,369
+	 * directly started sessions, 43.1 percent, of which 917 are labelled evaluator and 104 carry no role label, with one
+	 * more session whose effort is not retained and each session ID counted once.
 	 */
 	@Test
 	public void xhighRowReproducesBenchmark()
@@ -236,10 +236,10 @@ public final class TokenUsageProfileTest
 		Map<Harness, TrialProfile> bindings = Map.of(Harness.CLAUDE, new TrialProfile("fable", "high"));
 		List<SessionUsageRecord> records = new ArrayList<>();
 		for (int i = 0; i < 917; ++i)
-			records.add(record("judge-" + i, OptimizationStage.CERTIFICATION, "judge", null, "fable", "high", null));
+			records.add(record("evaluator-" + i, OptimizationStage.CERTIFICATION, "evaluator", null, "fable", "high", null));
 		for (int i = 0; i < 104; ++i)
 			records.add(record("bare-" + i, OptimizationStage.CERTIFICATION, null, null, "fable", "high", null));
-		records.add(record("no-effort", OptimizationStage.CERTIFICATION, "judge", null, "fable", null, null));
+		records.add(record("no-effort", OptimizationStage.CERTIFICATION, "evaluator", null, "fable", null, null));
 		for (int i = 0; i < 1_347; ++i)
 			records.add(record("other-" + i, OptimizationStage.CERTIFICATION, "trial", null, "other", "high", null));
 		// Retained copies of sessions that are already counted
@@ -247,7 +247,7 @@ public final class TokenUsageProfileTest
 
 		TokenUsageProfile profile = TokenUsageProfile.of(bindings, records);
 		Map<String, XhighCounts> roles = profile.xhigh().get(Harness.CLAUDE);
-		requireThat(roles.get("judge"), "judge").isEqualTo(new XhighCounts(918, 917, 1));
+		requireThat(roles.get("evaluator"), "evaluator").isEqualTo(new XhighCounts(918, 917, 1));
 		requireThat(roles.get("unlabelled"), "unlabelled").isEqualTo(new XhighCounts(104, 104, 0));
 		int started = 0;
 		int xhigh = 0;

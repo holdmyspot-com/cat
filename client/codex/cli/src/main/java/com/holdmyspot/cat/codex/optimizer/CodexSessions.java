@@ -46,8 +46,9 @@ import tools.jackson.dataformat.toml.TomlMapper;
  * The runner's bridge sends the request's model as {@code thread/start}'s {@code model} and its reasoning effort as
  * {@code turn/start}'s {@code effort}.
  * <p>
- * The runner receives each path of {@link SessionRequest#readOnly()} as {@code --read-only-evidence}, so that a judge
- * may read its trial's evidence, but not change it, although every other file of the host project stays denied.
+ * The runner receives each path of {@link SessionRequest#readOnly()} as {@code --read-only-evidence}, so that an
+ * evaluator may read its trial's evidence, but not change it, although every other file of the host project stays
+ * denied.
  * <p>
  * Codex can shorten a tool's output before its model receives it. A trial asks the runner for session transcripts, so
  * that it keeps each thread's rollout, which records what the thread's model received, in the
@@ -82,11 +83,12 @@ public final class CodexSessions extends RunnerSessions
 	 */
 	private static final String SESSION_ENVIRONMENT_RELEASE = "1.0";
 	/**
-	 * The version of the judge that Codex sessions run. Increment it in every release that changes the judge's role
-	 * profile, prompts, rubric, decision rule or result schema, or the evidence a judge receives for the same harness
-	 * events, and register the new version with the hash of the judge profile and the rendered evidence section.
+	 * The version of the evaluator that Codex sessions run. Increment it in every release that changes the evaluator's
+	 * role profile, prompts, rubric, decision rule or result schema, or the evidence an evaluator receives for the same
+	 * harness events, and register the new version with the hash of the evaluator profile and the rendered evidence
+	 * section.
 	 */
-	private static final int JUDGE_VERSION = 20;
+	private static final int EVALUATOR_VERSION = 21;
 
 	/**
 	 * Creates a port that runs sessions through the real Codex runner.
@@ -142,9 +144,9 @@ public final class CodexSessions extends RunnerSessions
 	}
 
 	@Override
-	public int judgeVersion()
+	public int evaluatorVersion()
 	{
-		return JUDGE_VERSION;
+		return EVALUATOR_VERSION;
 	}
 
 	/**

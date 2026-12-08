@@ -16,7 +16,7 @@ import java.util.Optional;
  * Creates a classifier session request from a failed development trial's evidence and parses the failure's
  * {@link Impact impact}, for the {@link Driver}.
  * <p>
- * The driver requests a classifier after the trial's built-in tools or its judge failed it, and records the trial's
+ * The driver requests a classifier after the trial's built-in tools or its evaluator failed it, and records the trial's
  * outcome once the classifier decides the impact.
  */
 public interface TrialFailureClassifierProtocol
@@ -31,7 +31,8 @@ public interface TrialFailureClassifierProtocol
 	 * @param results the results of the test's built-in tools; empty if the test has none or a tool could not
 	 *   run before the failure
 	 * @param evidenceSection the rendered trial activity and file changes
-	 * @param failure the judge's rationale for the failure, preceded by the record of each failed built-in tool, if any
+	 * @param failure the evaluator's rationale for the failure, preceded by the record of each failed built-in tool, if
+	 *   any
 	 * @return a request whose role is {@link SessionRole#TRIAL_FAILURE_CLASSIFIER}
 	 * @throws NullPointerException if any of the arguments are null
 	 */

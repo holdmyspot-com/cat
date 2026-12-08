@@ -73,7 +73,7 @@ public final class CommitTest
 		Contract local = ContractFixtures.contract();
 		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, local.profiles(),
 			Harness.CODEX, local.profiles()));
-		Contract contract = new Contract(local.requirements(), local.tests(), profiles, local.judge(),
+		Contract contract = new Contract(local.requirements(), local.tests(), profiles, local.evaluator(),
 			local.limitations(), local.minimumPassRate(), local.salt());
 		Header owner = new Builder().build().header();
 		Header shared = new Header(owner.id(), owner.root(), owner.target(), owner.harness(), owner.lifecycle(),

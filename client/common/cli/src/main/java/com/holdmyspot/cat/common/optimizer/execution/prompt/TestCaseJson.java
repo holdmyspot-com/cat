@@ -28,7 +28,7 @@ final class TestCaseJson
 	 * Encodes the trial's test, test case, turns and expected behaviour as JSON.
 	 *
 	 * @param json the operation-owned JSON mapper
-	 * @param testCase the trial data to show the prompt author or judge
+	 * @param testCase the trial data to show the prompt author or evaluator
 	 * @return the JSON object
 	 */
 	static ObjectNode encode(JsonMapper json, DrawnTestCase testCase)

@@ -35,14 +35,14 @@ public final class TokenUsageReportTest
 	}
 
 	/**
-	 * Returns a profile of three sessions: a judge and a trial with counts, and a trial without counts or an ID.
+	 * Returns a profile of three sessions: an evaluator and a trial with counts, and a trial without counts or an ID.
 	 *
 	 * @return the profile
 	 */
 	private static TokenUsageProfile profile()
 	{
 		return TokenUsageProfile.of(BINDINGS, List.of(
-			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.CERTIFICATION, "judge", null, "s1", "m1", "e1",
+			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.CERTIFICATION, "evaluator", null, "s1", "m1", "e1",
 				new TokenUsage(1_000, 400, 200, 0)),
 			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial", null, "s2", "m2", "e2",
 				new TokenUsage(3_000, 0, 500, 0)),
@@ -136,7 +136,7 @@ public final class TokenUsageReportTest
 		requireThat(xhighTotal.get("started").asInt(), "xhighStarted").isEqualTo(3);
 		requireThat(xhighTotal.get("xhigh").asInt(), "xhighXhigh").isEqualTo(1);
 		requireThat(xhighTotal.get("unclassified").asInt(), "xhighUnclassified").isEqualTo(0);
-		requireThat(xhigh.get("roles").get("judge").get("xhigh").asInt(), "judgeXhigh").isEqualTo(1);
+		requireThat(xhigh.get("roles").get("evaluator").get("xhigh").asInt(), "evaluatorXhigh").isEqualTo(1);
 		requireThat(xhigh.get("roles").get("trial").get("started").asInt(), "trialStarted").isEqualTo(2);
 
 		StatusReport none = StatusReport.of(new Builder().build(), ReportEvidence.NONE);

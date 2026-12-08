@@ -25,6 +25,10 @@ import tools.jackson.databind.node.ObjectNode;
 final class SessionUsageRecordJson
 {
 	private static final int FORMAT_VERSION = 1;
+	/**
+	 * The name that earlier versions stored for the assertion evaluator's session role.
+	 */
+	private static final String EARLIER_EVALUATOR_ROLE = "judge";
 
 	/**
 	 * Prevents instantiation.
@@ -99,8 +103,8 @@ final class SessionUsageRecordJson
 	 */
 	private static String currentRole(String role)
 	{
-		if (SessionRole.JUDGE.name().equalsIgnoreCase(role))
-			return SessionRole.JUDGE.label();
+		if (EARLIER_EVALUATOR_ROLE.equalsIgnoreCase(role))
+			return SessionRole.EVALUATOR.label();
 		return role;
 	}
 

@@ -255,7 +255,7 @@ public final class SharedCertificationTest
 		TrialProfiles local = TrialProfiles.compute(fixture.profiles().inventory(), fixture.profiles().ranking(),
 			List.of(), List.of(), List.of(), requirements, tests);
 		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CODEX, local, Harness.CLAUDE, local));
-		Contract contract = new Contract(requirements, tests, shared, fixture.judge(), fixture.limitations(),
+		Contract contract = new Contract(requirements, tests, shared, fixture.evaluator(), fixture.limitations(),
 			fixture.minimumPassRate(), fixture.salt());
 		Header old = new Builder().build().header();
 		Header header = new Header(old.id(), old.root(), old.target(), Harness.CODEX, old.lifecycle(), old.goal(),

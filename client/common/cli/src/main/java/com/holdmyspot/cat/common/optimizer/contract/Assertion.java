@@ -12,18 +12,18 @@ import java.util.Optional;
  *
  * @param id            the identifier that is unique within the scenario
  * @param kind          whether the assertion requires the prompt's effect or guards against a harm
- * @param tool          the built-in tool and its arguments that decide the assertion, or {@code null} if the judge
+ * @param tool          the built-in tool and its arguments that decide the assertion, or {@code null} if the evaluator
  *                      decides it
  * @param onToolFailure what a failure of {@code tool} means; {@link OnToolFailure#FAIL} when {@code tool} is
  *                      {@code null}
  * @param statement     what the assertion requires
- * @param judgeReason   why no built-in tool decides it, or {@code null} for a legacy assertion or one with a tool
- * @param evidenceScope what the judge of the assertion reads, or {@code null} if the assertion declares none: a
- *                      mechanical assertion, or a judged one of a contract that predates the declaration, which the
- *                      judge decides as {@link EvidenceScope#ACTIONS}
+ * @param evaluatorReason   why no built-in tool decides it, or {@code null} for a legacy assertion or one with a tool
+ * @param evidenceScope what the evaluator of the assertion reads, or {@code null} if the assertion declares none: a
+ *                      mechanical assertion, or an evaluated one of a contract that predates the declaration, which the
+ *                      evaluator decides as {@link EvidenceScope#ACTIONS}
  */
 public record Assertion(String id, AssertionKind kind, String tool, OnToolFailure onToolFailure, String statement,
-	String judgeReason, EvidenceScope evidenceScope)
+	String evaluatorReason, EvidenceScope evidenceScope)
 {
 	/**
 	 * Creates an assertion.
@@ -31,18 +31,18 @@ public record Assertion(String id, AssertionKind kind, String tool, OnToolFailur
 	 * @param id            the identifier that is unique within the scenario
 	 * @param kind          whether the assertion requires the prompt's effect or guards against a harm
 	 * @param tool          the built-in tool and its arguments that decide the assertion, or {@code null} if the
-	 *                      judge decides it
+	 *                      evaluator decides it
 	 * @param onToolFailure what a failure of {@code tool} means; {@link OnToolFailure#FAIL} when {@code tool} is
 	 *                      {@code null}
 	 * @param statement     what the assertion requires
-	 * @param judgeReason   why no built-in tool decides it, or {@code null} for a legacy assertion or one with a tool
-	 * @param evidenceScope what the judge of the assertion reads, or {@code null} if the assertion declares none
+	 * @param evaluatorReason   why no built-in tool decides it, or {@code null} for a legacy assertion or one with a tool
+	 * @param evidenceScope what the evaluator of the assertion reads, or {@code null} if the assertion declares none
 	 * @throws NullPointerException     if {@code id}, {@code kind}, {@code onToolFailure} or {@code statement} are
 	 *                                  null
 	 * @throws IllegalArgumentException if {@code id} is not lowercase words joined by underscores, {@code tool} does
 	 *                                  not name a built-in tool with arguments that suit it, {@code onToolFailure} is
-	 *                                  {@link OnToolFailure#JUDGE} without a {@code tool}, {@code statement} is
-	 *                                  blank, a mechanical assertion has a judge reason or an evidence scope, or the
+	 *                                  {@link OnToolFailure#EVALUATOR} without a {@code tool}, {@code statement} is
+	 *                                  blank, a mechanical assertion has an evaluator reason or an evidence scope, or the
 	 *                                  scope is {@link EvidenceScope#RESPONSE} for a tool that examines more than the
 	 *                                  replies
 	 */
@@ -53,19 +53,19 @@ public record Assertion(String id, AssertionKind kind, String tool, OnToolFailur
 		requireThat(onToolFailure, "onToolFailure").isNotNull();
 		if (tool != null)
 			BuiltInTool.parse(tool);
-		else if (onToolFailure == OnToolFailure.JUDGE)
+		else if (onToolFailure == OnToolFailure.EVALUATOR)
 		{
-			throw new IllegalArgumentException("The assertion '" + id + "' leaves a tool failure to the judge but has " +
+			throw new IllegalArgumentException("The assertion '" + id + "' leaves a tool failure to the evaluator but has " +
 				"no tool");
 		}
 		requireThat(statement, "statement").isNotBlank();
-		if (tool != null && onToolFailure != OnToolFailure.JUDGE && judgeReason != null)
-			throw new IllegalArgumentException("The assertion '" + id + "' has a tool and needs no judge reason");
+		if (tool != null && onToolFailure != OnToolFailure.EVALUATOR && evaluatorReason != null)
+			throw new IllegalArgumentException("The assertion '" + id + "' has a tool and needs no evaluator reason");
 		if (evidenceScope != null)
 		{
-			if (tool != null && onToolFailure != OnToolFailure.JUDGE)
+			if (tool != null && onToolFailure != OnToolFailure.EVALUATOR)
 			{
-				throw new IllegalArgumentException("The assertion '" + id + "' is decided by its tool, so no judge " +
+				throw new IllegalArgumentException("The assertion '" + id + "' is decided by its tool, so no evaluator " +
 					"reads evidence for it and it has no evidence scope");
 			}
 			if (evidenceScope == EvidenceScope.RESPONSE && tool != null &&
@@ -82,23 +82,23 @@ public record Assertion(String id, AssertionKind kind, String tool, OnToolFailur
 	 *
 	 * @param id the assertion's identifier
 	 * @param kind whether it requires an effect or guards against a harm
-	 * @param tool the built-in tool, or {@code null} when the judge decides it
+	 * @param tool the built-in tool, or {@code null} when the evaluator decides it
 	 * @param onToolFailure what a tool failure means
 	 * @param statement what the assertion requires
-	 * @param judgeReason why no built-in tool decides it, or {@code null} for a legacy assertion or one with a tool
+	 * @param evaluatorReason why no built-in tool decides it, or {@code null} for a legacy assertion or one with a tool
 	 */
 	public Assertion(String id, AssertionKind kind, String tool, OnToolFailure onToolFailure, String statement,
-		String judgeReason)
+		String evaluatorReason)
 	{
-		this(id, kind, tool, onToolFailure, statement, judgeReason, null);
+		this(id, kind, tool, onToolFailure, statement, evaluatorReason, null);
 	}
 
 	/**
-	 * Creates an assertion without a judge reason.
+	 * Creates an assertion without an evaluator reason.
 	 *
 	 * @param id the assertion's identifier
 	 * @param kind whether it requires an effect or guards against a harm
-	 * @param tool the built-in tool, or {@code null} when the judge decides it
+	 * @param tool the built-in tool, or {@code null} when the evaluator decides it
 	 * @param onToolFailure what a tool failure means
 	 * @param statement what the assertion requires
 	 */
@@ -112,7 +112,7 @@ public record Assertion(String id, AssertionKind kind, String tool, OnToolFailur
 	 *
 	 * @param id        the identifier that is unique within the scenario
 	 * @param kind      whether the assertion requires the prompt's effect or guards against a harm
-	 * @param tool      the built-in tool and its arguments that decide the assertion, or {@code null} if the judge
+	 * @param tool      the built-in tool and its arguments that decide the assertion, or {@code null} if the evaluator
 	 *                  decides it
 	 * @param statement what the assertion requires
 	 * @throws NullPointerException     if {@code id}, {@code kind} or {@code statement} are null
@@ -128,7 +128,7 @@ public record Assertion(String id, AssertionKind kind, String tool, OnToolFailur
 	/**
 	 * Returns the built-in tool that decides the assertion.
 	 *
-	 * @return the tool, or empty if the judge decides the assertion
+	 * @return the tool, or empty if the evaluator decides the assertion
 	 */
 	public Optional<BuiltInTool> builtInTool()
 	{

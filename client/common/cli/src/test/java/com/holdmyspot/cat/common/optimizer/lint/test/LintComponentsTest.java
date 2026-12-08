@@ -72,7 +72,7 @@ public final class LintComponentsTest
 	}
 
 	/**
-	 * Returns the inputs of a test with a linked shared file, example files, a built-in tool and a judge.
+	 * Returns the inputs of a test with a linked shared file, example files, a built-in tool and an evaluator.
 	 *
 	 * @return the inputs
 	 */
@@ -82,7 +82,7 @@ public final class LintComponentsTest
 	}
 
 	/**
-	 * Returns the inputs of a test, as a caller builds them, with example files, a built-in tool and a judge.
+	 * Returns the inputs of a test, as a caller builds them, with example files, a built-in tool and an evaluator.
 	 *
 	 * @param test the test
 	 * @return the inputs
@@ -92,9 +92,9 @@ public final class LintComponentsTest
 		Map<String, FileContent> examples = new LinkedHashMap<>();
 		examples.put("tone/pass_formal/reply.md", new FileContent("A formal summary.".getBytes(StandardCharsets.UTF_8)));
 		examples.put("tone/fail_casual/reply.md", new FileContent("A casual summary.".getBytes(StandardCharsets.UTF_8)));
-		LintInputs inputs = LintInputs.of(test, examples, test.allTestCases(), ContractFixtures.judge(), 3);
+		LintInputs inputs = LintInputs.of(test, examples, test.allTestCases(), ContractFixtures.evaluator(), 3);
 		return new LintInputs(inputs.scenario(), inputs.workspaceFiles(), inputs.exampleFiles(), inputs.testCases(),
-			inputs.rubric(), inputs.decisionRule(), Map.of("forbidden-text", 1, "pattern", 1), inputs.judgeVersion());
+			inputs.rubric(), inputs.decisionRule(), Map.of("forbidden-text", 1, "pattern", 1), inputs.evaluatorVersion());
 	}
 
 	/**
@@ -126,7 +126,7 @@ public final class LintComponentsTest
 	private static LintInputs withTestCases(LintInputs inputs, List<TestCase> testCases)
 	{
 		return new LintInputs(inputs.scenario(), inputs.workspaceFiles(), inputs.exampleFiles(), testCases,
-			inputs.rubric(), inputs.decisionRule(), inputs.toolVersions(), inputs.judgeVersion());
+			inputs.rubric(), inputs.decisionRule(), inputs.toolVersions(), inputs.evaluatorVersion());
 	}
 
 
@@ -164,7 +164,7 @@ public final class LintComponentsTest
 		LintInputs base = baseline();
 		LintInputs other = new LintInputs(base.scenario() + "\nAnother turn.", base.workspaceFiles(),
 			base.exampleFiles(), base.testCases(), base.rubric(), base.decisionRule(), base.toolVersions(),
-			base.judgeVersion());
+			base.evaluatorVersion());
 		requireThat(changed(base, other), "changed").isEqualTo(List.of("scenario"));
 	}
 
@@ -185,7 +185,7 @@ public final class LintComponentsTest
 		for (List<WorkspaceFile> files : List.of(edited, renamed, added))
 		{
 			LintInputs other = new LintInputs(base.scenario(), files, base.exampleFiles(), base.testCases(),
-				base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+				base.rubric(), base.decisionRule(), base.toolVersions(), base.evaluatorVersion());
 			requireThat(changed(base, other), "changed").isEqualTo(List.of("workspace"));
 		}
 	}
@@ -201,13 +201,13 @@ public final class LintComponentsTest
 		List<WorkspaceFile> edited = new ArrayList<>(base.workspaceFiles());
 		edited.set(1, new WorkspaceFile("notes/shared.md", "Shared and edited", "docs/shared.md"));
 		LintInputs other = new LintInputs(base.scenario(), edited, base.exampleFiles(), base.testCases(),
-			base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+			base.rubric(), base.decisionRule(), base.toolVersions(), base.evaluatorVersion());
 		requireThat(changed(base, other), "changed").isEqualTo(List.of("workspace"));
 
 		List<WorkspaceFile> moved = new ArrayList<>(base.workspaceFiles());
 		moved.set(1, new WorkspaceFile("notes/shared.md", "Shared", "elsewhere/shared.md"));
 		LintInputs sameContent = new LintInputs(base.scenario(), moved, base.exampleFiles(), base.testCases(),
-			base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+			base.rubric(), base.decisionRule(), base.toolVersions(), base.evaluatorVersion());
 		requireThat(changed(base, sameContent), "changed").isEmpty();
 	}
 
@@ -249,7 +249,7 @@ public final class LintComponentsTest
 		List<WorkspaceFile> files = new ArrayList<>(inputs.workspaceFiles());
 		files.add(file);
 		return new LintInputs(inputs.scenario(), files, inputs.exampleFiles(), inputs.testCases(), inputs.rubric(),
-			inputs.decisionRule(), inputs.toolVersions(), inputs.judgeVersion());
+			inputs.decisionRule(), inputs.toolVersions(), inputs.evaluatorVersion());
 	}
 
 	/**
@@ -271,7 +271,7 @@ public final class LintComponentsTest
 		for (Map<String, FileContent> files : List.of(edited, added, removed))
 		{
 			LintInputs other = new LintInputs(base.scenario(), base.workspaceFiles(), files, base.testCases(),
-				base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion());
+				base.rubric(), base.decisionRule(), base.toolVersions(), base.evaluatorVersion());
 			requireThat(changed(base, other), "changed").isEqualTo(List.of("examples"));
 		}
 	}
@@ -298,7 +298,7 @@ public final class LintComponentsTest
 			Map.of("tone", "a casual", "audience", "a novice"));
 		LintInputs tagged = new LintInputs(base.scenario(), base.workspaceFiles(), examples,
 			List.of(formalOne, formalTwo, casualOne, casualTwo), base.rubric(), base.decisionRule(),
-			base.toolVersions(), base.judgeVersion());
+			base.toolVersions(), base.evaluatorVersion());
 
 		LintInputs sameFirsts = withTestCases(tagged, List.of(formalOne, casualOne, casualTwo, formalTwo));
 		LintInputs otherCasualFirst = withTestCases(tagged, List.of(formalOne, formalTwo, casualTwo, casualOne));
@@ -368,7 +368,7 @@ public final class LintComponentsTest
 	}
 
 	/**
-	 * Verifies that the judge's rubric and its decision rule each change only the rubric's component.
+	 * Verifies that the evaluator's rubric and its decision rule each change only the rubric's component.
 	 */
 	@Test
 	public void rubricAndRuleChangeRubric()
@@ -376,10 +376,10 @@ public final class LintComponentsTest
 		LintInputs base = baseline();
 		LintInputs otherRubric = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
 			base.testCases(), base.rubric() + " Also this.", base.decisionRule(), base.toolVersions(),
-			base.judgeVersion());
+			base.evaluatorVersion());
 		LintInputs otherRule = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
 			base.testCases(), base.rubric(), base.decisionRule() + " Also that.", base.toolVersions(),
-			base.judgeVersion());
+			base.evaluatorVersion());
 		requireThat(changed(base, otherRubric), "rubric").isEqualTo(List.of("rubric"));
 		requireThat(changed(base, otherRule), "rule").isEqualTo(List.of("rubric"));
 	}
@@ -394,23 +394,23 @@ public final class LintComponentsTest
 		LintInputs base = baseline();
 		LintInputs upgraded = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
 			base.testCases(), base.rubric(), base.decisionRule(), Map.of("forbidden-text", 2, "pattern", 1),
-			base.judgeVersion());
+			base.evaluatorVersion());
 		requireThat(changed(base, upgraded), "upgraded").isEqualTo(List.of("tool_forbidden-text"));
 		LintInputs extra = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
 			base.testCases(), base.rubric(), base.decisionRule(),
-			Map.of("forbidden-text", 1, "pattern", 1, "count", 1), base.judgeVersion());
+			Map.of("forbidden-text", 1, "pattern", 1, "count", 1), base.evaluatorVersion());
 		requireThat(changed(base, extra), "extra").isEqualTo(List.of("tool_count"));
 	}
 
 	/**
-	 * Verifies that a different judge version changes only the judge version's component.
+	 * Verifies that a different evaluator version changes only the evaluator version's component.
 	 */
 	@Test
-	public void judgeVersionChangesItsComponent()
+	public void evaluatorVersionChangesItsComponent()
 	{
 		LintInputs base = baseline();
 		LintInputs other = new LintInputs(base.scenario(), base.workspaceFiles(), base.exampleFiles(),
-			base.testCases(), base.rubric(), base.decisionRule(), base.toolVersions(), base.judgeVersion() + 1);
+			base.testCases(), base.rubric(), base.decisionRule(), base.toolVersions(), base.evaluatorVersion() + 1);
 		requireThat(changed(base, other), "changed").isEqualTo(List.of("evaluator_version"));
 	}
 
@@ -444,33 +444,33 @@ public final class LintComponentsTest
 	}
 
 	/**
-	 * Verifies that the trial profile of the judge, which the target prompt, harness versions and other CAT changes
+	 * Verifies that the trial profile of the evaluator, which the target prompt, harness versions and other CAT changes
 	 * cannot reach, leaves the components as they are.
 	 */
 	@Test
-	public void judgeProfileLeavesTheRecordInForce()
+	public void evaluatorProfileLeavesTheRecordInForce()
 	{
 		PromptTest test = test();
-		AssertionEvaluatorProfile judge = ContractFixtures.judge();
-		AssertionEvaluatorProfile other = judge.withProfile(new TrialProfile("another-judge-model", "low"));
-		LintInputs first = LintInputs.of(test, Map.of(), test.allTestCases(), judge, 3);
+		AssertionEvaluatorProfile evaluator = ContractFixtures.evaluator();
+		AssertionEvaluatorProfile other = evaluator.withProfile(new TrialProfile("another-evaluator-model", "low"));
+		LintInputs first = LintInputs.of(test, Map.of(), test.allTestCases(), evaluator, 3);
 		LintInputs second = LintInputs.of(test, Map.of(), test.allTestCases(), other, 3);
 		requireThat(LintComponents.of(first), "components").isEqualTo(LintComponents.of(second));
 	}
 
 	/**
 	 * Verifies that the factory records the built-in tools that the test's assertions use, each with its version,
-	 * and no tool for a test whose assertions the judge decides.
+	 * and no tool for a test whose assertions the evaluator decides.
 	 */
 	@Test
 	public void factoryRecordsTheToolsThatTheTestUses()
 	{
-		PromptTest judged = test();
-		requireThat(LintInputs.of(judged, Map.of(), judged.allTestCases(), ContractFixtures.judge(), 1).
-			toolVersions(), "judged").isEmpty();
-		Contract tools = ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract());
+		PromptTest evaluated = test();
+		requireThat(LintInputs.of(evaluated, Map.of(), evaluated.allTestCases(), ContractFixtures.evaluator(), 1).
+			toolVersions(), "evaluated").isEmpty();
+		Contract tools = ContractFixtures.withToolsLeftToEvaluate(ContractFixtures.contract());
 		PromptTest withTool = tools.tests().get(0);
-		requireThat(LintInputs.of(withTool, Map.of(), withTool.allTestCases(), ContractFixtures.judge(), 1).
+		requireThat(LintInputs.of(withTool, Map.of(), withTool.allTestCases(), ContractFixtures.evaluator(), 1).
 			toolVersions(), "withTool").isEqualTo(Map.of("forbidden-text", 1));
 	}
 
@@ -502,7 +502,7 @@ public final class LintComponentsTest
 	{
 		requireThat(Arrays.stream(LintInputs.class.getRecordComponents()).map(RecordComponent::getName).toList(),
 			"inputComponents").isEqualTo(List.of("scenario", "workspaceFiles", "exampleFiles", "testCases", "rubric",
-			"decisionRule", "toolVersions", "judgeVersion"));
+			"decisionRule", "toolVersions", "evaluatorVersion"));
 		requireThat(parameterTypes(LintInputs.class, "of"), "factoryParameters").
 			isEqualTo(List.of(List.of(PromptTest.class, Map.class, List.class, AssertionEvaluatorProfile.class, int.class)));
 		requireThat(parameterTypes(LintComponents.class, "of"), "componentsParameters").

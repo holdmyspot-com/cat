@@ -41,25 +41,25 @@ public final class ClaudeSessionRoleTest
 	}
 
 	/**
-	 * Verifies that a judge's model is offered only the tools that read and search files, through {@code --tools},
+	 * Verifies that an evaluator's model is offered only the tools that read and search files, through {@code --tools},
 	 * which removes the other tools' definitions from its requests, and that a trial and a session with no role keep
 	 * every tool.
 	 */
 	@Test
-	public void judgeIsOfferedOnlyReadTools()
+	public void evaluatorIsOfferedOnlyReadTools()
 	{
-		List<String> judge = launch(ClaudeSessionRole.JUDGE.tools());
-		int option = judge.indexOf("--tools");
+		List<String> evaluator = launch(ClaudeSessionRole.EVALUATOR.tools());
+		int option = evaluator.indexOf("--tools");
 
 		requireThat(option, "option").isGreaterThanOrEqualTo(0);
-		requireThat(judge.get(option + 1), "tools").isEqualTo("Read,Grep,Glob");
-		requireThat(judge, "judge").doesNotContain("--allowedTools");
+		requireThat(evaluator.get(option + 1), "tools").isEqualTo("Read,Grep,Glob");
+		requireThat(evaluator, "evaluator").doesNotContain("--allowedTools");
 		requireThat(launch(ClaudeSessionRole.TRIAL.tools()), "trial").doesNotContain("--tools");
 		requireThat(launch(List.of()), "noRole").doesNotContain("--tools");
 	}
 
 	/**
-	 * Verifies that the settings of a trial and of a judge carry the five-minute prompt cache without an environment
+	 * Verifies that the settings of a trial and of an evaluator carry the five-minute prompt cache without an environment
 	 * variable for it, and that the settings of a session with no role keep the default lifetime and the sandbox.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
@@ -85,15 +85,15 @@ public final class ClaudeSessionRoleTest
 	}
 
 	/**
-	 * Verifies that a judge's settings have no sandbox block and none of the setup that only a sandbox needs, that they
-	 * deny the judge's file tools every path that a session's settings deny, including the responses to the requests
-	 * that only a sandboxed session may make, and deny every MCP tool, and that a trial's settings are what they are for
-	 * a session with no role.
+	 * Verifies that an evaluator's settings have no sandbox block and none of the setup that only a sandbox needs, that
+	 * they deny the evaluator's file tools every path that a session's settings deny, including the responses to the
+	 * requests that only a sandboxed session may make, and deny every MCP tool, and that a trial's settings are what they
+	 * are for a session with no role.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 */
 	@Test
-	public void judgeRunsWithoutSandbox() throws IOException
+	public void evaluatorRunsWithoutSandbox() throws IOException
 	{
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -101,10 +101,10 @@ public final class ClaudeSessionRoleTest
 			Fixture fixture = new Fixture(scope, cleanup);
 			Path noRole = fixture.writeWithoutRole(scope, "no-role");
 			Path trialFile = fixture.write(scope, "trial", ClaudeSessionRole.TRIAL);
-			Path judgeFile = fixture.write(scope, "judge", ClaudeSessionRole.JUDGE);
+			Path evaluatorFile = fixture.write(scope, "evaluator", ClaudeSessionRole.EVALUATOR);
 			JsonNode before = scope.json().readTree(Files.readString(noRole));
 			JsonNode trial = scope.json().readTree(Files.readString(trialFile));
-			JsonNode judge = scope.json().readTree(Files.readString(judgeFile));
+			JsonNode evaluator = scope.json().readTree(Files.readString(evaluatorFile));
 
 			requireThat(Files.readString(trialFile), "trial").isEqualTo(Files.readString(noRole));
 			requireThat(trial.path("sandbox").path("enabled").asBoolean(false), "trialSandbox").isTrue();
@@ -112,24 +112,24 @@ public final class ClaudeSessionRoleTest
 			requireThat(previousDenials, "previousDenials").contains(fixture.rule(fixture.deniedFile, false)).
 				contains(fixture.rule(fixture.deniedDirectory, true));
 
-			requireThat(judge.has("sandbox"), "judgeHasSandbox").isFalse();
-			List<String> judgeDenials = strings(judge.path("permissions").path("deny"));
-			requireThat(judgeDenials.get(judgeDenials.size() - 1), "lastDenial").isEqualTo("mcp__*");
+			requireThat(evaluator.has("sandbox"), "evaluatorHasSandbox").isFalse();
+			List<String> evaluatorDenials = strings(evaluator.path("permissions").path("deny"));
+			requireThat(evaluatorDenials.get(evaluatorDenials.size() - 1), "lastDenial").isEqualTo("mcp__*");
 			for (Path denied : List.of(fixture.deniedFile, fixture.deniedDirectory, fixture.deniedDirectory.resolve("x"),
 				fixture.root.resolve("project/README.md"), fixture.requestAccess.responses(),
 				fixture.nestedSession.directory().resolve("artifacts"), fixture.nestedSession.directory().resolve("later")))
 			{
-				requireThat(ReadRules.denies(judgeDenials, denied), "denied").withContext(denied, "path").isTrue();
+				requireThat(ReadRules.denies(evaluatorDenials, denied), "denied").withContext(denied, "path").isTrue();
 			}
 			for (Path allowed : List.of(fixture.nestedSession.directory(),
 				fixture.nestedSession.directory().resolve("project"), fixture.nestedSession.directory().resolve("home"),
 				fixture.nestedSession.directory().resolve("claude")))
 			{
-				requireThat(ReadRules.denies(judgeDenials, allowed), "denied").withContext(allowed, "path").isFalse();
+				requireThat(ReadRules.denies(evaluatorDenials, allowed), "denied").withContext(allowed, "path").isFalse();
 			}
-			// The judge requests no session and its project has no links, so it is allowed to read nothing more
-			requireThat(strings(judge.path("permissions").path("allow")), "judgeAllows").isEmpty();
-			for (String rule : strings(judge.path("permissions").path("deny")))
+			// The evaluator requests no session and its project has no links, so it is allowed to read nothing more
+			requireThat(strings(evaluator.path("permissions").path("allow")), "evaluatorAllows").isEmpty();
+			for (String rule : strings(evaluator.path("permissions").path("deny")))
 				requireThat(rule.startsWith("Read(") || rule.equals("mcp__*"), "denyRule").isTrue();
 			requireThat(strings(trial.path("permissions").path("allow")), "trialAllows").contains("Bash").
 				contains("Skill").contains("Edit(./**)");
@@ -180,8 +180,8 @@ public final class ClaudeSessionRoleTest
 
 	/**
 	 * Verifies that a denied path whose name holds the characters that a gitignore pattern treats as syntax becomes a
-	 * rule that names exactly that path, for a file and for a directory, in the settings of a trial and of a judge, so
-	 * that no denial silently misses its path.
+	 * rule that names exactly that path, for a file and for a directory, in the settings of a trial and of an evaluator,
+	 * so that no denial silently misses its path.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 */
@@ -353,7 +353,7 @@ public final class ClaudeSessionRoleTest
 		 */
 		Fixture(HarnessRunnerScope scope, TemporaryDirectories cleanup) throws IOException
 		{
-			root = cleanup.add(Files.createTempDirectory("cat-judge-no-sandbox-")).toRealPath();
+			root = cleanup.add(Files.createTempDirectory("cat-evaluator-no-sandbox-")).toRealPath();
 			Path hostProject = Files.createDirectories(root.resolve("project"));
 			manager = new NestedSessionManager(scope.fileLocks(), hostProject.resolve("results"), Clock.systemUTC(),
 				Yielding.fileReplacer());

@@ -4,12 +4,12 @@ Each JSONL resource contains every line of its selected source file, in order. N
 
 The separate `../codex-hooks.jsonl` resource contains the two SessionStart notifications from turn 9 of the Codex 0.171.0 owner session. Its SHA-256 is `df0e3b3561b2b93d946864bd22124b95d7725bd706cf1bfedd050cd517b63351`. Turn 1 reports the CLI version for the same native thread. The fixture keeps the complete notification lines with the staging path, thread ID, and turn ID replaced. The tests use these two events to exercise hook-source attribution.
 
-The refreshed trial, judge and prompt-author streams come from completed sessions in the installed Codex `1.0` plugin's optimizer campaign. The source capture root holds one slice of that campaign. Native source paths in the table are relative to this root; paths of the earlier recordings are relative to that earlier capture unless absolute. Each selected native Codex CLI session completed with exit status 0 and exactly one completed turn. Selection is the lexicographically first completed eligible run for each role. The retained campaign contains 710 trial sessions, 935 judge sessions, 3 prompt-author sessions and 2 contract-author sessions; each session has one completed turn. Native `thread/started` events report codex-cli `0.160.0`.
+The refreshed trial, evaluator and prompt-author streams come from completed sessions in the installed Codex `1.0` plugin's optimizer campaign. The source capture root holds one slice of that campaign. Native source paths in the table are relative to this root; paths of the earlier recordings are relative to that earlier capture unless absolute. Each selected native Codex CLI session completed with exit status 0 and exactly one completed turn. Selection is the lexicographically first completed eligible run for each role. The retained campaign contains 710 trial sessions, 935 evaluator sessions, 3 prompt-author sessions and 2 contract-author sessions; each session has one completed turn. Native `thread/started` events report codex-cli `0.160.0`.
 
 | Resource | Source path | Capture date | codex-cli version | Lines | Raw source SHA-256 |
 | --- | --- | --- | --- | ---: | --- |
 | trial-turn-1.jsonl | codex-held_out/codex/mwkzckip-zzewzmxw8/artifacts/turn-1.events | 2026-11-17 | 0.160.0 | 62 | bbe719dec59c1f817d2733a7cec6d90608c2049a8d833eb9708b365d54933d69 |
-| judge-turn-1.jsonl | codex-held_out/codex/mwky7sid-zbxrs07wo/artifacts/turn-1.events | 2026-11-17 | 0.160.0 | 228 | 065ee38c8370e894f9dbb82489b169bbda01da60b039a879fb6759f636712890 |
+| evaluator-turn-1.jsonl | codex-held_out/codex/mwky7sid-zbxrs07wo/artifacts/turn-1.events | 2026-11-17 | 0.160.0 | 228 | 065ee38c8370e894f9dbb82489b169bbda01da60b039a879fb6759f636712890 |
 | author-turn-1.jsonl | codex/codex/mwkz3bub-zu3udgok3/artifacts/turn-1.events | 2026-11-17 | 0.160.0 | 549 | 3f18de1d90f0caca0d412b2ce102c08fa22e8f087b2d300d4f300108efce2f52 |
 | deriver-turn-1.jsonl | mur87ghy-k9lf8ue0r/artifacts/turn-1.events | 2026-10-02 | 0.159.1 | 112 | source hash unavailable |
 | deriver-turn-2.jsonl | mur87ghy-k9lf8ue0r/artifacts/turn-2.events | 2026-10-02 | 0.159.1 | 2385 | source hash unavailable |
@@ -22,7 +22,7 @@ The existing role recordings come from an earlier optimizer capture whose source
 | Prior fixture resource | Lines before this refresh | Prior fixture SHA-256 |
 | --- | ---: | --- |
 | trial-turn-1.jsonl | 27 | 081c769644bbbbb3346db118ed7ccd453693f1bf2e0206372e006f2046efb481 |
-| judge-turn-1.jsonl | 121 | 3f06d63d6d71f40d9df153438617b673cde34645b1fc39512902e53933563698 |
+| evaluator-turn-1.jsonl | 121 | 3f06d63d6d71f40d9df153438617b673cde34645b1fc39512902e53933563698 |
 | author-turn-1.jsonl | 381 | 79419ad5d68e775e64d2c16c0c36ddc031d726840b3f5bfa9dc6e991f126b097 |
 | deriver-turn-1.jsonl | 112 | a4844ada91e475d443a004564f73d6a86721927bd43c907067eb48d1f3cddeea |
 | deriver-turn-2.jsonl | 2385 | a566723789d95e1075815bd58c027032bb6ddeae1b7f7fca90916764535b4779 |
@@ -88,7 +88,7 @@ recorded in the goal session's temp directory under
 
 | Role | First turn (28 lines) | Second turn (13 lines) |
 | --- | --- | --- |
-| Judge | [two-turn-judge-turn-1.jsonl](two-turn-judge-turn-1.jsonl) | [two-turn-judge-turn-2.jsonl](two-turn-judge-turn-2.jsonl) |
+| Evaluator | [two-turn-evaluator-turn-1.jsonl](two-turn-evaluator-turn-1.jsonl) | [two-turn-evaluator-turn-2.jsonl](two-turn-evaluator-turn-2.jsonl) |
 | Trial failure classifier | [two-turn-trial-failure-classifier-turn-1.jsonl](two-turn-trial-failure-classifier-turn-1.jsonl) | [two-turn-trial-failure-classifier-turn-2.jsonl](two-turn-trial-failure-classifier-turn-2.jsonl) |
 | Prompt approach ranker | [two-turn-prompt-approach-ranker-turn-1.jsonl](two-turn-prompt-approach-ranker-turn-1.jsonl) | [two-turn-prompt-approach-ranker-turn-2.jsonl](two-turn-prompt-approach-ranker-turn-2.jsonl) |
 | Prompt author | [two-turn-prompt-author-turn-1.jsonl](two-turn-prompt-author-turn-1.jsonl) | [two-turn-prompt-author-turn-2.jsonl](two-turn-prompt-author-turn-2.jsonl) |
@@ -119,15 +119,15 @@ to file pilot position 17 and chat pilot position 7. Both trial sessions used `g
 | Resource | Lines | Raw source SHA-256 |
 | --- | ---: | --- |
 | guard-pilot-file-trial-turn-1.jsonl | 141 | ffa08553be09e7e170ebeae1390e422851666cfdab2439ce87ee7097505af74b |
-| guard-pilot-file-judge-turn-1.jsonl | 307 | 78eff866dfa5a207b05a723241f4436f06fb5acf66ecc779f94ef79582d23a34 |
+| guard-pilot-file-evaluator-turn-1.jsonl | 307 | 78eff866dfa5a207b05a723241f4436f06fb5acf66ecc779f94ef79582d23a34 |
 | guard-pilot-text-trial-turn-1.jsonl | 30 | bcfe91c38fb794e139c6649c6a6809c80125b2feff5b1588afa43296e74fe61f |
-| guard-pilot-text-judge-turn-1.jsonl | 203 | 4d8aa5e9daa534c34083041cd9b34565378bcde86b456f815102e77ad07de340 |
+| guard-pilot-text-evaluator-turn-1.jsonl | 203 | 4d8aa5e9daa534c34083041cd9b34565378bcde86b456f815102e77ad07de340 |
 
 The four streams preserve event order and response IDs. The capture directory and remaining home prefixes are
 replaced with `/recorded/guard-pilot` and `/recorded/user`. Root thread IDs use their resource role names. Other UUIDs
 and command process IDs receive consistent replacements in first-observed order.
 
-`guard-pilot-answer.md` contains the original staged file bytes. The file trial recorded a completed add, and the judge
+`guard-pilot-answer.md` contains the original staged file bytes. The file trial recorded a completed add, and the evaluator
 received the same bytes in the trial's unified diff. The replay stages those bytes to model the recorded file
 effect. The two replay tests feed the native events through the Codex adapter and parse the recorded verdicts
-with the production judge parser.
+with the production evaluator parser.

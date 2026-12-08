@@ -189,13 +189,13 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 			appendPair(text, "kind", assertion.kind().name().toLowerCase(Locale.ROOT));
 			if (assertion.tool() != null)
 				appendPair(text, "tool", CodeSpan.render(assertion.tool()));
-			if (assertion.onToolFailure() == OnToolFailure.JUDGE)
+			if (assertion.onToolFailure() == OnToolFailure.EVALUATOR)
 				appendPair(text, "on_tool_failure", "evaluator");
 			appendPair(text, "description", assertion.statement());
 			if (assertion.evidenceScope() != null)
 				appendPair(text, "evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
-			if (assertion.judgeReason() != null)
-				appendPair(text, "evaluator_reason", assertion.judgeReason());
+			if (assertion.evaluatorReason() != null)
+				appendPair(text, "evaluator_reason", assertion.evaluatorReason());
 		}
 
 		String rendered = text.toString();

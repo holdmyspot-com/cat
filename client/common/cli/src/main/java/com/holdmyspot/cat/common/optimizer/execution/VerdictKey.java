@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
@@ -22,12 +22,12 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * The key under which the verdict of one judged assertion is stored.
+ * The key under which the verdict of one evaluated assertion is stored.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param digest the digest of the test case, the assertion with its scope, the judge's identity and the replies that
- *               the judge reads
+ * @param digest the digest of the test case, the assertion with its scope, the evaluator's identity and the replies
+ *               that the evaluator reads
  */
 public record VerdictKey(Sha256 digest)
 {
@@ -36,8 +36,8 @@ public record VerdictKey(Sha256 digest)
 	/**
 	 * Creates a key.
 	 *
-	 * @param digest the digest of the test case, the assertion with its scope, the judge's identity and the replies
-	 *               that the judge reads
+	 * @param digest the digest of the test case, the assertion with its scope, the evaluator's identity and the replies
+	 *               that the evaluator reads
 	 * @throws NullPointerException if {@code digest} is null
 	 */
 	public VerdictKey
@@ -46,25 +46,25 @@ public record VerdictKey(Sha256 digest)
 	}
 
 	/**
-	 * Returns the key of each judged assertion of a trial. Only the verdicts of the {@link EvidenceScope#RESPONSE}
-	 * scope are stored under their keys, because their judge reads only the test case and the replies, which repeat
+	 * Returns the key of each evaluated assertion of a trial. Only the verdicts of the {@link EvidenceScope#RESPONSE}
+	 * scope are stored under their keys, because their evaluator reads only the test case and the replies, which repeat
 	 * across trials of one test case.
 	 *
-	 * @param harness      the harness that runs the judge
-	 * @param judgeVersion the version of the harness's judge
-	 * @param judge        the profile of the judge that decides the assertions
+	 * @param harness      the harness that runs the evaluator
+	 * @param evaluatorVersion the version of the harness's evaluator
+	 * @param evaluator        the profile of the evaluator that decides the assertions
 	 * @param testCase     the trial's test case
-	 * @param assertions   the assertions that the judge decides
+	 * @param assertions   the assertions that the evaluator decides
 	 * @param trial        the trial session's result
 	 * @return the key of each assertion, in order
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if the judge has no response prompt
+	 * @throws IllegalArgumentException if the evaluator has no response prompt
 	 */
-	public static List<VerdictKey> of(Harness harness, int judgeVersion, AssertionEvaluatorProfile judge,
-		DrawnTestCase testCase, List<JudgedAssertion> assertions, SessionResult.Completed trial)
+	public static List<VerdictKey> of(Harness harness, int evaluatorVersion, AssertionEvaluatorProfile evaluator,
+		DrawnTestCase testCase, List<EvaluatedAssertion> assertions, SessionResult.Completed trial)
 	{
 		requireThat(harness, "harness").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(testCase, "testCase").isNotNull();
 		requireThat(assertions, "assertions").isNotNull();
 		requireThat(trial, "trial").isNotNull();
@@ -72,11 +72,11 @@ public record VerdictKey(Sha256 digest)
 		Encoder shared = new Encoder();
 		shared.text(FORMAT);
 		writeTestCase(shared, testCase);
-		writeJudge(shared, harness, judgeVersion, judge);
+		writeEvaluator(shared, harness, evaluatorVersion, evaluator);
 		writeReplies(shared, trial);
 		byte[] common = shared.bytes();
 		List<VerdictKey> keys = new ArrayList<>(assertions.size());
-		for (JudgedAssertion assertion : assertions)
+		for (EvaluatedAssertion assertion : assertions)
 		{
 			Encoder encoder = new Encoder();
 			encoder.raw(common);
@@ -122,24 +122,25 @@ public record VerdictKey(Sha256 digest)
 	}
 
 	/**
-	 * Adds the judge's identity: its harness, tier agent, model, effort and version, and the digests of its response
+	 * Adds the evaluator's identity: its harness, tier agent, model, effort and version, and the digests of its response
 	 * prompt, rubric, decision rule and result schema.
 	 *
 	 * @param encoder      the encoder
-	 * @param harness      the harness that runs the judge
-	 * @param judgeVersion the version of the harness's judge
-	 * @param judge        the judge's profile
-	 * @throws IllegalArgumentException if the judge has no response prompt
+	 * @param harness      the harness that runs the evaluator
+	 * @param evaluatorVersion the version of the harness's evaluator
+	 * @param evaluator        the evaluator's profile
+	 * @throws IllegalArgumentException if the evaluator has no response prompt
 	 */
-	private static void writeJudge(Encoder encoder, Harness harness, int judgeVersion, AssertionEvaluatorProfile judge)
+	private static void writeEvaluator(Encoder encoder, Harness harness, int evaluatorVersion,
+		AssertionEvaluatorProfile evaluator)
 	{
-		String agent = judge.agent();
+		String agent = evaluator.agent();
 		if (agent == null)
 			agent = "";
-		encoder.text(EnumNames.lowerCase(harness)).text(agent).text(judge.profile().model()).
-			text(judge.profile().effort()).count(judgeVersion);
-		for (String text : List.of(judge.prompt(EvidenceScope.RESPONSE), judge.rubric(), judge.decisionRule(),
-			judge.resultSchema()))
+		encoder.text(EnumNames.lowerCase(harness)).text(agent).text(evaluator.profile().model()).
+			text(evaluator.profile().effort()).count(evaluatorVersion);
+		for (String text : List.of(evaluator.prompt(EvidenceScope.RESPONSE), evaluator.rubric(), evaluator.decisionRule(),
+			evaluator.resultSchema()))
 		{
 			encoder.text(Sha256.of(text.getBytes(UTF_8)).hex());
 		}
@@ -163,14 +164,14 @@ public record VerdictKey(Sha256 digest)
 	}
 
 	/**
-	 * Adds one judged assertion: its identifier, its statement with the test case's values, its scope, its requirement
+	 * Adds one evaluated assertion: its identifier, its statement with the test case's values, its scope, its requirement
 	 * and the failure behaviors that it admits.
 	 *
 	 * @param encoder    the encoder
 	 * @param assertion  the assertion
 	 * @param textByName the test case's text of each value, by name
 	 */
-	private static void writeAssertion(Encoder encoder, JudgedAssertion assertion, Map<String, String> textByName)
+	private static void writeAssertion(Encoder encoder, EvaluatedAssertion assertion, Map<String, String> textByName)
 	{
 		encoder.text(assertion.assertion().id()).text(assertion.assertion().statement(textByName)).
 			text(EnumNames.lowerCase(assertion.scope()));

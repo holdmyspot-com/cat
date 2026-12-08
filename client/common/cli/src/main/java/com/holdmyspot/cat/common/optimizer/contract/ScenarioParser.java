@@ -685,15 +685,15 @@ public final class ScenarioParser
 		Pair reason = reason(pairs);
 		if (reason != null && reason.value().isBlank())
 			throw error(reason.line(), "the key " + reason.key() + " has no value");
-		if (tool != null && onToolFailure != OnToolFailure.JUDGE && reason != null)
+		if (tool != null && onToolFailure != OnToolFailure.EVALUATOR && reason != null)
 		{
 			throw error(reason.line(), reason.key() + " is only needed when the evaluator decides the assertion");
 		}
-		String judgeReason = null;
+		String evaluatorReason = null;
 		if (reason != null)
-			judgeReason = reason.value();
+			evaluatorReason = reason.value();
 		EvidenceScope evidenceScope = evidenceScope(find(pairs, EVIDENCE_SCOPE), id, tool, onToolFailure);
-		return new Assertion(id, kind, tool, onToolFailure, description.value(), judgeReason, evidenceScope);
+		return new Assertion(id, kind, tool, onToolFailure, description.value(), evaluatorReason, evidenceScope);
 	}
 
 	/**
@@ -734,7 +734,7 @@ public final class ScenarioParser
 	{
 		if (pair == null)
 			return null;
-		if (tool != null && onToolFailure != OnToolFailure.JUDGE)
+		if (tool != null && onToolFailure != OnToolFailure.EVALUATOR)
 		{
 			throw error(pair.line(), "the assertion " + id + " is decided by its tool, so no evaluator reads evidence " +
 				"for it and it has no evidence_scope; remove the key");
@@ -767,7 +767,7 @@ public final class ScenarioParser
 		return switch (pair.value())
 		{
 			case "fail" -> OnToolFailure.FAIL;
-			case "evaluator", "judge" -> OnToolFailure.JUDGE;
+			case "evaluator", "judge" -> OnToolFailure.EVALUATOR;
 			default -> throw error(pair.line(), "the on_tool_failure " + pair.value() +
 				" must be fail or evaluator");
 		};

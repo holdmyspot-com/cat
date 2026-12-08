@@ -133,7 +133,7 @@ final class TestSessions extends RunnerSessions
 	}
 
 	@Override
-	public int judgeVersion()
+	public int evaluatorVersion()
 	{
 		return 1;
 	}

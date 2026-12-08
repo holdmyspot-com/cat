@@ -7,8 +7,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Converts enum constant names into locale-independent lower case for displayed text and identifiers, and back.
  * <p>
- * A constant that Java still names after the judge is written with the evaluator's name, and is read from either its
- * evaluator spelling or the judge spelling that earlier versions wrote.
+ * A name is read from its lower-case spelling or from the spelling that earlier versions wrote, which has {@code judge}
+ * where the name has {@code evaluator} and {@code judged} where it has {@code evaluated}.
  */
 public final class EnumNames
 {
@@ -20,8 +20,7 @@ public final class EnumNames
 	}
 
 	/**
-	 * Returns an enum constant's name in locale-independent lower case, preserving underscores. The words
-	 * {@code judged} and {@code judge} are written as {@code evaluated} and {@code evaluator}.
+	 * Returns an enum constant's name in locale-independent lower case, preserving underscores.
 	 *
 	 * @param value the enum constant whose name is converted
 	 * @return the lower-case name
@@ -29,7 +28,7 @@ public final class EnumNames
 	 */
 	public static String lowerCase(Enum<?> value)
 	{
-		return earlierSpelling(value).replace("judged", "evaluated").replace("judge", "evaluator");
+		return value.name().toLowerCase(Locale.ROOT);
 	}
 
 	/**
@@ -40,7 +39,7 @@ public final class EnumNames
 	 */
 	private static String earlierSpelling(Enum<?> value)
 	{
-		return value.name().toLowerCase(Locale.ROOT);
+		return lowerCase(value).replace("evaluated", "judged").replace("evaluator", "judge");
 	}
 
 	/**

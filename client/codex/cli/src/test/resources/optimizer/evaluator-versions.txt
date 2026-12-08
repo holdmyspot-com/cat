@@ -1,5 +1,5 @@
-# The judge versions that CodexSessions has declared, one per line, each followed by the SHA-256 hash of the judge
-# profile and rendered evidence section that CodexJudgeVersionTest computes from fixed input. When the hash changes,
+# The evaluator versions that CodexSessions has declared, one per line, each followed by the SHA-256 hash of the evaluator
+# profile and rendered evidence section that CodexEvaluatorVersionTest computes from fixed input. When the hash changes,
 # increment the version in CodexSessions and add a line for the new version.
 1 bd51bf4dd4a9b4cefeda0105a77229cf7f08c19a2e94610c0c0c6b2eeaa3c2a5
 2 6849560d6c116f60535bc9cbe39be14b29ab0877aaebd28efb722e0524154c0c
@@ -15,14 +15,16 @@
 12 577972ff0ff64a1ff8ff6639cff5418b0922bfcfc502f19084dabc4ab834ec99
 13 5266d06a281a36cc5bc1f779d32a1def4fa76b84a56266ff1615195b3281cfdf
 14 7cc7de0174954d0cbacea3b5694166ebe59d2903418bbc206628433cf4d9d8ca
-# Served judges now receive paths to the broker's evidence copies.
+# Served evaluators now receive paths to the broker's evidence copies.
 15 7cc7de0174954d0cbacea3b5694166ebe59d2903418bbc206628433cf4d9d8ca
 # Trial evidence records Codex child launches as spawn_agent calls.
 16 906f70ee96f25e457c7a3deb192e6d030ab462b95319f3426e638fc7ab864207
-# Judged assertions of the response scope are judged from the replies alone, with the response prompt.
+# Evaluated assertions of the response scope are evaluated from the replies alone, with the response prompt.
 17 08d2b579856de0c8bea729cf2eae43bae8722552476dc83f251fed04ce554388
 18 2a5f8430ab42ee9b102a2f9416ee5a79221260b4a96f38728be61fdbcef334e5
-# The judge's role profile now runs gpt-6.2-astra, which executor-xhigh binds.
+# The evaluator's role profile now runs gpt-6.2-astra, which executor-xhigh binds.
 19 c85b72f417f1dd7f0f5249233011cc78605ee8ef614cefa0f52527b40aa6ca35
 # The evaluator's model and effort are no longer part of the hash: each evaluator setting records them with its agent.
 20 e76d845f35c8229151519a1cc80e01834ec7613945e29bc1728388d38747ed04
+# The evaluator prompts and the on_tool_failure value now use the word evaluator for the role.
+21 996a4e2e13465efd336239286116592a13d93d1c2c63a0cdb44114f1f2713ae0

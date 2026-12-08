@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
 import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsJob;
@@ -193,7 +193,7 @@ public final class MadeUpTrialsProtocolTest
 		refused(trial -> trial.putObject("trial_activity"), "trial_activity");
 		refused(trial -> trial.putArray("project_changes"), "project_changes");
 
-		JudgedAssertion actions = fixture.judged(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
 		ObjectNode valid = withActivity(fixture.trials(45, cases.size()), "root");
 		List<MadeUpTrial> trials = read(valid, MadeUpTrialsJob.TUNING, actions);
 		requireThat(trials.getFirst().activity(), "activity").isNotNull();
@@ -277,7 +277,7 @@ public final class MadeUpTrialsProtocolTest
 	 */
 	private List<MadeUpTrial> read(ObjectNode output, MadeUpTrialsJob job) throws IOException
 	{
-		return read(output, job, fixture.judged());
+		return read(output, job, fixture.evaluated());
 	}
 
 	/**
@@ -289,7 +289,7 @@ public final class MadeUpTrialsProtocolTest
 	 * @return the trials
 	 * @throws IOException if CAT refuses the output
 	 */
-	private List<MadeUpTrial> read(ObjectNode output, MadeUpTrialsJob job, JudgedAssertion assertion)
+	private List<MadeUpTrial> read(ObjectNode output, MadeUpTrialsJob job, EvaluatedAssertion assertion)
 		throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())

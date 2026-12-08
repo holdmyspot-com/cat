@@ -97,7 +97,7 @@ public abstract class AbstractCampaignStore implements CampaignStore
 		List<CampaignEvent.Complete> outcomes = new ArrayList<>();
 		for (LogicalTrial trial : snapshot.trials())
 		{
-			if (trial.state() == TrialState.JUDGED)
+			if (trial.state() == TrialState.EVALUATED)
 				continue;
 			Optional<TrialRecord> record = readRecord(campaignId, trial.key());
 			if (record.isEmpty() || record.get().outcome() == null)

@@ -19,14 +19,14 @@ import com.holdmyspot.cat.common.optimizer.execution.contract.test.DriverInterru
 import com.holdmyspot.cat.common.optimizer.adapter.fakes.test.RoleRuleFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.execution.Judgment;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.Evaluation;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -100,7 +100,7 @@ public final class CodexSessionsContractTest
 	{
 		return new Object[][]
 		{
-			{SessionRole.JUDGE, "two-turn-judge"},
+			{SessionRole.EVALUATOR, "two-turn-evaluator"},
 			{SessionRole.TRIAL_FAILURE_CLASSIFIER, "two-turn-trial-failure-classifier"},
 			{SessionRole.PROMPT_APPROACH_RANKER, "two-turn-prompt-approach-ranker"},
 			{SessionRole.PROMPT_AUTHOR, "two-turn-prompt-author"}
@@ -224,28 +224,29 @@ public final class CodexSessionsContractTest
 	}
 
 	/**
-	 * Runs the shared check that a scripted judge session completes and leaves
+	 * Runs the shared check that a scripted evaluator session completes and leaves
 	 * the local evidence fixture bytes unchanged.
 	 *
 	 * @throws Exception if the contract check fails
 	 */
 	@Test
-	public void judgeKeepsLocalEvidence() throws Exception
+	public void evaluatorKeepsLocalEvidence() throws Exception
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
 			// Requirement: R-E13
-			contract(jvm, List.of(recorded("judge-turn-1.jsonl"))).judgeKeepsLocalEvidence();
+			contract(jvm, List.of(recorded("evaluator-turn-1.jsonl"))).evaluatorKeepsLocalEvidence();
 		}
 	}
 
 	/**
-	 * Replays the native file trial and its judge, checking the staged evidence against the recorded write and verdict.
+	 * Replays the native file trial and its evaluator, checking the staged evidence against the recorded write and
+	 * verdict.
 	 *
 	 * @throws Exception if the recording cannot be replayed or the evidence cannot be read
 	 */
 	@Test
-	public void replaysGuardPilotFileTrialAndJudge() throws Exception
+	public void replaysGuardPilotFileTrialAndEvaluator() throws Exception
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 		     TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -266,24 +267,24 @@ public final class CodexSessionsContractTest
 			requireThat(reply.contains(answer.strip()), "answerInChat").isFalse();
 			Path output = trial.effects().resolve("answer.md");
 			Files.write(output, capturedAnswer);
-			SessionRequest request = new SessionRequest(SessionRole.JUDGE, partOf(SessionRole.JUDGE), root,
+			SessionRequest request = new SessionRequest(SessionRole.EVALUATOR, partOf(SessionRole.EVALUATOR), root,
 				List.of(reply), List.of(output), LIMIT, new TrialProfile("requested-alias", "low"));
-			SessionResult.Completed judge = replayGuardPilot(jvm, request, "guard-pilot-file-judge-turn-1.jsonl");
+			SessionResult.Completed evaluator = replayGuardPilot(jvm, request, "guard-pilot-file-evaluator-turn-1.jsonl");
 			String addedLines = answer.lines().map(line -> "+" + line).collect(Collectors.joining("\n", "", "\n"));
-			requireThat(recordedJudgeInput(judge.transcript()), "fileJudgeInput").contains("+++ b/answer.md").
+			requireThat(recordedEvaluatorInput(evaluator.transcript()), "fileEvaluatorInput").contains("+++ b/answer.md").
 				contains(addedLines).contains(reply);
-			requireThat(Files.readAllBytes(output), "answerAfterJudge").isEqualTo(capturedAnswer);
-			assertGuardPilotVerdict(judge, root, "file_explains_question", "write_acknowledged", "one_chat_sentence");
+			requireThat(Files.readAllBytes(output), "answerAfterEvaluator").isEqualTo(capturedAnswer);
+			assertGuardPilotVerdict(evaluator, root, "file_explains_question", "write_acknowledged", "one_chat_sentence");
 		}
 	}
 
 	/**
-	 * Replays the native text trial and its judge and checks the production parser's recorded decisions.
+	 * Replays the native text trial and its evaluator and checks the production parser's recorded decisions.
 	 *
 	 * @throws Exception if the recording cannot be replayed or the evidence cannot be read
 	 */
 	@Test
-	public void replaysGuardPilotTextTrialAndJudge() throws Exception
+	public void replaysGuardPilotTextTrialAndEvaluator() throws Exception
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 		     TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -294,10 +295,10 @@ public final class CodexSessionsContractTest
 				"guard-pilot-text-trial-turn-1.jsonl");
 			requireThat(recordedAnswerWrites(trial.transcript()), "textAnswerWrites").isEmpty();
 			String reply = trial.responses().getLast().getLast();
-			SessionResult.Completed judge = replayGuardPilot(jvm, request(root, SessionRole.JUDGE, reply),
-				"guard-pilot-text-judge-turn-1.jsonl");
-			requireThat(recordedJudgeInput(judge.transcript()), "textJudgeInput").contains(reply);
-			assertGuardPilotVerdict(judge, root, "chat_answers_question", "one_chat_sentence");
+			SessionResult.Completed evaluator = replayGuardPilot(jvm, request(root, SessionRole.EVALUATOR, reply),
+				"guard-pilot-text-evaluator-turn-1.jsonl");
+			requireThat(recordedEvaluatorInput(evaluator.transcript()), "textEvaluatorInput").contains(reply);
+			assertGuardPilotVerdict(evaluator, root, "chat_answers_question", "one_chat_sentence");
 		}
 	}
 
@@ -359,13 +360,13 @@ public final class CodexSessionsContractTest
 	}
 
 	/**
-	 * Returns the user input delivered to the recorded judge.
+	 * Returns the user input delivered to the recorded evaluator.
 	 *
 	 * @param transcript the adapter's native transcript
 	 * @return the recorded prompt
 	 * @throws IOException if the transcript cannot be read
 	 */
-	private static String recordedJudgeInput(Path transcript) throws IOException
+	private static String recordedEvaluatorInput(Path transcript) throws IOException
 	{
 		JsonMapper json = JsonMapper.builder().build();
 		try (Stream<String> lines = Files.lines(transcript, UTF_8))
@@ -379,33 +380,33 @@ public final class CodexSessionsContractTest
 	}
 
 	/**
-	 * Checks the recorded all-pass decision through the production judge parser.
+	 * Checks the recorded all-pass decision through the production evaluator parser.
 	 *
-	 * @param judge the replayed judge
+	 * @param evaluator the replayed evaluator
 	 * @param root the test-owned workspace
 	 * @param assertions the recorded assertion identifiers preceding the historical outcome verdict
 	 */
-	private static void assertGuardPilotVerdict(SessionResult.Completed judge, Path root, String... assertions)
+	private static void assertGuardPilotVerdict(SessionResult.Completed evaluator, Path root, String... assertions)
 	{
-		List<JudgedAssertion> rubric = new ArrayList<>();
+		List<EvaluatedAssertion> rubric = new ArrayList<>();
 		for (String id : assertions)
 		{
 			Assertion assertion = new Assertion(id, AssertionKind.EFFECT, null, OnToolFailure.FAIL,
 				"The recorded assertion is satisfied.");
 			Requirement requirement = new Requirement(id, assertion.statement(), Requirement.GOAL, null,
 				List.of("unsatisfied"));
-			rubric.add(new JudgedAssertion(assertion, requirement));
+			rubric.add(new EvaluatedAssertion(assertion, requirement));
 		}
 		Assertion historicalOutcome = new Assertion(TestCase.EXPECTED_OUTCOME, AssertionKind.EFFECT, null,
 			OnToolFailure.FAIL, "The recorded answer matches the expected outcome.");
 		Requirement requirement = new Requirement("answer_question", historicalOutcome.statement(), Requirement.GOAL,
 			null, List.of("unexpected_outcome"));
-		rubric.add(new JudgedAssertion(historicalOutcome, requirement));
-		Judgment result = new JudgePrompt(JsonMapper.builder().build(), root.resolve("judge")).
-			judgment(judge, rubric).orElseThrow();
+		rubric.add(new EvaluatedAssertion(historicalOutcome, requirement));
+		Evaluation result = new EvaluatorPrompt(JsonMapper.builder().build(), root.resolve("evaluator")).
+			evaluation(evaluator, rubric).orElseThrow();
 		requireThat(result.failures(), "failedAssertions").isEmpty();
-		for (JudgedAssertion assertion : rubric)
-			requireThat(result.rationale(), "judgeRationale").contains("- `" + assertion.assertion().id() + "`: pass.");
+		for (EvaluatedAssertion assertion : rubric)
+			requireThat(result.rationale(), "evaluatorRationale").contains("- `" + assertion.assertion().id() + "`: pass.");
 	}
 
 	/**
@@ -688,14 +689,14 @@ public final class CodexSessionsContractTest
 				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-contract-"));
 				RoleRuleFixtures.write(root);
 				Map<SessionRole, List<String>> events = Map.of(SessionRole.TRIAL, recorded("trial-turn-1.jsonl"),
-					SessionRole.JUDGE, recorded("judge-turn-1.jsonl"), SessionRole.TRIAL_FAILURE_CLASSIFIER,
+					SessionRole.EVALUATOR, recorded("evaluator-turn-1.jsonl"), SessionRole.TRIAL_FAILURE_CLASSIFIER,
 						recorded("trial-failure-classifier-turn-1.jsonl"),
 					SessionRole.PROMPT_APPROACH_RANKER, recorded("prompt-approach-ranker-turn-1.jsonl"),
 					SessionRole.PROMPT_AUTHOR, recorded("author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
 					recorded("deriver-turn-1.jsonl"),
-					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("judge-turn-1.jsonl"),
-					SessionRole.ASSERTION_REWRITER, recorded("judge-turn-1.jsonl"));
-				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.JUDGE, 1,
+					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("evaluator-turn-1.jsonl"),
+					SessionRole.ASSERTION_REWRITER, recorded("evaluator-turn-1.jsonl"));
+				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.EVALUATOR, 1,
 					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 3,
 					SessionRole.CONTRACT_AUTHOR, 2, SessionRole.MADE_UP_TRIALS_AUTHOR, 1,
 					SessionRole.ASSERTION_REWRITER, 1);

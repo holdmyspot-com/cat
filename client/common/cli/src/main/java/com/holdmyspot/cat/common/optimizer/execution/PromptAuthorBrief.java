@@ -52,8 +52,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param evidenceSections    the evidence section of each development failure's trial, keyed by the failure's
  *                            {@link #developmentId(int) citation identifier}: the trial's tool calls with their exit
  *                            statuses and outputs, child activity, hook outcomes and file changes, rendered as for a
- *                            judge session; a failure whose trial's transcript or effects are no longer retained has no
- *                            entry
+ *                            evaluator session; a failure whose trial's transcript or effects are no longer retained
+ *                            has no entry
  * @param developmentCounts   the working candidate's development outcomes per cell
  * @param endedAttempts       the certification attempts that have ended, in index order
  * @param links               the resolved target of each symbolic link recorded when the campaign copied the base

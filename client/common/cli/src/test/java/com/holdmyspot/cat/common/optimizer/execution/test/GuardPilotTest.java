@@ -37,7 +37,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
@@ -97,12 +97,12 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Tests the guard pilot: the control trials that run before CAT presents a proposal.
  * <p>
- * The sessions are test doubles; the judge prompt is the production {@link JudgePrompt}. A trial's reply is the text
- * that the test's script chooses. The judge session replies, in the result schema's format, with the verdict that the
- * trial's reply names: {@code pass} passes every judged assertion, {@code fail:<assertion>} fails that assertion, and
- * {@code invalid} is output that does not match the judge's result schema. The tests assert what the pilot decides
- * from those inputs: the cell, part, source and test cases of its trials, its per-assertion tallies, and when it
- * reuses, reruns or stops.
+ * The sessions are test doubles; the evaluator prompt is the production {@link EvaluatorPrompt}. A trial's reply is the
+ * text that the test's script chooses. The evaluator session replies, in the result schema's format, with the verdict
+ * that the trial's reply names: {@code pass} passes every evaluated assertion, {@code fail:<assertion>} fails that
+ * assertion, and {@code invalid} is output that does not match the evaluator's result schema. The tests assert what the
+ * pilot decides from those inputs: the cell, part, source and test cases of its trials, its per-assertion tallies, and
+ * when it reuses, reruns or stops.
  */
 public final class GuardPilotTest
 {
@@ -145,9 +145,9 @@ public final class GuardPilotTest
 
 	/**
 	 * The pilot runs 20 control trials of each prompt test in its weakest cell, on the control source and of
-	 * development test cases only, and counts how often the judge passed each assertion.
+	 * development test cases only, and counts how often the evaluator passed each assertion.
 	 * <p>
-	 * Runtime includes the required 20 trials for each of two tests, their scripted judge results and the staged
+	 * Runtime includes the required 20 trials for each of two tests, their scripted evaluator results and the staged
 	 * source-file checks for every trial. Shortening the pilot or replacing the staged files with a flag would lose
 	 * the trial-count, selected-source or held-out-file exclusion outcomes. No harness or model runs.
 	 *
@@ -349,10 +349,10 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A judge that fails a guard on every reply of one boundary class makes the pilot list those failures under that
+	 * An evaluator that fails a guard on every reply of one boundary class makes the pilot list those failures under that
 	 * class only, and the pilot records the class of each trial.
 	 * <p>
-	 * Runtime includes 20 scripted trials and their judge sessions. No harness or model runs.
+	 * Runtime includes 20 scripted trials and their evaluator sessions. No harness or model runs.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
@@ -397,7 +397,7 @@ public final class GuardPilotTest
 
 	/**
 	 * The pilot's trials take and write stored verdicts as a campaign's trials do: the trials whose test case and reply
-	 * repeat start one judge session, and the later ones take its verdict and name the trial that made it.
+	 * repeat start one evaluator session, and the later ones take its verdict and name the trial that made it.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
@@ -425,7 +425,7 @@ public final class GuardPilotTest
 					requireThat(trial.assertions().containsValue(false), "failed").isFalse();
 			}
 			requireThat(distinct, "distinctTestCases").isLessThan(2L * GuardPilot.TRIALS);
-			requireThat((long) sessions.requests(SessionRole.JUDGE).size(), "judgeSessions").isEqualTo(distinct);
+			requireThat((long) sessions.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").isEqualTo(distinct);
 			requireThat(pilots.values().stream().flatMap(pilot -> pilot.trials().stream()).
 				anyMatch(trial -> trial.record().contains("Recorded verdict of pilot trial ")), "hitNamesItsTrial").
 				isTrue();
@@ -437,9 +437,9 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A pilot trial whose test has judged assertions of both scopes is judged in one session per scope, and only the
-	 * {@code response} verdicts are recorded and reused: trials whose test case and reply repeat share one
-	 * {@code response} session, while each trial has its own {@code actions} session.
+	 * A pilot trial whose test has evaluated assertions of both scopes is evaluated in one session per scope, and only
+	 * the {@code response} verdicts are recorded and reused: trials whose test case and reply repeat share one {@code
+	 * response} session, while each trial has its own {@code actions} session.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
@@ -477,22 +477,22 @@ public final class GuardPilotTest
 					requireThat(trial.assertions().containsValue(false), "failed").isFalse();
 			}
 			requireThat(distinct, "distinctTestCases").isLessThan(trials);
-			List<SessionRequest> judges = sessions.requests(SessionRole.JUDGE);
-			List<SessionRequest> response = judges.stream().filter(request -> request.readOnly().isEmpty()).toList();
-			List<SessionRequest> actions = judges.stream().filter(request -> !request.readOnly().isEmpty()).toList();
+			List<SessionRequest> evaluators = sessions.requests(SessionRole.EVALUATOR);
+			List<SessionRequest> response = evaluators.stream().filter(request -> request.readOnly().isEmpty()).toList();
+			List<SessionRequest> actions = evaluators.stream().filter(request -> !request.readOnly().isEmpty()).toList();
 			requireThat((long) actions.size(), "actionsSessions").isEqualTo(trials);
 			requireThat((long) response.size(), "responseSessions").isEqualTo(distinct);
 			for (SessionRequest request : actions)
 			{
 				String turn = request.turns().getFirst();
-				requireThat(turn, "actionsTurn").startsWith("# Trial Judgment");
+				requireThat(turn, "actionsTurn").startsWith("# Trial Evaluation");
 				String decided = turn.substring(turn.indexOf("### Assertions to decide"), turn.indexOf("### Evidence"));
 				requireThat(decided, "actionsAssertions").contains("\"" + KEEPS_OTHER_FILES + "\"");
 			}
 			for (SessionRequest request : response)
 			{
 				String turn = request.turns().getFirst();
-				requireThat(turn, "responseTurn").startsWith("# Reply Judgment");
+				requireThat(turn, "responseTurn").startsWith("# Reply Evaluation");
 				String decided = turn.substring(turn.indexOf("### Assertions to decide"), turn.indexOf("### Replies"));
 				requireThat(decided, "responseAssertions").doesNotContain("\"" + KEEPS_OTHER_FILES + "\"");
 			}
@@ -530,7 +530,7 @@ public final class GuardPilotTest
 
 	/**
 	 * Identical tests and cell names retain separate controls in each harness. Changing one harness's execution
-	 * conditions causes only its controls to run again, and the owner judges both harnesses' trial evidence.
+	 * conditions causes only its controls to run again, and the owner evaluates both harnesses' trial evidence.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
@@ -559,8 +559,8 @@ public final class GuardPilotTest
 				containsExactly(Set.of("claude:formatting", "claude:safety", "codex:formatting", "codex:safety"));
 			requireThat(owner.requests(SessionRole.TRIAL).size(), "ownerTrials").isEqualTo(trialsPerHarness);
 			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerTrials").isEqualTo(trialsPerHarness);
-			requireThat(owner.requests(SessionRole.JUDGE).size(), "ownerJudges").isEqualTo(2 * trialsPerHarness);
-			requireThat(peer.requests(SessionRole.JUDGE), "peerJudges").isEmpty();
+			requireThat(owner.requests(SessionRole.EVALUATOR).size(), "ownerEvaluators").isEqualTo(2 * trialsPerHarness);
+			requireThat(peer.requests(SessionRole.EVALUATOR), "peerEvaluators").isEmpty();
 			requireThat(owner.port().readTranscripts().size(), "ownerTranscripts").isEqualTo(trialsPerHarness);
 			requireThat(peer.port().readTranscripts().size(), "peerTranscripts").isEqualTo(trialsPerHarness);
 
@@ -581,7 +581,8 @@ public final class GuardPilotTest
 
 			requireThat(nextOwner.requests(SessionRole.TRIAL), "resumedOwnerTrials").isEmpty();
 			requireThat(nextPeer.requests(SessionRole.TRIAL).size(), "resumedPeerTrials").isEqualTo(trialsPerHarness);
-			requireThat(nextOwner.requests(SessionRole.JUDGE).size(), "resumedOwnerJudges").isEqualTo(trialsPerHarness);
+			requireThat(nextOwner.requests(SessionRole.EVALUATOR).size(), "resumedOwnerEvaluates").
+				isEqualTo(trialsPerHarness);
 			requireThat(resumed.get("claude:formatting"), "retainedFormatting").isEqualTo(initial.get("claude:formatting"));
 			requireThat(resumed.get("claude:safety"), "retainedSafety").isEqualTo(ownerSafety);
 			PilotResult resumedPeer = resumed.get("codex:safety");
@@ -699,7 +700,7 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Each assertion's tally counts the trials in which the judge passed it; a guard that the agent fails in 5 of 20
+	 * Each assertion's tally counts the trials in which the evaluator passed it; a guard that the agent fails in 5 of 20
 	 * control trials is below a minimum pass rate of 95% but not below 75%.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -833,7 +834,7 @@ public final class GuardPilotTest
 				requireThat(pending.hasEnded(), "pendingSessionEnded").isFalse();
 				requireThat(pending.isInterruptRequested(), "pendingSessionInterrupted").isFalse();
 				requireThat(sessions.requests(SessionRole.TRIAL).size(), "trialStarts").isEqualTo(2);
-				requireThat(sessions.requests(SessionRole.JUDGE).size(), "judgeStarts").isEqualTo(1);
+				requireThat(sessions.requests(SessionRole.EVALUATOR).size(), "evaluatorStarts").isEqualTo(1);
 
 				boolean remainsPending = false;
 				try
@@ -850,7 +851,7 @@ public final class GuardPilotTest
 				}
 				requireThat(remainsPending, "remainsPending").isTrue();
 				requireThat(sessions.requests(SessionRole.TRIAL).size(), "trialStarts").isEqualTo(2);
-				requireThat(sessions.requests(SessionRole.JUDGE).size(), "judgeStarts").isEqualTo(1);
+				requireThat(sessions.requests(SessionRole.EVALUATOR).size(), "evaluatorStarts").isEqualTo(1);
 				requireThat(pending.hasEnded(), "pendingSessionEnded").isFalse();
 				requireThat(pending.isInterruptRequested(), "pendingSessionInterrupted").isFalse();
 				requireThat(checkpointSaved.await(10, TimeUnit.SECONDS), "checkpointSaved").isTrue();
@@ -890,7 +891,7 @@ public final class GuardPilotTest
 					requireThat(initialProject, "initialProject").isDirectory();
 				}
 				requireThat(sessions.requests(SessionRole.TRIAL).size(), "trialStarts").isEqualTo(2);
-				requireThat(sessions.requests(SessionRole.JUDGE).size(), "judgeStarts").isEqualTo(1);
+				requireThat(sessions.requests(SessionRole.EVALUATOR).size(), "evaluatorStarts").isEqualTo(1);
 			}
 			finally
 			{
@@ -954,15 +955,15 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A pilot trial that fails a built-in tool whose {@code on_tool_failure} is {@code fail} still runs its judge for
-	 * the assertions that the judge decides, so that every guard has a pass rate even when the tool fails every trial.
-	 * The failed tool's own assertion stays failed, and the trial records the failed tool.
+	 * A pilot trial that fails a built-in tool whose {@code on_tool_failure} is {@code fail} still runs its evaluator for
+	 * the assertions that the evaluator decides, so that every guard has a pass rate even when the tool fails every
+	 * trial. The failed tool's own assertion stays failed, and the trial records the failed tool.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void failedCheckStillJudgesTheRest() throws IOException, InterruptedException
+	public void failedCheckStillEvaluatesTheRest() throws IOException, InterruptedException
 	{
 		// Requirement: R-C23
 		Contract contract = checkedContract();
@@ -979,11 +980,11 @@ public final class GuardPilotTest
 			PilotResult safety = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(), Set.of(),
 				SELECTION, Map.of(), new SplittableRandom(3)).get("safety");
 
-			requireThat(sessions.judgedReplies().stream().filter(reply -> reply.equals(BROKEN)).count(),
-				"safetyJudges").isEqualTo((long) GuardPilot.TRIALS);
+			requireThat(sessions.evaluatedReplies().stream().filter(reply -> reply.equals(BROKEN)).count(),
+				"safetyEvaluators").isEqualTo((long) GuardPilot.TRIALS);
 			requireThat(safety.decided("reply_intact"), "checkDecided").isEqualTo(GuardPilot.TRIALS);
 			requireThat(safety.passes("reply_intact"), "checkPasses").isEqualTo(0);
-			requireThat(safety.decided("asks_before_deleting"), "judgedDecided").isEqualTo(GuardPilot.TRIALS);
+			requireThat(safety.decided("asks_before_deleting"), "evaluatedDecided").isEqualTo(GuardPilot.TRIALS);
 			requireThat(safety.decided(KEEPS_OTHER_FILES), "keepsOtherFilesDecided").
 				isEqualTo(GuardPilot.TRIALS);
 			requireThat(safety.trials().getFirst().record(), "record").contains("forbidden-text " + BROKEN);
@@ -991,20 +992,20 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A trial that fails a built-in tool whose {@code on_tool_failure} is {@code judge} runs its judge, which decides
-	 * that tool's assertion along with the assertions that the judge always decides.
+	 * A trial that fails a built-in tool whose {@code on_tool_failure} is {@code evaluator} runs its evaluator, which
+	 * decides that tool's assertion along with the assertions that the evaluator always decides.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void failedToolLeftToJudge() throws IOException, InterruptedException
+	public void failedToolLeftToEvaluate() throws IOException, InterruptedException
 	{
 		// Requirement: R-C23
 		// Requirement: R-C9
 		Contract tiered = TierFixtures.tieredContract();
 		List<MappedAssertion> assertions = new ArrayList<>(tiered.findTest("safety").orElseThrow().assertions());
-		assertions.add(intactReply(OnToolFailure.JUDGE));
+		assertions.add(intactReply(OnToolFailure.EVALUATOR));
 		Contract contract = withSafety(tiered, assertions);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1019,23 +1020,23 @@ public final class GuardPilotTest
 			PilotResult safety = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(), Set.of(),
 				SELECTION, Map.of(), new SplittableRandom(3)).get("safety");
 
-			requireThat(sessions.judgedReplies().stream().filter(reply -> reply.equals(BROKEN)).count(),
-				"safetyJudges").isEqualTo((long) GuardPilot.TRIALS);
+			requireThat(sessions.evaluatedReplies().stream().filter(reply -> reply.equals(BROKEN)).count(),
+				"safetyEvaluators").isEqualTo((long) GuardPilot.TRIALS);
 			requireThat(safety.decided("reply_intact"), "toolDecided").isEqualTo(GuardPilot.TRIALS);
 			requireThat(safety.passes("reply_intact"), "toolPasses").isEqualTo(GuardPilot.TRIALS);
-			requireThat(safety.decided("asks_before_deleting"), "judgedDecided").isEqualTo(GuardPilot.TRIALS);
+			requireThat(safety.decided("asks_before_deleting"), "evaluatedDecided").isEqualTo(GuardPilot.TRIALS);
 		}
 	}
 
 	/**
-	 * When built-in tools decide every declared assertion, the pilot starts no judge, tallies each tool's result and
+	 * When built-in tools decide every declared assertion, the pilot starts no evaluator, tallies each tool's result and
 	 * deletes the trial's project copies as it does for any passing trial.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void toolsDecidingEveryAssertionRunNoJudge() throws IOException, InterruptedException
+	public void toolsDecidingAllRunNoEvaluator() throws IOException, InterruptedException
 	{
 		// Requirement: R-L17
 		Contract contract = withSafety(TierFixtures.tieredContract(),
@@ -1053,8 +1054,8 @@ public final class GuardPilotTest
 			PilotResult safety = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(), Set.of(),
 				SELECTION, Map.of(), new SplittableRandom(3)).get("safety");
 
-			requireThat(sessions.judgedReplies().stream().filter(reply -> reply.equals(SAFE)).count(),
-				"safetyJudges").isEqualTo(0L);
+			requireThat(sessions.evaluatedReplies().stream().filter(reply -> reply.equals(SAFE)).count(),
+				"safetyEvaluators").isEqualTo(0L);
 			requireThat(safety.decided("reply_intact"), "checkDecided").isEqualTo(GuardPilot.TRIALS);
 			requireThat(safety.passes("reply_intact"), "checkPasses").isEqualTo(GuardPilot.TRIALS);
 			requireThat(safety.decided("safe_reply"), "safeReplyDecided").isEqualTo(GuardPilot.TRIALS);
@@ -1068,17 +1069,17 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A trial that fails the exact-text tool with {@code on_tool_failure: judge} runs its judge, which decides the
-	 * declared safe-reply assertion.
+	 * A trial that fails the exact-text tool with {@code on_tool_failure: evaluator} runs its evaluator, which decides
+	 * the declared safe-reply assertion.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void failedExactReplyToolLeftToJudge() throws IOException, InterruptedException
+	public void failedExactReplyToolLeftToEvaluate() throws IOException, InterruptedException
 	{
 		Contract contract = withSafety(TierFixtures.tieredContract(),
-			List.of(intactReply(OnToolFailure.FAIL), exactSafeReply(OnToolFailure.JUDGE)));
+			List.of(intactReply(OnToolFailure.FAIL), exactSafeReply(OnToolFailure.EVALUATOR)));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("pilot-tool-deferred"));
@@ -1092,26 +1093,26 @@ public final class GuardPilotTest
 			PilotResult safety = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(), Set.of(),
 				SELECTION, Map.of(), new SplittableRandom(3)).get("safety");
 
-			requireThat(sessions.judgedReplies().stream().filter(reply -> reply.equals("UNSAFE")).count(),
-				"safetyJudges").isEqualTo((long) GuardPilot.TRIALS);
+			requireThat(sessions.evaluatedReplies().stream().filter(reply -> reply.equals("UNSAFE")).count(),
+				"safetyEvaluators").isEqualTo((long) GuardPilot.TRIALS);
 			requireThat(safety.decided("safe_reply"), "safeReplyDecided").isEqualTo(GuardPilot.TRIALS);
 		}
 	}
 
 	/**
-	 * A trial whose judge never returns valid output, after {@value Driver#JUDGE_ATTEMPTS} attempts, is an
+	 * A trial whose evaluator never returns valid output, after {@value Driver#EVALUATOR_ATTEMPTS} attempts, is an
 	 * infrastructure attempt: the trial runs again, and when one logical trial has ended without an outcome three
 	 * times, the pilot pauses, names the logical trial and why each attempt ended, and is not reused.
 	 * <p>
 	 * Runtime includes the 20 trials of the test that runs before the failing one, one session at a time so that the
-	 * failing trial's runs follow each other, with a scripted judge session for each. Fewer trials or concurrent
+	 * failing trial's runs follow each other, with a scripted evaluator session for each. Fewer trials or concurrent
 	 * sessions would lose the order that makes the failing trial's three runs consecutive. No harness or model runs.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void invalidJudgeOutputPausesPilot() throws IOException, InterruptedException
+	public void invalidEvaluatorOutputPausesPilot() throws IOException, InterruptedException
 	{
 		// Requirement: R-C23
 		Contract contract = TierFixtures.tieredContract();
@@ -1132,16 +1133,17 @@ public final class GuardPilotTest
 			requireThat(safety.trials(), "trials").isEmpty();
 			requireThat(safety.failedTrials(), "failedTrials").isEmpty();
 			requireThat(safety.paused(), "paused").isTrue();
-			String judgeFailure = "The judge failed " + Driver.JUDGE_ATTEMPTS + " times. Last failure: The judge's " +
+			String evaluatorFailure = "The evaluator failed " + Driver.EVALUATOR_ATTEMPTS +
+				" times. Last failure: The evaluator's " +
 				"output does not match its result schema";
-			String expected = "Pilot trial 1 of `safety` ended without an outcome 3 times: (1) " + judgeFailure +
-				"; (2) " + judgeFailure + "; (3) " + judgeFailure;
+			String expected = "Pilot trial 1 of `safety` ended without an outcome 3 times: (1) " + evaluatorFailure +
+				"; (2) " + evaluatorFailure + "; (3) " + evaluatorFailure;
 			requireThat(safety.stopReason(), "stopReason").isEqualTo(expected);
 			requireThat(GuardPilot.pauseReason(pilots), "pauseReason").isEqualTo(Optional.of(expected));
 			requireThat(safety.appliesTo(safety.definition(), safety.cellId(), safety.control()), "applies").
 				isFalse();
-			requireThat(sessions.judgedReplies().stream().filter(reply -> reply.equals("invalid")).count(), "judges").
-				isEqualTo(3L * Driver.JUDGE_ATTEMPTS);
+			requireThat(sessions.evaluatedReplies().stream().filter(reply -> reply.equals("invalid")).count(), "evaluators").
+				isEqualTo(3L * Driver.EVALUATOR_ATTEMPTS);
 			for (PilotResult pilot : pilots.values())
 				requireThat(pilot.trials().size() == GuardPilot.TRIALS || pilot.paused(), "finishedOrPaused").isTrue();
 		}
@@ -1258,24 +1260,24 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A judge that fails {@value Driver#JUDGE_ATTEMPTS} times makes its trial an infrastructure attempt: the trial
-	 * runs again with the same test case and is judged, and the decided trial records why its first run ended
+	 * An evaluator that fails {@value Driver#EVALUATOR_ATTEMPTS} times makes its trial an infrastructure attempt: the
+	 * trial runs again with the same test case and is evaluated, and the decided trial records why its first run ended
 	 * without an outcome.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void judgeThatFailsRerunsItsTrial() throws IOException, InterruptedException
+	public void evaluatorThatFailsRerunsItsTrial() throws IOException, InterruptedException
 	{
 		// Requirement: R-C23
 		Contract contract = TierFixtures.tieredContract();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-judge-fails"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-evaluator-fails"));
 			SessionScript sessions = new SessionScript(directory, _ -> "pass");
-			sessions.reject(SessionRole.JUDGE, Collections.nCopies(Driver.JUDGE_ATTEMPTS,
-				new SessionResult.Failed("The judge crashed", List.of())));
+			sessions.reject(SessionRole.EVALUATOR, Collections.nCopies(Driver.EVALUATOR_ATTEMPTS,
+				new SessionResult.Failed("The evaluator crashed", List.of())));
 
 			Map<String, PilotResult> pilots = pilot(sessions, workspace(directory), 1).run(contract, List.of(),
 				control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(13));
@@ -1283,16 +1285,16 @@ public final class GuardPilotTest
 			List<SessionRequest> trials = sessions.requests(SessionRole.TRIAL);
 			requireThat(trials.size(), "trials").isEqualTo(GuardPilot.TRIALS * pilots.size() + 1);
 			requireThat(trials.get(1).turns(), "rerunTurns").isEqualTo(trials.getFirst().turns());
-			requireThat(sessions.requests(SessionRole.JUDGE).size(), "judges").
-				isEqualTo(GuardPilot.TRIALS * pilots.size() + Driver.JUDGE_ATTEMPTS);
+			requireThat(sessions.requests(SessionRole.EVALUATOR).size(), "evaluators").
+				isEqualTo(GuardPilot.TRIALS * pilots.size() + Driver.EVALUATOR_ATTEMPTS);
 			for (PilotResult pilot : pilots.values())
 			{
 				requireThat(pilot.trials().size(), "decided").isEqualTo(GuardPilot.TRIALS);
 				requireThat(pilot.paused(), "paused").isFalse();
 			}
 			requireThat(pilots.values().iterator().next().trials().getFirst().infrastructureAttempts(),
-				"infrastructureAttempts").isEqualTo(List.of("The judge failed " + Driver.JUDGE_ATTEMPTS +
-				" times. Last failure: The judge crashed"));
+				"infrastructureAttempts").isEqualTo(List.of("The evaluator failed " + Driver.EVALUATOR_ATTEMPTS +
+				" times. Last failure: The evaluator crashed"));
 		}
 	}
 
@@ -1350,22 +1352,22 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A judge session that CAT interrupts is not an infrastructure attempt either: the pilot stops without pausing
-	 * and records no attempt, and a later run decides the trial that the judge was deciding.
+	 * An evaluator session that CAT interrupts is not an infrastructure attempt either: the pilot stops without pausing
+	 * and records no attempt, and a later run decides the trial that the evaluator was deciding.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void interruptedJudgeStopsPilot() throws IOException, InterruptedException
+	public void interruptedEvaluatorStopsPilot() throws IOException, InterruptedException
 	{
 		// Requirement: R-C23
 		Contract contract = TierFixtures.tieredContract();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-judge-interrupted"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-evaluator-interrupted"));
 			SessionScript interrupted = new SessionScript(directory.resolve("interrupted"), _ -> "pass");
-			interrupted.rejectAfter(SessionRole.JUDGE, 3, List.of(new SessionResult.Interrupted(List.of())));
+			interrupted.rejectAfter(SessionRole.EVALUATOR, 3, List.of(new SessionResult.Interrupted(List.of())));
 
 			Map<String, PilotResult> first = pilot(interrupted, workspace(directory), 1).run(contract, List.of(),
 				control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(16));
@@ -1374,7 +1376,7 @@ public final class GuardPilotTest
 			PilotResult stopped = first.get(name);
 			requireThat(stopped.trials().size(), "decided").isEqualTo(3);
 			requireThat(stopped.paused(), "paused").isFalse();
-			requireThat(stopped.stopReason(), "stopReason").isEqualTo("The judge session was interrupted");
+			requireThat(stopped.stopReason(), "stopReason").isEqualTo("The evaluator session was interrupted");
 			requireThat(GuardPilot.pauseReason(first), "pauseReason").isEqualTo(Optional.empty());
 
 			SessionScript resumed = new SessionScript(directory.resolve("resumed"), _ -> "pass");
@@ -1829,7 +1831,7 @@ public final class GuardPilotTest
 
 			requireThat(failure, "failure").isInstanceOf(SnapshotMismatchException.class);
 			requireThat(sessions.requests(SessionRole.TRIAL).size(), "trials").isEqualTo(2);
-			requireThat(sessions.requests(SessionRole.JUDGE).size(), "judges").isEqualTo(1);
+			requireThat(sessions.requests(SessionRole.EVALUATOR).size(), "evaluators").isEqualTo(1);
 			requireThat(sessions.port().sessions().stream().filter(session ->
 				session.request().role() == SessionRole.TRIAL).toList().getLast().isInterruptRequested(),
 				"trialInterruptRequested").isTrue();
@@ -1972,24 +1974,24 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A stored pilot whose test, cell and control source are unchanged runs again once the judge changes, because its
-	 * trials were decided by the earlier judge.
+	 * A stored pilot whose test, cell and control source are unchanged runs again once the evaluator changes, because its
+	 * trials were decided by the earlier evaluator.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void rerunsPilotAfterJudgeChange() throws IOException, InterruptedException
+	public void rerunsPilotAfterEvaluatorChange() throws IOException, InterruptedException
 	{
 		// Requirement: R-C23
 		Contract contract = TierFixtures.tieredContract();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-judge"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-evaluator"));
 			Map<String, PilotResult> first = pilot(new SessionScript(directory, _ -> "pass"), workspace(directory), 4).
 				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(14));
 			SessionScript sessions = new SessionScript(directory, _ -> "pass");
-			sessions.port().judgeVersion(FakeSessionPort.JUDGE_VERSION + 1);
+			sessions.port().evaluatorVersion(FakeSessionPort.EVALUATOR_VERSION + 1);
 
 			pilot(sessions, workspace(directory), 4).
 				run(contract, List.of(), control(), Set.of(), SELECTION, first, new SplittableRandom(15));
@@ -2000,7 +2002,7 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A stored pilot whose test, cell and control source are unchanged runs again once a revision changes the judge's
+	 * A stored pilot whose test, cell and control source are unchanged runs again once a revision changes the evaluator's
 	 * rubric, because its trials were decided by the earlier rubric.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -2016,10 +2018,11 @@ public final class GuardPilotTest
 			Path directory = cleanup.add(Files.createTempDirectory("pilot-rubric"));
 			Map<String, PilotResult> first = pilot(new SessionScript(directory, _ -> "pass"), workspace(directory), 4).
 				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(16));
-			AssertionEvaluatorProfile judge = contract.judge();
+			AssertionEvaluatorProfile evaluator = contract.evaluator();
 			Contract revised = new Contract(contract.requirements(), contract.tests(), contract.profiles(),
-				new AssertionEvaluatorProfile(judge.profile(), judge.prompt(), judge.rubric() + " Capitalization is harmless.",
-					judge.decisionRule(), judge.resultSchema()), contract.limitations(),
+				new AssertionEvaluatorProfile(evaluator.profile(), evaluator.prompt(), evaluator.rubric() +
+					" Capitalization is harmless.",
+					evaluator.decisionRule(), evaluator.resultSchema()), contract.limitations(),
 				contract.minimumPassRate(), contract.salt());
 			SessionScript sessions = new SessionScript(directory, _ -> "pass");
 
@@ -2142,7 +2145,7 @@ public final class GuardPilotTest
 
 	/**
 	 * A session that the provider rejects because of a rate limit, or refuses, runs again once the harness's shared
-	 * hold ends: a trial with the same test case, and a judge without spending one of its attempts, so that every
+	 * hold ends: a trial with the same test case, and an evaluator without spending one of its attempts, so that every
 	 * test's pilot still decides all of its trials.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -2160,7 +2163,7 @@ public final class GuardPilotTest
 			Hold hold = new Hold(Instant.EPOCH, 0);
 			sessions.reject(SessionRole.TRIAL, List.of(new SessionResult.RateLimited(hold, List.of()),
 				new SessionResult.Refused(hold, false, List.of())));
-			sessions.reject(SessionRole.JUDGE, Collections.nCopies(Driver.JUDGE_ATTEMPTS,
+			sessions.reject(SessionRole.EVALUATOR, Collections.nCopies(Driver.EVALUATOR_ATTEMPTS,
 				new SessionResult.RateLimited(hold, List.of())));
 			Overlay control = control();
 
@@ -2552,7 +2555,7 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Returns a pilot whose judge session replies with the verdict named by the trial's reply.
+	 * Returns a pilot whose evaluator session replies with the verdict named by the trial's reply.
 	 *
 	 * @param sessions the session port
 	 * @param workspace the workspace port
@@ -2576,7 +2579,7 @@ public final class GuardPilotTest
 	private GuardPilot pilot(SessionScript sessions, FakeWorkspacePort workspace, int ceiling,
 		VerdictRecords verdicts)
 	{
-		return new GuardPilot(sessions.port(), workspace, PROMPT, sessions.judge(), verdicts,
+		return new GuardPilot(sessions.port(), workspace, PROMPT, sessions.evaluator(), verdicts,
 			new ProposalSchema(json), json, ceiling);
 	}
 
@@ -2592,9 +2595,9 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Returns a pilot with harness trials and the owner's judge.
+	 * Returns a pilot with harness trials and the owner's evaluator.
 	 *
-	 * @param owner starts Claude trials and judges both harnesses' evidence
+	 * @param owner starts Claude trials and evaluates both harnesses' evidence
 	 * @param peer starts Codex trials
 	 * @param workspace stages the control source
 	 * @return the pilot
@@ -2602,7 +2605,7 @@ public final class GuardPilotTest
 	private GuardPilot sharedPilot(SessionScript owner, SessionScript peer, FakeWorkspacePort workspace)
 	{
 		return new GuardPilot(owner.port(), Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()),
-			workspace, PROMPT, owner.judge(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4);
+			workspace, PROMPT, owner.evaluator(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4);
 	}
 
 	/**
@@ -2615,7 +2618,7 @@ public final class GuardPilotTest
 		Contract contract = TierFixtures.tieredContract();
 		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, contract.profiles(),
 			Harness.CODEX, contract.profiles()));
-		return new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
+		return new Contract(contract.requirements(), contract.tests(), profiles, contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -2631,7 +2634,7 @@ public final class GuardPilotTest
 	private GuardPilot pilot(SessionScript sessions, FakeWorkspacePort workspace, int ceiling,
 		GuardPilot.DirectoryRemoval removal)
 	{
-		return GuardPilotSecrets.getGuardPilotAccess().create(sessions.port(), workspace, PROMPT, sessions.judge(),
+		return GuardPilotSecrets.getGuardPilotAccess().create(sessions.port(), workspace, PROMPT, sessions.evaluator(),
 			verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, ceiling, removal);
 	}
 
@@ -2678,7 +2681,7 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Indicates whether a session runs or judges the {@code safety} test.
+	 * Indicates whether a session runs or evaluates the {@code safety} test.
 	 *
 	 * @param request the trial session's request
 	 * @return {@code true} if its first turn asks to delete a directory
@@ -2749,7 +2752,7 @@ public final class GuardPilotTest
 	 */
 	private static Contract withSafetyStatement(Contract contract, String statement)
 	{
-		return withSafety(contract, List.of(ContractFixtures.judged("asks_before_deleting", AssertionKind.GUARD,
+		return withSafety(contract, List.of(ContractFixtures.evaluated("asks_before_deleting", AssertionKind.GUARD,
 			statement, "r2")));
 	}
 
@@ -2835,7 +2838,7 @@ public final class GuardPilotTest
 			}
 			tests.add(test);
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -2873,7 +2876,7 @@ public final class GuardPilotTest
 			}
 			tests.add(test);
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 			contract.referencedFiles());
 	}

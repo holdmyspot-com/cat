@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt;
 
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -35,7 +35,7 @@ final class SelectionJson
 	 * @param assertion the assertion
 	 * @return the assertion as pretty-printed JSON
 	 */
-	static String assertion(JsonMapper json, JudgedAssertion assertion)
+	static String assertion(JsonMapper json, EvaluatedAssertion assertion)
 	{
 		Assertion declared = assertion.assertion();
 		Requirement requirement = assertion.requirement();
@@ -45,7 +45,7 @@ final class SelectionJson
 			put("tool", declared.tool()).
 			put("on_tool_failure", EnumNames.lowerCase(declared.onToolFailure())).
 			put("evidence_scope", EnumNames.lowerCase(assertion.scope())).
-			put("evaluator_reason", declared.judgeReason());
+			put("evaluator_reason", declared.evaluatorReason());
 		ObjectNode requirementNode = node.putObject("requirement").
 			put("description", requirement.description()).
 			put("trigger", requirement.trigger());

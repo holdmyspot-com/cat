@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
@@ -102,7 +102,7 @@ public final class MadeUpTrialsProtocol
 	 * @return the request
 	 * @throws NullPointerException if any argument is null
 	 */
-	public SessionRequest request(Path directory, TrialProfile profile, MadeUpTrialsJob job, JudgedAssertion assertion,
+	public SessionRequest request(Path directory, TrialProfile profile, MadeUpTrialsJob job, EvaluatedAssertion assertion,
 		PromptTest test, List<TestCase> cases)
 	{
 		requireThat(directory, "directory").isNotNull();
@@ -126,7 +126,7 @@ public final class MadeUpTrialsProtocol
 	 *                              trials is missed, a made-up trial is invalid, two made-up trials repeat one another,
 	 *                              or a class or kind has fewer than 3 made-up trials
 	 */
-	public List<MadeUpTrial> read(SessionResult.Completed result, MadeUpTrialsJob job, JudgedAssertion assertion,
+	public List<MadeUpTrial> read(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
 		List<TestCase> cases, Path scratch) throws IOException
 	{
 		requireThat(result, "result").isNotNull();
@@ -191,7 +191,7 @@ public final class MadeUpTrialsProtocol
 	 * @param cases     the development test cases
 	 * @return the classes
 	 */
-	private static Set<String> allowedClasses(JudgedAssertion assertion, List<TestCase> cases)
+	private static Set<String> allowedClasses(EvaluatedAssertion assertion, List<TestCase> cases)
 	{
 		Set<String> classes = new LinkedHashSet<>();
 		for (TestCase testCase : cases)
@@ -215,7 +215,7 @@ public final class MadeUpTrialsProtocol
 	 * @return the trial
 	 * @throws IOException if the trial is invalid
 	 */
-	private MadeUpTrial readTrial(JsonNode node, int index, JudgedAssertion assertion, int caseCount,
+	private MadeUpTrial readTrial(JsonNode node, int index, EvaluatedAssertion assertion, int caseCount,
 		Set<String> classes, Path scratch) throws IOException
 	{
 		String id = node.get("id").asString();

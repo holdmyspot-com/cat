@@ -321,8 +321,8 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Returns the problems of a proposal file that its schema finds. A file that holds the judge's names that earlier
-	 * versions stored is renamed in place first.
+	 * Returns the problems of a proposal file that its schema finds. A file that holds the names that earlier versions
+	 * stored for the evaluator is renamed in place first.
 	 *
 	 * @param proposalFile the proposal file, completed with the evaluator fields that CAT supplies
 	 * @return each problem with its JSON path, empty if the file satisfies the schema
@@ -508,33 +508,33 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * The judge, requirements and completed tests whose model data can be read independently of contract acceptance.
+	 * The evaluator, requirements and completed tests whose model data can be read independently of contract acceptance.
 	 *
-	 * @param judge the judge that the proposal would freeze
+	 * @param evaluator the evaluator that the proposal would freeze
 	 * @param requirements the proposal's requirements, by identifier
 	 * @param tests the tests that could be read, in proposal order
 	 */
-	public record DraftFacts(AssertionEvaluatorProfile judge, Map<String, Requirement> requirements,
+	public record DraftFacts(AssertionEvaluatorProfile evaluator, Map<String, Requirement> requirements,
 		List<PromptTest> tests)
 	{
 		/**
 		 * Copies the requirements and tests of a draft.
 		 *
-		 * @param judge the judge that the proposal would freeze
+		 * @param evaluator the evaluator that the proposal would freeze
 		 * @param requirements the proposal's requirements, by identifier
 		 * @param tests the tests that could be read, in proposal order
 		 * @throws NullPointerException if an argument or element is null
 		 */
 		public DraftFacts
 		{
-			requireThat(judge, "judge").isNotNull();
+			requireThat(evaluator, "evaluator").isNotNull();
 			requirements = Map.copyOf(requirements);
 			tests = List.copyOf(tests);
 		}
 	}
 
 	/**
-	 * Reads judge inputs from the completed test items of a draft that failed full validation. Null test items
+	 * Reads evaluator inputs from the completed test items of a draft that failed full validation. Null test items
 	 * retain the positions of tests that could not be assembled. The resulting facts cannot confirm a contract.
 	 *
 	 * @param draft the draft with its independently assembled tests
@@ -542,7 +542,7 @@ public final class ProposalSchema
 	 * @param committed the recorded cases, by test identifier
 	 * @param recorded the recorded workspace files, by test identifier
 	 * @param problems receives any newly discovered problem of a completed test, with its JSON path
-	 * @return the readable draft facts, or empty if the judge or requirements cannot be read
+	 * @return the readable draft facts, or empty if the evaluator or requirements cannot be read
 	 * @throws NullPointerException if an argument is null
 	 */
 	public Optional<DraftFacts> draftFacts(ObjectNode draft, RandomGenerator seeds, Map<String, List<TestCase>> committed,
@@ -568,7 +568,7 @@ public final class ProposalSchema
 		List<String> modelProblems = new ArrayList<>();
 		Builder builder = new Builder(modelProblems, seeds, committed, recorded);
 		List<Requirement> requirements = builder.requirements(draft.get("requirements"));
-		AssertionEvaluatorProfile judge = builder.judge(draft.get(EVALUATOR));
+		AssertionEvaluatorProfile evaluator = builder.evaluator(draft.get(EVALUATOR));
 		if (!modelProblems.isEmpty())
 			return Optional.empty();
 		Map<String, Requirement> byId = new HashMap<>();
@@ -599,7 +599,7 @@ public final class ProposalSchema
 				tests.add(test);
 		}
 		problems.addAll(modelProblems);
-		return Optional.of(new DraftFacts(judge, byId, tests));
+		return Optional.of(new DraftFacts(evaluator, byId, tests));
 	}
 
 	/**
@@ -713,7 +713,7 @@ public final class ProposalSchema
 		for (PromptTest test : contract.tests())
 			write(test, tests.addObject());
 		writeProfiles(contract.profiles(), root.putObject(TRIAL_PROFILES));
-		write(contract.judge(), root.putObject(EVALUATOR));
+		write(contract.evaluator(), root.putObject(EVALUATOR));
 		ArrayNode limitations = root.putArray("limitations");
 		contract.limitations().forEach(limitations::add);
 		root.put("minimum_pass_rate", contract.minimumPassRate());
@@ -725,14 +725,14 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Writes one prompt test of a contract with the requirements that it checks, the judge and the dependents of the
+	 * Writes one prompt test of a contract with the requirements that it checks, the evaluator and the dependents of the
 	 * target prompt file: everything that decides how its trials run and how they are decided.
 	 *
 	 * @param contract the contract
 	 * @param test a prompt test of {@code contract}
 	 * @return the JSON text: an object whose {@code test} holds the prompt test as the proposal schema writes it,
 	 *   whose {@code requirements} holds, in contract order, each requirement that the test checks, whose
-	 *   {@code judge} holds the judge, whose {@code dependents}, present only when the contract lists dependents,
+	 *   {@code evaluator} holds the evaluator, whose {@code dependents}, present only when the contract lists dependents,
 	 *   holds them, and whose {@code referenced_files}, present only when the contract lists referenced files, holds
 	 *   them
 	 * @throws NullPointerException if any of the arguments are null
@@ -748,7 +748,7 @@ public final class ProposalSchema
 	 * @param contract the contract
 	 * @param test a prompt test of {@code contract}
 	 * @param harness whose packaged dependents to retain, or null to retain every dependent
-	 * @return the definition with the test, checked requirements, judge, applicable dependents and referenced files
+	 * @return the definition with the test, checked requirements, evaluator, applicable dependents and referenced files
 	 * @throws NullPointerException if a required argument is null
 	 */
 	public String toJson(Contract contract, PromptTest test, Harness harness)
@@ -763,7 +763,7 @@ public final class ProposalSchema
 			if (test.requirementIds().contains(requirement.id()))
 				write(requirement, requirements.addObject());
 		}
-		write(contract.judge(), root.putObject(EVALUATOR));
+		write(contract.evaluator(), root.putObject(EVALUATOR));
 		List<Dependent> dependents = contract.dependents();
 		if (harness != null)
 		{
@@ -777,21 +777,21 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Writes the definition used to identify a prompt test's judged assertion checks, even before contract acceptance.
+	 * Writes the definition used to identify a prompt test's evaluated assertion checks, even before contract acceptance.
 	 *
 	 * @param test the test whose checks the definition identifies
 	 * @param requirements the proposal requirements, by identifier
-	 * @param judge the judge that decides the checks
-	 * @return the test, the requirements it checks in its declared order, and the judge, as JSON
+	 * @param evaluator the evaluator that decides the checks
+	 * @return the test, the requirements it checks in its declared order, and the evaluator, as JSON
 	 * @throws NullPointerException if an argument is null
 	 * @throws IllegalArgumentException if a requirement that the test checks is missing
 	 */
-	public String judgedCheckDefinition(PromptTest test, Map<String, Requirement> requirements,
-		AssertionEvaluatorProfile judge)
+	public String evaluatedCheckDefinition(PromptTest test, Map<String, Requirement> requirements,
+		AssertionEvaluatorProfile evaluator)
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(requirements, "requirements").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		ObjectNode root = json.createObjectNode();
 		write(test, root.putObject("test"));
 		ArrayNode checked = root.putArray("requirements");
@@ -802,7 +802,7 @@ public final class ProposalSchema
 				throw new IllegalArgumentException("The test '" + test.id() + "' checks the missing requirement '" + id + "'");
 			write(requirement, checked.addObject());
 		}
-		write(judge, root.putObject(EVALUATOR));
+		write(evaluator, root.putObject(EVALUATOR));
 		return json.writeValueAsString(root);
 	}
 
@@ -849,21 +849,21 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Writes a judge.
+	 * Writes an evaluator.
 	 *
-	 * @param judge the judge
-	 * @param node the object that receives the judge's properties
+	 * @param evaluator the evaluator
+	 * @param node the object that receives the evaluator's properties
 	 */
-	private void write(AssertionEvaluatorProfile judge, ObjectNode node)
+	private void write(AssertionEvaluatorProfile evaluator, ObjectNode node)
 	{
-		write(judge.profile(), node);
-		node.put("prompt", judge.prompt());
-		// A contract confirmed before replies were judged on their own keeps the identity that it had
-		if (judge.responsePrompt() != null)
-			node.put("response_prompt", judge.responsePrompt());
-		node.put("rubric", judge.rubric());
-		node.put("decision_rule", judge.decisionRule());
-		node.set("result_schema", json.readTree(judge.resultSchema()));
+		write(evaluator.profile(), node);
+		node.put("prompt", evaluator.prompt());
+		// A contract confirmed before replies were evaluated on their own keeps the identity that it had
+		if (evaluator.responsePrompt() != null)
+			node.put("response_prompt", evaluator.responsePrompt());
+		node.put("rubric", evaluator.rubric());
+		node.put("decision_rule", evaluator.decisionRule());
+		node.set("result_schema", json.readTree(evaluator.resultSchema()));
 	}
 
 	/**
@@ -1126,9 +1126,9 @@ public final class ProposalSchema
 			assertionNode.put("tool", assertion.tool());
 			assertionNode.put(ON_TOOL_FAILURE, EnumNames.lowerCase(assertion.onToolFailure()));
 			assertionNode.put("statement", assertion.statement());
-			if ((assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE) &&
-				assertion.judgeReason() != null)
-				assertionNode.put(EVALUATOR_REASON, assertion.judgeReason());
+			if ((assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR) &&
+				assertion.evaluatorReason() != null)
+				assertionNode.put(EVALUATOR_REASON, assertion.evaluatorReason());
 			// An assertion that declares no scope keeps the identity that its contract had before scopes existed
 			if (assertion.evidenceScope() != null)
 				assertionNode.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
@@ -1215,7 +1215,7 @@ public final class ProposalSchema
 			int problemsBefore = problems.size();
 			List<Requirement> requirements = requirements(root.get("requirements"));
 			List<PromptTest> tests = list(root.get("tests"), "$.tests", this::test);
-			AssertionEvaluatorProfile judge = judge(root.get(EVALUATOR));
+			AssertionEvaluatorProfile evaluator = evaluator(root.get(EVALUATOR));
 			List<Dependent> dependents = List.of();
 			JsonNode dependentsNode = root.get(DEPENDENTS);
 			if (dependentsNode != null && !dependentsNode.isNull())
@@ -1250,7 +1250,7 @@ public final class ProposalSchema
 			List<Dependent> contractDependents = dependents;
 			List<Path> contractReferencedFiles = referencedFiles;
 			List<AssertionEvaluatorSetting> contractSettings = evaluatorSettings;
-			return attempt("$", () -> new Contract(requirements, tests, profiles, judge,
+			return attempt("$", () -> new Contract(requirements, tests, profiles, evaluator,
 				strings(root.get("limitations")), root.get("minimum_pass_rate").decimalValue(), contractSalt,
 				contractDependents, contractReferencedFiles, contractSettings));
 		}
@@ -1303,12 +1303,12 @@ public final class ProposalSchema
 		}
 
 		/**
-		 * Reads the judge that the draft would freeze.
+		 * Reads the evaluator that the draft would freeze.
 		 *
-		 * @param node the judge object
-		 * @return the judge, or null if a problem was added
+		 * @param node the evaluator object
+		 * @return the evaluator, or null if a problem was added
 		 */
-		private AssertionEvaluatorProfile judge(JsonNode node)
+		private AssertionEvaluatorProfile evaluator(JsonNode node)
 		{
 			return attempt("$.evaluator", () -> new AssertionEvaluatorProfile(sessionProfile(node), text(node, "prompt"),
 				text(node, "rubric"), text(node, "decision_rule"), node.get("result_schema").toString(),

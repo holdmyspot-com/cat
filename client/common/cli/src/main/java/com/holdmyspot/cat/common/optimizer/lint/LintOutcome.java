@@ -45,7 +45,7 @@ public sealed interface LintOutcome
 	}
 
 	/**
-	 * CAT's own defect stopped the pass before it checked any test, so no test was checked, no judge ran and no
+	 * CAT's own defect stopped the pass before it checked any test, so no test was checked, no evaluator ran and no
 	 * contract author is started. The user chooses to retry or to stop.
 	 */
 	sealed interface Paused extends LintOutcome

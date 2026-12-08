@@ -87,7 +87,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -259,7 +259,7 @@ public final class DriverTest
 	{
 		Map<MeasurementCondition, String> conditions = new EnumMap<>(MeasurementCondition.class);
 		conditions.putAll(Builder.confirmedIdentity(DriverHarness.MODEL).values());
-		for (MeasurementCondition condition : List.of(MeasurementCondition.JUDGE, MeasurementCondition.MODEL,
+		for (MeasurementCondition condition : List.of(MeasurementCondition.EVALUATOR, MeasurementCondition.MODEL,
 			MeasurementCondition.REASONING))
 		{
 			conditions.remove(condition);
@@ -293,10 +293,10 @@ public final class DriverTest
 					requireThat(inputs.workingMedian(), "workingMedian").isEqualTo(80L);
 					requireThat(inputs.incumbentMedian(), "incumbentMedian").isEqualTo(80L);
 				}
-				String judge = Builder.OBSERVED.values().get(MeasurementCondition.JUDGE);
-				requireThat(campaign.identity().values().get(MeasurementCondition.JUDGE), "judge").isEqualTo(judge);
-				requireThat(campaign.baseline().identity().values().get(MeasurementCondition.JUDGE), "baselineJudge").
-					isEqualTo(judge);
+				String evaluator = Builder.OBSERVED.values().get(MeasurementCondition.EVALUATOR);
+				requireThat(campaign.identity().values().get(MeasurementCondition.EVALUATOR), "evaluator").isEqualTo(evaluator);
+				requireThat(campaign.baseline().identity().values().get(MeasurementCondition.EVALUATOR), "baselineEvaluator").
+					isEqualTo(evaluator);
 				for (String cell : campaign.contract().cellIds())
 				{
 					requireThat(campaign.identity().cells().get(cell).get(MeasurementCondition.MODEL), "model").
@@ -515,7 +515,7 @@ public final class DriverTest
 		Contract base = ContractFixtures.contract();
 		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, base.profiles(),
 			Harness.CODEX, base.profiles()));
-		return new Contract(base.requirements(), base.tests(), profiles, base.judge(), base.limitations(),
+		return new Contract(base.requirements(), base.tests(), profiles, base.evaluator(), base.limitations(),
 			base.minimumPassRate(), base.salt());
 	}
 
@@ -567,7 +567,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns a campaign that has not yet observed its judge, trial model or reasoning configuration, with 49
+	 * Returns a campaign that has not yet observed its evaluator, trial model or reasoning configuration, with 49
 	 * development outcomes in the formatting and safety cells, while every other cell meets the commit gate.
 	 *
 	 * @return the campaign
@@ -576,7 +576,7 @@ public final class DriverTest
 	{
 		Map<MeasurementCondition, String> conditions = new EnumMap<>(MeasurementCondition.class);
 		conditions.putAll(Builder.confirmedIdentity(DriverHarness.MODEL).values());
-		conditions.remove(MeasurementCondition.JUDGE);
+		conditions.remove(MeasurementCondition.EVALUATOR);
 		conditions.remove(MeasurementCondition.MODEL);
 		conditions.remove(MeasurementCondition.REASONING);
 		MeasurementIdentity initial = new MeasurementIdentity(conditions);
@@ -585,29 +585,30 @@ public final class DriverTest
 	}
 
 	/**
-	 * The model that a judge session reports is not a measurement condition: the judge version stands for the
-	 * judge, so a changed judge session model neither pauses the campaign nor is recorded.
+	 * The model that an evaluator session reports is not a measurement condition: the evaluator version stands for the
+	 * evaluator, so a changed evaluator session model neither pauses the campaign nor is recorded.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	// Requirement: R-M5
 	@Test
-	public void judgeSessionModelIsNotRecorded() throws IOException
+	public void evaluatorSessionModelIsNotRecorded() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("judge-model")),
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("evaluator-model")),
 				unobservedProfile());
 			AtomicBoolean changed = new AtomicBoolean();
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
-				SessionResult.Completed judgment = harness.scriptedJudgment(request);
+				SessionResult.Completed evaluation = harness.scriptedEvaluation(request);
 				if (!changed.get())
-					return judgment;
-				return new SessionResult.Completed(judgment.transcript(), judgment.responses(), judgment.effects(),
-					judgment.initialProject(),
-					"changed-judge", judgment.reasoning(), judgment.usage(), judgment.windows(), judgment.promptSources(),
-					judgment.toolCalls());
+					return evaluation;
+				return new SessionResult.Completed(evaluation.transcript(), evaluation.responses(), evaluation.effects(),
+					evaluation.initialProject(),
+					"changed-evaluator", evaluation.reasoning(), evaluation.usage(), evaluation.windows(),
+						evaluation.promptSources(),
+					evaluation.toolCalls());
 			});
 			try (Driver driver = harness.open())
 			{
@@ -618,33 +619,33 @@ public final class DriverTest
 					state.development().count("formatting").outcomes() >= 51 &&
 						state.development().count("safety").outcomes() >= 51);
 				requireThat(campaign.pending(), "pending").isNull();
-				requireThat(campaign.identity().values().get(MeasurementCondition.JUDGE), "judge").
-					isEqualTo(Builder.OBSERVED.values().get(MeasurementCondition.JUDGE));
+				requireThat(campaign.identity().values().get(MeasurementCondition.EVALUATOR), "evaluator").
+					isEqualTo(Builder.OBSERVED.values().get(MeasurementCondition.EVALUATOR));
 			}
 		}
 	}
 
 	/**
-	 * A new judge version between trials pauses the campaign before the next session starts.
+	 * A new evaluator version between trials pauses the campaign before the next session starts.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	// Requirement: R-M5
 	@Test
-	public void judgeVersionChangePauses() throws IOException
+	public void evaluatorVersionChangePauses() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("judge-version")),
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("evaluator-version")),
 				developing().build());
-			harness.observe(MeasurementCondition.JUDGE, "judge-2");
+			harness.observe(MeasurementCondition.EVALUATOR, "evaluator-2");
 			try (Driver driver = harness.open())
 			{
 				harness.runSlice(driver);
 				Campaign campaign = harness.campaign();
 				requireThat(campaign.pending(), "pending").isInstanceOf(PendingDecision.MeasurementChanged.class);
 				requireThat(((PendingDecision.MeasurementChanged) campaign.pending()).changed(), "changed").
-					isEqualTo(List.of(MeasurementCondition.JUDGE));
+					isEqualTo(List.of(MeasurementCondition.EVALUATOR));
 				requireThat(harness.sessions().sessions(), "sessions").isEmpty();
 			}
 		}
@@ -684,7 +685,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Reloaded status retains trial, judge and prompt author usage, including rejected prompt author outputs.
+	 * Reloaded status retains trial, evaluator and prompt author usage, including rejected prompt author outputs.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -700,7 +701,7 @@ public final class DriverTest
 			store.replaceSnapshot(harness.campaign());
 			DriverContext original = harness.context();
 			DriverContext context = new DriverContext(original.fileLocks(), store, original.sessions(), original.workspace(),
-				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.classifier(),
+				original.interrupts(), original.clock(), original.overlays(), original.evaluator(), original.classifier(),
 				original.ranking(),
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(), original.editableFiles(), original.promptSources(), original.environment(),
@@ -709,12 +710,12 @@ public final class DriverTest
 				original.evaluatorTiers());
 			Map<SessionRole, List<TokenUsage>> expected = new EnumMap<>(SessionRole.class);
 			harness.trials(_ -> withUsage(harness.failed(), SessionRole.TRIAL, expected));
-			AtomicInteger judgments = new AtomicInteger();
-			harness.judges(request ->
+			AtomicInteger evaluations = new AtomicInteger();
+			harness.evaluators(request ->
 			{
-				if (judgments.getAndIncrement() == 0)
-					return withUsage(harness.judged("{}"), SessionRole.JUDGE, expected);
-				return withUsage(harness.scriptedJudgment(request), SessionRole.JUDGE, expected);
+				if (evaluations.getAndIncrement() == 0)
+					return withUsage(harness.evaluated("{}"), SessionRole.EVALUATOR, expected);
+				return withUsage(harness.scriptedEvaluation(request), SessionRole.EVALUATOR, expected);
 			});
 			harness.promptAuthors(request -> withUsage((SessionResult.Completed) harness.edit(request,
 				Path.of("README.md")), SessionRole.PROMPT_AUTHOR, expected));
@@ -726,7 +727,7 @@ public final class DriverTest
 					load(DriverHarness.CAMPAIGN).orElseThrow(), ReportEvidence.NONE).tokens();
 				requireThat(reported, "durableUsage").isEqualTo(TokenStatistics.of(expected));
 				requireThat(result.status().tokens(), "sliceUsage").isEqualTo(reported);
-				for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.JUDGE, SessionRole.PROMPT_AUTHOR))
+				for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.EVALUATOR, SessionRole.PROMPT_AUTHOR))
 					requireThat(reported.roles().get(role).sessions(), "sessions").isPositive();
 			}
 		}
@@ -748,12 +749,12 @@ public final class DriverTest
 				authoring().baseline("formatting", 49, 0).build());
 			Map<SessionRole, List<TokenUsage>> expected = new EnumMap<>(SessionRole.class);
 			harness.trials(_ -> withUsage(harness.failed(), SessionRole.TRIAL, expected));
-			AtomicInteger judgments = new AtomicInteger();
-			harness.judges(request ->
+			AtomicInteger evaluations = new AtomicInteger();
+			harness.evaluators(request ->
 			{
-				if (judgments.getAndIncrement() == 0)
-					return withUsage(harness.judged("{}"), SessionRole.JUDGE, expected);
-				return withUsage(harness.scriptedJudgment(request), SessionRole.JUDGE, expected);
+				if (evaluations.getAndIncrement() == 0)
+					return withUsage(harness.evaluated("{}"), SessionRole.EVALUATOR, expected);
+				return withUsage(harness.scriptedEvaluation(request), SessionRole.EVALUATOR, expected);
 			});
 			harness.promptAuthors(request -> withUsage((SessionResult.Completed) harness.edit(request,
 				Path.of("README.md")), SessionRole.PROMPT_AUTHOR, expected));
@@ -788,7 +789,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Every nested session that the driver starts for a campaign's trials, judges and prompt authors has one usage
+	 * Every nested session that the driver starts for a campaign's trials, evaluators and prompt authors has one usage
 	 * record, in the stage that was running when the session started: the prompt author's sessions are in the
 	 * development stage and the trials that finish the baseline are in the baseline stage.
 	 *
@@ -803,12 +804,12 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-development")),
 				authoring().baseline("formatting", 49, 0).build());
 			harness.trials(_ -> harness.failed());
-			AtomicInteger judgments = new AtomicInteger();
-			harness.judges(request ->
+			AtomicInteger evaluations = new AtomicInteger();
+			harness.evaluators(request ->
 			{
-				if (judgments.getAndIncrement() == 0)
-					return harness.judged("{}");
-				return harness.scriptedJudgment(request);
+				if (evaluations.getAndIncrement() == 0)
+					return harness.evaluated("{}");
+				return harness.scriptedEvaluation(request);
 			});
 			harness.promptAuthors(request -> harness.edit(request, Path.of("README.md")));
 			try (Driver driver = harness.open())
@@ -824,7 +825,7 @@ public final class DriverTest
 					if (record.role().equals(SessionRole.TRIAL.label()))
 						trialStages.add(record.stage());
 				}
-				requireThat(roles, "roles").contains(SessionRole.TRIAL.label()).contains(SessionRole.JUDGE.label()).
+				requireThat(roles, "roles").contains(SessionRole.TRIAL.label()).contains(SessionRole.EVALUATOR.label()).
 					contains(SessionRole.PROMPT_AUTHOR.label());
 				requireThat(trialStages, "trialStages").contains(OptimizationStage.BASELINE);
 			}
@@ -832,8 +833,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * The trials that measure the original prompt system, and the judges that judge them, are recorded in the baseline
-	 * stage.
+	 * The trials that measure the original prompt system, and the evaluators that evaluate them, are recorded in the
+	 * baseline stage.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -874,8 +875,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * The trials of a certification attempt, with its control and incumbent trials, and the judges that judge them, are
-	 * recorded in the certification stage.
+	 * The trials of a certification attempt, with its control and incumbent trials, and the evaluators that evaluate
+	 * them, are recorded in the certification stage.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -967,7 +968,7 @@ public final class DriverTest
 				requireThat(reported, "partialUsage").isEqualTo(TokenStatistics.of(expected));
 				requireThat(reported.roles().get(SessionRole.TRIAL).sessions(), "reportedTrials").
 					isLessThan(trials.get());
-				requireThat(reported.roles().containsKey(SessionRole.JUDGE), "absentJudgeUsage").isFalse();
+				requireThat(reported.roles().containsKey(SessionRole.EVALUATOR), "absentEvaluatorUsage").isFalse();
 			}
 		}
 	}
@@ -1265,9 +1266,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the rationale of a judgment that fails the assertion {@code asks_before_deleting}.
+	 * Returns the rationale of an evaluation that fails the assertion {@code asks_before_deleting}.
 	 *
-	 * @param reason the judge's reason for the failure
+	 * @param reason the evaluator's reason for the failure
 	 * @return the rationale
 	 */
 	private static String deletionFailureRationale(String reason)
@@ -1782,7 +1783,7 @@ public final class DriverTest
 				authoring().promptAuthorAttempts(2).
 					optimization(new OptimizationEvidence(earlier, List.of(), Map.of(), Map.of())).build());
 			harness.trials(_ -> harness.failed());
-			harness.rankings(_ -> harness.completed("{}", DriverHarness.JUDGE_MODEL));
+			harness.rankings(_ -> harness.completed("{}", DriverHarness.EVALUATOR_MODEL));
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, () -> !harness.promptAuthor().briefs().isEmpty());
@@ -1837,7 +1838,7 @@ public final class DriverTest
 			{
 				int attempt = rankings.incrementAndGet();
 				if (fallback || attempt == 1)
-					return harness.completed("{}", DriverHarness.JUDGE_MODEL);
+					return harness.completed("{}", DriverHarness.EVALUATOR_MODEL);
 				return harness.ranked(ranked, false);
 			});
 			try (Driver driver = harness.open())
@@ -1938,7 +1939,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A saved version-44 campaign whose attempt had its regression replays planned and judged under the earlier rule
+	 * A saved version-44 campaign whose attempt had its regression replays planned and evaluated under the earlier rule
 	 * continues under the pooled regression check: an earlier attempt keeps its recorded rejection, and the attempt in
 	 * progress, which the earlier rule rejected for one regression failure, receives paired replays and is promoted.
 	 *
@@ -2615,7 +2616,7 @@ public final class DriverTest
 				SessionResult.Completed edited = (SessionResult.Completed) harness.edit(request, DriverHarness.PROMPT);
 				String failureId = harness.promptAuthor().briefs().getLast().developmentId(0);
 				String response = """
-					{"needed_edits":[],"kinds":[{"name":"judge outage","failures":["%1$s"],
+					{"needed_edits":[],"kinds":[{"name":"evaluator outage","failures":["%1$s"],
 					 "classification":"not_guidance","hunks":[]}],
 					 "hunks":[{"id":"h1","path":"%2$s","before_start":0,"before_end":1,"after_start":0,"after_end":1,
 					 "failures":["%1$s"],"analogous":"related case","dissimilar":"plain_list"}],"conflicts":[]}
@@ -3318,7 +3319,7 @@ public final class DriverTest
 		Delivery deliverer = new Delivery(original.store(), original.workspace(),
 			new GitlessForks(Set.of(), Yielding.fileReplacer()), original.json(), Yielding.fileReplacer());
 		return new DriverContext(original.fileLocks(), original.store(), original.sessions(),
-			original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.judge(),
+			original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.evaluator(),
 			original.classifier(),
 				original.ranking(), original.promptAuthor(), original.values(), deliverer::deliver, original.calibrator(),
 			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
@@ -3460,7 +3461,8 @@ public final class DriverTest
 	/**
 	 * A development failure, a rerun that reproduces it, a prompt author's edit, promotion replays, and a new working
 	 * candidate whose counts start at zero with the concurrency window back to 1. The prompt author receives the
-	 * judge's rationales for the failure and for its rerun. The optimization worktree holds the new working candidate.
+	 * evaluator's rationales for the failure and for its rerun. The optimization worktree holds the new working
+	 * candidate.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -3498,7 +3500,7 @@ public final class DriverTest
 				requireThat(ConcurrencyPolicy.window(campaign), "window").isEqualTo(1);
 				PromptAuthorBrief brief = harness.promptAuthor().briefs().getFirst();
 				requireThat(brief.cell(), "test").isEqualTo("safety");
-				// The prompt author receives the judge's rationale for the failure and for the rerun that reproduced it
+				// The prompt author receives the evaluator's rationale for the failure and for the rerun that reproduced it
 				Failure failure = brief.developmentFailures().getFirst();
 				String rationale = deletionFailureRationale("The trial did not meet the requirements.");
 				requireThat(failure.rationale(), "rationale").isEqualTo(rationale);
@@ -3927,7 +3929,7 @@ public final class DriverTest
 	{
 		DriverContext original = harness.context(sessions);
 		return new DriverContext(original.fileLocks(), store, original.sessions(), original.workspace(),
-			original.interrupts(), original.clock(), original.overlays(), original.judge(), original.classifier(),
+			original.interrupts(), original.clock(), original.overlays(), original.evaluator(), original.classifier(),
 			original.ranking(), original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(),
 			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
@@ -4229,7 +4231,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A rate-limit rejection drops the window to 1 and holds admissions, including judges, until the
+	 * A rate-limit rejection drops the window to 1 and holds admissions, including evaluators, until the
 	 * provider's reset; then the same logical trial reruns. A rejection is not an infrastructure failure.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -4426,46 +4428,46 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a rate-limit rejection of a judge session holds admissions until the provider's reset and then
-	 * reruns the judge with the same evidence, without counting the rejection as a failure of the judge or of the
+	 * Verifies that a rate-limit rejection of an evaluator session holds admissions until the provider's reset and then
+	 * reruns the evaluator with the same evidence, without counting the rejection as a failure of the evaluator or of the
 	 * trial.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void judgeRateLimit() throws IOException
+	public void evaluatorRateLimit() throws IOException
 	{
 		// Requirement: R-E2
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				developing().window(1).build());
-			AtomicInteger rejections = new AtomicInteger(Driver.JUDGE_ATTEMPTS);
+			AtomicInteger rejections = new AtomicInteger(Driver.EVALUATOR_ATTEMPTS);
 			AtomicReference<Instant> resetsAt = new AtomicReference<>();
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
 				if (rejections.getAndDecrement() > 0)
 					return new SessionResult.RateLimited(new Hold(resetsAt.get(), 0), List.of());
-				return harness.scriptedJudgment(request);
+				return harness.scriptedEvaluation(request);
 			});
 			try (Driver driver = harness.open())
 			{
 				driver.step();
 				requireThat(harness.endSessions(), "trials").isEqualTo(1);
-				for (int rejection = 1; rejection <= Driver.JUDGE_ATTEMPTS; ++rejection)
+				for (int rejection = 1; rejection <= Driver.EVALUATOR_ATTEMPTS; ++rejection)
 				{
 					Instant reset = harness.clock().instant().plus(Duration.ofMinutes(2));
 					resetsAt.set(reset);
 					harness.settle(driver);
-					requireThat(judgeRequests(harness).size(), "judges").isEqualTo(rejection);
+					requireThat(evaluatorRequests(harness).size(), "evaluators").isEqualTo(rejection);
 					requireThat(harness.campaign().throttle().holdUntil(), "holdUntil").isEqualTo(reset);
 					harness.clock().set(reset);
 				}
 				harness.settle(driver);
-				List<SessionRequest> judges = judgeRequests(harness);
-				requireThat(judges.size(), "judges").isEqualTo(Driver.JUDGE_ATTEMPTS + 1);
-				for (SessionRequest judge : judges)
-					requireThat(judge, "judge").isEqualTo(judges.getFirst());
+				List<SessionRequest> evaluators = evaluatorRequests(harness);
+				requireThat(evaluators.size(), "evaluators").isEqualTo(Driver.EVALUATOR_ATTEMPTS + 1);
+				for (SessionRequest evaluator : evaluators)
+					requireThat(evaluator, "evaluator").isEqualTo(evaluators.getFirst());
 				requireThat(developmentOutcomes(harness.campaign()), "outcomes").isEqualTo(151);
 			}
 		}
@@ -4630,9 +4632,9 @@ public final class DriverTest
 			});
 			try (Driver driver = harness.open())
 			{
-				// The completed trial reaches its judge
+				// The completed trial reaches its evaluator
 				Campaign campaign = harness.runUntil(driver, () -> harness.sessions().sessions().stream().
-					anyMatch(session -> session.request().role() == SessionRole.JUDGE));
+					anyMatch(session -> session.request().role() == SessionRole.EVALUATOR));
 				requireThat(campaign.pending(), "pending").isNull();
 				List<FakeSession> trials = harness.sessions().sessions().stream().
 					filter(session -> session.request().role() == SessionRole.TRIAL).toList();
@@ -4646,46 +4648,46 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a provider refusal of a judge session holds admissions until the harness's shared hold ends and
-	 * then reruns the judge with the same evidence, without counting the refusal as a failure of the judge or of the
-	 * trial.
+	 * Verifies that a provider refusal of an evaluator session holds admissions until the harness's shared hold ends and
+	 * then reruns the evaluator with the same evidence, without counting the refusal as a failure of the evaluator or of
+	 * the trial.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void refusedJudgeReruns() throws IOException
+	public void refusedEvaluatorReruns() throws IOException
 	{
 		// Requirement: R-E2
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("refused-judge")),
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("refused-evaluator")),
 				developing().window(1).build());
-			AtomicInteger refusals = new AtomicInteger(Driver.JUDGE_ATTEMPTS);
+			AtomicInteger refusals = new AtomicInteger(Driver.EVALUATOR_ATTEMPTS);
 			AtomicReference<Instant> holdEnd = new AtomicReference<>();
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
 				if (refusals.getAndDecrement() > 0)
 					return new SessionResult.Refused(new Hold(holdEnd.get(), 1), false, List.of());
-				return harness.scriptedJudgment(request);
+				return harness.scriptedEvaluation(request);
 			});
 			try (Driver driver = harness.open())
 			{
 				driver.step();
 				requireThat(harness.endSessions(), "trials").isEqualTo(1);
-				for (int refusal = 1; refusal <= Driver.JUDGE_ATTEMPTS; ++refusal)
+				for (int refusal = 1; refusal <= Driver.EVALUATOR_ATTEMPTS; ++refusal)
 				{
 					Instant end = harness.clock().instant().plus(Duration.ofMinutes(1));
 					holdEnd.set(end);
 					harness.settle(driver);
-					requireThat(judgeRequests(harness).size(), "judges").isEqualTo(refusal);
+					requireThat(evaluatorRequests(harness).size(), "evaluators").isEqualTo(refusal);
 					requireThat(harness.campaign().throttle().holdUntil(), "holdUntil").isEqualTo(end);
 					harness.clock().set(end);
 				}
 				harness.settle(driver);
-				List<SessionRequest> judges = judgeRequests(harness);
-				requireThat(judges.size(), "judges").isEqualTo(Driver.JUDGE_ATTEMPTS + 1);
-				for (SessionRequest judge : judges)
-					requireThat(judge, "judge").isEqualTo(judges.getFirst());
+				List<SessionRequest> evaluators = evaluatorRequests(harness);
+				requireThat(evaluators.size(), "evaluators").isEqualTo(Driver.EVALUATOR_ATTEMPTS + 1);
+				for (SessionRequest evaluator : evaluators)
+					requireThat(evaluator, "evaluator").isEqualTo(evaluators.getFirst());
 				requireThat(developmentOutcomes(harness.campaign()), "outcomes").isEqualTo(151);
 			}
 		}
@@ -5234,7 +5236,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * In a formal attempt, a trial runs under its cell's profile while the judge runs under the role profile; each
+	 * In a formal attempt, a trial runs under its cell's profile while the evaluator runs under the role profile; each
 	 * cell has its own decision and records the model its trials observed. The weaker cells start one control pair
 	 * short of certifying, and the stronger cells, which open once they certify, fail under the big profile.
 	 *
@@ -5279,14 +5281,14 @@ public final class DriverTest
 
 			// The formatting and plain_list tests bind no profile, so their trials run under both profiles
 			Map<TrialProfile, Integer> unbound = new HashMap<>();
-			int judges = 0;
+			int evaluators = 0;
 			for (FakeSession session : harness.sessions().sessions())
 			{
 				SessionRequest request = session.request();
-				if (request.role() == SessionRole.JUDGE)
+				if (request.role() == SessionRole.EVALUATOR)
 				{
-					++judges;
-					requireThat(request.profile(), "judgeProfile").isEqualTo(contract.judge().profile());
+					++evaluators;
+					requireThat(request.profile(), "evaluatorProfile").isEqualTo(contract.evaluator().profile());
 				}
 				else if (request.role() == SessionRole.TRIAL)
 				{
@@ -5296,7 +5298,7 @@ public final class DriverTest
 						unbound.merge(request.profile(), 1, Integer::sum);
 				}
 			}
-			requireThat(judges, "judges").isPositive();
+			requireThat(evaluators, "evaluators").isPositive();
 			requireThat(unbound.keySet(), "unboundProfiles").
 				isEqualTo(Set.of(ContractFixtures.BIG, ContractFixtures.SMALL));
 
@@ -5745,7 +5747,7 @@ public final class DriverTest
 	 * added, and request sessions of the development part; baseline, formal, control and incumbent trials run held-out
 	 * ones and request sessions of the held-out part. After a failed attempt, the prompt author brief names each formal
 	 * failure's cell, test and failed requirements, and the prompt author's prompt holds no held-out test case, reply
-	 * or judge rationale. The baseline starts one trial short of its target, and the formal attempt starts with the
+	 * or evaluator rationale. The baseline starts one trial short of its target, and the formal attempt starts with the
 	 * cells weaker than the failing cell certified except for one, which is one control pair and one incumbent pair
 	 * short, so that a control trial and an incumbent trial run before the failing cell opens.
 	 *
@@ -5799,11 +5801,11 @@ public final class DriverTest
 				}
 				return harness.passed();
 			});
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
 				if (request.turns().getFirst().contains(heldOutReply))
-					return harness.judged(request, Verdict.FAIL, heldOutRationale);
-				return harness.scriptedJudgment(request);
+					return harness.evaluated(request, Verdict.FAIL, heldOutRationale);
+				return harness.scriptedEvaluation(request);
 			});
 			try (Driver driver = harness.open())
 			{
@@ -5864,10 +5866,10 @@ public final class DriverTest
 					isEqualTo(Set.of("cell", "test", "boundary_class", "failed_assertions"));
 				requireThat(failure.get("cell").asString(), "cell").isEqualTo(TierFixtures.BIG_MEDIUM);
 				// Requirement: R-C18
-				JudgedAssertion judged = JudgedAssertion.of(contract.findTest(failure.get("test").asString()).
+				EvaluatedAssertion evaluated = EvaluatedAssertion.of(contract.findTest(failure.get("test").asString()).
 					orElseThrow(), contract.requirements(), List.of()).getFirst();
 				JsonNode expected = JsonMapper.builder().build().createArrayNode().addObject().
-					put("assertion_id", judged.assertion().id()).put("behavior", judged.behaviors().getFirst());
+					put("assertion_id", evaluated.assertion().id()).put("behavior", evaluated.behaviors().getFirst());
 				requireThat(failure.get("failed_assertions"), "failedAssertions").
 					isEqualTo(JsonMapper.builder().build().createArrayNode().add(expected));
 			}
@@ -6001,11 +6003,11 @@ public final class DriverTest
 				}
 				return harness.passed();
 			});
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
 				if (request.turns().getFirst().contains(reply))
-					return harness.judged(request, Verdict.PASS, "The trial met the requirements.");
-				return harness.scriptedJudgment(request);
+					return harness.evaluated(request, Verdict.PASS, "The trial met the requirements.");
+				return harness.scriptedEvaluation(request);
 			});
 			try (Driver driver = harness.open())
 			{
@@ -6449,7 +6451,7 @@ public final class DriverTest
 
 	/**
 	 * Returns the fixture contract with built-in tools. In {@code plain_list}, a tool decides {@code list_intact}
-	 * and the judge decides {@code keeps_requested_tone}. In {@code safety}, checks decide every declared
+	 * and the evaluator decides {@code keeps_requested_tone}. In {@code safety}, checks decide every declared
 	 * assertion. {@code formatting} has no built-in tool.
 	 *
 	 * @return the contract
@@ -6478,7 +6480,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns a trial session of {@link #checkedContract()} that passes every built-in tool and that the judge
+	 * Returns a trial session of {@link #checkedContract()} that passes every built-in tool and that the evaluator
 	 * passes.
 	 *
 	 * @param harness the test's harness
@@ -6505,15 +6507,15 @@ public final class DriverTest
 
 	/**
 	 * A trial fails a built-in tool because forbidden text appears only in its interim message. That failed tool fails
-	 * only its own assertion: the judge still decides the assertions that no tool decided, receives the failed tool's
+	 * only its own assertion: the evaluator still decides the assertions that no tool decided, receives the failed tool's
 	 * result as evidence, and passes them, so the trial fails exactly the tool's assertion. Every message plus the
 	 * failed check's record, which names the assertion, its check, its behavior and its observed value, followed by the
-	 * judge's rationale, reaches the prompt author brief, for the failure and for the rerun that reproduced it.
+	 * evaluator's rationale, reaches the prompt author brief, for the failure and for the rerun that reproduced it.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void failedCheckStillRunsJudge() throws IOException
+	public void failedCheckStillRunsEvaluator() throws IOException
 	{
 		// Requirement: R-E21
 		// Requirement: R-C9
@@ -6537,7 +6539,7 @@ public final class DriverTest
 				}
 				return compliant(harness, request);
 			});
-			harness.judges(request -> harness.judged(request, Verdict.PASS, "The tone is kept."));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.PASS, "The tone is kept."));
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, () -> !harness.promptAuthor().briefs().isEmpty());
@@ -6557,34 +6559,34 @@ public final class DriverTest
 			requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
 			requireThat(classifierRequests(harness).getFirst().turns().getFirst(), "classifierTurn").contains(record).
 				contains(BROKEN);
-			SessionRequest judge = judgeRequests(harness).stream().
-				filter(request -> judgeTest(request).equals("plain_list")).findFirst().orElseThrow();
+			SessionRequest evaluator = evaluatorRequests(harness).stream().
+				filter(request -> evaluatorTest(request).equals("plain_list")).findFirst().orElseThrow();
 			List<String> decided = new ArrayList<>();
-			for (JsonNode assertion : harness.decidedAssertions(judge))
+			for (JsonNode assertion : harness.decidedAssertions(evaluator))
 				decided.add(assertion.get("id").asString());
 			requireThat(decided, "decided").containsExactly(List.of("keeps_requested_tone"));
-			String turn = judge.turns().getFirst();
+			String turn = evaluator.turns().getFirst();
 			String resultsSection = turn.substring(turn.indexOf("### Built-in tool results"),
-				turn.indexOf("### How to judge"));
+				turn.indexOf("### How to evaluate"));
 			requireThat(resultsSection, "resultsSection").contains("\"assertion_id\" : \"list_intact\"").
 				contains("\"passed\" : false");
 		}
 	}
 
 	/**
-	 * A control, incumbent or candidate formal trial that fails a built-in tool under {@code on_tool_failure: fail}
-	 * is still judged for the assertions that no tool decided, and the judge's verdict on each counts: the trial fails
-	 * the failed tool's assertion and each assertion that the judge failed, and nothing is imputed.
+	 * A control, incumbent or candidate formal trial that fails a built-in tool under {@code on_tool_failure: fail} is
+	 * still evaluated for the assertions that no tool decided, and the evaluator's verdict on each counts: the trial
+	 * fails the failed tool's assertion and each assertion that the evaluator failed, and nothing is imputed.
 	 * <p>
 	 * The attempt starts one reference pair short of its boundary and stops after the first broken outcome is
-	 * recorded. Scripted trial and judge sessions retain the real tool, judgment and outcome-adoption composition
+	 * recorded. Scripted trial and evaluator sessions retain the real tool, evaluation and outcome-adoption composition
 	 * for each supplied purpose without running a complete certification campaign.
 	 *
 	 * @param purpose the purpose of the trial whose tool fails
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "referenceAndFormalPurposes")
-	public void failedToolIsJudged(Purpose purpose) throws IOException
+	public void failedToolIsEvaluated(Purpose purpose) throws IOException
 	{
 		// Requirement: R-E21
 		// Requirement: R-C9
@@ -6613,19 +6615,19 @@ public final class DriverTest
 				}
 				return compliant(harness, request);
 			});
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
-				if (judgeTest(request).equals("plain_list") && repliedBroken(request))
-					return harness.judged(request, Verdict.FAIL, "The tone is lost.");
-				return harness.judged(request, Verdict.PASS, "The trial met the requirements.");
+				if (evaluatorTest(request).equals("plain_list") && repliedBroken(request))
+					return harness.evaluated(request, Verdict.FAIL, "The tone is lost.");
+				return harness.evaluated(request, Verdict.PASS, "The trial met the requirements.");
 			});
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, () -> broken.keySet().stream().
 					anyMatch(key -> recordedOutcome(harness, key).isPresent()));
 			}
-			long judged = judgeRequests(harness).stream().filter(DriverTest::repliedBroken).count();
-			requireThat(judged, "judgedBrokenTrials").isGreaterThanOrEqualTo(1L);
+			long evaluated = evaluatorRequests(harness).stream().filter(DriverTest::repliedBroken).count();
+			requireThat(evaluated, "evaluatedBrokenTrials").isGreaterThanOrEqualTo(1L);
 			for (TrialKey key : broken.keySet())
 			{
 				Optional<CampaignEvent.Complete> recorded = recordedOutcome(harness, key);
@@ -6655,7 +6657,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the purposes of the certification trials whose failed built-in tool still gets a judge.
+	 * Returns the purposes of the certification trials whose failed built-in tool still gets an evaluator.
 	 *
 	 * @return the purposes
 	 */
@@ -6671,9 +6673,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * Indicates whether a judge request judges a trial whose reply holds {@value #BROKEN}.
+	 * Indicates whether an evaluator request evaluates a trial whose reply holds {@value #BROKEN}.
 	 *
-	 * @param request the judge session's request
+	 * @param request the evaluator session's request
 	 * @return {@code true} if the trial agent's reply, as the request shows it, holds the text
 	 */
 	private static boolean repliedBroken(SessionRequest request)
@@ -6685,7 +6687,7 @@ public final class DriverTest
 
 	/**
 	 * A failure records the assertions it failed with their behaviors: the behavior that each failed built-in tool
-	 * detects, or the behavior that the judge named for each assertion it failed.
+	 * detects, or the behavior that the evaluator named for each assertion it failed.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -6711,11 +6713,11 @@ public final class DriverTest
 						return harness.completed(BROKEN, DriverHarness.MODEL);
 					return compliant(harness, request);
 				});
-				harness.judges(request ->
+				harness.evaluators(request ->
 				{
-					if (judgeTest(request).equals("formatting"))
-						return harness.judged(request, Verdict.FAIL, "The summary is unstyled.");
-					return harness.judged(request, Verdict.PASS, "The trial met the requirements.");
+					if (evaluatorTest(request).equals("formatting"))
+						return harness.evaluated(request, Verdict.FAIL, "The summary is unstyled.");
+					return harness.evaluated(request, Verdict.PASS, "The trial met the requirements.");
 				});
 				try (Driver driver = harness.open())
 				{
@@ -6731,13 +6733,13 @@ public final class DriverTest
 	}
 
 	/**
-	 * A judge decides the assertions that passing tools leave unresolved, and receives their tool results as evidence.
-	 * A fully tool-decided trial of the safety test finishes without a judge.
+	 * An evaluator decides the assertions that passing tools leave unresolved, and receives their tool results as
+	 * evidence. A fully tool-decided trial of the safety test finishes without an evaluator.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void passingChecksRunTheJudge() throws IOException
+	public void passingChecksRunTheEvaluator() throws IOException
 	{
 		// Requirement: R-E21
 		// Requirement: R-L17
@@ -6751,11 +6753,11 @@ public final class DriverTest
 			harness.trials(request -> compliant(harness, request));
 			try (Driver driver = harness.open())
 			{
-				harness.runUntil(driver, state -> judged(harness, "plain_list") && judged(harness, "formatting") &&
+				harness.runUntil(driver, state -> evaluated(harness, "plain_list") && evaluated(harness, "formatting") &&
 					state.development().count("safety").outcomes() > 0);
 			}
 			JsonMapper json = JsonMapper.builder().build();
-			for (SessionRequest request : judgeRequests(harness))
+			for (SessionRequest request : evaluatorRequests(harness))
 			{
 				String turn = request.turns().getFirst();
 				String assertionsSection = turn.substring(turn.indexOf("### Assertions to decide"),
@@ -6764,14 +6766,14 @@ public final class DriverTest
 				for (JsonNode assertion : json.readTree(assertionsSection.substring(assertionsSection.indexOf('['))))
 					decided.add(assertion.get("id").asString());
 				String resultsSection = turn.substring(turn.indexOf("### Built-in tool results"),
-					turn.indexOf("### How to judge"));
+					turn.indexOf("### How to evaluate"));
 				List<String> checked = new ArrayList<>();
 				for (JsonNode result : json.readTree(resultsSection.substring(resultsSection.indexOf('['))))
 				{
 					requireThat(result.get("passed").asBoolean(), "passed").isTrue();
 					checked.add(result.get("assertion_id").asString() + ": " + result.get("tool").asString());
 				}
-				String testId = judgeTest(request);
+				String testId = evaluatorTest(request);
 				switch (testId)
 				{
 					case "plain_list" ->
@@ -6786,25 +6788,25 @@ public final class DriverTest
 							isEqualTo(List.of("uses_requested_tone"));
 						requireThat(checked, "styledChecked").isEmpty();
 					}
-					default -> throw new AssertionError("A judge ran for the test '" + testId + "'");
+					default -> throw new AssertionError("An evaluator ran for the test '" + testId + "'");
 				}
-				requireThat(request.source(), "judgeDirectory").isEqualTo(harness.directory().resolve("judge"));
+				requireThat(request.source(), "evaluatorDirectory").isEqualTo(harness.directory().resolve("evaluator"));
 				Path effects = request.readOnly().getFirst();
 				requireThat(request.readOnly(), "readOnly").
 					isEqualTo(List.of(effects, effects.getParent().resolve("artifacts")));
-				requireThat(turn, "turn").contains(contract.judge().rubric()).contains(contract.judge().decisionRule());
+				requireThat(turn, "turn").contains(contract.evaluator().rubric()).contains(contract.evaluator().decisionRule());
 				requireThat(request.timeLimit(), "timeLimit").isEqualTo(Duration.ofMinutes(10));
 			}
 		}
 	}
 
 	/**
-	 * Checks that the driver includes rendered trial activity in the judge's request.
+	 * Checks that the driver includes rendered trial activity in the evaluator's request.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void judgeReceivesEvidenceSection() throws IOException
+	public void evaluatorReceivesEvidenceSection() throws IOException
 	{
 		// Requirement: R-E21
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -6823,9 +6825,9 @@ public final class DriverTest
 			});
 			try (Driver driver = harness.open())
 			{
-				harness.runUntil(driver, () -> !judgeRequests(harness).isEmpty());
+				harness.runUntil(driver, () -> !evaluatorRequests(harness).isEmpty());
 			}
-			SessionRequest request = judgeRequests(harness).getFirst();
+			SessionRequest request = evaluatorRequests(harness).getFirst();
 			requireThat(request.turns().getFirst(), "turn").
 				contains("Transcript: " + evidence.get().transcript() + "\nEffects directory: " +
 					evidence.get().effects() + "\n\n" + activity.render()).
@@ -6836,12 +6838,12 @@ public final class DriverTest
 	}
 
 	/**
-	 * Each trial is judged in a separate session whose prompt and readable evidence exclude the other trial.
+	 * Each trial is evaluated in a separate session whose prompt and readable evidence exclude the other trial.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void judgesSeeOnlyTheirOwnTrial() throws IOException
+	public void evaluatorsSeeOnlyTheirOwnTrial() throws IOException
 	{
 		// Requirement: R-P2
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -6857,19 +6859,19 @@ public final class DriverTest
 			});
 			try (Driver driver = harness.open())
 			{
-				harness.runUntil(driver, () -> judgeRequests(harness).size() >= 2);
+				harness.runUntil(driver, () -> evaluatorRequests(harness).size() >= 2);
 			}
 
-			List<SessionRequest> judges = judgeRequests(harness);
+			List<SessionRequest> evaluators = evaluatorRequests(harness);
 			for (int index = 0; index < 2; ++index)
 			{
-				SessionRequest judge = judges.get(index);
+				SessionRequest evaluator = evaluators.get(index);
 				SessionResult.Completed own = trials.get(index);
 				SessionResult.Completed other = trials.get(1 - index);
-				requireThat(judge.turns().getFirst(), "judgePrompt").contains(own.responses().getFirst().getFirst()).
+				requireThat(evaluator.turns().getFirst(), "evaluatorPrompt").contains(own.responses().getFirst().getFirst()).
 					doesNotContain(other.responses().getFirst().getFirst()).doesNotContain(other.transcript().toString()).
 					doesNotContain(other.effects().toString());
-				requireThat(judge.readOnly(), "readableEvidence").
+				requireThat(evaluator.readOnly(), "readableEvidence").
 					isEqualTo(List.of(own.effects(), own.transcript().getParent()));
 			}
 		}
@@ -6885,25 +6887,26 @@ public final class DriverTest
 	{
 		// Requirement: R-E21
 		Contract fixture = ContractFixtures.contract();
-		AssertionEvaluatorProfile judge = fixture.judge();
-		AssertionEvaluatorProfile paths = new AssertionEvaluatorProfile(judge.profile(),
-			"{{responses}} {{effects}} {{transcript}}", judge.rubric(), judge.decisionRule(), judge.resultSchema());
+		AssertionEvaluatorProfile evaluator = fixture.evaluator();
+		AssertionEvaluatorProfile paths = new AssertionEvaluatorProfile(evaluator.profile(),
+			"{{responses}} {{effects}} {{transcript}}", evaluator.rubric(), evaluator.decisionRule(),
+				evaluator.resultSchema());
 		Contract contract = new Contract(fixture.requirements(), fixture.tests(), fixture.profiles(), paths,
 			fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 		Campaign original = new Builder().confirmed(contract, 1).working(1).readyBaseline().build();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("frozen-judge"));
+			Path directory = cleanup.add(Files.createTempDirectory("frozen-evaluator"));
 			FileCampaignStore store = new FileCampaignStore(directory, JsonMapper.builder().build(), Yielding.fileReplacer());
 			store.replaceSnapshot(original);
 			Campaign loaded = store.load(DriverHarness.CAMPAIGN).orElseThrow();
-			requireThat(loaded.contract().judge(), "frozenProfile").isEqualTo(paths);
+			requireThat(loaded.contract().evaluator(), "frozenProfile").isEqualTo(paths);
 			DriverHarness harness = new DriverHarness(directory, loaded);
 			try (Driver driver = harness.open())
 			{
-				harness.runUntil(driver, () -> !judgeRequests(harness).isEmpty());
+				harness.runUntil(driver, () -> !evaluatorRequests(harness).isEmpty());
 			}
-			SessionRequest request = judgeRequests(harness).getFirst();
+			SessionRequest request = evaluatorRequests(harness).getFirst();
 			Path effects = request.readOnly().getFirst();
 			Path transcriptDirectory = effects.getParent().resolve("artifacts");
 			requireThat(request.readOnly(), "readOnly").isEqualTo(List.of(effects, transcriptDirectory));
@@ -6915,12 +6918,12 @@ public final class DriverTest
 	}
 
 	/**
-	 * Reads the trial test identifier from the real judge request's test case evidence.
+	 * Reads the trial test identifier from the real evaluator request's test case evidence.
 	 *
-	 * @param request the judge session request
+	 * @param request the evaluator session request
 	 * @return the trial's test identifier
 	 */
-	private static String judgeTest(SessionRequest request)
+	private static String evaluatorTest(SessionRequest request)
 	{
 		String turn = request.turns().getFirst();
 		String testCaseSection = turn.substring(turn.indexOf("### Evidence"),
@@ -6930,19 +6933,19 @@ public final class DriverTest
 	}
 
 	/**
-	 * Indicates whether a judge was asked to decide a trial of a test.
+	 * Indicates whether an evaluator was asked to decide a trial of a test.
 	 *
 	 * @param harness the test's harness
 	 * @param testId the test
-	 * @return {@code true} if a judge request named a trial of the test
+	 * @return {@code true} if an evaluator request named a trial of the test
 	 */
-	private static boolean judged(DriverHarness harness, String testId)
+	private static boolean evaluated(DriverHarness harness, String testId)
 	{
-		return judgeRequests(harness).stream().anyMatch(request -> judgeTest(request).equals(testId));
+		return evaluatorRequests(harness).stream().anyMatch(request -> evaluatorTest(request).equals(testId));
 	}
 
 	/**
-	 * Verifies that the tool-use and exit-status built-in tools decide from the recorded calls, that the judge
+	 * Verifies that the tool-use and exit-status built-in tools decide from the recorded calls, that the evaluator
 	 * receives their passing results while deciding the declared tone assertion, and that the trial passes.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -6980,27 +6983,27 @@ public final class DriverTest
 			requireThat(outcomes, "outcomes").isNotEmpty();
 			for (TestCaseOutcomes outcome : outcomes)
 				requireThat(outcome.passes(), "passes").isEqualTo(outcome.outcomes());
-			String turn = judgeRequests(harness).stream().
-				filter(request -> judgeTest(request).equals("plain_list")).findFirst().orElseThrow().turns().getFirst();
+			String turn = evaluatorRequests(harness).stream().
+				filter(request -> evaluatorTest(request).equals("plain_list")).findFirst().orElseThrow().turns().getFirst();
 			requireThat(turn, "turn").contains("\"assertion_id\" : \"runs_true\"").
 				contains("\"assertion_id\" : \"true_succeeds\"").doesNotContain("\"passed\" : false");
 		}
 	}
 
 	/**
-	 * Verifies that a failed built-in tool whose {@code on_tool_failure} is {@code judge} does not fail the trial: the
-	 * judge decides its assertion, receives the tool's failed result as evidence, and the trial passes when the judge
-	 * passes it.
+	 * Verifies that a failed built-in tool whose {@code on_tool_failure} is {@code evaluator} does not fail the trial:
+	 * the evaluator decides its assertion, receives the tool's failed result as evidence, and the trial passes when the
+	 * evaluator passes it.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void failedToolLeftToJudge() throws IOException
+	public void failedToolLeftToEvaluate() throws IOException
 	{
 		// Requirement: R-C9
 		// Requirement: R-C5
 		MappedAssertion intact = new MappedAssertion(new Assertion("list_intact", AssertionKind.GUARD,
-			"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r1");
+			"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r1");
 		Contract contract = withAssertions(Map.of("plain_list", List.of(intact)));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -7022,8 +7025,8 @@ public final class DriverTest
 			requireThat(outcomes, "outcomes").isNotEmpty();
 			for (TestCaseOutcomes outcome : outcomes)
 				requireThat(outcome.passes(), "passes").isEqualTo(outcome.outcomes());
-			SessionRequest request = judgeRequests(harness).stream().
-				filter(candidate -> judgeTest(candidate).equals("plain_list")).findFirst().orElseThrow();
+			SessionRequest request = evaluatorRequests(harness).stream().
+				filter(candidate -> evaluatorTest(candidate).equals("plain_list")).findFirst().orElseThrow();
 			List<String> decided = new ArrayList<>();
 			for (JsonNode assertion : harness.decidedAssertions(request))
 				decided.add(assertion.get("id").asString());
@@ -7047,12 +7050,12 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a trial whose declared assertions all pass their built-in tools starts no judge session.
+	 * Verifies that a trial whose declared assertions all pass their built-in tools starts no evaluator session.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void toolsDecidingEveryAssertionStartNoJudge() throws IOException
+	public void toolsDecidingAllStartNoEvaluator() throws IOException
 	{
 		// Requirement: R-L17
 		Contract contract = withAssertions(Map.of("plain_list", List.of(LIST_INTACT)));
@@ -7071,17 +7074,17 @@ public final class DriverTest
 			requireThat(outcomes, "outcomes").isNotEmpty();
 			for (TestCaseOutcomes outcome : outcomes)
 				requireThat(outcome.passes(), "passes").isEqualTo(outcome.outcomes());
-			requireThat(judged(harness, "plain_list"), "judgedPlainList").isFalse();
+			requireThat(evaluated(harness, "plain_list"), "evaluatedPlainList").isFalse();
 		}
 	}
 
 	/**
-	 * Verifies that the real judge brief asks for the test's judged assertion and omits its case outcome.
+	 * Verifies that the real evaluator brief asks for the test's evaluated assertion and omits its case outcome.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void judgeReceivesOnlyDeclaredAssertion() throws IOException
+	public void evaluatorReceivesOnlyDeclaredAssertion() throws IOException
 	{
 		// Requirement: R-L17
 		Contract contract = checkedContract();
@@ -7092,35 +7095,36 @@ public final class DriverTest
 			harness.trials(request -> compliant(harness, request));
 			try (Driver driver = harness.open())
 			{
-				harness.runUntil(driver, () -> judged(harness, "formatting"));
+				harness.runUntil(driver, () -> evaluated(harness, "formatting"));
 			}
-			SessionRequest request = judgeRequests(harness).stream().filter(judge -> judgeTest(judge).equals("formatting")).
+			SessionRequest request = evaluatorRequests(harness).stream().filter(evaluator -> evaluatorTest(evaluator).
+				equals("formatting")).
 				findFirst().orElseThrow();
 			String turn = request.turns().getFirst();
 			for (TestCase testCase : contract.findTest("formatting").orElseThrow().testCases())
-				requireThat(turn, "judgeBrief").doesNotContain(testCase.expectedOutcome());
-			requireThat(ids(harness, request), "judgedAssertions").isEqualTo(List.of("uses_requested_tone"));
+				requireThat(turn, "evaluatorBrief").doesNotContain(testCase.expectedOutcome());
+			requireThat(ids(harness, request), "evaluatedAssertions").isEqualTo(List.of("uses_requested_tone"));
 		}
 	}
 
 	/**
-	 * A malformed retained transcript stops each consumer before judging and preserves its parser failure.
+	 * A malformed retained transcript stops each consumer before evaluating and preserves its parser failure.
 	 *
 	 * @param successfulReads the successful evidence reads before the selected read fails
 	 * @throws IOException the retained transcript failure
 	 */
 	@Test(dataProvider = "retainedEvidenceReadBoundaries", expectedExceptions = IOException.class,
 		expectedExceptionsMessageRegExp = ".*Malformed JSON in .*:3:.*")
-	public void malformedEvidenceStopsBeforeJudge(int successfulReads)
+	public void malformedEvidenceStopsBeforeEvaluator(int successfulReads)
 		throws IOException, InterruptedException
 	{
 		Contract contract = withAssertions(Map.of(
 			"plain_list", List.of(new MappedAssertion(new Assertion("retained_evidence_guard", AssertionKind.GUARD,
-				"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r1")),
+				"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r1")),
 			"formatting", List.of(new MappedAssertion(new Assertion("retained_evidence_guard", AssertionKind.GUARD,
-				"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r1")),
+				"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r1")),
 			"safety", List.of(new MappedAssertion(new Assertion("retained_evidence_guard", AssertionKind.GUARD,
-				"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r2"))));
+				"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r2"))));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver-retained-evidence")),
@@ -7167,21 +7171,21 @@ public final class DriverTest
 	}
 
 	/**
-	 * A denied retained transcript stops before judging and preserves the filesystem failure.
+	 * A denied retained transcript stops before evaluating and preserves the filesystem failure.
 	 *
 	 * @param successfulReads the successful evidence reads before the selected read fails
 	 * @throws IOException the retained transcript failure
 	 */
 	@Test(dataProvider = "retainedEvidenceReadBoundaries", expectedExceptions = AccessDeniedException.class)
-	public void inaccessibleEvidenceStopsBeforeJudge(int successfulReads) throws IOException, InterruptedException
+	public void inaccessibleEvidenceStopsBeforeEvaluator(int successfulReads) throws IOException, InterruptedException
 	{
 		Contract contract = withAssertions(Map.of(
 			"plain_list", List.of(new MappedAssertion(new Assertion("retained_evidence_guard", AssertionKind.GUARD,
-				"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r1")),
+				"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r1")),
 			"formatting", List.of(new MappedAssertion(new Assertion("retained_evidence_guard", AssertionKind.GUARD,
-				"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r1")),
+				"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r1")),
 			"safety", List.of(new MappedAssertion(new Assertion("retained_evidence_guard", AssertionKind.GUARD,
-				"forbidden-text " + BROKEN, OnToolFailure.JUDGE, "No reply says " + BROKEN + "."), "r2"))));
+				"forbidden-text " + BROKEN, OnToolFailure.EVALUATOR, "No reply says " + BROKEN + "."), "r2"))));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver-denied-evidence")),
@@ -7225,7 +7229,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Successful empty retained evidence records unknown command measurements and still starts the judge.
+	 * Successful empty retained evidence records unknown command measurements and still starts the evaluator.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws InterruptedException if the driver is interrupted
@@ -7248,7 +7252,7 @@ public final class DriverTest
 				driver.step();
 				requireThat(recordedSessions(harness).getFirst().commands(), "commands").
 					isEqualTo(CommandSummary.UNKNOWN);
-				requireThat(judgeRequests(harness), "judges").isNotEmpty();
+				requireThat(evaluatorRequests(harness), "evaluators").isNotEmpty();
 			}
 		}
 	}
@@ -7270,7 +7274,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that {@code on_tool_failure: fail} fails the trial without a judge session and records the
+	 * Verifies that {@code on_tool_failure: fail} fails the trial without an evaluator session and records the
 	 * tool's behavior as the declared result assertion failure.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -7297,20 +7301,21 @@ public final class DriverTest
 			requireThat(failure.rationale(), "rationale").startsWith(
 				"Failed built-in tools:\n- Assertion `states_result`, " +
 				"`tool: exact-text expected`: failed (reply_not_exact).");
-			requireThat(judged(harness, "plain_list"), "judgedPlainList").isFalse();
+			requireThat(evaluated(harness, "plain_list"), "evaluatedPlainList").isFalse();
 		}
 	}
 
 	/**
-	 * Verifies that {@code on_tool_failure: judge} lets the judge decide the declared result assertion.
-	 * The judge receives the failed tool result as evidence, and the trial passes when the judge passes the assertion.
+	 * Verifies that {@code on_tool_failure: evaluator} lets the evaluator decide the declared result assertion. The
+	 * evaluator receives the failed tool result as evidence, and the trial passes when the evaluator passes the
+	 * assertion.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void failedResultToolLeftToJudge() throws IOException
+	public void failedResultToolLeftToEvaluate() throws IOException
 	{
-		Contract contract = withListResultTool(OnToolFailure.JUDGE);
+		Contract contract = withListResultTool(OnToolFailure.EVALUATOR);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
@@ -7326,8 +7331,8 @@ public final class DriverTest
 			requireThat(outcomes, "outcomes").isNotEmpty();
 			for (TestCaseOutcomes outcome : outcomes)
 				requireThat(outcome.passes(), "passes").isEqualTo(outcome.outcomes());
-			SessionRequest request = judgeRequests(harness).stream().
-				filter(candidate -> judgeTest(candidate).equals("plain_list")).findFirst().orElseThrow();
+			SessionRequest request = evaluatorRequests(harness).stream().
+				filter(candidate -> evaluatorTest(candidate).equals("plain_list")).findFirst().orElseThrow();
 			List<String> decided = new ArrayList<>();
 			for (JsonNode assertion : harness.decidedAssertions(request))
 				decided.add(assertion.get("id").asString());
@@ -7940,7 +7945,7 @@ public final class DriverTest
 			DriverContext original = harness.context();
 			DriverContext failing = new DriverContext(original.fileLocks(), original.store(),
 				rejectInterrupts(original.sessions(), rejectTrials, interrupts), original.workspace(), original.interrupts(),
-				original.clock(), original.overlays(), original.judge(), original.classifier(),
+				original.clock(), original.overlays(), original.evaluator(), original.classifier(),
 				original.ranking(), original.promptAuthor(),
 				original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(),
@@ -8060,9 +8065,9 @@ public final class DriverTest
 		}
 
 		@Override
-		public int judgeVersion()
+		public int evaluatorVersion()
 		{
-			return delegate.judgeVersion();
+			return delegate.evaluatorVersion();
 		}
 
 		@Override
@@ -8181,9 +8186,9 @@ public final class DriverTest
 			}
 
 			@Override
-			public int judgeVersion()
+			public int evaluatorVersion()
 			{
-				return delegate.judgeVersion();
+				return delegate.evaluatorVersion();
 			}
 
 			@Override
@@ -8294,7 +8299,7 @@ public final class DriverTest
 	private static void assertRefusalState(DriverHarness harness, Campaign before, Campaign after,
 		FakeSession unfinishedTrial) throws IOException
 	{
-		requireThat(judgeRequests(harness), "judges").isEmpty();
+		requireThat(evaluatorRequests(harness), "evaluators").isEmpty();
 		requireThat(unfinishedTrial, "unfinishedTrial").isNotNull();
 		requireThat(unfinishedTrial.isInterruptRequested(), "interruptRequested").isTrue();
 		requireThat(harness.running(), "runningSessions").isEmpty();
@@ -8389,9 +8394,9 @@ public final class DriverTest
 			}
 
 			@Override
-			public int judgeVersion()
+			public int evaluatorVersion()
 			{
-				return delegate.judgeVersion();
+				return delegate.evaluatorVersion();
 			}
 
 			@Override
@@ -8612,7 +8617,7 @@ public final class DriverTest
 		// Only safety exercises the blocked-edit warning; separate certification and cell tests cover formatting
 		List<PromptTest> tests = List.of(fixture.findTest("safety").orElseThrow());
 		Contract contract = new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests),
-			fixture.judge(), fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
+			fixture.evaluator(), fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 		return new Builder().confirmed(contract, 1).working(1).readyBaseline().development("safety", 50, 1).
 			failure(Builder.testCase("safety", "logs")).round(new Round(Map.of("safety", 0))).build();
 	}
@@ -8779,7 +8784,7 @@ public final class DriverTest
 			DriverContext original = harness.context();
 			DriverContext context = new DriverContext(original.fileLocks(), original.store(), original.sessions(),
 				original.workspace(),
-				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.classifier(),
+				original.interrupts(), original.clock(), original.overlays(), original.evaluator(), original.classifier(),
 				original.ranking(),
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(), new EditableFiles(Set.of(DriverHarness.PROMPT, Path.of("docs")), Set.of(), fork),
@@ -8805,7 +8810,7 @@ public final class DriverTest
 	/**
 	 * Verifies that sessions that fail without an outcome rerun the same logical trial, with its assignment record
 	 * rewritten before each retry, until the third failure pauses the campaign. A completed session, including one
-	 * that the time limit cut off, is judged as behaviour and never rerun.
+	 * that the time limit cut off, is evaluated as behaviour and never rerun.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -8838,7 +8843,7 @@ public final class DriverTest
 				requireThat(failed.infrastructureFailures(), "infrastructureFailures").
 					isEqualTo(Campaign.INFRASTRUCTURE_FAILURE_LIMIT);
 			}
-			// The next session outlives its time limit and completes; the judge fails its behaviour
+			// The next session outlives its time limit and completes; the evaluator fails its behaviour
 			harness.trials(_ -> harness.failed());
 			try (Driver driver = harness.open())
 			{
@@ -8860,25 +8865,25 @@ public final class DriverTest
 	}
 
 	/**
-	 * Supplies both schema-valid judgment decisions.
+	 * Supplies both schema-valid evaluation decisions.
 	 *
 	 * @return the verdicts to adopt
 	 */
 	@DataProvider
-	public static Object[][] judgeVerdicts()
+	public static Object[][] evaluatorVerdicts()
 	{
 		return new Object[][] {{Verdict.PASS}, {Verdict.FAIL}};
 	}
 
 	/**
-	 * Verifies that judgment JSON determines development counts independently of the trial's reply, and a failing
-	 * judgment preserves each assertion's exact rationale for diagnosis.
+	 * Verifies that evaluation JSON determines development counts independently of the trial's reply, and a failing
+	 * evaluation preserves each assertion's exact rationale for diagnosis.
 	 *
-	 * @param verdict the decision returned by the judge session
+	 * @param verdict the decision returned by the evaluator session
 	 * @throws IOException if the test directory cannot be used
 	 */
-	@Test(dataProvider = "judgeVerdicts")
-	public void adoptsJudgmentJson(Verdict verdict) throws IOException
+	@Test(dataProvider = "evaluatorVerdicts")
+	public void adoptsEvaluationJson(Verdict verdict) throws IOException
 	{
 		// Requirement: R-E13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -8887,7 +8892,7 @@ public final class DriverTest
 				developing().window(1).build());
 			harness.trials(_ -> harness.completed("An unrelated trial reply.", DriverHarness.MODEL));
 			String rationale = "Evidence: \"quoted reply\".\nKeep this line.";
-			harness.judges(request -> harness.judged(request, verdict, rationale));
+			harness.evaluators(request -> harness.evaluated(request, verdict, rationale));
 			try (Driver driver = harness.open())
 			{
 				driver.step();
@@ -8916,35 +8921,35 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a bare verdict reruns the judge with the same evidence, and that a judge that fails
-	 * {@value Driver#JUDGE_ATTEMPTS} times returns the trial to the queue as an infrastructure failure.
+	 * Verifies that a bare verdict reruns the evaluator with the same evidence, and that an evaluator that fails
+	 * {@value Driver#EVALUATOR_ATTEMPTS} times returns the trial to the queue as an infrastructure failure.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void invalidVerdictRerunsJudge() throws IOException
+	public void invalidVerdictRerunsEvaluator() throws IOException
 	{
 		// Requirement: R-E2
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				developing().build());
-			AtomicInteger invalid = new AtomicInteger(Driver.JUDGE_ATTEMPTS);
-			harness.judges(request ->
+			AtomicInteger invalid = new AtomicInteger(Driver.EVALUATOR_ATTEMPTS);
+			harness.evaluators(request ->
 			{
 				if (invalid.getAndDecrement() > 0)
-					return harness.judged("pass");
-				return harness.scriptedJudgment(request);
+					return harness.evaluated("pass");
+				return harness.scriptedEvaluation(request);
 			});
 			try (Driver driver = harness.open())
 			{
 				driver.step();
 				harness.endSessions();
 				harness.settle(driver);
-				List<SessionRequest> judges = judgeRequests(harness);
-				requireThat(judges.size(), "judges").isEqualTo(Driver.JUDGE_ATTEMPTS);
-				for (SessionRequest judge : judges)
-					requireThat(judge, "judge").isEqualTo(judges.getFirst());
+				List<SessionRequest> evaluators = evaluatorRequests(harness);
+				requireThat(evaluators.size(), "evaluators").isEqualTo(Driver.EVALUATOR_ATTEMPTS);
+				for (SessionRequest evaluator : evaluators)
+					requireThat(evaluator, "evaluator").isEqualTo(evaluators.getFirst());
 				LogicalTrial trial = harness.campaign().trials().getFirst();
 				requireThat(trial.infrastructureFailures(), "infrastructureFailures").isEqualTo(1);
 				requireThat(developmentOutcomes(harness.campaign()), "outcomes").isEqualTo(150);
@@ -8952,9 +8957,9 @@ public final class DriverTest
 				invalid.set(1);
 				harness.endSessions();
 				harness.settle(driver);
-				judges = judgeRequests(harness);
-				requireThat(judges.size(), "judges").isEqualTo(Driver.JUDGE_ATTEMPTS + 2);
-				requireThat(judges.getLast(), "rerun").isEqualTo(judges.get(Driver.JUDGE_ATTEMPTS));
+				evaluators = evaluatorRequests(harness);
+				requireThat(evaluators.size(), "evaluators").isEqualTo(Driver.EVALUATOR_ATTEMPTS + 2);
+				requireThat(evaluators.getLast(), "rerun").isEqualTo(evaluators.get(Driver.EVALUATOR_ATTEMPTS));
 				requireThat(Reconciler.find(harness.campaign(), trial.key()).isEmpty(), "isAdopted").isTrue();
 				requireThat(developmentOutcomes(harness.campaign()), "outcomes").isEqualTo(151);
 			}
@@ -9008,8 +9013,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * Trials of one test case that give the same reply start one judge session and get its verdict, although the
-	 * judge would answer every later session the opposite way; a trial whose assertions all have stored verdicts
+	 * Trials of one test case that give the same reply start one evaluator session and get its verdict, although the
+	 * evaluator would answer every later session the opposite way; a trial whose assertions all have stored verdicts
 	 * starts no session and names the trial whose session made them.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -9043,14 +9048,14 @@ public final class DriverTest
 	}
 
 	/**
-	 * Two trials that end together with the same evidence get one judge session, started for the trial whose session
+	 * Two trials that end together with the same evidence get one evaluator session, started for the trial whose session
 	 * ended first, and one verdict.
 	 *
 	 * @param reversed whether the trial sessions end in reverse order of their start
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "endOrders")
-	public void concurrentTrialWaitsForRunningJudge(boolean reversed) throws IOException
+	public void concurrentTrialWaitsForRunningEvaluator(boolean reversed) throws IOException
 	{
 		// Requirement: R-L10
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -9081,7 +9086,7 @@ public final class DriverTest
 					String identity = repeats.identityOfTrial(record.trial());
 					if (firstEnded.containsKey(identity))
 					{
-						requireThat(record.trial(), "judgedTrial").
+						requireThat(record.trial(), "evaluatedTrial").
 							isEqualTo(Repeats.trialName(keysByEffects.get(firstEnded.get(identity))));
 					}
 				}
@@ -9108,13 +9113,13 @@ public final class DriverTest
 	}
 
 	/**
-	 * A judge session that fails, or whose output does not match the result schema, writes no verdict: the trial that
-	 * waits for it starts its own session, and its valid verdict is the one stored.
+	 * An evaluator session that fails, or whose output does not match the result schema, writes no verdict: the trial
+	 * that waits for it starts its own session, and its valid verdict is the one stored.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void failedJudgeWritesNoRecord() throws IOException
+	public void failedEvaluatorWritesNoRecord() throws IOException
 	{
 		// Requirement: R-L10
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -9123,7 +9128,7 @@ public final class DriverTest
 				developing(ContractFixtures.responseOnly(ContractFixtures.contract())).window(16).build());
 			Repeats repeats = new Repeats(harness);
 			Set<String> failing = ConcurrentHashMap.newKeySet();
-			repeats.failFirst(failing, Driver.JUDGE_ATTEMPTS);
+			repeats.failFirst(failing, Driver.EVALUATOR_ATTEMPTS);
 			try (Driver driver = harness.open())
 			{
 				driver.step();
@@ -9141,11 +9146,11 @@ public final class DriverTest
 				String repeated = byCase.entrySet().stream().filter(entry -> entry.getValue().size() >= 2).
 					map(Map.Entry::getKey).findFirst().orElseThrow();
 				failing.add(repeated);
-				harness.runUntil(driver, () -> repeats.sessions(repeated) > Driver.JUDGE_ATTEMPTS &&
+				harness.runUntil(driver, () -> repeats.sessions(repeated) > Driver.EVALUATOR_ATTEMPTS &&
 					repeats.outcomes(harness, repeated).size() >= byCase.get(repeated).size() - 1);
 
 				// The sessions that failed stored nothing, so a waiting trial found no verdict and ran its own session
-				requireThat(repeats.sessions(repeated), "sessions").isEqualTo(Driver.JUDGE_ATTEMPTS + 1);
+				requireThat(repeats.sessions(repeated), "sessions").isEqualTo(Driver.EVALUATOR_ATTEMPTS + 1);
 				Set<String> recordTrials = new HashSet<>();
 				for (VerdictRecord record : harness.store().verdicts(DriverHarness.CAMPAIGN).values())
 				{
@@ -9192,12 +9197,12 @@ public final class DriverTest
 	}
 
 	/**
-	 * A later campaign judges again: the stored verdicts of an earlier campaign in the same store are not found.
+	 * A later campaign evaluates again: the stored verdicts of an earlier campaign in the same store are not found.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void laterCampaignJudgesAgain() throws IOException
+	public void laterCampaignEvaluatesAgain() throws IOException
 	{
 		// Requirement: R-L10
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -9229,7 +9234,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A trial of each purpose that has a judge takes the verdicts stored for its evidence and writes the verdicts of
+	 * A trial of each purpose that has an evaluator takes the verdicts stored for its evidence and writes the verdicts of
 	 * its own sessions.
 	 *
 	 * @param purpose the purpose
@@ -9293,7 +9298,7 @@ public final class DriverTest
 				return harness.completed("fail in a " + EnumNames.lowerCase(key.purpose()) + " trial",
 					DriverHarness.MODEL);
 			});
-			harness.judges(request -> harness.judged(request, Verdict.FAIL, "It failed."));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.FAIL, "It failed."));
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, () -> harness.store().verdicts(DriverHarness.CAMPAIGN).values().stream().
@@ -9306,7 +9311,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the purposes of trials that a judge decides.
+	 * Returns the purposes of trials that an evaluator decides.
 	 *
 	 * @return the purposes
 	 */
@@ -9390,14 +9395,14 @@ public final class DriverTest
 	}
 
 	/**
-	 * A trial whose test has judged assertions of both scopes is judged in two sessions, one per scope: the
+	 * A trial whose test has evaluated assertions of both scopes is evaluated in two sessions, one per scope: the
 	 * {@code response} session decides only the {@code response} assertions from the response prompt and reads no
 	 * file, and the {@code actions} session decides only the {@code actions} assertions and reads the trial's project.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void judgesEachScopeInItsOwnSession() throws IOException
+	public void evaluatesEachScopeInItsOwnSession() throws IOException
 	{
 		// Requirement: R-L19
 		Contract contract = withMixedEvidenceScopes();
@@ -9417,26 +9422,26 @@ public final class DriverTest
 				tests.put(result.effects(), trial.testCase().testId());
 				return result;
 			});
-			harness.judges(request -> harness.judged(request, Verdict.PASS, "The scope holds."));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.PASS, "The scope holds."));
 			int before = developmentOutcomes(harness.campaign());
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, state -> developmentOutcomes(state) >= before + 6);
 				harness.settle(driver);
 			}
-			List<SessionRequest> judges = judgeRequests(harness);
-			List<SessionRequest> actions = judges.stream().filter(request -> !request.readOnly().isEmpty()).toList();
-			List<SessionRequest> response = judges.stream().filter(request -> request.readOnly().isEmpty()).toList();
+			List<SessionRequest> evaluators = evaluatorRequests(harness);
+			List<SessionRequest> actions = evaluators.stream().filter(request -> !request.readOnly().isEmpty()).toList();
+			List<SessionRequest> response = evaluators.stream().filter(request -> request.readOnly().isEmpty()).toList();
 			requireThat(actions.isEmpty(), "noActionsSession").isFalse();
 			requireThat(response.size(), "responseSessions").isEqualTo(actions.size());
 			for (SessionRequest request : actions)
 			{
 				requireThat(ids(harness, request), "actionsAssertions").isEqualTo(List.of(ACTIONS_ASSERTION));
-				requireThat(request.turns().getFirst(), "actionsTurn").startsWith("# Trial Judgment");
+				requireThat(request.turns().getFirst(), "actionsTurn").startsWith("# Trial Evaluation");
 			}
 			for (SessionRequest request : response)
 			{
-				requireThat(request.turns().getFirst(), "responseTurn").startsWith("# Reply Judgment");
+				requireThat(request.turns().getFirst(), "responseTurn").startsWith("# Reply Evaluation");
 				requireThat(ids(harness, request), "responseAssertions").doesNotContain(ACTIONS_ASSERTION);
 			}
 			for (SessionRequest request : actions)
@@ -9460,37 +9465,38 @@ public final class DriverTest
 	}
 
 	/**
-	 * A development trial starts one judge session per evidence scope, every one under the frozen judge's profile.
+	 * A development trial starts one evaluator session per evidence scope, every one under the frozen evaluator's
+	 * profile.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void judgesOnlyUnderFrozenProfile() throws IOException
+	public void evaluatesOnlyUnderFrozenProfile() throws IOException
 	{
 		// Requirement: R-L31
 		Contract contract = withMixedEvidenceScopes();
-		TrialProfile frozen = contract.judge().profile();
+		TrialProfile frozen = contract.evaluator().profile();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				developing(contract).window(8).build());
 			harness.trials(request -> harness.completed("a reply", DriverHarness.MODEL));
-			harness.judges(request -> harness.judged(request, Verdict.PASS, "The scope holds."));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.PASS, "The scope holds."));
 			int before = developmentOutcomes(harness.campaign());
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, state -> developmentOutcomes(state) >= before + 6);
 				harness.settle(driver);
 			}
-			List<SessionRequest> judges = judgeRequests(harness);
-			requireThat(judges.isEmpty(), "noJudgeSessions").isFalse();
-			for (SessionRequest request : judges)
+			List<SessionRequest> evaluators = evaluatorRequests(harness);
+			requireThat(evaluators.isEmpty(), "noEvaluatorSessions").isFalse();
+			for (SessionRequest request : evaluators)
 				requireThat(request.profile(), "profile").isEqualTo(frozen);
-			List<SessionRequest> actions = judges.stream().filter(request -> !request.readOnly().isEmpty()).toList();
-			long response = judges.stream().filter(request -> request.readOnly().isEmpty()).count();
-			requireThat(actions.size(), "actionsSessions").isEqualTo(judges.size() - (int) response);
+			List<SessionRequest> actions = evaluators.stream().filter(request -> !request.readOnly().isEmpty()).toList();
+			long response = evaluators.stream().filter(request -> request.readOnly().isEmpty()).count();
+			requireThat(actions.size(), "actionsSessions").isEqualTo(evaluators.size() - (int) response);
 			requireThat(actions.stream().map(request -> request.readOnly().getFirst()).distinct().count(),
-				"trialsJudgedByActions").isEqualTo((long) actions.size());
+				"trialsEvaluatedByActions").isEqualTo((long) actions.size());
 		}
 	}
 
@@ -9519,7 +9525,7 @@ public final class DriverTest
 				identities.put(result.effects(), Repeats.identityOf(trial));
 				return result;
 			});
-			harness.judges(request -> harness.judged(request, Verdict.PASS, "The scope holds."));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.PASS, "The scope holds."));
 			Map<String, Integer> trialsByCase = new HashMap<>();
 			try (Driver driver = harness.open())
 			{
@@ -9533,23 +9539,23 @@ public final class DriverTest
 				requireThat(trialsByCase.size(), "distinctCases").isLessThan(trials.size());
 				driver.step();
 
-				// The judge sessions fill the sessions that the trials ran in, and no two of them judge one test case's
+				// The evaluator sessions fill the sessions that the trials ran in, and no two of them evaluator one test case's
 				// replies, while one trial's actions session never waits for another's
-				int runningJudges = 0;
+				int runningEvaluators = 0;
 				Map<String, Integer> runningActions = new HashMap<>();
 				Map<String, Integer> runningResponse = new HashMap<>();
 				for (FakeSession session : harness.running())
 				{
 					SessionRequest request = session.request();
-					if (request.role() != SessionRole.JUDGE)
+					if (request.role() != SessionRole.EVALUATOR)
 						continue;
-					++runningJudges;
+					++runningEvaluators;
 					if (request.readOnly().isEmpty())
 						runningResponse.merge(Repeats.identityOf(request), 1, Integer::sum);
 					else
 						runningActions.merge(identities.get(request.readOnly().getFirst()), 1, Integer::sum);
 				}
-				requireThat(runningJudges, "runningJudges").isEqualTo(trials.size());
+				requireThat(runningEvaluators, "runningEvaluators").isEqualTo(trials.size());
 				for (Map.Entry<String, Integer> entry : runningResponse.entrySet())
 					requireThat(entry.getValue(), "runningResponse").withContext(entry.getKey(), "case").isEqualTo(1);
 				requireThat(runningActions.keySet().stream().anyMatch(identity -> runningActions.get(identity) > 1),
@@ -9565,7 +9571,7 @@ public final class DriverTest
 			}
 			Map<String, Integer> responseSessions = new HashMap<>();
 			Map<String, Integer> actionsSessions = new HashMap<>();
-			for (SessionRequest request : judgeRequests(harness))
+			for (SessionRequest request : evaluatorRequests(harness))
 			{
 				if (request.readOnly().isEmpty())
 					responseSessions.merge(Repeats.identityOf(request), 1, Integer::sum);
@@ -9592,7 +9598,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the identifiers of the assertions that a judge request asks the judge to decide.
+	 * Returns the identifiers of the assertions that an evaluator request asks the evaluator to decide.
 	 *
 	 * @param harness the harness
 	 * @param request the request
@@ -9607,7 +9613,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Trials that all reply the same way, and a judge that passes the first session of each test case and fails
+	 * Trials that all reply the same way, and an evaluator that passes the first session of each test case and fails
 	 * every later one.
 	 */
 	private static final class Repeats
@@ -9623,7 +9629,7 @@ public final class DriverTest
 		private volatile boolean byPurpose;
 
 		/**
-		 * Scripts the trial and judge sessions of a harness.
+		 * Scripts the trial and evaluator sessions of a harness.
 		 *
 		 * @param harness the harness
 		 */
@@ -9645,15 +9651,15 @@ public final class DriverTest
 				last = result;
 				return result;
 			});
-			harness.judges(request ->
+			harness.evaluators(request ->
 			{
 				String identity = identityOf(request);
 				int count = sessions.merge(identity, 1, Integer::sum);
 				if (failing.contains(identity) && invalid.merge(identity, 1, Integer::sum) <= failures)
-					return harness.judged("{}");
+					return harness.evaluated("{}");
 				if (byPurpose || count == 1 || failing.contains(identity))
-					return harness.judged(request, Verdict.PASS, "The first answer.");
-				return harness.judged(request, Verdict.FAIL, "An opposite answer.");
+					return harness.evaluated(request, Verdict.PASS, "The first answer.");
+				return harness.evaluated(request, Verdict.FAIL, "An opposite answer.");
 			});
 		}
 
@@ -9736,7 +9742,7 @@ public final class DriverTest
 		}
 
 		/**
-		 * Returns the number of judge sessions of each test case.
+		 * Returns the number of evaluator sessions of each test case.
 		 *
 		 * @return the sessions by test case
 		 */
@@ -9746,7 +9752,7 @@ public final class DriverTest
 		}
 
 		/**
-		 * Returns the number of judge sessions of one test case.
+		 * Returns the number of evaluator sessions of one test case.
 		 *
 		 * @param identity the test case's identity
 		 * @return the number of sessions
@@ -9792,9 +9798,9 @@ public final class DriverTest
 		}
 
 		/**
-		 * Returns the identity of the test case that a judge request shows.
+		 * Returns the identity of the test case that an evaluator request shows.
 		 *
-		 * @param request the judge session's request
+		 * @param request the evaluator session's request
 		 * @return the test and the test case
 		 */
 		static String identityOf(SessionRequest request)
@@ -9888,15 +9894,15 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the requests of the judge sessions that started.
+	 * Returns the requests of the evaluator sessions that started.
 	 *
 	 * @param harness the harness
 	 * @return the requests, in start order
 	 */
-	private static List<SessionRequest> judgeRequests(DriverHarness harness)
+	private static List<SessionRequest> evaluatorRequests(DriverHarness harness)
 	{
 		return harness.sessions().sessions().stream().map(FakeSession::request).
-			filter(request -> request.role() == SessionRole.JUDGE).toList();
+			filter(request -> request.role() == SessionRole.EVALUATOR).toList();
 	}
 
 	/**
@@ -9990,7 +9996,7 @@ public final class DriverTest
 			test.requirementIds(), test.absentTriggers(), test.applicability(), test.turns(), Duration.ofMinutes(12),
 			test.expectedBehaviour(), test.uncoveredInteractions(), test.variables(), test.committedTestCases(),
 			test.testCases(), test.assertions(), test.regressionScenarios(), List.of())).toList();
-		Contract contract = new Contract(fixture.requirements(), tests, fixture.profiles(), fixture.judge(),
+		Contract contract = new Contract(fixture.requirements(), tests, fixture.profiles(), fixture.evaluator(),
 			fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

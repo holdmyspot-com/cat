@@ -52,8 +52,8 @@ public final class ClaudeSessionEnvironmentVersionTest
 	}
 
 	/**
-	 * Verifies that the declared session environment version is registered with the hash of the isolated settings
-	 * that the runner writes for a fixed host configuration, for a trial, a control trial and a judge, so that changing
+	 * Verifies that the declared session environment version is registered with the hash of the isolated settings that
+	 * the runner writes for a fixed host configuration, for a trial, a control trial and an evaluator, so that changing
 	 * those settings requires a decision about the version.
 	 *
 	 * @throws IOException if the settings or the registry cannot be read or written
@@ -113,16 +113,17 @@ public final class ClaudeSessionEnvironmentVersionTest
 				requestAccess, project, nestedSession.directory(), null, ExtraPermissions.NONE, "api.anthropic.com",
 				promptCacheTtl);
 
-			// A judge runs with the prompt cache lifetime and the tools of its role, and without a sandbox
-			Path judgeDestination = root.resolve("isolated/judge-settings.json");
-			ClaudeConnectionSettings.writeIsolatedSettings(scope, source, judgeDestination, claudeTemporaryDirectory,
+			// An evaluator runs with the prompt cache lifetime and the tools of its role, and without a sandbox
+			Path evaluatorDestination = root.resolve("isolated/evaluator-settings.json");
+			ClaudeConnectionSettings.writeIsolatedSettings(scope, source, evaluatorDestination, claudeTemporaryDirectory,
 				claudeTemporaryDirectory.resolve("home"), dependencyCaches, nestedSession.directory(), deniedReads, "",
 				requestAccess, project, nestedSession.directory(), null, ExtraPermissions.NONE, "api.anthropic.com",
-				ClaudeSessionRole.JUDGE.promptCacheTtl(), ClaudeSessionRole.JUDGE.sandboxed(), ClaudeSessionRole.JUDGE.tools());
+				ClaudeSessionRole.EVALUATOR.promptCacheTtl(), ClaudeSessionRole.EVALUATOR.sandboxed(),
+					ClaudeSessionRole.EVALUATOR.tools());
 
 			String settings = normalize(scope.json(), destination, root, nestedSession) + "\n" +
 				normalize(scope.json(), controlDestination, root, nestedSession) + "\n" +
-				normalize(scope.json(), judgeDestination, root, nestedSession);
+				normalize(scope.json(), evaluatorDestination, root, nestedSession);
 			RunnerSessions.Settings sessionSettings = new RunnerSessions.Settings(scope, root, root, List::of, false,
 				Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
 			int version = new ClaudeSessions(sessionSettings).sessionEnvironmentVersion();

@@ -123,7 +123,7 @@ public interface CampaignStore
 	 * nothing.
 	 *
 	 * @param campaignId the campaign's identifier
-	 * @param outcome the judged outcome
+	 * @param outcome the evaluated outcome
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
 	 * @throws IllegalStateException if the trial has no assignment record, or its record holds a different outcome
@@ -190,7 +190,7 @@ public interface CampaignStore
 	 * Reads the verdict stored under a key of a campaign.
 	 *
 	 * @param campaignId the campaign's identifier
-	 * @param key the key of a judged assertion's evidence
+	 * @param key the key of an evaluated assertion's evidence
 	 * @return the verdict, or empty if the campaign stores none under the key
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
@@ -203,7 +203,7 @@ public interface CampaignStore
 	 * stored under a key is final, and a later one is dropped.
 	 *
 	 * @param campaignId the campaign's identifier
-	 * @param key the key of a judged assertion's evidence
+	 * @param key the key of an evaluated assertion's evidence
 	 * @param verdict the verdict
 	 * @return the verdict that the key holds afterwards: {@code verdict}, or the verdict that was stored first
 	 * @throws NullPointerException if any argument is null

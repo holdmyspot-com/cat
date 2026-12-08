@@ -64,7 +64,7 @@ public final class TestWorkspaceTest
 			"The reply states the publication date.", List.of(),
 			List.of(new VariableDeclaration("notes", "The notes file name."),
 				new VariableDeclaration("before", "Log lines before the release entry.")), List.of(),
-			List.of(testCase()), List.of(ContractFixtures.judged("states_date", AssertionKind.EFFECT,
+			List.of(testCase()), List.of(ContractFixtures.evaluated("states_date", AssertionKind.EFFECT,
 				"The reply states {{expected_outcome}}.", "r1")), List.of(), workspaceFiles);
 	}
 
@@ -243,7 +243,7 @@ public final class TestWorkspaceTest
 			"The user asks for a list.", List.of("List three {{kind}}."), Duration.ofMinutes(2),
 			"The answer is a three-item list.", List.of(),
 			List.of(new VariableDeclaration("kind", "The kind of item.")), List.of(),
-			List.of(ContractFixtures.plainList("colors")), List.of(ContractFixtures.judged("lists_three",
+			List.of(ContractFixtures.plainList("colors")), List.of(ContractFixtures.evaluated("lists_three",
 				AssertionKind.EFFECT, "The answer lists three items.", "r1")), List.of(), List.of());
 		requireThat(TestWorkspace.of(test, ContractFixtures.plainList("colors")).isEmpty(), "isEmpty").isTrue();
 	}

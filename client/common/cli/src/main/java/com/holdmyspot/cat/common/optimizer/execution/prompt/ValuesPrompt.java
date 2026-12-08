@@ -166,7 +166,7 @@ public final class ValuesPrompt implements ValuesProtocol
 			"generators", ValueGenerators.describeAll()));
 		FollowUp correct = result -> correction(result, contract, known, attempt, group);
 		return new SessionRequest(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn), List.of(),
-			TIME_LIMIT, contract.judge().profile(), TestWorkspace.NONE, List.of(), Optional.of(correct));
+			TIME_LIMIT, contract.evaluator().profile(), TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
 
 	/**

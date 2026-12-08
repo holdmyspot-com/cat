@@ -48,9 +48,9 @@ import java.util.Set;
  * Tests lint trials: one incumbent and one control trial of each test case of a prompt test, which run before CAT
  * presents a proposal and show defects of the test.
  * <p>
- * The sessions are test doubles; the judge prompt is the production one. A trial's reply is the text that the test's
- * script chooses. The judge replies with the verdict that the trial's reply names: {@code pass} passes every judged
- * assertion and {@code fail:<assertion>} fails that assertion. No harness or model runs.
+ * The sessions are test doubles; the evaluator prompt is the production one. A trial's reply is the text that the
+ * test's script chooses. The evaluator replies with the verdict that the trial's reply names: {@code pass} passes every
+ * evaluated assertion and {@code fail:<assertion>} fails that assertion. No harness or model runs.
  */
 public final class LintTrialsTest
 {
@@ -107,7 +107,7 @@ public final class LintTrialsTest
 			requireThat(results.keySet(), "linted").isEqualTo(Set.of("formatting"));
 			LintResult result = results.get("formatting");
 			requireThat(result.cellId(), "cellId").isEqualTo("claude:" + TierFixtures.SMALL_HIGH);
-			requireThat(result.judgeVersion(), "judgeVersion").isEqualTo(claude.port().judgeVersion());
+			requireThat(result.evaluatorVersion(), "evaluatorVersion").isEqualTo(claude.port().evaluatorVersion());
 			requireThat(result.trialCount(), "trialCount").isEqualTo(2 * testCases.size());
 			requireThat(result.isFinished(), "isFinished").isTrue();
 			requireThat(result.stopReason(), "stopReason").isNull();
@@ -125,7 +125,7 @@ public final class LintTrialsTest
 
 	/**
 	 * A test that the starting harness does not evaluate runs its lint trials in the first harness by name that does,
-	 * through that harness's own port, and the result holds that harness's judge version.
+	 * through that harness's own port, and the result holds that harness's evaluator version.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
@@ -136,14 +136,14 @@ public final class LintTrialsTest
 		// Requirement: R-I91
 		Contract tiered = TierFixtures.tieredContract();
 		Contract contract = new Contract(tiered.requirements(), tiered.tests(),
-			TrialProfiles.forHarnesses(Map.of(Harness.CODEX, tiered.profiles())), tiered.judge(),
+			TrialProfiles.forHarnesses(Map.of(Harness.CODEX, tiered.profiles())), tiered.evaluator(),
 			tiered.limitations(), tiered.minimumPassRate(), tiered.salt());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("lint-harness"));
 			SessionScript claude = new SessionScript(directory.resolve("claude"), _ -> "pass");
 			SessionScript codex = new SessionScript(directory.resolve("codex"), _ -> "pass");
-			codex.port().judgeVersion(claude.port().judgeVersion() + 4);
+			codex.port().evaluatorVersion(claude.port().evaluatorVersion() + 4);
 
 			Map<String, LintResult> results = LintFixture.lint(claude, Map.of(Harness.CLAUDE, claude.port(),
 				Harness.CODEX, codex.port()), LintFixture.workspace(directory), 4, new InMemoryCampaignStore()).
@@ -157,7 +157,7 @@ public final class LintTrialsTest
 			LintResult result = results.get("formatting");
 			requireThat(result.harness(), "harness").isEqualTo(Harness.CODEX);
 			requireThat(result.cellId(), "cellId").isEqualTo(TierFixtures.SMALL_HIGH);
-			requireThat(result.judgeVersion(), "judgeVersion").isEqualTo(codex.port().judgeVersion());
+			requireThat(result.evaluatorVersion(), "evaluatorVersion").isEqualTo(codex.port().evaluatorVersion());
 			requireThat(result.isFinished(), "isFinished").isTrue();
 		}
 	}
@@ -303,7 +303,7 @@ public final class LintTrialsTest
 			}
 			for (LintTrial trial : safety.trials())
 				requireThat(Files.isDirectory(trial.session().effects()), "keptEffects").isTrue();
-			requireThat(sessions.requests(SessionRole.JUDGE), "judges").isEmpty();
+			requireThat(sessions.requests(SessionRole.EVALUATOR), "evaluators").isEmpty();
 		}
 	}
 
@@ -518,7 +518,7 @@ public final class LintTrialsTest
 
 	/**
 	 * A lint trial ends after the turn at which every assertion of its test settled, as every trial does: the rest of
-	 * its turns do not run, no judge runs, and the turns that ran decide it.
+	 * its turns do not run, no evaluator runs, and the turns that ran decide it.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
@@ -547,7 +547,7 @@ public final class LintTrialsTest
 
 			requireThat(result.isFinished(), "isFinished").isTrue();
 			requireThat(result.trials().size(), "trials").isEqualTo(result.trialCount());
-			requireThat(sessions.requests(SessionRole.JUDGE), "judges").isEmpty();
+			requireThat(sessions.requests(SessionRole.EVALUATOR), "evaluators").isEmpty();
 			for (LintTrial trial : result.trials())
 			{
 				requireThat(trial.session().endedEarly(), "endedEarly").isTrue();

@@ -34,17 +34,17 @@ public final class LintComponents
 	 */
 	public static final String EXAMPLES = "examples";
 	/**
-	 * The component that holds the judge's rubric and decision rule.
+	 * The component that holds the evaluator's rubric and decision rule.
 	 */
 	public static final String RUBRIC = "rubric";
 	/**
 	 * The component that holds the lint harness's evaluator version.
 	 */
-	public static final String JUDGE_VERSION = "evaluator_version";
+	public static final String EVALUATOR_VERSION = "evaluator_version";
 	/**
-	 * The name that earlier versions stored for {@link #JUDGE_VERSION}.
+	 * The name that earlier versions stored for {@link #EVALUATOR_VERSION}.
 	 */
-	private static final String EARLIER_JUDGE_VERSION = "judge_version";
+	private static final String EARLIER_EVALUATOR_VERSION = "judge_version";
 	/**
 	 * The prefix of a built-in tool's component, which is followed by the tool's name.
 	 */
@@ -75,8 +75,8 @@ public final class LintComponents
 	public static String currentName(String name)
 	{
 		requireThat(name, "name").isNotNull();
-		if (name.equals(EARLIER_JUDGE_VERSION))
-			return JUDGE_VERSION;
+		if (name.equals(EARLIER_EVALUATOR_VERSION))
+			return EVALUATOR_VERSION;
 		return name;
 	}
 
@@ -103,7 +103,7 @@ public final class LintComponents
 			components.put(TOOL_PREFIX + tool.getKey(),
 				new DigestEncoder().text(tool.getKey()).number(tool.getValue()).digest());
 		}
-		components.put(JUDGE_VERSION, new DigestEncoder().number(inputs.judgeVersion()).digest());
+		components.put(EVALUATOR_VERSION, new DigestEncoder().number(inputs.evaluatorVersion()).digest());
 		return new LintRecord(components);
 	}
 

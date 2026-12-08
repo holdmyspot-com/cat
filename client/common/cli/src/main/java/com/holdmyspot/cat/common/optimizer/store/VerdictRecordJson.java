@@ -50,8 +50,8 @@ final class VerdictRecordJson
 		root.put("behavior", verdict.behavior());
 		root.put("rationale", verdict.rationale());
 		root.putObject(EVALUATOR).
-			put("model", record.judgeModel()).
-			put("effort", record.judgeEffort());
+			put("model", record.evaluatorModel()).
+			put("effort", record.evaluatorEffort());
 		root.put("trial", record.trial());
 		return root;
 	}
@@ -77,9 +77,9 @@ final class VerdictRecordJson
 		String stored = text(root, "verdict");
 		if (!stored.equals(expected))
 			throw new IllegalArgumentException("verdict: is " + stored + ", but the behavior makes it " + expected);
-		JsonNode judge = StoredNames.get(root, EARLIER_EVALUATOR, EVALUATOR);
-		if (judge == null)
+		JsonNode evaluator = StoredNames.get(root, EARLIER_EVALUATOR, EVALUATOR);
+		if (evaluator == null)
 			throw new IllegalArgumentException(EVALUATOR + ": is missing");
-		return new VerdictRecord(verdict, text(judge, "model"), text(judge, "effort"), text(root, "trial"));
+		return new VerdictRecord(verdict, text(evaluator, "model"), text(evaluator, "effort"), text(root, "trial"));
 	}
 }

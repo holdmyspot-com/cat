@@ -1142,7 +1142,7 @@ public final class HarnessRunnerBridgeTest
 	/**
 	 * Verifies that the turns of a conversation are sent to the harness as conversation turns, whether the asking
 	 * session's messages come from a conversation's folder or from a requested conversation's runner, and that the
-	 * turns of any other bridge are standard turns, whose replies a caller judges.
+	 * turns of any other bridge are standard turns, whose replies a caller evaluators.
 	 *
 	 * @param records the way the bridge gets its records
 	 * @param expected the purpose of the turns that the bridge sends

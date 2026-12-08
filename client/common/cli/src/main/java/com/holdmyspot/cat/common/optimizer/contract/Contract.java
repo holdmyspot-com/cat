@@ -21,7 +21,7 @@ import java.util.Set;
  * @param requirements every requirement and its source
  * @param tests every prompt test, in the order used to break otherwise equal allocation choices
  * @param profiles the trial profiles and the cells, which are the statistical units
- * @param judge the judge's model, effort and instructions, fixed when the user confirms the contract
+ * @param evaluator the evaluator's model, effort and instructions, fixed when the user confirms the contract
  * @param limitations the material interactions and conditions that the contract does not cover
  * @param minimumPassRate the minimum pass rate {@code p_min}: a cell certifies only when its pass probability is proven
  *   to exceed it
@@ -36,7 +36,7 @@ import java.util.Set;
  *   assertion without a setting is decided by the xhigh-tier evaluator
  */
 public record Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
-	AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt,
+	AssertionEvaluatorProfile evaluator, List<String> limitations, BigDecimal minimumPassRate, long salt,
 	List<Dependent> dependents, List<Path> referencedFiles, List<AssertionEvaluatorSetting> evaluatorSettings)
 {
 	/**
@@ -62,7 +62,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @param requirements every requirement and its source
 	 * @param tests every prompt test, in the order used to break otherwise equal allocation choices
 	 * @param profiles the trial profiles and the cells, which are the statistical units
-	 * @param judge the judge's model, effort and instructions, fixed when the user confirms the contract
+	 * @param evaluator the evaluator's model, effort and instructions, fixed when the user confirms the contract
 		 * @param limitations the material interactions and conditions that the contract does not cover
 	 * @param minimumPassRate the minimum pass rate {@code p_min}: a cell certifies only when its pass probability is
 	 *   proven to exceed it
@@ -72,9 +72,9 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @throws IllegalArgumentException if the canonical constructor rejects the values
 	 */
 	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
-		AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt)
+		AssertionEvaluatorProfile evaluator, List<String> limitations, BigDecimal minimumPassRate, long salt)
 	{
-		this(requirements, tests, profiles, judge, limitations, minimumPassRate, salt, List.of());
+		this(requirements, tests, profiles, evaluator, limitations, minimumPassRate, salt, List.of());
 	}
 
 	/**
@@ -83,7 +83,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @param requirements every requirement and its source
 	 * @param tests every prompt test, in the order used to break otherwise equal allocation choices
 	 * @param profiles the trial profiles and the cells, which are the statistical units
-	 * @param judge the judge's model, effort and instructions, fixed when the user confirms the contract
+	 * @param evaluator the evaluator's model, effort and instructions, fixed when the user confirms the contract
 	 * @param limitations the material interactions and conditions that the contract does not cover
 	 * @param minimumPassRate the minimum pass rate {@code p_min}: a cell certifies only when its pass probability is
 	 *   proven to exceed it
@@ -95,10 +95,10 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @throws IllegalArgumentException if the canonical constructor rejects the values
 	 */
 	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
-		AssertionEvaluatorProfile judge,
+		AssertionEvaluatorProfile evaluator,
 		List<String> limitations, BigDecimal minimumPassRate, long salt, List<Dependent> dependents)
 	{
-		this(requirements, tests, profiles, judge, limitations, minimumPassRate, salt, dependents, List.of());
+		this(requirements, tests, profiles, evaluator, limitations, minimumPassRate, salt, dependents, List.of());
 	}
 
 	/**
@@ -107,7 +107,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @param requirements every requirement and its source
 	 * @param tests every prompt test, in the order used to break otherwise equal allocation choices
 	 * @param profiles the trial profiles and the cells, which are the statistical units
-	 * @param judge the judge's model, effort and instructions, fixed when the user confirms the contract
+	 * @param evaluator the evaluator's model, effort and instructions, fixed when the user confirms the contract
 	 * @param limitations the material interactions and conditions that the contract does not cover
 	 * @param minimumPassRate the minimum pass rate {@code p_min}: a cell certifies only when its pass probability is
 	 *   proven to exceed it
@@ -121,10 +121,10 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @throws IllegalArgumentException if the canonical constructor rejects the values
 	 */
 	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
-		AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt,
+		AssertionEvaluatorProfile evaluator, List<String> limitations, BigDecimal minimumPassRate, long salt,
 		List<Dependent> dependents, List<Path> referencedFiles)
 	{
-		this(requirements, tests, profiles, judge, limitations, minimumPassRate, salt, dependents, referencedFiles,
+		this(requirements, tests, profiles, evaluator, limitations, minimumPassRate, salt, dependents, referencedFiles,
 			List.of());
 	}
 
@@ -134,7 +134,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 * @param requirements every requirement and its source
 	 * @param tests every prompt test, in the order used to break otherwise equal allocation choices
 	 * @param profiles the trial profiles and the cells, which are the statistical units
-	 * @param judge the judge's model, effort and instructions, fixed when the user confirms the contract
+	 * @param evaluator the evaluator's model, effort and instructions, fixed when the user confirms the contract
 		 * @param limitations the material interactions and conditions that the contract does not cover
 	 * @param minimumPassRate the minimum pass rate {@code p_min}: a cell certifies only when its pass probability is
 	 *   proven to exceed it
@@ -164,7 +164,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 		requireThat(requirements, "requirements").isNotEmpty();
 		requireThat(tests, "tests").isNotEmpty();
 		requireThat(profiles, "profiles").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(limitations, "limitations").isNotNull();
 		requireThat(dependents, "dependents").isNotNull();
 		requireThat(referencedFiles, "referencedFiles").isNotNull();
@@ -298,7 +298,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 */
 	public Contract withScope(CertificationScope scope)
 	{
-		return new Contract(requirements, tests, profiles.withScope(scope), judge, limitations,
+		return new Contract(requirements, tests, profiles.withScope(scope), evaluator, limitations,
 			minimumPassRate, salt, dependents, referencedFiles, evaluatorSettings);
 	}
 

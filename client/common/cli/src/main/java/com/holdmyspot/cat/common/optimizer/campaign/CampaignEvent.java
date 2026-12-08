@@ -250,47 +250,47 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * A running logical trial was labelled by its built-in tools or by its judge.
+	 * A running logical trial was labelled by its built-in tools or by its evaluator.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param key the trial
 	 * @param verdict the trial's label
-	 * @param rationale the judge's explanation of the label, preceded by the record of the trial's failed
-	 *   built-in tools when any failed, or that record of its built-in tools when no judge ran
+	 * @param rationale the evaluator's explanation of the label, preceded by the record of the trial's failed
+	 *   built-in tools when any failed, or that record of its built-in tools when no evaluator ran
 	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
-	 *   failed built-in tools, then those that its judge named; empty for a pass
+	 *   failed built-in tools, then those that its evaluator named; empty for a pass
 	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
-	 * @param observed the conditions that the trial session and, if one ran, the judge session observed
+	 * @param observed the conditions that the trial session and, if one ran, the evaluator session observed
 	 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 	 * @param responses each completed turn's assistant messages in order, ending with its final response
 	 * @param files where the trial session's harness events and file changes were retained
-	 * @param judge the profile whose verdict counted, or empty if no judge ran
+	 * @param evaluator the profile whose verdict counted, or empty if no evaluator ran
 	 * @param endedEarly whether the trial ended before all requested turns because every assertion was settled
 	 */
 	record Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
 		TrialFailureClassification classification, MeasurementIdentity observed, Long inputTokens,
 			List<List<String>> responses, TrialFiles files,
-		Optional<TrialProfile> judge, boolean endedEarly) implements CampaignEvent
+		Optional<TrialProfile> evaluator, boolean endedEarly) implements CampaignEvent
 	{
 		/**
 		 * Creates the event.
 		 *
 		 * @param key the trial
 		 * @param verdict the trial's label
-		 * @param rationale the judge's explanation of the label, preceded by the record of the trial's failed
-		 *   built-in tools when any failed, or that record of its built-in tools when no judge ran
+		 * @param rationale the evaluator's explanation of the label, preceded by the record of the trial's failed
+		 *   built-in tools when any failed, or that record of its built-in tools when no evaluator ran
 		 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
-		 *   failed built-in tools, then those that its judge named; empty for a pass
+		 *   failed built-in tools, then those that its evaluator named; empty for a pass
 		 * @param classification the impact of a failed development trial, or {@code null} for any other trial
-		 * @param observed the conditions that the trial session and, if one ran, the judge session observed
+		 * @param observed the conditions that the trial session and, if one ran, the evaluator session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 		 * @param responses each completed turn's assistant messages in order, ending with its final response
 		 * @param files where the trial session's harness events and file changes were retained
-		 * @param judge the profile whose verdict counted, or empty if no judge ran
+		 * @param evaluator the profile whose verdict counted, or empty if no evaluator ran
 		 * @param endedEarly whether the trial ended before all requested turns because every assertion was settled
 		 * @throws NullPointerException if any of {@code key}, {@code verdict}, {@code rationale},
-		 *   {@code failedAssertions}, {@code observed}, {@code responses}, {@code files}, {@code judge}, a failed
+		 *   {@code failedAssertions}, {@code observed}, {@code responses}, {@code files}, {@code evaluator}, a failed
 		 *   assertion, a turn's messages or an assistant message are null
 		 * @throws IllegalArgumentException if {@code inputTokens} is negative, a pass has failed assertions, or a
 		 *   {@code classification} exists for a trial that is not a failed {@link Purpose#DEVELOPMENT development} or
@@ -307,7 +307,7 @@ public sealed interface CampaignEvent
 			requireThat(observed, "observed").isNotNull();
 			requireThat(responses, "responses").isNotNull();
 			requireThat(files, "files").isNotNull();
-			requireThat(judge, "judge").isNotNull();
+			requireThat(evaluator, "evaluator").isNotNull();
 			if (inputTokens != null)
 				requireThat(inputTokens.longValue(), "inputTokens").isNotNegative();
 			if (classification != null)
@@ -326,34 +326,35 @@ public sealed interface CampaignEvent
 		 *
 		 * @param key the trial
 		 * @param verdict the trial's label
-		 * @param rationale the judge's explanation of the label
+		 * @param rationale the evaluator's explanation of the label
 		 * @param failedAssertions the assertions that a failed trial failed
 		 * @param classification the impact of a failed development trial, or {@code null}
 		 * @param observed the conditions that the trial session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null}
 		 * @param responses each completed turn's assistant messages
 		 * @param files the trial's retained files
-		 * @param judge the profile whose verdict counted, or empty if none
+		 * @param evaluator the profile whose verdict counted, or empty if none
 		 */
 		public Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
 			TrialFailureClassification classification, MeasurementIdentity observed, Long inputTokens,
 				List<List<String>> responses, TrialFiles files,
-			Optional<TrialProfile> judge)
+			Optional<TrialProfile> evaluator)
 		{
-			this(key, verdict, rationale, failedAssertions, classification, observed, inputTokens, responses, files, judge,
+			this(key, verdict, rationale, failedAssertions, classification, observed, inputTokens, responses, files,
+				evaluator,
 				false);
 		}
 
 		/**
-		 * Creates the event of a trial that no model judged.
+		 * Creates the event of a trial that no model evaluated.
 		 *
 		 * @param key the trial
 		 * @param verdict the trial's label
-		 * @param rationale the judge's explanation of the label, preceded by the record of the trial's failed
-		 *   built-in tools when any failed, or that record of its built-in tools when no judge ran
+		 * @param rationale the evaluator's explanation of the label, preceded by the record of the trial's failed
+		 *   built-in tools when any failed, or that record of its built-in tools when no evaluator ran
 		 * @param failedAssertions the assertions that a failed trial failed, each with its behavior
 		 * @param classification the impact of a failed development trial, or {@code null} for any other trial
-		 * @param observed the conditions that the trial session and, if one ran, the judge session observed
+		 * @param observed the conditions that the trial session and, if one ran, the evaluator session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 		 * @param responses each completed turn's assistant messages in order, ending with its final response
 		 * @param files where the trial session's harness events and file changes were retained
@@ -721,7 +722,7 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * A judged assertion check exhausted its infrastructure attempts.
+	 * An evaluated assertion check exhausted its infrastructure attempts.
 	 *
 	 * @param decision the choice to retry the retained draft or stop
 	 */

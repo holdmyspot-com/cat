@@ -15,7 +15,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -53,7 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Runs the guard pilot of a proposed contract before CAT presents it: at least {@value #TRIALS} control trials of each
  * prompt test in each applicable harness's weakest cell, and at least {@value #TRIALS_PER_CLASS} of each boundary
- * class of the test, on development test cases only, decided by the proposed built-in tools and judge. The results
+ * class of the test, on development test cases only, decided by the proposed built-in tools and evaluator. The results
  * show how often the agent already passes each assertion without the target prompts, so that the user can see a guard
  * that the agent fails even before any prompt is optimized.
  * <p>
@@ -111,7 +111,7 @@ public final class GuardPilot
 	private final WorkspacePort workspace;
 	private final Path target;
 	private final DirectoryRemoval directoryRemoval;
-	private final JudgeProtocol judge;
+	private final EvaluatorProtocol evaluator;
 	private final VerdictRecords verdicts;
 	private final ProposalSchema schema;
 	private final JsonMapper json;
@@ -120,10 +120,10 @@ public final class GuardPilot
 	/**
 	 * Creates a guard pilot.
 	 *
-	 * @param sessions starts the trial and judge sessions
+	 * @param sessions starts the trial and evaluator sessions
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
-	 * @param judge writes the judge requests and reads their verdicts
+	 * @param evaluator writes the evaluator requests and reads their verdicts
 	 * @param verdicts the campaign's stored verdicts, which the pilot's trials take and write as any trial does
 	 * @param schema writes the definition of each prompt test, whose identity decides whether a stored pilot still
 	 *   applies
@@ -132,21 +132,21 @@ public final class GuardPilot
 	 * @throws NullPointerException     if any required argument is null
 	 * @throws IllegalArgumentException if {@code target} is absolute or {@code ceiling} is not positive
 	 */
-	public GuardPilot(SessionPort sessions, WorkspacePort workspace, Path target, JudgeProtocol judge,
+	public GuardPilot(SessionPort sessions, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
 		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling)
 	{
-		this(sessions, workspace, target, judge, verdicts, schema, json, ceiling,
+		this(sessions, workspace, target, evaluator, verdicts, schema, json, ceiling,
 			TemporaryDirectories::deleteRecursively);
 	}
 
 	/**
-	 * Creates a guard pilot with an owner judge and harness-specific trial sessions.
+	 * Creates a guard pilot with an owner evaluator and harness-specific trial sessions.
 	 *
-	 * @param sessions starts the owner judge and settles broker launches for removed harnesses
+	 * @param sessions starts the owner evaluator and settles broker launches for removed harnesses
 	 * @param harnesses starts trial sessions for each selected harness
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
-	 * @param judge writes the judge requests and reads their verdicts
+	 * @param evaluator writes the evaluator requests and reads their verdicts
 	 * @param verdicts the campaign's stored verdicts, which the pilot's trials take and write as any trial does
 	 * @param schema writes the definition of each prompt test
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
@@ -155,19 +155,20 @@ public final class GuardPilot
 	 * @throws IllegalArgumentException if {@code target} is absolute or {@code ceiling} is not positive
 	 */
 	public GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace,
-		Path target, JudgeProtocol judge, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling)
+		Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json,
+			int ceiling)
 	{
-		this(sessions, harnesses, workspace, target, judge, verdicts, schema, json, ceiling,
+		this(sessions, harnesses, workspace, target, evaluator, verdicts, schema, json, ceiling,
 			TemporaryDirectories::deleteRecursively);
 	}
 
 	/**
 	 * Creates a guard pilot with a supplied project-directory remover.
 	 *
-	 * @param sessions starts the trial and judge sessions
+	 * @param sessions starts the trial and evaluator sessions
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
-	 * @param judge writes the judge requests and reads their verdicts
+	 * @param evaluator writes the evaluator requests and reads their verdicts
 	 * @param verdicts the campaign's stored verdicts, which the pilot's trials take and write as any trial does
 	 * @param schema writes the definition of each prompt test, whose identity decides whether a stored pilot still
 	 *   applies
@@ -177,20 +178,20 @@ public final class GuardPilot
 	 * @throws NullPointerException if any required argument is null
 	 * @throws IllegalArgumentException if {@code target} is absolute or {@code ceiling} is not positive
 	 */
-	private GuardPilot(SessionPort sessions, WorkspacePort workspace, Path target, JudgeProtocol judge,
+	private GuardPilot(SessionPort sessions, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
 		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling, DirectoryRemoval directoryRemoval)
 	{
-		this(sessions, Map.of(), workspace, target, judge, verdicts, schema, json, ceiling, directoryRemoval);
+		this(sessions, Map.of(), workspace, target, evaluator, verdicts, schema, json, ceiling, directoryRemoval);
 	}
 
 	/**
 	 * Creates a guard pilot with harness sessions and a supplied project-directory remover.
 	 *
-	 * @param sessions starts the owner judge and provides the default trial sessions
+	 * @param sessions starts the owner evaluator and provides the default trial sessions
 	 * @param harnesses starts trial sessions for the selected harnesses
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
-	 * @param judge writes the judge requests and reads their verdicts
+	 * @param evaluator writes the evaluator requests and reads their verdicts
 	 * @param verdicts the campaign's stored verdicts, which the pilot's trials take and write as any trial does
 	 * @param schema writes the definition of each prompt test
 	 * @param json reads and writes the control hook configurations
@@ -198,7 +199,8 @@ public final class GuardPilot
 	 * @param directoryRemoval deletes project directories of passing trials
 	 */
 	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace,
-		Path target, JudgeProtocol judge, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
+		Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json,
+			int ceiling,
 		DirectoryRemoval directoryRemoval)
 	{
 		requireThat(sessions, "sessions").isNotNull();
@@ -206,7 +208,7 @@ public final class GuardPilot
 		FileInventory.requireInventoryPath(target, "target");
 		requireThat(PortablePaths.isRooted(target), "target.isRooted()").isFalse();
 		requireThat(directoryRemoval, "directoryRemoval").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(verdicts, "verdicts").isNotNull();
 		requireThat(schema, "schema").isNotNull();
 		requireThat(json, "json").isNotNull();
@@ -216,7 +218,7 @@ public final class GuardPilot
 		this.workspace = workspace;
 		this.target = target;
 		this.directoryRemoval = directoryRemoval;
-		this.judge = judge;
+		this.evaluator = evaluator;
 		this.verdicts = verdicts;
 		this.schema = schema;
 		this.json = json;
@@ -293,14 +295,14 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Returns the identity of a prompt test's definition: the test and the requirements that it checks, which the
-	 * trials and the judge receive, the judge that decides its trials, and the dependents of the target that control
+	 * Returns the identity of a prompt test's definition: the test and the requirements that it checks, which the trials
+	 * and the evaluator receive, the evaluator that decides its trials, and the dependents of the target that control
 	 * trials remove.
 	 *
 	 * @param contract the proposed contract
 	 * @param test a prompt test of {@code contract}
 	 * @return the identity, which changes whenever the scenario, the test cases, the assertions, a checked
-	 *   requirement, the judge or a dependent changes
+	 *   requirement, the evaluator or a dependent changes
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public Sha256 definition(Contract contract, PromptTest test)
@@ -351,21 +353,21 @@ public final class GuardPilot
 	 * Runs each applicable test and harness whose stored pilot needs more trials.
 	 * <p>
 	 * A stored pilot is reused when it ran every trial, every trial ended with a decision, and its test's definition,
-	 * its cell, the control source's files, the selection, the session environment version and the judge version are
+	 * its cell, the control source's files, the selection, the session environment version and the evaluator version are
 	 * unchanged, so a revision reruns only the tests whose definition changed or whose earlier pilot has a failed trial,
-	 * and every test once the trials' projects or the sessions change what the model receives or how the judge
+	 * and every test once the trials' projects or the sessions change what the model receives or how the evaluator
 	 * decides. A stored pilot that is unfinished but otherwise unchanged keeps the trials that it decided, with their
 	 * test cases, and runs only the others. A test whose cell is unknown, or that
 	 * has no development test case, has no pilot. A session that the provider rejects because of a rate limit, or
-	 * refuses, runs again once the harness's shared hold ends: a trial with the same test case, and a judge without
+	 * refuses, runs again once the harness's shared hold ends: a trial with the same test case, and an evaluator without
 	 * spending one of its attempts. A refusal that follows a 30-minute hold starts no further session, because waiting
 	 * does not fix it, and each unfinished test's result records why the pilot stopped.
 	 * <p>
-	 * A trial session that fails or cannot start, a judge that fails
-	 * {@value Driver#JUDGE_ATTEMPTS} times, and a trial record that cannot be read are infrastructure attempts: the
+	 * A trial session that fails or cannot start, an evaluator that fails
+	 * {@value Driver#EVALUATOR_ATTEMPTS} times, and a trial record that cannot be read are infrastructure attempts: the
 	 * logical trial runs again with the same test case. When one logical trial has
 	 * {@value Campaign#INFRASTRUCTURE_FAILURE_LIMIT} infrastructure failures, no further session starts, and each
-	 * unfinished test's result is paused. A trial or judge session that CAT interrupts is not an infrastructure
+	 * unfinished test's result is paused. A trial or evaluator session that CAT interrupts is not an infrastructure
 	 * attempt, and nothing pauses on interruptions alone: no further session starts, each unfinished test's result
 	 * records the interruption as why the pilot stopped, and a later run keeps the decided trials and decides the
 	 * others. A trial whose built-in tool cannot be decided from its record is not an
@@ -436,7 +438,7 @@ public final class GuardPilot
 	 * <p>
 	 * The pilot admits a trial only if the slice's admission rule does: the trial is expected to end by the slice's
 	 * deadline, which the 90th-percentile duration of the trials that completed in this slice decides once 5 have
-	 * completed, and the prompt test's time limit decides before. Judges start until the grace period ends. When the
+	 * completed, and the prompt test's time limit decides before. Evaluators start until the grace period ends. When the
 	 * grace period ends, or the host interrupts the command, the pilot interrupts the sessions that still run and
 	 * ignores their results. A pilot that the slice left with trials to run says so in its stop reason, and
 	 * {@link #endedBySlice(Map)} recognizes it.
@@ -602,7 +604,7 @@ public final class GuardPilot
 				pilot.stagedOn(new TrialSource(source, control.snapshot(), true, directories.get(harness)));
 			}
 			Map<String, PilotResult> places = pilots;
-			new TrialRun(sessions, target, judge, verdicts, directoryRemoval, ceiling, "pilot", contract, pending,
+			new TrialRun(sessions, target, evaluator, verdicts, directoryRemoval, ceiling, "pilot", contract, pending,
 				() -> checkpoint.save(snapshot(places, pending)), slice).run();
 		}
 		for (Pilot pilot : pending)
@@ -968,7 +970,7 @@ public final class GuardPilot
 
 		@Override
 		public Map<String, VerdictRecord> keptVerdicts(int position, DrawnTestCase testCase,
-			SessionResult.Completed trial, List<JudgedAssertion> assertions)
+			SessionResult.Completed trial, List<EvaluatedAssertion> assertions)
 		{
 			// A pilot trial that is decided again ran a new session, so no earlier verdict applies to it
 			return Map.of();
@@ -1050,7 +1052,7 @@ public final class GuardPilot
 
 	/**
 	 * Returns the identity of the conditions that control trials run in: the control source's files, the files of it
-	 * that the trials' projects hold, the session environment version and the judge version.
+	 * that the trials' projects hold, the session environment version and the evaluator version.
 	 *
 	 * @param files the identity of the control source's files
 	 * @param selection the files of the control source that the staged control source holds
@@ -1063,7 +1065,7 @@ public final class GuardPilot
 		List<TrialPlugin> plugins)
 	{
 		String conditions = files.hex() + "\nselection\n" + selection.describe() + "\nsession environment version " +
-			trials.sessionEnvironmentVersion() + "\njudge version " + sessions.judgeVersion();
+			trials.sessionEnvironmentVersion() + "\nevaluator version " + sessions.evaluatorVersion();
 		if (harness != null && !plugins.isEmpty())
 			conditions += "\ntrial plugins " + new TreeMap<>(MeasurementIdentity.ofPlugins(plugins, Map.of()).values());
 		return Sha256.of(conditions.getBytes(UTF_8));

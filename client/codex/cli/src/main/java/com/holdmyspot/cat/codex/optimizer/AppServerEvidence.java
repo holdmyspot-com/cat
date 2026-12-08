@@ -27,7 +27,7 @@ import java.util.StringJoiner;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Maps {@link AppServerEvents}' recognized activity into complete, ordered judge evidence. The parser owns access
+ * Maps {@link AppServerEvents}' recognized activity into complete, ordered evaluator evidence. The parser owns access
  * to this mutable mapping.
  * <p>
  * The app-server reports each child's start and end, but not what the root received from a child; the root's rollout

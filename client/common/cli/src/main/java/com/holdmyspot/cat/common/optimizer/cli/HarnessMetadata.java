@@ -128,12 +128,12 @@ public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialPr
 	}
 
 	/**
-	 * Returns the recorded metadata with a new judge version and the other runtime facts preserved.
+	 * Returns the recorded metadata with a new evaluator version and the other runtime facts preserved.
 	 *
 	 * @param version the version observed during example migration
 	 * @return the updated metadata
 	 */
-	HarnessMetadata withJudgeVersion(int version)
+	HarnessMetadata withEvaluatorVersion(int version)
 	{
 		HarnessRuntime updated = new HarnessRuntime(runtime.harnessVersion(), runtime.environmentVersion(),
 			runtime.environmentRelease(), version, runtime.reportsExitStatus());

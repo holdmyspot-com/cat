@@ -70,12 +70,12 @@ public final class ComparabilityTest
 		// Requirement: R-M4
 		MeasurementIdentity first = Builder.confirmedIdentity("model-a");
 		MeasurementIdentity second = first.replaceWith(identity(MeasurementCondition.MODEL, "model-b",
-			MeasurementCondition.JUDGE, "j2"));
+			MeasurementCondition.EVALUATOR, "j2"));
 		Comparability comparability = Comparability.of(first, second);
 		requireThat(comparability.status(), "status").isEqualTo(Comparability.Status.NOT_COMPARABLE);
 		requireThat(comparability.isComparable(), "isComparable").isFalse();
 		requireThat(comparability.differing(), "differing").
-			containsExactly(List.of(MeasurementCondition.JUDGE, MeasurementCondition.MODEL));
+			containsExactly(List.of(MeasurementCondition.EVALUATOR, MeasurementCondition.MODEL));
 	}
 
 	/**
@@ -87,12 +87,12 @@ public final class ComparabilityTest
 		// Requirement: R-M4
 		MeasurementIdentity first = Builder.confirmedIdentity("model-a");
 		Map<MeasurementCondition, String> values = new EnumMap<>(first.values());
-		values.remove(MeasurementCondition.JUDGE);
+		values.remove(MeasurementCondition.EVALUATOR);
 		MeasurementIdentity second = new MeasurementIdentity(values);
 		Comparability comparability = Comparability.of(first, second);
 		requireThat(comparability.status(), "status").isEqualTo(Comparability.Status.INDETERMINATE);
 		requireThat(comparability.isComparable(), "isComparable").isFalse();
-		requireThat(comparability.missing(), "missing").containsExactly(List.of(MeasurementCondition.JUDGE));
+		requireThat(comparability.missing(), "missing").containsExactly(List.of(MeasurementCondition.EVALUATOR));
 	}
 
 	/**
@@ -104,13 +104,13 @@ public final class ComparabilityTest
 		// Requirement: R-M4
 		MeasurementIdentity first = Builder.confirmedIdentity("model-a");
 		Map<MeasurementCondition, String> values = new EnumMap<>(first.values());
-		values.remove(MeasurementCondition.JUDGE);
+		values.remove(MeasurementCondition.EVALUATOR);
 		values.put(MeasurementCondition.MODEL, "model-b");
 		MeasurementIdentity second = new MeasurementIdentity(values);
 		Comparability comparability = Comparability.of(first, second);
 		requireThat(comparability.status(), "status").isEqualTo(Comparability.Status.INDETERMINATE);
 		requireThat(comparability.differing(), "differing").containsExactly(List.of(MeasurementCondition.MODEL));
-		requireThat(comparability.missing(), "missing").containsExactly(List.of(MeasurementCondition.JUDGE));
+		requireThat(comparability.missing(), "missing").containsExactly(List.of(MeasurementCondition.EVALUATOR));
 	}
 
 	/**
@@ -121,7 +121,7 @@ public final class ComparabilityTest
 	{
 		// Requirement: R-M4
 		Map<MeasurementCondition, String> values = new EnumMap<>(Builder.confirmedIdentity("model-a").values());
-		values.remove(MeasurementCondition.JUDGE);
+		values.remove(MeasurementCondition.EVALUATOR);
 		values.remove(MeasurementCondition.PROMPT_SOURCES);
 		MeasurementIdentity partial = new MeasurementIdentity(values);
 		Comparability comparability = Comparability.of(partial, partial);
@@ -164,17 +164,17 @@ public final class ComparabilityTest
 	}
 
 	/**
-	 * Verifies that differing judge versions name both values in words.
+	 * Verifies that differing evaluator versions name both values in words.
 	 */
 	@Test
-	public void differingJudgeNamesValues()
+	public void differingEvaluatorNamesValues()
 	{
 		// Requirement: R-M4
 		MeasurementIdentity first = Builder.confirmedIdentity("model-a").
-			replaceWith(identity(MeasurementCondition.JUDGE, "1"));
-		MeasurementIdentity second = first.replaceWith(identity(MeasurementCondition.JUDGE, "2"));
+			replaceWith(identity(MeasurementCondition.EVALUATOR, "1"));
+		MeasurementIdentity second = first.replaceWith(identity(MeasurementCondition.EVALUATOR, "2"));
 		requireThat(Comparability.of(first, second).unavailable(), "unavailable").isEqualTo(
-			"The judge version differs: working candidate 1; incumbent baseline 2.");
+			"The evaluator version differs: working candidate 1; incumbent baseline 2.");
 	}
 
 	/**

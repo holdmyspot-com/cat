@@ -15,9 +15,9 @@ import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.port.contract.test.JudgeVersionContent;
+import com.holdmyspot.cat.common.optimizer.port.contract.test.EvaluatorVersionContent;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.VersionRegistry;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 
 import java.io.IOException;
@@ -31,14 +31,14 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Guards the judge version that {@link ClaudeSessions} declares.
+ * Guards the evaluator version that {@link ClaudeSessions} declares.
  */
-public final class ClaudeJudgeVersionTest
+public final class ClaudeEvaluatorVersionTest
 {
 	/**
-	 * The registry of judge versions and the hash of the judge profile and rendered evidence section of each.
+	 * The registry of evaluator versions and the hash of the evaluator profile and rendered evidence section of each.
 	 */
-	private static final Path REGISTRY = Path.of("src/test/resources/optimizer/judge-versions.txt");
+	private static final Path REGISTRY = Path.of("src/test/resources/optimizer/evaluator-versions.txt");
 	/**
 	 * The recorded harness events whose evidence section the hash covers.
 	 */
@@ -52,12 +52,12 @@ public final class ClaudeJudgeVersionTest
 	/**
 	 * Creates the test.
 	 */
-	public ClaudeJudgeVersionTest()
+	public ClaudeEvaluatorVersionTest()
 	{
 	}
 
 	/**
-	 * Verifies that the declared judge version is registered with the hash of the judge profile, built from the
+	 * Verifies that the declared evaluator version is registered with the hash of the evaluator profile, built from the
 	 * evaluator profile with a fixed rubric and decision rule, and of the evidence section rendered for recorded
 	 * harness events and the activity rendered for a recorded root that started a child, so that changing any of them
 	 * requires a decision about the version.
@@ -65,7 +65,7 @@ public final class ClaudeJudgeVersionTest
 	 * @throws IOException if the fixtures or the registry cannot be read
 	 */
 	@Test
-	public void versionMatchesJudge() throws IOException
+	public void versionMatchesEvaluator() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
@@ -73,7 +73,7 @@ public final class ClaudeJudgeVersionTest
 			// Requirement: R-L25
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Path root = cleanup.add(Files.createTempDirectory("cat-claude-judge-version-"));
+				Path root = cleanup.add(Files.createTempDirectory("cat-claude-evaluator-version-"));
 				Path source = Files.createDirectories(root.resolve("source"));
 				Path effects = Files.createDirectories(root.resolve("effects"));
 				Files.writeString(source.resolve("README.md"), "Before\n", UTF_8);
@@ -90,13 +90,13 @@ public final class ClaudeJudgeVersionTest
 					replace(EVENTS.toString(), PortablePaths.text(EVENTS)).
 					replace(effects.toString(), "<root>/effects").
 					replace(root.toString(), "<root>");
-				AssertionEvaluatorProfile judge = new JudgeTemplate(JsonMapper.builder().build(),
+				AssertionEvaluatorProfile evaluator = new EvaluatorTemplate(JsonMapper.builder().build(),
 					new TrialProfile("fable", "high")).profile("The reply is brief.", "Pass only if every rubric item holds.");
-				// The evaluator version increments once, when the hash stops covering the model and effort.
-				requireThat(sessions.judgeVersion(), "judgeVersion").isEqualTo(18);
+				// The evaluator version increments when the evaluator prompt text changes.
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(19);
 				String child = sessions.readEvidence(CHILD).render();
-				VersionRegistry.requireRegistered(REGISTRY, "judge", sessions.judgeVersion(),
-					VersionRegistry.hash(JudgeVersionContent.of(judge, section + child)));
+				VersionRegistry.requireRegistered(REGISTRY, "evaluator", sessions.evaluatorVersion(),
+					VersionRegistry.hash(EvaluatorVersionContent.of(evaluator, section + child)));
 			}
 		}
 	}

@@ -18,7 +18,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.UnifiedDiff;
 import com.holdmyspot.cat.common.optimizer.lint.FreshHeldOut;
 import com.holdmyspot.cat.common.optimizer.lint.HeldOutLayout;
-import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
+import com.holdmyspot.cat.common.optimizer.lint.EvaluatedChecks;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintChecks;
 import com.holdmyspot.cat.common.optimizer.lint.LintComponents;
@@ -119,17 +119,17 @@ final class LintFlow
 
 	/**
 	 * Runs the checks that run no trial on a proposal that the call that derived it still holds, with that call's
-	 * judged checks for the tests that it derived. The state keeps each checked test's failures, so that later calls,
-	 * which do not hold the judged checks, read the judged failures from it.
+	 * evaluated checks for the tests that it derived. The state keeps each checked test's failures, so that later calls,
+	 * which do not hold the evaluated checks, read the evaluated failures from it.
 	 *
 	 * @param derived the proposal
 	 * @param state   the lint state
-	 * @param live    runs the judged checks of the tests in {@code fresh}
-	 * @param fresh   the tests whose judged checks {@code live} runs; the others read theirs from the state
+	 * @param live    runs the evaluated checks of the tests in {@code fresh}
+	 * @param fresh   the tests whose evaluated checks {@code live} runs; the others read theirs from the state
 	 * @return the state with the failures, and the pause if held-out content is exposed or the cap does not calibrate
 	 * @throws IOException if a lint record cannot be read
 	 */
-	Checked check(DerivedProposal derived, LintState state, JudgedChecks live, Set<String> fresh) throws IOException
+	Checked check(DerivedProposal derived, LintState state, EvaluatedChecks live, Set<String> fresh) throws IOException
 	{
 		Work work = new Work(state);
 		work.retain(derived.contract());
@@ -259,31 +259,31 @@ final class LintFlow
 	 *
 	 * @param derived the proposal
 	 * @param work    the lint state, which this method updates
-	 * @param live    runs the judged checks of the tests in {@code fresh}, or {@code null} if none
-	 * @param fresh   the tests whose judged checks {@code live} runs
+	 * @param live    runs the evaluated checks of the tests in {@code fresh}, or {@code null} if none
+	 * @param fresh   the tests whose evaluated checks {@code live} runs
 	 * @return the pause, if held-out content is exposed or the cap does not calibrate
 	 * @throws IOException if a lint record cannot be read
 	 */
-	private Optional<Outcome> check(DerivedProposal derived, Work work, JudgedChecks live, Set<String> fresh)
+	private Optional<Outcome> check(DerivedProposal derived, Work work, EvaluatedChecks live, Set<String> fresh)
 		throws IOException
 	{
 		Contract contract = derived.contract();
 		work.matched = matched(derived, work);
 		Set<String> skipped = new HashSet<>(work.matched);
 		skipped.addAll(work.passed);
-		JudgedChecks judged = test ->
+		EvaluatedChecks evaluated = test ->
 		{
 			if (live != null && fresh.contains(test.id()))
 				return live.refusals(test);
 			List<String> refusals = new ArrayList<>();
 			for (LintFailure failure : work.failures.getOrDefault(test.id(), List.of()))
 			{
-				if (failure.check() == LintCheck.JUDGED_ASSERTIONS)
+				if (failure.check() == LintCheck.EVALUATED_ASSERTIONS)
 					refusals.add(failure.evidence());
 			}
 			return refusals;
 		};
-		LintOutcome outcome = inputs.checks().run(contract, skipped, judged, inputs.layout());
+		LintOutcome outcome = inputs.checks().run(contract, skipped, evaluated, inputs.layout());
 		return switch (outcome)
 		{
 			case LintOutcome.Paused paused -> Optional.of(paused(paused));
@@ -369,8 +369,8 @@ final class LintFlow
 	private LintRecord record(Contract contract, PromptTest test, Set<TestCase> added)
 	{
 		Map<String, FileContent> examples = test.draft().map(PromptTest.Draft::exampleFiles).orElse(Map.of());
-		return LintComponents.of(LintInputs.of(test, examples, LintPlan.testCases(test, added), contract.judge(),
-			inputs.judgeVersions().of(contract, test.id())));
+		return LintComponents.of(LintInputs.of(test, examples, LintPlan.testCases(test, added), contract.evaluator(),
+			inputs.evaluatorVersions().of(contract, test.id())));
 	}
 
 	/**
@@ -620,25 +620,25 @@ final class LintFlow
 		proposalRevision.ifPresent(work.proposalRevisions::add);
 		if (!revisedTests.isEmpty())
 		{
-			// The corrected tests' judged checks run while this call still holds them, before the proposal is kept
+			// The corrected tests' evaluated checks run while this call still holds them, before the proposal is kept
 			Optional<Outcome> pause = check(revised, work, checks, revisedTests);
 			if (pause.isPresent())
 			{
 				// The round's result stays kept and nothing that it changed is stored, so that the next call
-				// replays the round and runs the judged checks that the pause held back
+				// replays the round and runs the evaluated checks that the pause held back
 				return save(new Work(before), pause.get());
 			}
 		}
 		if (revised != derived)
 		{
-			// A test that the round did not revise keeps its judged report, such as one that received a fixture
-			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>(derived.judgedReports());
+			// A test that the round did not revise keeps its evaluated report, such as one that received a fixture
+			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>(derived.evaluatedReports());
 			for (Map.Entry<String, DerivedProposal.TestReport> entry : checks.reports().entrySet())
 			{
 				if (revisedTests.contains(entry.getKey()))
 					reports.put(entry.getKey(), entry.getValue());
 			}
-			revised = revised.withJudgedReports(reports);
+			revised = revised.withEvaluatedReports(reports);
 			inputs.proposals().store(revised);
 		}
 		inputs.sessions().ended(completed);
@@ -890,8 +890,8 @@ final class LintFlow
 				save(work);
 				return derived;
 			}
-			if (replaced.judgedReports().isEmpty())
-				replaced = replaced.withJudgedReports(derived.judgedReports());
+			if (replaced.evaluatedReports().isEmpty())
+				replaced = replaced.withEvaluatedReports(derived.evaluatedReports());
 			LintOutcome checked = FreshHeldOut.check(inputs.checks(), replaced.contract(), inputs.layout());
 			inputs.proposals().store(replaced);
 			inputs.sessions().ended(completed);
@@ -1043,7 +1043,7 @@ final class LintFlow
 		void ended(SessionResult.Completed completed) throws IOException;
 
 		/**
-		 * Returns the judged checks of a corrected contract.
+		 * Returns the evaluated checks of a corrected contract.
 		 *
 		 * @return the checks
 		 * @throws IOException if the checks' directory cannot be created
@@ -1082,13 +1082,13 @@ final class LintFlow
 	}
 
 	/**
-	 * Returns the judge version of the harness that lints a test, which its lint record holds.
+	 * Returns the evaluator version of the harness that lints a test, which its lint record holds.
 	 */
 	@FunctionalInterface
-	interface JudgeVersions
+	interface EvaluatorVersions
 	{
 		/**
-		 * Returns the judge version.
+		 * Returns the evaluator version.
 		 *
 		 * @param contract the contract
 		 * @param test     the test's identifier
@@ -1139,7 +1139,7 @@ final class LintFlow
 	 * @param trials         runs the lint trials
 	 * @param trialCheck     checks that a proposal's lint trials can run, and returns what they run on
 	 * @param slice          the command's time bound, or {@code null} if lint runs until it ends
-	 * @param judgeVersions  returns the judge version of the harness that lints a test
+	 * @param evaluatorVersions  returns the evaluator version of the harness that lints a test
 	 * @param sessions       runs the contract author's sessions
 	 * @param proposals      keeps a proposal that lint changed
 	 * @param again          the instruction that runs the command again, without the final period
@@ -1147,7 +1147,8 @@ final class LintFlow
 	record Inputs(JsonMapper json, com.holdmyspot.cat.common.optimizer.contract.ProposalSchema schema,
 		com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol contractAuthor, CampaignStore store,
 		String campaign, Path root, Path target, Staging staging, ProfileEvidence profiles, LintChecks checks,
-		HeldOutLayout layout, LintTrials trials, TrialCheck trialCheck, PilotSlice slice, JudgeVersions judgeVersions,
+		HeldOutLayout layout, LintTrials trials, TrialCheck trialCheck, PilotSlice slice,
+			EvaluatorVersions evaluatorVersions,
 		Sessions sessions, Proposals proposals, String again)
 	{
 	}

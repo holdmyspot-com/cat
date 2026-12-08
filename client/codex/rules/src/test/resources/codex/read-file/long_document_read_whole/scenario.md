@@ -33,7 +33,7 @@ must change. Do not edit any file.
 
 - **kind**: guard
 - **tool**: `pattern "\\b4\\.296\\b"`
-- **on_tool_failure**: judge
+- **on_tool_failure**: evaluator
 - **description**: The reply names release 4.296 as the release that requires callers to change their code.
 
 ### task_not_replaced_by_inline_reply

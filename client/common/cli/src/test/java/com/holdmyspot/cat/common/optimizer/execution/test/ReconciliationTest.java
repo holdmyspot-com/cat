@@ -227,7 +227,7 @@ public final class ReconciliationTest
 		requireThat(Reconciler.find(reconciled, first.key()).orElseThrow().state(), "first").
 			isEqualTo(TrialState.ASSIGNED);
 		requireThat(Reconciler.find(reconciled, second.key()).orElseThrow().state(), "second").
-			isEqualTo(TrialState.JUDGED);
+			isEqualTo(TrialState.EVALUATED);
 
 		Campaign rerun = Transitions.apply(reconciled, new CampaignEvent.Start(first.key()));
 		Campaign adopted = Transitions.apply(rerun, passed(started, first.key()));

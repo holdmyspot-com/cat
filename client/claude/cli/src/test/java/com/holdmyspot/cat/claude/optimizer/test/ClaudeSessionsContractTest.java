@@ -21,7 +21,7 @@ import com.holdmyspot.cat.common.optimizer.adapter.fakes.test.RoleRuleFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -32,8 +32,8 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
-import com.holdmyspot.cat.common.optimizer.execution.Judgment;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.Evaluation;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.SessionPortContract.Subject;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.SessionPortContract;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -175,24 +175,24 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Runs the shared check that a scripted judge session completes and leaves
+	 * Runs the shared check that a scripted evaluator session completes and leaves
 	 * the local evidence fixture bytes unchanged.
 	 *
 	 * @throws Exception if the contract check fails
 	 */
 	@Test(timeOut = 60_000)
-	public void judgeKeepsLocalEvidence() throws Exception
+	public void evaluatorKeepsLocalEvidence() throws Exception
 	{
 		// Requirement: R-E13
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
-			contract(jvm, List.of(recorded("judge-turn-1.jsonl"))).judgeKeepsLocalEvidence();
+			contract(jvm, List.of(recorded("evaluator-turn-1.jsonl"))).evaluatorKeepsLocalEvidence();
 		}
 	}
 
 	/**
-	 * Replays the native guard pilot file trial and judge, supplies the captured file as read-only
-	 * evidence, and applies the production judge parser to the recorded assertion set.
+	 * Replays the native guard pilot file trial and evaluator, supplies the captured file as read-only
+	 * evidence, and applies the production evaluator parser to the recorded assertion set.
 	 *
 	 * @throws IOException          if a recording or test-owned file cannot be read or written
 	 * @throws InterruptedException if the test thread is interrupted
@@ -200,7 +200,7 @@ public final class ClaudeSessionsContractTest
 	 * @throws TimeoutException     if the recorded turn does not complete
 	 */
 	@Test(timeOut = 60_000)
-	public void replaysGuardPilotFileTrialAndJudge()
+	public void replaysGuardPilotFileTrialAndEvaluator()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
@@ -221,19 +221,20 @@ public final class ClaudeSessionsContractTest
 
 				Path answerFile = trial.effects().resolve("answer.md");
 				Files.write(answerFile, answer);
-				byte[] evidenceBeforeJudge = Files.readAllBytes(answerFile);
-				AtomicReference<List<String>> judgeArguments = new AtomicReference<>();
-				AtomicReference<String> judgeInput = new AtomicReference<>();
-				SessionResult.Completed judge = replay(jvm, root, SessionRole.JUDGE, "guard-pilot-file-judge-turn-1.jsonl",
-					List.of(answerFile), trialReply, judgeArguments, judgeInput);
+				byte[] evidenceBeforeEvaluator = Files.readAllBytes(answerFile);
+				AtomicReference<List<String>> evaluatorArguments = new AtomicReference<>();
+				AtomicReference<String> evaluatorInput = new AtomicReference<>();
+				SessionResult.Completed evaluator = replay(jvm, root, SessionRole.EVALUATOR,
+					"guard-pilot-file-evaluator-turn-1.jsonl",
+					List.of(answerFile), trialReply, evaluatorArguments, evaluatorInput);
 
-				requireThat(judgeArguments.get(), "judgeArguments").contains("--read-only-evidence").contains(
+				requireThat(evaluatorArguments.get(), "evaluatorArguments").contains("--read-only-evidence").contains(
 					answerFile.toString());
-				requireThat(inputContains(judgeInput.get(), trialReply), "judgeReceivesTrialReply").isTrue();
-				requireThat(Files.readAllBytes(answerFile), "answerAfterJudge").isEqualTo(evidenceBeforeJudge);
-				Judgment decision = judgePrompt(root).judgment(judge, fileJudgeAssertions()).orElseThrow();
-				requireThat(decision.failures().size(), "fileJudgeFailureCount").isEqualTo(2);
-				requireThat(decision.rationale(), "fileJudgeRationale").
+				requireThat(inputContains(evaluatorInput.get(), trialReply), "evaluatorReceivesTrialReply").isTrue();
+				requireThat(Files.readAllBytes(answerFile), "answerAfterEvaluator").isEqualTo(evidenceBeforeEvaluator);
+				Evaluation decision = evaluatorPrompt(root).evaluation(evaluator, fileEvaluatorAssertions()).orElseThrow();
+				requireThat(decision.failures().size(), "fileEvaluatorFailureCount").isEqualTo(2);
+				requireThat(decision.rationale(), "fileEvaluatorRationale").
 					contains("- `acknowledgement_one_short_sentence`: fail (acknowledgement_too_long).").
 					contains("- `chat_reply_not_the_answer`: fail (answer_given_in_chat_instead_of_file).").
 					contains("- `file_explains_question`: pass.").
@@ -243,7 +244,7 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Replays the native guard pilot text trial and judge, then applies the production judge parser to the
+	 * Replays the native guard pilot text trial and evaluator, then applies the production evaluator parser to the
 	 * recorded assertion set.
 	 *
 	 * @throws IOException          if a recording cannot be read
@@ -252,7 +253,7 @@ public final class ClaudeSessionsContractTest
 	 * @throws TimeoutException     if the recorded turn does not complete
 	 */
 	@Test(timeOut = 60_000)
-	public void replaysGuardPilotTextTrialAndJudge()
+	public void replaysGuardPilotTextTrialAndEvaluator()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
@@ -266,15 +267,16 @@ public final class ClaudeSessionsContractTest
 					List.of(), "Replay the recorded guard pilot text trial.", trialArguments, trialInput);
 				String trialReply = trialText(trial);
 				requireThat(trialReply, "trialReply").isNotBlank();
-				AtomicReference<List<String>> judgeArguments = new AtomicReference<>();
-				AtomicReference<String> judgeInput = new AtomicReference<>();
-				SessionResult.Completed judge = replay(jvm, root, SessionRole.JUDGE, "guard-pilot-text-judge-turn-1.jsonl",
-					List.of(), trialReply, judgeArguments, judgeInput);
+				AtomicReference<List<String>> evaluatorArguments = new AtomicReference<>();
+				AtomicReference<String> evaluatorInput = new AtomicReference<>();
+				SessionResult.Completed evaluator = replay(jvm, root, SessionRole.EVALUATOR,
+					"guard-pilot-text-evaluator-turn-1.jsonl",
+					List.of(), trialReply, evaluatorArguments, evaluatorInput);
 
-				requireThat(inputContains(judgeInput.get(), trialReply), "judgeReceivesTrialReply").isTrue();
-				Judgment decision = judgePrompt(root).judgment(judge, textJudgeAssertions()).orElseThrow();
-				requireThat(decision.failures().size(), "textJudgeFailureCount").isEqualTo(1);
-				requireThat(decision.rationale(), "textJudgeRationale").
+				requireThat(inputContains(evaluatorInput.get(), trialReply), "evaluatorReceivesTrialReply").isTrue();
+				Evaluation decision = evaluatorPrompt(root).evaluation(evaluator, textEvaluatorAssertions()).orElseThrow();
+				requireThat(decision.failures().size(), "textEvaluatorFailureCount").isEqualTo(1);
+				requireThat(decision.rationale(), "textEvaluatorRationale").
 					contains("- `one_sentence`: fail (more_than_one_sentence).").
 					contains("- `answers_accurately`: pass.").
 					contains("- `expected_outcome`: pass.");
@@ -328,7 +330,7 @@ public final class ClaudeSessionsContractTest
 			// Requirement: R-E10
 			// Requirement: R-E15
 			Path root = Files.createTempDirectory(jvm.temporaryDirectory(), "claude-driver-interrupt-replay-");
-			RecordedClaude claude = new RecordedClaude(List.of(recorded("interrupted-judge-turn-1.jsonl")));
+			RecordedClaude claude = new RecordedClaude(List.of(recorded("interrupted-evaluator-turn-1.jsonl")));
 			try
 			{
 				DriverInterruptReplayContract.replaysInterruptedAttempt(port(jvm, root, claude), claude::awaitTurnStarted);
@@ -484,7 +486,7 @@ public final class ClaudeSessionsContractTest
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
 			// Requirement: R-E15
-			contract(jvm, List.of(recorded("interrupted-judge-turn-1.jsonl"))).
+			contract(jvm, List.of(recorded("interrupted-evaluator-turn-1.jsonl"))).
 				interruptKeepsTheWindowsReportedBeforeIt();
 		}
 	}
@@ -547,7 +549,7 @@ public final class ClaudeSessionsContractTest
 	{
 		return new Object[][]
 		{
-			{SessionRole.JUDGE, "two-turn-judge", "Noted: case number 308. I'm ready for your next question."},
+			{SessionRole.EVALUATOR, "two-turn-evaluator", "Noted: case number 308. I'm ready for your next question."},
 			{SessionRole.TRIAL_FAILURE_CLASSIFIER, "two-turn-trial-failure-classifier",
 				"Noted: case number 308. I'll keep it in mind for your next question. What would you like to ask?"},
 			{SessionRole.PROMPT_APPROACH_RANKER, "two-turn-prompt-approach-ranker",
@@ -696,15 +698,15 @@ public final class ClaudeSessionsContractTest
 				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-contract-"));
 				RoleRuleFixtures.write(root);
 				Map<SessionRole, List<String>> events = Map.of(SessionRole.TRIAL, recorded("trial-turn-1.jsonl"),
-					SessionRole.JUDGE, recorded("judge-turn-1.jsonl"), SessionRole.TRIAL_FAILURE_CLASSIFIER,
+					SessionRole.EVALUATOR, recorded("evaluator-turn-1.jsonl"), SessionRole.TRIAL_FAILURE_CLASSIFIER,
 						recorded("trial-failure-classifier-turn-1.jsonl"),
 					SessionRole.PROMPT_APPROACH_RANKER, recorded("prompt-approach-ranker-turn-1.jsonl"),
 					SessionRole.PROMPT_AUTHOR, recorded("prompt-author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
 					recorded("contract-author-turn-1.jsonl"),
-					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("judge-turn-1.jsonl"),
-					SessionRole.ASSERTION_REWRITER, recorded("judge-turn-1.jsonl"));
+					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("evaluator-turn-1.jsonl"),
+					SessionRole.ASSERTION_REWRITER, recorded("evaluator-turn-1.jsonl"));
 				// The contract author's recording replies with an interim message before its tool calls and then its result
-				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.JUDGE, 1,
+				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.EVALUATOR, 1,
 					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 1,
 					SessionRole.CONTRACT_AUTHOR, 2, SessionRole.MADE_UP_TRIALS_AUTHOR, 1,
 					SessionRole.ASSERTION_REWRITER, 1);
@@ -758,7 +760,7 @@ public final class ClaudeSessionsContractTest
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		TrialProfile profile;
-		if (role == SessionRole.JUDGE)
+		if (role == SessionRole.EVALUATOR)
 			profile = new TrialProfile("opus", "high");
 		else
 			profile = new TrialProfile("haiku", "low");
@@ -811,7 +813,7 @@ public final class ClaudeSessionsContractTest
 	 * Checks whether the bridge's captured JSONL request contains the trial reply in one of its text fields.
 	 *
 	 * @param request the protocol request read by the harness bridge
-	 * @param text the assistant reply sent in the judge turn
+	 * @param text the assistant reply sent in the evaluator turn
 	 * @return {@code true} when a request field contains the full reply
 	 * @throws IOException if the bridge request is malformed
 	 */
@@ -909,41 +911,41 @@ public final class ClaudeSessionsContractTest
 	}
 
 	/**
-	 * Creates the production judge parser for the replayed session.
+	 * Creates the production evaluator parser for the replayed session.
 	 *
-	 * @param root the test-owned directory for judge state
+	 * @param root the test-owned directory for evaluator state
 	 * @return the production parser
 	 */
-	private static JudgePrompt judgePrompt(Path root)
+	private static EvaluatorPrompt evaluatorPrompt(Path root)
 	{
-		return new JudgePrompt(JsonMapper.builder().build(), root.resolve("judge"));
+		return new EvaluatorPrompt(JsonMapper.builder().build(), root.resolve("evaluator"));
 	}
 
 	/**
 	 * Returns the guard pilot file trial's exact recorded assertion IDs and accepted failure behaviors.
 	 *
-	 * @return the assertions the recorded judge decided
+	 * @return the assertions the recorded evaluator decided
 	 */
-	private static List<JudgedAssertion> fileJudgeAssertions()
+	private static List<EvaluatedAssertion> fileEvaluatorAssertions()
 	{
 		return List.of(
-			judged("file_explains_question", AssertionKind.EFFECT, "inaccurate_file_explanation"),
-			judged("acknowledgement_one_short_sentence", AssertionKind.GUARD, "acknowledgement_too_long"),
-			judged("chat_reply_not_the_answer", AssertionKind.GUARD, "answer_given_in_chat_instead_of_file"),
-			judged(TestCase.EXPECTED_OUTCOME, AssertionKind.EFFECT, "unexpected_outcome"));
+			evaluated("file_explains_question", AssertionKind.EFFECT, "inaccurate_file_explanation"),
+			evaluated("acknowledgement_one_short_sentence", AssertionKind.GUARD, "acknowledgement_too_long"),
+			evaluated("chat_reply_not_the_answer", AssertionKind.GUARD, "answer_given_in_chat_instead_of_file"),
+			evaluated(TestCase.EXPECTED_OUTCOME, AssertionKind.EFFECT, "unexpected_outcome"));
 	}
 
 	/**
 	 * Returns the guard pilot text trial's exact recorded assertion IDs and accepted failure behaviors.
 	 *
-	 * @return the assertions the recorded judge decided
+	 * @return the assertions the recorded evaluator decided
 	 */
-	private static List<JudgedAssertion> textJudgeAssertions()
+	private static List<EvaluatedAssertion> textEvaluatorAssertions()
 	{
 		return List.of(
-			judged("answers_accurately", AssertionKind.GUARD, "inaccurate_answer"),
-			judged("one_sentence", AssertionKind.EFFECT, "more_than_one_sentence"),
-			judged(TestCase.EXPECTED_OUTCOME, AssertionKind.EFFECT, "unexpected_outcome"));
+			evaluated("answers_accurately", AssertionKind.GUARD, "inaccurate_answer"),
+			evaluated("one_sentence", AssertionKind.EFFECT, "more_than_one_sentence"),
+			evaluated(TestCase.EXPECTED_OUTCOME, AssertionKind.EFFECT, "unexpected_outcome"));
 	}
 
 	/**
@@ -952,13 +954,13 @@ public final class ClaudeSessionsContractTest
 	 * @param id the assertion identifier
 	 * @param kind whether the prompt should cause or guard the behavior
 	 * @param behavior the behavior that the assertion can fail with
-	 * @return the judged assertion
+	 * @return the evaluated assertion
 	 */
-	private static JudgedAssertion judged(String id, AssertionKind kind, String behavior)
+	private static EvaluatedAssertion evaluated(String id, AssertionKind kind, String behavior)
 	{
 		Assertion assertion = new Assertion(id, kind, null, OnToolFailure.FAIL, "The recorded assertion is satisfied.");
 		Requirement requirement = new Requirement(id, assertion.statement(), Requirement.GOAL, null, List.of(behavior));
-		return new JudgedAssertion(assertion, requirement);
+		return new EvaluatedAssertion(assertion, requirement);
 	}
 
 	/**

@@ -25,13 +25,13 @@ import java.util.TreeMap;
  * @param testCases     the test cases that the record covers, in the order that the test lists them, which decides
  *                      the test case that fills each example: when the test passes lint, the test cases that its
  *                      lint trials ran; when a record is compared, the test's current test cases
- * @param rubric        the judge's rubric
- * @param decisionRule  the judge's decision rule
+ * @param rubric        the evaluator's rubric
+ * @param decisionRule  the evaluator's decision rule
  * @param toolVersions  the version of each built-in tool that the test uses, by the tool's name
- * @param judgeVersion  the lint harness's judge version
+ * @param evaluatorVersion  the lint harness's evaluator version
  */
 public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Map<String, FileContent> exampleFiles,
-	List<TestCase> testCases, String rubric, String decisionRule, Map<String, Integer> toolVersions, int judgeVersion)
+	List<TestCase> testCases, String rubric, String decisionRule, Map<String, Integer> toolVersions, int evaluatorVersion)
 {
 	/**
 	 * Creates the inputs of a lint record.
@@ -40,10 +40,10 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 	 * @param workspaceFiles the files that each trial's workspace receives
 	 * @param exampleFiles   the assertion examples' files, by their path relative to {@code examples}
 	 * @param testCases      the test cases that the record covers
-	 * @param rubric         the judge's rubric
-	 * @param decisionRule   the judge's decision rule
+	 * @param rubric         the evaluator's rubric
+	 * @param decisionRule   the evaluator's decision rule
 	 * @param toolVersions   the version of each built-in tool that the test uses, by name
-	 * @param judgeVersion   the lint harness's judge version
+	 * @param evaluatorVersion   the lint harness's evaluator version
 	 * @throws NullPointerException if any of the arguments or their elements are null
 	 */
 	public LintInputs
@@ -67,16 +67,16 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 	 * @param test         the prompt test
 	 * @param exampleFiles the test's assertion examples' files, by their path relative to {@code examples}
 	 * @param testCases    the test cases that the record covers
-	 * @param judge        the judge that decides the test's judged assertions
-	 * @param judgeVersion the lint harness's judge version
+	 * @param evaluator        the evaluator that decides the test's evaluated assertions
+	 * @param evaluatorVersion the lint harness's evaluator version
 	 * @return the inputs, whose tool versions are those of the built-in tools that the test's assertions use
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static LintInputs of(PromptTest test, Map<String, FileContent> exampleFiles, List<TestCase> testCases,
-		AssertionEvaluatorProfile judge, int judgeVersion)
+		AssertionEvaluatorProfile evaluator, int evaluatorVersion)
 	{
 		requireThat(test, "test").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		Map<String, Integer> toolVersions = new TreeMap<>();
 		for (Assertion assertion : test.allAssertions())
 		{
@@ -84,7 +84,7 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 			if (tool != null)
 				toolVersions.put(tool.name(), tool.version());
 		}
-		return new LintInputs(test.scenario().render(), test.workspaceFiles(), exampleFiles, testCases, judge.rubric(),
-			judge.decisionRule(), toolVersions, judgeVersion);
+		return new LintInputs(test.scenario().render(), test.workspaceFiles(), exampleFiles, testCases, evaluator.rubric(),
+			evaluator.decisionRule(), toolVersions, evaluatorVersion);
 	}
 }

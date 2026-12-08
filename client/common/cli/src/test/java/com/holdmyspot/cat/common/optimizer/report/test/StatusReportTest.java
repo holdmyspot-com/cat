@@ -136,15 +136,15 @@ public final class StatusReportTest
 		// Requirement: R-M7
 		MeasurementIdentity original = Builder.confirmedIdentity("model-a");
 		MeasurementIdentity accepted = original.acceptChanges(original.replaceWith(new MeasurementIdentity(
-			Map.of(MeasurementCondition.JUDGE, "accepted-judge"))));
+			Map.of(MeasurementCondition.EVALUATOR, "accepted-evaluator"))));
 		StatusReport report = StatusReport.of(new Builder().confirmed().identity(accepted).build(), ReportEvidence.NONE);
 
 		String limitations = String.join("\n", report.limitations());
 
-		requireThat(limitations, "disclosure").contains("retained earlier results").contains("accepted-judge").
+		requireThat(limitations, "disclosure").contains("retained earlier results").contains("accepted-evaluator").
 			contains("did not verify equivalence");
 		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("retained earlier results").
-			contains("accepted-judge");
+			contains("accepted-evaluator");
 	}
 
 	/**
@@ -171,19 +171,19 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * The text and JSON reports hold no development judge: no line names the judge of a prompt test's development
+	 * The text and JSON reports hold no development evaluator: no line names the evaluator of a prompt test's development
 	 * trials.
 	 */
 	@Test
-	public void reportsNoDevelopmentJudge()
+	public void reportsNoDevelopmentEvaluator()
 	{
 		// Requirement: R-L31
 		Campaign campaign = new Builder().confirmed().build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
-		requireThat(report.summary(ZoneOffset.UTC), "summary").doesNotContain("Development judges").
+		requireThat(report.summary(ZoneOffset.UTC), "summary").doesNotContain("Development evaluators").
 			doesNotContain("shadowing").doesNotContain("near miss");
-		requireThat(report.toJson(JsonMapper.builder().build()).has("development_judges"), "hasDevelopmentJudges").
+		requireThat(report.toJson(JsonMapper.builder().build()).has("development_judges"), "hasDevelopmentEvaluators").
 			isFalse();
 	}
 
@@ -199,7 +199,7 @@ public final class StatusReportTest
 		PromptAuthorDiagnosis diagnosis = new PromptAuthorDiagnosis(3, 1, "safety", Builder.snapshot("candidate-1"),
 			List.of(new PromptAuthorKind("skipped confirmation", List.of("f1", "f2"), FailureKind.GUIDANCE,
 			List.of("h1"), ""),
-				new PromptAuthorKind("judge outage", List.of("f3"), FailureKind.NOT_GUIDANCE, List.of(), "")),
+				new PromptAuthorKind("evaluator outage", List.of("f3"), FailureKind.NOT_GUIDANCE, List.of(), "")),
 			List.of(new HunkEvidence("h1", Path.of("rules/safety.md"), 1, 2, 1, 3, List.of("f1", "f2"),
 				"Overwriting a file", "plain_list")),
 			List.of("Uncited changed hunk: CLAUDE.md#2"), transcript,
@@ -222,7 +222,7 @@ public final class StatusReportTest
 			isEqualTo("Uncited changed hunk: CLAUDE.md#2");
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Prompt author diagnosis of attempt 3 in cell " +
-			"safety: skipped confirmation (guidance), judge outage (not guidance); evidence " + transcript +
+			"safety: skipped confirmation (guidance), evaluator outage (not guidance); evidence " + transcript +
 			"\n  Rejected: Uncited changed hunk: CLAUDE.md#2");
 	}
 
@@ -1094,9 +1094,9 @@ public final class StatusReportTest
 		Contract contract = ContractFixtures.contract();
 		MappedAssertion tone = contract.findTest("formatting").orElseThrow().assertions().getFirst();
 		MappedAssertion listTone = contract.findTest("plain_list").orElseThrow().assertions().getFirst();
-		MappedAssertion greeting = ContractFixtures.judged("uses_requested_greeting", AssertionKind.EFFECT,
+		MappedAssertion greeting = ContractFixtures.evaluated("uses_requested_greeting", AssertionKind.EFFECT,
 			"The requested greeting opens the reply.", tone.requirementId());
-		MappedAssertion order = ContractFixtures.judged("keeps_requested_order", AssertionKind.EFFECT,
+		MappedAssertion order = ContractFixtures.evaluated("keeps_requested_order", AssertionKind.EFFECT,
 			"The list keeps the requested order.", listTone.requirementId());
 		Contract withComparisons = ContractFixtures.withAssertions(contract,
 			Map.of("formatting", List.of(tone, greeting), "plain_list", List.of(listTone, order)));
@@ -1271,12 +1271,12 @@ public final class StatusReportTest
 	{
 		// Requirement: R-M4, R-P1
 		MeasurementIdentity earlier = Builder.confirmedIdentity("model-a").replaceWith(
-			new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "earlier-judge")));
+			new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "earlier-evaluator")));
 		Campaign campaign = confirmed().identity(Builder.confirmedIdentity("model-b")).
 			baselineIdentity(earlier).development("formatting", 90, 10).build();
 		CellReport.Improvement improvement = cell(StatusReport.of(campaign, ReportEvidence.NONE),
 			"formatting").improvement();
-		requireThat(improvement.unavailable(), "unavailable").isNotNull().contains("judge").contains("trial model");
+		requireThat(improvement.unavailable(), "unavailable").isNotNull().contains("evaluator").contains("trial model");
 		requireThat(improvement.points(), "points").isNull();
 		requireThat(improvement.difference(), "difference").isNull();
 	}
@@ -1289,13 +1289,13 @@ public final class StatusReportTest
 	{
 		// Requirement: R-M4, R-P1
 		MeasurementIdentity earlier = Builder.confirmedIdentity("model-a").replaceWith(
-			new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "earlier-judge")));
+			new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "earlier-evaluator")));
 		Campaign campaign = confirmed().certificationAttempt(1).identity(Builder.confirmedIdentity("model-b")).
 			baselineIdentity(earlier).boundaries(ReportBoundaries.boundaries()).cell("formatting", 120, 0).
 			cell("safety", 60, 1).build();
 		CellReport formatting = cell(StatusReport.of(campaign, ReportEvidence.NONE), "formatting");
 		requireThat(formatting.improvement().unavailable(), "unavailable").isNotNull().
-			contains("judge").contains("trial model");
+			contains("evaluator").contains("trial model");
 		requireThat(formatting.improvement().state(), "state").isNull();
 		requireThat(formatting.improvement().difference(), "difference").isNull();
 		requireThat(formatting.comparison().state(), "certification").isEqualTo("certified");
@@ -1707,18 +1707,18 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that the claim names the frozen judge, the benchmark's held-out part and the conditions, and that
+	 * Verifies that the claim names the frozen evaluator, the benchmark's held-out part and the conditions, and that
 	 * limitations are listed.
 	 */
 	@Test
-	public void claimNamesJudgeBenchmarkAndConditions()
+	public void claimNamesEvaluatorBenchmarkConditions()
 	{
 		// Requirement: R-P4
 		Campaign campaign = confirmed().readyDevelopment().build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
-		requireThat(report.claim(), "claim").contains("the frozen judge running in " +
-			campaign.header().harness().productName()).contains(ContractFixtures.judge().profile().label()).
-			contains(ContractFixtures.judge().decisionRule()).contains("balanced benchmark").
+		requireThat(report.claim(), "claim").contains("the frozen evaluator running in " +
+			campaign.header().harness().productName()).contains(ContractFixtures.evaluator().profile().label()).
+			contains(ContractFixtures.evaluator().decisionRule()).contains("balanced benchmark").
 			contains("held-out part").contains("not usage frequencies").contains("model-a");
 		requireThat(report.conditions().get("model"), "model").isEqualTo("model-a");
 		requireThat(report.conditions().size(), "conditions").
@@ -1726,7 +1726,7 @@ public final class StatusReportTest
 		requireThat(report.limitations(), "limitations").contains("Only the English prompts are covered.");
 		// the contract's own limitations come after the fixed ones, which are always listed
 		requireThat(report.limitations().size(), "limitationCount").isGreaterThan(1);
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains(ContractFixtures.judge().profile().label()).
+		requireThat(report.summary(ZoneOffset.UTC), "summary").contains(ContractFixtures.evaluator().profile().label()).
 			contains("Only the English prompts are covered.");
 	}
 
@@ -2186,7 +2186,7 @@ public final class StatusReportTest
 			new TrialProfile("big", "high")).withScope(CertificationScope.WEAKEST_CELL).profiles();
 		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
 			codex.profiles()));
-		Contract contract = new Contract(codex.requirements(), codex.tests(), profiles, codex.judge(),
+		Contract contract = new Contract(codex.requirements(), codex.tests(), profiles, codex.evaluator(),
 			codex.limitations(), codex.minimumPassRate(), codex.salt());
 		String claudeCell = Harness.CLAUDE.commandName() + ":" + TierFixtures.BIG_LOW;
 		String codexCell = Harness.CODEX.commandName() + ":" + TierFixtures.SMALL_HIGH;
@@ -2222,8 +2222,8 @@ public final class StatusReportTest
 			isEqualTo(codex.profiles().inventory().source());
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Test formatting (codex): weakest cell " + codexCell);
-		requireThat(report.claim(), "claim").contains("the frozen judge running in " + header.harness().productName()).
-			contains(contract.judge().profile().label()).contains(contract.judge().decisionRule()).
+		requireThat(report.claim(), "claim").contains("the frozen evaluator running in " + header.harness().productName()).
+			contains(contract.evaluator().profile().label()).contains(contract.evaluator().decisionRule()).
 			contains("formatting in codex under small/high").
 			contains("formatting in claude under big/low");
 	}

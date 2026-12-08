@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * An {@link AssertionEvaluatorTiers} that resolves the agents that a test defines.
  * <p>
- * A fresh fake defines only the xhigh agent, with the model and effort of {@link ContractFixtures#judge()}, so that
+ * A fresh fake defines only the xhigh agent, with the model and effort of {@link ContractFixtures#evaluator()}, so that
  * a fixture contract that carries no settings evaluates under the profile that it froze.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
@@ -30,7 +30,7 @@ public final class FakeAssertionEvaluatorTiers implements AssertionEvaluatorTier
 	 */
 	public FakeAssertionEvaluatorTiers()
 	{
-		TrialProfile xhigh = ContractFixtures.judge().profile();
+		TrialProfile xhigh = ContractFixtures.evaluator().profile();
 		define(new AssertionEvaluatorTierResolution(XHIGH_AGENT, xhigh.model(), xhigh.effort()));
 	}
 

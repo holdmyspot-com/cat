@@ -66,25 +66,26 @@ public final class AssertionLint
 	/**
 	 * Creates one held-out lint request for a prompt test's declared assertions and their mechanical context.
 	 *
-	 * @param judgeDirectory the existing directory that the judge session works in
-	 * @param profile the frozen judge profile
+	 * @param evaluatorDirectory the existing directory that the evaluator session works in
+	 * @param profile the frozen evaluator profile
 	 * @param assertions the test's declared assertions
 	 * @param requirements the contract requirements, by ID
-	 * @return the request, or empty if the test has no judged assertion
+	 * @return the request, or empty if the test has no evaluated assertion
 	 * @throws NullPointerException if any argument or assertion is null
-	 * @throws IllegalArgumentException if the requirements omit one that a judged assertion checks
+	 * @throws IllegalArgumentException if the requirements omit one that an evaluated assertion checks
 	 */
-	public Optional<SessionRequest> request(Path judgeDirectory, AssertionEvaluatorProfile profile,
+	public Optional<SessionRequest> request(Path evaluatorDirectory, AssertionEvaluatorProfile profile,
 		List<MappedAssertion> assertions, Map<String, Requirement> requirements)
 	{
-		requireThat(judgeDirectory, "judgeDirectory").isNotNull();
+		requireThat(evaluatorDirectory, "evaluatorDirectory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		requireThat(assertions, "assertions").isNotNull();
 		requireThat(requirements, "requirements").isNotNull();
 		if (assertions.stream().noneMatch(mapped -> scopeOf(mapped.assertion()).isPresent()))
 			return Optional.empty();
 		String turn = prompt.render(assertions, requirements);
-		return Optional.of(new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, judgeDirectory, List.of(turn), List.of(),
+		return Optional.of(new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorDirectory, List.of(turn),
+			List.of(),
 			TIME_LIMIT, profile.profile()));
 	}
 
@@ -100,10 +101,10 @@ public final class AssertionLint
 	}
 
 	/**
-	 * Returns the evidence a judge reads for a declared assertion.
+	 * Returns the evidence an evaluator reads for a declared assertion.
 	 *
 	 * @param assertion the test's assertion
-	 * @return the scope, defaulting to actions for a legacy judged assertion, or empty for a mechanical assertion
+	 * @return the scope, defaulting to actions for a legacy evaluated assertion, or empty for a mechanical assertion
 	 * @throws NullPointerException if {@code assertion} is null
 	 */
 	public static Optional<EvidenceScope> scopeOf(Assertion assertion)
@@ -118,7 +119,7 @@ public final class AssertionLint
 	}
 
 	/**
-	 * Extracts the findings from a complete lint. Each judged assertion must have either one {@code no_finding}
+	 * Extracts the findings from a complete lint. Each evaluated assertion must have either one {@code no_finding}
 	 * row or one row for each of its findings, never the same finding twice, each finding must suit the assertion's
 	 * scope and its tool, and a tool warning must specify a built-in tool that observes actions.
 	 *
@@ -258,7 +259,7 @@ public final class AssertionLint
 			return switch (kind)
 			{
 				case RESPONSE_DEPENDS_ON_ACTIONS ->
-					Optional.of(where + "a response judge would need evidence of actions. " + rationale);
+					Optional.of(where + "a response evaluator would need evidence of actions. " + rationale);
 				case DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION ->
 				{
 					String suggestion = "";
@@ -279,11 +280,11 @@ public final class AssertionLint
 	public enum Kind
 	{
 		/**
-		 * A response judge lacks evidence about the agent's actions.
+		 * A response evaluator lacks evidence about the agent's actions.
 		 */
 		RESPONSE_DEPENDS_ON_ACTIONS(EvidenceScope.RESPONSE, ToolUse.NONE),
 		/**
-		 * An actions judge could decide the assertion from the replies.
+		 * An actions evaluator could decide the assertion from the replies.
 		 */
 		ACTIONS_DEPENDS_ONLY_ON_REPLIES(EvidenceScope.ACTIONS, ToolUse.NONE),
 		/**
@@ -314,7 +315,7 @@ public final class AssertionLint
 		/**
 		 * Indicates whether the finding refuses the assertion.
 		 *
-		 * @return {@code true} when the judge would lack evidence that the assertion needs, or would place the boundary
+		 * @return {@code true} when the evaluator would lack evidence that the assertion needs, or would place the boundary
 		 *   of a degree word that a built-in tool could decide
 		 */
 		public boolean refuses()

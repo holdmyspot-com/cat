@@ -20,7 +20,7 @@ import java.util.UUID;
 
 /**
  * A {@link SessionPort} that applies a campaign's extra permissions and configured optimizer support profiles. A
- * trial or judge uses the profile in its request. Other operations delegate to the wrapped port.
+ * trial or evaluator uses the profile in its request. Other operations delegate to the wrapped port.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if the wrapped port is.
  */
@@ -49,7 +49,7 @@ public final class ExtraPermissionSessions implements SessionPort
 	 * @param extraPermissions the additional writes and hosts available to each session
 	 * @param supportProfiles the profiles selected for support roles
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if a supplied profile is incomplete or is for a trial or judge
+	 * @throws IllegalArgumentException if a supplied profile is incomplete or is for a trial or evaluator
 	 */
 	public ExtraPermissionSessions(SessionPort delegate, ExtraPermissions extraPermissions,
 		Map<SessionRole, TrialProfile> supportProfiles)
@@ -59,7 +59,7 @@ public final class ExtraPermissionSessions implements SessionPort
 		requireThat(supportProfiles, "supportProfiles").isNotNull();
 		for (Map.Entry<SessionRole, TrialProfile> entry : supportProfiles.entrySet())
 		{
-			requireThat(entry.getKey(), "supportRole").isNotEqualTo(SessionRole.TRIAL).isNotEqualTo(SessionRole.JUDGE);
+			requireThat(entry.getKey(), "supportRole").isNotEqualTo(SessionRole.TRIAL).isNotEqualTo(SessionRole.EVALUATOR);
 			requireThat(entry.getValue().isComplete(), "profile.isComplete()").isTrue();
 		}
 		this.delegate = delegate;
@@ -149,9 +149,9 @@ public final class ExtraPermissionSessions implements SessionPort
 	}
 
 	@Override
-	public int judgeVersion()
+	public int evaluatorVersion()
 	{
-		return delegate.judgeVersion();
+		return delegate.evaluatorVersion();
 	}
 
 	@Override

@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * A resumable delta-debugging search over one prompt author's original hunks. A passing reduction replaces the retained
  * set; failed reductions split into progressively smaller groups until each retained hunk has been tested alone.
- * Promotion judges each reduction against every triggering test case fixed by the last accepted replays.
+ * Promotion evaluates each reduction against every triggering test case fixed by the last accepted replays.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *

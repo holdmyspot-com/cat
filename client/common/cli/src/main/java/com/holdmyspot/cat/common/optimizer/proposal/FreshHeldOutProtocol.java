@@ -334,7 +334,7 @@ public final class FreshHeldOutProtocol
 		}
 		return new Result(proposal.withReplaced(withWritten(current, proposal, replaced, fresh.tests())).
 			withDerivedSources(current.derivedSources()).withExampleChecks(current.exampleChecks()).
-			withJudgedReports(current.judgedReports()));
+			withEvaluatedReports(current.evaluatedReports()));
 	}
 
 	/**

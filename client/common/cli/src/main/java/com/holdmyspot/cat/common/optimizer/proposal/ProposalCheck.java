@@ -113,7 +113,7 @@ public final class ProposalCheck
 	private static final String MARKDOWN = ".md";
 	private final JsonMapper json;
 	private final ProposalSchema schema;
-	private final JudgeTemplate judge;
+	private final EvaluatorTemplate evaluator;
 	private final Path target;
 	private final Path scenarioDirectory;
 	private final boolean reportsExitStatus;
@@ -173,15 +173,15 @@ public final class ProposalCheck
 	}
 
 	/**
-	 * The mechanical validation of a draft, with judge inputs for tests that passed their own checks.
+	 * The mechanical validation of a draft, with evaluator inputs for tests that passed their own checks.
 	 *
 	 * @param proposal the parsed proposal, or empty when the draft cannot be assembled or parsed
 	 * @param problems the reasons that prevent acceptance
 	 * @param examples the mechanically valid examples with their selected cases
-	 * @param judgeInputs the inputs for judging eligible tests independently of accepting the proposal
+	 * @param evaluatorInputs the inputs for evaluating eligible tests independently of accepting the proposal
 	 */
 	public record Assessment(Optional<DerivedProposal> proposal, List<String> problems,
-		List<AssertionChecks.PreparedExample> examples, Optional<JudgeInputs> judgeInputs)
+		List<AssertionChecks.PreparedExample> examples, Optional<EvaluatorInputs> evaluatorInputs)
 	{
 		/**
 		 * Creates a mechanical assessment.
@@ -189,7 +189,7 @@ public final class ProposalCheck
 		 * @param proposal the parsed proposal, if any
 		 * @param problems the reasons that prevent acceptance
 		 * @param examples the mechanically valid examples with their selected cases
-		 * @param judgeInputs the inputs for judging eligible tests
+		 * @param evaluatorInputs the inputs for evaluating eligible tests
 		 * @throws NullPointerException if an argument or a list member is null
 		 */
 		public Assessment
@@ -197,11 +197,11 @@ public final class ProposalCheck
 			requireThat(proposal, "proposal").isNotNull();
 			problems = List.copyOf(problems);
 			examples = List.copyOf(examples);
-			requireThat(judgeInputs, "judgeInputs").isNotNull();
+			requireThat(evaluatorInputs, "evaluatorInputs").isNotNull();
 		}
 
 		/**
-		 * Creates an assessment that has no separate judge inputs.
+		 * Creates an assessment that has no separate evaluator inputs.
 		 *
 		 * @param proposal the parsed proposal, if any
 		 * @param problems the reasons that prevent acceptance
@@ -229,26 +229,26 @@ public final class ProposalCheck
 	}
 
 	/**
-	 * The frozen judge and authored tests that the mechanical checks permit the judge to review.
+	 * The frozen evaluator and authored tests that the mechanical checks permit the evaluator to review.
 	 *
-	 * @param judge the judge that the proposal would freeze
+	 * @param evaluator the evaluator that the proposal would freeze
 	 * @param requirements the proposal's requirements, by identifier
 	 * @param tests the mechanically eligible tests, in proposal order
 	 */
-	public record JudgeInputs(AssertionEvaluatorProfile judge, Map<String, Requirement> requirements,
+	public record EvaluatorInputs(AssertionEvaluatorProfile evaluator, Map<String, Requirement> requirements,
 		List<PromptTest> tests)
 	{
 		/**
-		 * Copies the requirements and tests used for judged checks.
+		 * Copies the requirements and tests used for evaluated checks.
 		 *
-		 * @param judge the judge that the proposal would freeze
+		 * @param evaluator the evaluator that the proposal would freeze
 		 * @param requirements the proposal's requirements, by identifier
 		 * @param tests the mechanically eligible tests, in proposal order
 		 * @throws NullPointerException if an argument or a collection entry is null
 		 */
-		public JudgeInputs
+		public EvaluatorInputs
 		{
-			requireThat(judge, "judge").isNotNull();
+			requireThat(evaluator, "evaluator").isNotNull();
 			requirements = Map.copyOf(requirements);
 			tests = List.copyOf(tests);
 		}
@@ -259,7 +259,7 @@ public final class ProposalCheck
 	 *
 	 * @param json              the operation-owned JSON mapper
 	 * @param schema            the proposal schema
-	 * @param judge             the judge fields that CAT adds to every proposal
+	 * @param evaluator             the evaluator fields that CAT adds to every proposal
 	 * @param target            the campaign's target, relative to the project
 	 * @param reportsExitStatus {@code true} if the harness reports the exit status of commands, so that a built-in
 	 *                          check that needs it can be decided
@@ -267,10 +267,10 @@ public final class ProposalCheck
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code target} is absolute
 	 */
-	public ProposalCheck(JsonMapper json, ProposalSchema schema, JudgeTemplate judge, Path target,
+	public ProposalCheck(JsonMapper json, ProposalSchema schema, EvaluatorTemplate evaluator, Path target,
 		boolean reportsExitStatus, List<RecordedTest> recorded)
 	{
-		this(json, schema, judge, target, reportsExitStatus, recorded, Set.of());
+		this(json, schema, evaluator, target, reportsExitStatus, recorded, Set.of());
 	}
 
 	/**
@@ -278,7 +278,7 @@ public final class ProposalCheck
 	 *
 	 * @param json              the operation-owned JSON mapper
 	 * @param schema            the proposal schema
-	 * @param judge             the judge fields that CAT adds to every proposal
+	 * @param evaluator             the evaluator fields that CAT adds to every proposal
 	 * @param target            the campaign's target, relative to the project
 	 * @param reportsExitStatus {@code true} if the harness reports the exit status of commands, so that a built-in
 	 *                          check that needs it can be decided
@@ -288,18 +288,18 @@ public final class ProposalCheck
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code target} is absolute
 	 */
-	public ProposalCheck(JsonMapper json, ProposalSchema schema, JudgeTemplate judge, Path target,
+	public ProposalCheck(JsonMapper json, ProposalSchema schema, EvaluatorTemplate evaluator, Path target,
 		boolean reportsExitStatus, List<RecordedTest> recorded, Set<Path> editablePaths)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(schema, "schema").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(recorded, "recorded").isNotNull();
 		requireThat(editablePaths, "editablePaths").isNotNull();
 		this.editablePaths = Set.copyOf(editablePaths);
 		this.json = json;
 		this.schema = schema;
-		this.judge = judge;
+		this.evaluator = evaluator;
 		this.target = target;
 		this.scenarioDirectory = PromptTestLocations.scenarioDirectory(target);
 		this.reportsExitStatus = reportsExitStatus;
@@ -318,7 +318,7 @@ public final class ProposalCheck
 	 */
 	public ProposalCheck withEditablePaths(Set<Path> editablePaths)
 	{
-		return new ProposalCheck(json, schema, judge, target, reportsExitStatus, List.copyOf(recorded.values()),
+		return new ProposalCheck(json, schema, evaluator, target, reportsExitStatus, List.copyOf(recorded.values()),
 			editablePaths);
 	}
 
@@ -337,12 +337,12 @@ public final class ProposalCheck
 	 *                        of the generator calls derive
 	 * @return the proposal, without derived sources and without its prompt tests' changes
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws InvalidProposalException if the proposal file violates its schema, supplies a judge field, the trial
+	 * @throws InvalidProposalException if the proposal file violates its schema, supplies an evaluator field, the trial
 	 *                                  profiles or the derived sources that CAT owns, names a directory that is not a
 	 *                                  recorded prompt test or a new one in the target's test directory, leaves out a
 	 *                                  recorded prompt test, names a prompt test whose files are missing or malformed,
 	 *                                  whose scenario has no expected behavior or whose assertions it does not map
-	 *                                  one to one, leaves a bare expected outcome to a judge without a tool that
+	 *                                  one to one, leaves a bare expected outcome to an evaluator without a tool that
 	 *                                  checks the value, declares an assertion whose built-in tool needs exit statuses
 	 *                                  that the harness does not report, or breaks a rule of the contract model. The
 	 *                                  exception lists every problem found.
@@ -610,18 +610,18 @@ public final class ProposalCheck
 			problems.add("$." + Findings.DERIVED_SOURCES +
 				": CAT computes the derived sources, so the contract author must leave them out");
 		}
-		if (proposalFile.get("evaluator") instanceof ObjectNode judgeNode)
+		if (proposalFile.get("evaluator") instanceof ObjectNode evaluatorNode)
 		{
-			for (String field : JudgeTemplate.OWNED_FIELDS)
+			for (String field : EvaluatorTemplate.OWNED_FIELDS)
 			{
-				if (judgeNode.has(field))
+				if (evaluatorNode.has(field))
 				{
 					problems.add("$.evaluator." + field +
 						": CAT supplies this field, so the contract author must leave it out");
 				}
 			}
-			judgeNode.remove(JudgeTemplate.OWNED_FIELDS);
-			judge.complete(judgeNode);
+			evaluatorNode.remove(EvaluatorTemplate.OWNED_FIELDS);
+			evaluator.complete(evaluatorNode);
 		}
 
 		List<String> violations = schema.proposalFileViolations(proposalFile);
@@ -663,13 +663,13 @@ public final class ProposalCheck
 			map(AssertionChecks.PreparedExample::check).toList();
 		DerivedProposal proposal = new DerivedProposal(contract, List.of(), scopeConditions, conflicts,
 			blockedEdits, observedSources, derivation, draft, Map.of(), exampleChecks, Map.of(), Map.of());
-		Optional<JudgeInputs> inputs = Optional.empty();
+		Optional<EvaluatorInputs> inputs = Optional.empty();
 		if (!checked.tests().isEmpty())
 		{
 			Map<String, Requirement> requirements = new HashMap<>();
 			for (Requirement requirement : contract.requirements())
 				requirements.put(requirement.id(), requirement);
-			inputs = Optional.of(new JudgeInputs(contract.judge(), requirements, checked.tests()));
+			inputs = Optional.of(new EvaluatorInputs(contract.evaluator(), requirements, checked.tests()));
 		}
 		return new Assessment(Optional.of(proposal), problems, checked.examples(), inputs);
 	}
@@ -917,7 +917,7 @@ public final class ProposalCheck
 					refused.add(test.id());
 					problems.add("test '" + test.id() + "', assertion '" + assertion.id() + "': this harness does " +
 						"not report the exit status of commands, so `tool: " + assertion.tool() + "` cannot be " +
-						"decided. Use another built-in tool or let the judge decide the assertion.");
+						"decided. Use another built-in tool or let the evaluator decide the assertion.");
 				}
 			}
 		}
@@ -1278,7 +1278,7 @@ public final class ProposalCheck
 		 *
 		 * @param salt the salt used to seed any unstated generator calls
 		 * @param reportRecoveryProblems whether full contract parsing did not run and test diagnostics are new
-		 * @return the refusal, with inputs for any eligible test that can still be judged
+		 * @return the refusal, with inputs for any eligible test that can still be evaluated
 		 */
 		Assessment recoverAssessment(long salt, boolean reportRecoveryProblems)
 		{
@@ -1297,10 +1297,11 @@ public final class ProposalCheck
 			ProposalSchema.DraftFacts available = facts.get();
 			Set<String> refused = refusedExitStatusTests(available.tests(), problems);
 			CheckedExamples checked = checkExamples(available.tests(), refused, true);
-			Optional<JudgeInputs> judgeInputs = Optional.empty();
+			Optional<EvaluatorInputs> evaluatorInputs = Optional.empty();
 			if (!checked.tests().isEmpty())
-				judgeInputs = Optional.of(new JudgeInputs(available.judge(), available.requirements(), checked.tests()));
-			return new Assessment(Optional.empty(), problems, checked.examples(), judgeInputs);
+				evaluatorInputs = Optional.of(new EvaluatorInputs(available.evaluator(), available.requirements(),
+					checked.tests()));
+			return new Assessment(Optional.empty(), problems, checked.examples(), evaluatorInputs);
 		}
 
 		/**
@@ -1511,8 +1512,8 @@ public final class ProposalCheck
 			List<DraftCase> order = new ArrayList<>();
 			ArrayNode testCases = testCases(testDirectory, committedTestCases, filesOfTest, order);
 			boolean bareOutcomes = authoring && testCases != null && hasOnlyBareOutcomes(testCases, committedTestCases);
-			boolean requireJudgeReasons = authoring && recordedTest == null;
-			ArrayNode assertions = assertions(item, location, id, scenario, filesOfTest, requireJudgeReasons,
+			boolean requireEvaluatorReasons = authoring && recordedTest == null;
+			ArrayNode assertions = assertions(item, location, id, scenario, filesOfTest, requireEvaluatorReasons,
 				bareOutcomes);
 			if (testCases == null || assertions == null)
 				return null;
@@ -1825,12 +1826,12 @@ public final class ProposalCheck
 		 * @param testId              the prompt test's identifier
 		 * @param scenario            the prompt test's scenario
 		 * @param files               the prompt test's files, which receive the identifier of each assertion
-		 * @param requireJudgeReasons whether missing judge reasons are a proposal problem
+		 * @param requireEvaluatorReasons whether missing evaluator reasons are a proposal problem
 		 * @param bareOutcomes        whether every test case has a bare expected outcome in a proposal being authored
 		 * @return the assertions, in the item's order, or {@code null} if a problem was added
 		 */
 		private ArrayNode assertions(ObjectNode item, String location, String testId, Scenario scenario, TestFiles files,
-			boolean requireJudgeReasons, boolean bareOutcomes)
+			boolean requireEvaluatorReasons, boolean bareOutcomes)
 		{
 			String scenarioFile = files.scenario();
 			int problemsBefore = problems.size();
@@ -1857,32 +1858,32 @@ public final class ProposalCheck
 						scenarioFile + " to one requirement.");
 					continue;
 				}
-				boolean judged = assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE;
-				if (bareOutcomes && judged && assertion.statement().contains(EXPECTED_OUTCOME_PLACEHOLDER))
+				boolean evaluated = assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR;
+				if (bareOutcomes && evaluated && assertion.statement().contains(EXPECTED_OUTCOME_PLACEHOLDER))
 				{
 					boolean toolChecksOutcome = assertion.builtInTool().
 						map(tool -> tool.placeholders().contains(TestCase.EXPECTED_OUTCOME)).orElse(false);
 					if (!toolChecksOutcome)
 					{
 						problems.add(scenarioFile + ": the prompt test `" + testId + "` leaves assertion `" + id +
-							"` to the judge for an expected outcome that is a bare value in every test case. Give the " +
+							"` to the evaluator for an expected outcome that is a bare value in every test case. Give the " +
 							"assertion a text tool such as `pattern \"{{expected_outcome}}\"`. Use " +
 							"`on_tool_failure: evaluator` when other wordings of the value are valid. Move any separate " +
-							"check that depends on meaning into its own judged assertion.");
+							"check that depends on meaning into its own evaluated assertion.");
 						continue;
 					}
 				}
-				if (requireJudgeReasons && judged && assertion.judgeReason() == null)
+				if (requireEvaluatorReasons && evaluated && assertion.evaluatorReason() == null)
 				{
-					problems.add(scenarioFile + ": assertion `" + id + "` is judged but has no evaluator_reason; add one " +
+					problems.add(scenarioFile + ": assertion `" + id + "` is evaluated but has no evaluator_reason; add one " +
 						"sentence explaining why no built-in tool decides it");
 					continue;
 				}
-				// A recorded scenario that predates the key parses, but every judged assertion that a proposal holds
-				// declares what its judge reads
-				if (authoring && judged && assertion.evidenceScope() == null)
+				// A recorded scenario that predates the key parses, but every evaluated assertion that a proposal holds
+				// declares what its evaluator reads
+				if (authoring && evaluated && assertion.evidenceScope() == null)
 				{
-					problems.add(scenarioFile + ": assertion `" + id + "` is judged but has no evidence_scope; add " +
+					problems.add(scenarioFile + ": assertion `" + id + "` is evaluated but has no evidence_scope; add " +
 						"- **evidence_scope**: response if it is about what the agent says, or actions if it is about " +
 						"what the agent does, needs both or is unclear");
 					continue;
@@ -1894,9 +1895,9 @@ public final class ProposalCheck
 				full.put("tool", assertion.tool());
 				full.put("on_tool_failure", EnumNames.lowerCase(assertion.onToolFailure()));
 				full.put("statement", assertion.statement());
-				if (judged && assertion.judgeReason() != null)
-					full.put("evaluator_reason", assertion.judgeReason());
-				if (judged && assertion.evidenceScope() != null)
+				if (evaluated && assertion.evaluatorReason() != null)
+					full.put("evaluator_reason", assertion.evaluatorReason());
+				if (evaluated && assertion.evidenceScope() != null)
 					full.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
 				full.put("requirement_id", items.get(k).get("requirement_id").asString());
 			}

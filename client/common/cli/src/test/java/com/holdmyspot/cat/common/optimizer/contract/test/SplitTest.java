@@ -123,7 +123,7 @@ public final class SplitTest
 			"The user asks for a release.", List.of("Release version {{version}}."), Duration.ofMinutes(1),
 			"The release is named.", List.of(), List.of(new VariableDeclaration("version", "The version to release.")),
 			List.of(committed), List.of(sharing, other),
-			List.of(ContractFixtures.judged("names_release", AssertionKind.EFFECT, "The release is named.", "r1")),
+			List.of(ContractFixtures.evaluated("names_release", AssertionKind.EFFECT, "The release is named.", "r1")),
 			List.of(), List.of());
 
 		requireThat(split.partOf(test, committed), "committed").isEqualTo(Part.DEVELOPMENT);
@@ -287,7 +287,7 @@ public final class SplitTest
 			"The user asks when a shipment arrives.", List.of("When does shipment {{version}} arrive?"),
 			Duration.ofMinutes(1), "The arrival is named.", List.of(),
 			List.of(new VariableDeclaration("version", "The shipment.")), committed, added,
-			List.of(ContractFixtures.judged("names_arrival", AssertionKind.EFFECT, "The arrival is named.", "r1")),
+			List.of(ContractFixtures.evaluated("names_arrival", AssertionKind.EFFECT, "The arrival is named.", "r1")),
 			List.of(), List.of());
 	}
 }

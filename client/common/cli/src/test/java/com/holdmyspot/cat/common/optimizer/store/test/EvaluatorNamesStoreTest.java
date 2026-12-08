@@ -34,7 +34,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Tests that campaign files name the evaluator, in writing and in reading, and that they still load when an earlier
- * version wrote the judge.
+ * version wrote the evaluator.
  */
 public final class EvaluatorNamesStoreTest
 {
@@ -49,7 +49,7 @@ public final class EvaluatorNamesStoreTest
 	}
 
 	/**
-	 * Verifies that the snapshot holds no judge name: its contract, its measurement conditions, its trial states and
+	 * Verifies that the snapshot holds no evaluator name: its contract, its measurement conditions, its trial states and
 	 * the evaluator profile of a trial are all written with the evaluator names.
 	 *
 	 * @throws IOException if the campaign cannot be stored
@@ -76,7 +76,7 @@ public final class EvaluatorNamesStoreTest
 
 	/**
 	 * Verifies that a snapshot that an earlier version wrote loads, and that writing the loaded campaign again
-	 * replaces every judge name.
+	 * replaces every evaluator name.
 	 *
 	 * @throws IOException if the campaign cannot be stored or loaded
 	 */
@@ -144,15 +144,15 @@ public final class EvaluatorNamesStoreTest
 	public void usageRecordsNameTheEvaluator() throws IOException
 	{
 		// Requirement: R-L33
-		requireThat(SessionRole.JUDGE.label(), "roleLabel").isEqualTo("evaluator");
-		requireThat(OptimizationStage.JUDGE_SELECTION.label(), "stageLabel").isEqualTo("evaluator selection");
+		requireThat(SessionRole.EVALUATOR.label(), "roleLabel").isEqualTo("evaluator");
+		requireThat(OptimizationStage.EVALUATOR_SELECTION.label(), "stageLabel").isEqualTo("evaluator selection");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path campaigns = cleanup.add(Files.createTempDirectory("usage-names"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			store.replaceSnapshot(campaign());
-			SessionUsageRecord record = new SessionUsageRecord(Harness.CODEX, OptimizationStage.JUDGE_SELECTION,
-				SessionRole.JUDGE.label(), "agent", "session-1", "model-a", "effort-a", null);
+			SessionUsageRecord record = new SessionUsageRecord(Harness.CODEX, OptimizationStage.EVALUATOR_SELECTION,
+				SessionRole.EVALUATOR.label(), "agent", "session-1", "model-a", "effort-a", null);
 			store.appendSessionUsage(ID, record);
 			List<Path> files;
 			try (Stream<Path> stream = Files.list(campaigns.resolve(ID).resolve("session_usage")))
@@ -174,7 +174,7 @@ public final class EvaluatorNamesStoreTest
 
 	/**
 	 * Verifies that a stored verdict names the evaluator that decided it, and that a verdict that an earlier version
-	 * stored under the judge's name loads.
+	 * stored under the evaluator's name loads.
 	 *
 	 * @throws IOException if a verdict cannot be stored or loaded
 	 */
@@ -210,7 +210,7 @@ public final class EvaluatorNamesStoreTest
 	 */
 	private static Campaign campaign()
 	{
-		LogicalTrial base = CampaignStoreContract.trial(5, TrialState.JUDGED);
+		LogicalTrial base = CampaignStoreContract.trial(5, TrialState.EVALUATED);
 		LogicalTrial evaluated = new LogicalTrial(base.key(), base.testCase(), base.identity(), base.allocation(),
 			base.state(), base.verdict(), base.rationale(), base.failedAssertions(), base.classification(),
 			base.infrastructureFailures(), base.infrastructureAttempts(), base.observations(), base.responses(),

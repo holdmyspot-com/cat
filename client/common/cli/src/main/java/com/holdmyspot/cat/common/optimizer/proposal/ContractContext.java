@@ -48,7 +48,7 @@ import tools.jackson.databind.node.ObjectNode;
  * @param draft             the name of the draft directory, relative to the project
  * @param target            the campaign's target, relative to the project
  * @param reportsExitStatus {@code true} if the harness reports the exit status of commands
- * @param role              the profile of the harness's role sessions, which the judge runs with
+ * @param role              the profile of the harness's role sessions, which the evaluator runs with
  * @param profiles          the profile inventory, its capability ranking and the bindings that CAT read
  * @param toolOutputBytes   the number of bytes of each tool output that a trial receives whole, for each profile of
  *                          the inventory whose limit the harness states
@@ -82,7 +82,7 @@ public record ContractContext(String proposalFile, String draft, Path target, bo
 	 * @param draft             the name of the draft directory, relative to the project
 	 * @param target            the campaign's target, relative to the project
 	 * @param reportsExitStatus {@code true} if the harness reports the exit status of commands
-	 * @param role              the profile of the harness's role sessions, which the judge runs with
+	 * @param role              the profile of the harness's role sessions, which the evaluator runs with
 	 * @param profiles          the profile inventory, its capability ranking and the bindings that CAT read
 	 * @param toolOutputBytes   the number of bytes of each tool output that a trial receives whole, for each profile
 	 *                          of the inventory whose limit the harness states

@@ -107,7 +107,7 @@ public final class ValuesPromptTest
 		requireThat(request.role(), "role").isEqualTo(SessionRole.CONTRACT_AUTHOR);
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.source(), "source").isEqualTo(DIRECTORY);
-		requireThat(request.profile(), "profile").isEqualTo(contract.judge().profile());
+		requireThat(request.profile(), "profile").isEqualTo(contract.evaluator().profile());
 		String turn = request.turns().getFirst();
 		requireThat(turn, "turn").doesNotContain("{{failure_group}}").doesNotContain("{{output_schema}}").
 			doesNotContain("\"salt\"").doesNotContain(String.valueOf(ContractFixtures.SALT));

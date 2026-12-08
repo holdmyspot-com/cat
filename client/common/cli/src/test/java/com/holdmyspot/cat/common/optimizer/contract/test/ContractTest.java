@@ -45,9 +45,9 @@ public final class ContractTest
 	 */
 	private static final List<String> BEHAVIORS = List.of("skipped_question");
 	/**
-	 * An assertion that the judge decides for requirement {@code r1}.
+	 * An assertion that the evaluator decides for requirement {@code r1}.
 	 */
-	private static final MappedAssertion COMPLIES = ContractFixtures.judged("complies", AssertionKind.EFFECT,
+	private static final MappedAssertion COMPLIES = ContractFixtures.evaluated("complies", AssertionKind.EFFECT,
 		"Complies.", "r1");
 
 	/**
@@ -76,14 +76,14 @@ public final class ContractTest
 	}
 
 	/**
-	 * Verifies that a judge profile cannot omit or blank any of its five fields, and that its role profile must bind
+	 * Verifies that an evaluator profile cannot omit or blank any of its five fields, and that its role profile must bind
 	 * a variable.
 	 */
 	@Test
-	public void judgeProfileRejectsBlankFields()
+	public void evaluatorProfileRejectsBlankFields()
 	{
 		// Requirement: R-C5
-		AssertionEvaluatorProfile valid = ContractFixtures.judge();
+		AssertionEvaluatorProfile valid = ContractFixtures.evaluator();
 		List<Runnable> blanks = List.of(
 			() -> new AssertionEvaluatorProfile(TrialProfile.UNBOUND, valid.prompt(), valid.rubric(), valid.decisionRule(),
 				valid.resultSchema()),
@@ -189,7 +189,7 @@ public final class ContractTest
 		// Requirement: R-C3
 		List<Requirement> requirements = new ArrayList<>(ContractFixtures.contract().requirements());
 		Contract original = ContractFixtures.contract();
-		Contract contract = new Contract(requirements, original.tests(), original.profiles(), original.judge(),
+		Contract contract = new Contract(requirements, original.tests(), original.profiles(), original.evaluator(),
 			original.limitations(), original.minimumPassRate(), original.salt());
 
 		requirements.clear();
@@ -220,25 +220,26 @@ public final class ContractTest
 		Requirement r1 = valid.requirements().get(0);
 		PromptTest orphaned = new PromptTest("orphaned", new RiskRank(1), List.of("r99"), List.of(), "Always.",
 			List.of("Hello."), Duration.ofMinutes(1), "Complies.", List.of(), List.of(), List.of(), List.of(),
-			List.of(ContractFixtures.judged("complies", AssertionKind.EFFECT, "Complies.", "r99")),
+			List.of(ContractFixtures.evaluated("complies", AssertionKind.EFFECT, "Complies.", "r99")),
 			List.of(), List.of(), Optional.empty());
 		PromptTest duplicate = new PromptTest("formatting", new RiskRank(1), List.of("r1"), List.of(), "Always.",
 			List.of("Hello."), Duration.ofMinutes(1), "Complies.", List.of(), List.of(), List.of(), List.of(),
 			List.of(COMPLIES), List.of(), List.of(), Optional.empty());
 		List<Runnable> inconsistent = List.of(
-			() -> new Contract(List.of(r1, r1, valid.requirements().get(1)), valid.tests(), valid.profiles(), valid.judge(),
+			() -> new Contract(List.of(r1, r1, valid.requirements().get(1)), valid.tests(), valid.profiles(),
+				valid.evaluator(),
 				valid.limitations(), valid.minimumPassRate(), valid.salt()),
 			() -> new Contract(valid.requirements(), List.of(formatting, formatting), cells(formatting),
-				valid.judge(), valid.limitations(), valid.minimumPassRate(), valid.salt()),
+				valid.evaluator(), valid.limitations(), valid.minimumPassRate(), valid.salt()),
 			() -> new Contract(valid.requirements(), List.of(formatting, safety, orphaned),
-				cells(formatting, safety, orphaned), valid.judge(), valid.limitations(),
+				cells(formatting, safety, orphaned), valid.evaluator(), valid.limitations(),
 				valid.minimumPassRate(), valid.salt()),
 			() -> new Contract(valid.requirements(), List.of(formatting, safety, duplicate),
-				cells(formatting, safety, duplicate), valid.judge(), valid.limitations(),
+				cells(formatting, safety, duplicate), valid.evaluator(), valid.limitations(),
 				valid.minimumPassRate(), valid.salt()),
-			() -> new Contract(List.of(), valid.tests(), valid.profiles(), valid.judge(),
+			() -> new Contract(List.of(), valid.tests(), valid.profiles(), valid.evaluator(),
 				valid.limitations(), valid.minimumPassRate(), valid.salt()),
-			() -> new Contract(valid.requirements(), List.of(), valid.profiles(), valid.judge(),
+			() -> new Contract(valid.requirements(), List.of(), valid.profiles(), valid.evaluator(),
 				valid.limitations(), valid.minimumPassRate(), valid.salt()));
 		for (Runnable build : inconsistent)
 		{
@@ -386,7 +387,7 @@ public final class ContractTest
 	 *
 	 * @param id the assertion's identifier
 	 * @param kind whether the assertion requires the prompt's effect or guards against a harm
-	 * @param tool the built-in tool that decides the assertion, or {@code null} if the judge decides it
+	 * @param tool the built-in tool that decides the assertion, or {@code null} if the evaluator decides it
 	 * @param statement what the assertion requires
 	 * @param requirementId the requirement that the assertion checks
 	 * @return the assertion
@@ -453,7 +454,7 @@ public final class ContractTest
 		PromptTest test = asserting(List.of(tone, kept));
 
 		requireThat(test.allAssertions(), "trialAssertions").isEqualTo(List.of(tone.assertion(), kept.assertion()));
-		requireThat(test.judgedAssertions(), "judgedAssertions").isEqualTo(List.of(tone.assertion()));
+		requireThat(test.evaluatedAssertions(), "evaluatedAssertions").isEqualTo(List.of(tone.assertion()));
 		requireThat(test.requirementId(tone.assertion().id()), "toneRequirement").isEqualTo("r1");
 		requireThat(test.requirementId(kept.assertion().id()), "keptRequirement").isEqualTo("r2");
 	}
@@ -573,12 +574,12 @@ public final class ContractTest
 			formatting.committedTestCases(), formatting.testCases(), formatting.assertions(),
 			formatting.regressionScenarios(), List.of(), Optional.empty());
 		List<Runnable> inconsistent = List.of(
-			() -> new Contract(valid.requirements(), valid.tests(), cells(formatting), valid.judge(),
+			() -> new Contract(valid.requirements(), valid.tests(), cells(formatting), valid.evaluator(),
 				valid.limitations(), valid.minimumPassRate(), valid.salt()),
 			() -> new Contract(valid.requirements(), valid.tests(), droppedCells(List.of("plain_list", "extra"),
-				formatting, safety), valid.judge(), valid.limitations(), valid.minimumPassRate(), valid.salt()),
+				formatting, safety), valid.evaluator(), valid.limitations(), valid.minimumPassRate(), valid.salt()),
 			() -> new Contract(valid.requirements(), valid.tests(), cells(formatting, safety, extra),
-				valid.judge(), valid.limitations(), valid.minimumPassRate(), valid.salt()));
+				valid.evaluator(), valid.limitations(), valid.minimumPassRate(), valid.salt()));
 		for (Runnable build : inconsistent)
 		{
 			boolean rejected = false;
@@ -594,7 +595,7 @@ public final class ContractTest
 		}
 		// A test without a cell is allowed only when the profiles record it as dropped
 		Contract dropped = new Contract(valid.requirements(), valid.tests(),
-			droppedCells(List.of("plain_list", "safety"), formatting), valid.judge(), valid.limitations(),
+			droppedCells(List.of("plain_list", "safety"), formatting), valid.evaluator(), valid.limitations(),
 			valid.minimumPassRate(), valid.salt());
 		requireThat(dropped.droppedTests().stream().map(PromptTest::id).toList(), "dropped").
 			isEqualTo(List.of("plain_list", "safety"));
@@ -626,7 +627,7 @@ public final class ContractTest
 		Contract valid = ContractFixtures.contract();
 		for (String rate : List.of("0.80", "0.8", "0.95", "0.99", "0.950"))
 		{
-			Contract contract = new Contract(valid.requirements(), valid.tests(), valid.profiles(), valid.judge(),
+			Contract contract = new Contract(valid.requirements(), valid.tests(), valid.profiles(), valid.evaluator(),
 				valid.limitations(), new BigDecimal(rate), valid.salt());
 			requireThat(contract.minimumPassRate().compareTo(new BigDecimal(rate)), rate).isEqualTo(0);
 		}
@@ -634,7 +635,7 @@ public final class ContractTest
 		{
 			try
 			{
-				new Contract(valid.requirements(), valid.tests(), valid.profiles(), valid.judge(),
+				new Contract(valid.requirements(), valid.tests(), valid.profiles(), valid.evaluator(),
 					valid.limitations(), new BigDecimal(rate), valid.salt());
 				throw new AssertionError("A minimum pass rate of " + rate + " was accepted");
 			}

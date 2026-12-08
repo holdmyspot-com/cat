@@ -289,7 +289,7 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 			if (harnessCells.size() > 1 || recordedProvider == null && !harnessCells.isEmpty())
 			{
 				return observationsInCells(known, harnessCells.getOrDefault(knownProvider, List.of()),
-					entry.identity().values().get(MeasurementCondition.JUDGE_HARNESS));
+					entry.identity().values().get(MeasurementCondition.EVALUATOR_HARNESS));
 			}
 		}
 		if (recordedProvider != null && !recordedProvider.equals(knownProvider))
@@ -302,23 +302,23 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	 *
 	 * @param known the observations from one live harness
 	 * @param matchingCells the measured cells for that harness
-	 * @param judgeHarness the owning judge harness, or null for an earlier record without one
+	 * @param evaluatorHarness the owning evaluator harness, or null for an earlier record without one
 	 * @return the shared observations and the matched harness's local observations
 	 */
 	private static MeasurementIdentity observationsInCells(MeasurementIdentity known, List<String> matchingCells,
-		String judgeHarness)
+		String evaluatorHarness)
 	{
 		Map<MeasurementCondition, String> shared = new EnumMap<>(MeasurementCondition.class);
 		shared.putAll(known.withoutHarnessSpecific().values());
 		shared.remove(MeasurementCondition.LOADER_CONFIGURATION);
 		shared.remove(MeasurementCondition.LOADER_FILES);
-		if (judgeHarness != null && judgeHarness.equals(known.values().get(MeasurementCondition.PROVIDER)))
+		if (evaluatorHarness != null && evaluatorHarness.equals(known.values().get(MeasurementCondition.PROVIDER)))
 		{
-			String judgeVersion = known.values().get(MeasurementCondition.JUDGE);
-			if (judgeVersion != null)
+			String evaluatorVersion = known.values().get(MeasurementCondition.EVALUATOR);
+			if (evaluatorVersion != null)
 			{
-				shared.put(MeasurementCondition.JUDGE_HARNESS, judgeHarness);
-				shared.put(MeasurementCondition.JUDGE, judgeVersion);
+				shared.put(MeasurementCondition.EVALUATOR_HARNESS, evaluatorHarness);
+				shared.put(MeasurementCondition.EVALUATOR, evaluatorVersion);
 			}
 		}
 		Map<String, Map<MeasurementCondition, String>> local = new HashMap<>();
@@ -327,12 +327,12 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 			Map<MeasurementCondition, String> conditions = new EnumMap<>(MeasurementCondition.class);
 			conditions.putAll(known.values());
 			conditions.putAll(known.cells().getOrDefault(cell, Map.of()));
-			if (judgeHarness != null)
-				conditions.remove(MeasurementCondition.JUDGE);
+			if (evaluatorHarness != null)
+				conditions.remove(MeasurementCondition.EVALUATOR);
 			local.put(cell, conditions);
 		}
 		List<MeasurementIdentity> accepted = known.acceptedChanges().stream().
-			map(identity -> observationsInCells(identity, matchingCells, judgeHarness)).toList();
+			map(identity -> observationsInCells(identity, matchingCells, evaluatorHarness)).toList();
 		return new MeasurementIdentity(shared, local, accepted);
 	}
 

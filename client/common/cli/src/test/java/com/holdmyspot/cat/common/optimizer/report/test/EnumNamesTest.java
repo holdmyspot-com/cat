@@ -25,7 +25,7 @@ public final class EnumNamesTest
 	}
 
 	/**
-	 * Returns each constant that earlier versions spelled with the judge's name.
+	 * Returns each constant that earlier versions spelled with the evaluator's name.
 	 *
 	 * @return the constant, its name today and its name in earlier versions
 	 */
@@ -34,18 +34,18 @@ public final class EnumNamesTest
 	{
 		return new Object[][]
 			{
-				{OnToolFailure.JUDGE, "evaluator", "judge"},
-				{TrialState.JUDGED, "evaluated", "judged"},
-				{SessionRole.JUDGE, "evaluator", "judge"},
-				{OptimizationStage.JUDGE_SELECTION, "evaluator_selection", "judge_selection"},
-				{LintCheck.JUDGED_ASSERTIONS, "evaluated_assertions", "judged_assertions"},
-				{MeasurementCondition.JUDGE, "evaluator", "judge"},
-				{MeasurementCondition.JUDGE_HARNESS, "evaluator_harness", "judge_harness"}
+				{OnToolFailure.EVALUATOR, "evaluator", "judge"},
+				{TrialState.EVALUATED, "evaluated", "judged"},
+				{SessionRole.EVALUATOR, "evaluator", "judge"},
+				{OptimizationStage.EVALUATOR_SELECTION, "evaluator_selection", "judge_selection"},
+				{LintCheck.EVALUATED_ASSERTIONS, "evaluated_assertions", "judged_assertions"},
+				{MeasurementCondition.EVALUATOR, "evaluator", "judge"},
+				{MeasurementCondition.EVALUATOR_HARNESS, "evaluator_harness", "judge_harness"}
 			};
 	}
 
 	/**
-	 * Verifies that a constant is written with the evaluator's name and read from either its name or the judge's name
+	 * Verifies that a constant is written with the evaluator's name and read from either its name or the evaluator's name
 	 * that earlier versions wrote.
 	 *
 	 * @param <E> the constant's type
@@ -73,8 +73,8 @@ public final class EnumNamesTest
 	public void labelsNameTheEvaluator()
 	{
 		// Requirement: R-L33
-		requireThat(SessionRole.JUDGE.label(), "role").isEqualTo("evaluator");
-		requireThat(OptimizationStage.JUDGE_SELECTION.label(), "stage").isEqualTo("evaluator selection");
+		requireThat(SessionRole.EVALUATOR.label(), "role").isEqualTo("evaluator");
+		requireThat(OptimizationStage.EVALUATOR_SELECTION.label(), "stage").isEqualTo("evaluator selection");
 	}
 
 	/**

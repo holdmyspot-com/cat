@@ -6,15 +6,15 @@ package com.holdmyspot.cat.common.optimizer.lint;
 public enum LintCheck
 {
 	/**
-	 * The judge's verdicts on the test's assertion examples, and the review of its assertion declarations.
+	 * The evaluator's verdicts on the test's assertion examples, and the review of its assertion declarations.
 	 */
-	JUDGED_ASSERTIONS("assertion examples"),
+	EVALUATED_ASSERTIONS("assertion examples"),
 	/**
 	 * Staging of each test case as a trial's workspace.
 	 */
 	STAGING("staging"),
 	/**
-	 * Acceptance of each test case's values by the built-in tools, and rendering of the judge prompts.
+	 * Acceptance of each test case's values by the built-in tools, and rendering of the evaluator prompts.
 	 */
 	ASSERTION_PREPARATION("assertion preparation"),
 	/**

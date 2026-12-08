@@ -2377,7 +2377,7 @@ public final class ClaudeRunnerTest
 			{
 				new ClaudeRunner(Yielding.waiting()).start(root.resolve("artifact"), root.resolve("project"), null,
 					List.of(), manager, "claude", Map.of("PATH", ""), "sonnet", "low", null, false, List.of(),
-					List.of(), "", false, 0, null, listened::set, ExtraPermissions.NONE, ClaudeSessionRole.JUDGE,
+					List.of(), "", false, 0, null, listened::set, ExtraPermissions.NONE, ClaudeSessionRole.EVALUATOR,
 					null, SourceHomes.keyHelper(home));
 				throw new AssertionError("The launch started");
 			}

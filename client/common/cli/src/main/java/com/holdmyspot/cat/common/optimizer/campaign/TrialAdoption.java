@@ -25,12 +25,12 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Records judged trials in campaign evidence and applies the policies that each adoption triggers.
+ * Records evaluated trials in campaign evidence and applies the policies that each adoption triggers.
  * <p>
  * Representative and reproduction outcomes enter counts in assignment order within each adoption group: trials
  * sharing a purpose, series, snapshot and cell, where a cell tests one prompt test with one model and reasoning effort.
  * Completion order therefore cannot choose which outcomes enter a decision. Diagnostic and promotion outcomes are
- * adopted as soon as they are judged and do not enter representative counts. A trial whose purpose the state no
+ * adopted as soon as they are evaluated and do not enter representative counts. A trial whose purpose the state no
  * longer serves is stale: its outcome is discarded.
  */
 public final class TrialAdoption
@@ -106,7 +106,7 @@ public final class TrialAdoption
 	/**
 	 * Indicates whether a trial is a queued promotion replay of a rejected attempt. The decision cannot change, so the
 	 * replay is cancelled before it starts; a replay that already started finishes, and its outcome is recorded once it
-	 * is judged.
+	 * is evaluated.
 	 *
 	 * @param draft the state
 	 * @param trial the trial
@@ -124,7 +124,7 @@ public final class TrialAdoption
 	}
 
 	/**
-	 * Finds a retained attempt result's unjudged replay of a trial, which a rejected sequential attempt left running.
+	 * Finds a retained attempt result's unevaluated replay of a trial, which a rejected sequential attempt left running.
 	 *
 	 * @param draft the state
 	 * @param key the trial's key
@@ -256,7 +256,7 @@ public final class TrialAdoption
 	}
 
 	/**
-	 * Applies the running attempt's decision, discards stale trials that are not running and adopts every judged trial
+	 * Applies the running attempt's decision, discards stale trials that are not running and adopts every evaluated trial
 	 * whose turn has come, until nothing changes. Each adoption advances the campaign's evidence revision.
 	 * <p>
 	 * Applying the decision before any adoption ends an attempt that an earlier rule left running although its
@@ -305,16 +305,16 @@ public final class TrialAdoption
 	}
 
 	/**
-	 * Finds the first judged trial whose outcome can be adopted, in trial-list order.
+	 * Finds the first evaluated trial whose outcome can be adopted, in trial-list order.
 	 *
 	 * @param draft the state
-	 * @return the trial, or empty if none is judged or every judged trial waits for an earlier trial of its group
+	 * @return the trial, or empty if none is evaluated or every evaluated trial waits for an earlier trial of its group
 	 */
 	private static Optional<LogicalTrial> findNextAdoptable(Draft draft)
 	{
 		for (LogicalTrial trial : draft.trials)
 		{
-			if (trial.state() != TrialState.JUDGED)
+			if (trial.state() != TrialState.EVALUATED)
 				continue;
 			if (!trial.key().purpose().adoptsInOrder() || !waitsForEarlierTrial(draft, trial))
 				return Optional.of(trial);
@@ -340,7 +340,7 @@ public final class TrialAdoption
 	}
 
 	/**
-	 * Adopts a judged trial.
+	 * Adopts an evaluated trial.
 	 *
 	 * @param draft the state
 	 * @param trial the trial
@@ -958,7 +958,7 @@ public final class TrialAdoption
 	 *
 	 * @param draft the state
 	 * @param index the index of the retained result
-	 * @param trial the judged trial
+	 * @param trial the evaluated trial
 	 */
 	private static void recordRetainedOutcome(Draft draft, int index, LogicalTrial trial)
 	{
@@ -1236,8 +1236,8 @@ public final class TrialAdoption
 	 *
 	 * @param promptAuthor the promoted prompt author attempt
 	 * @param testCase the test case
-	 * @return the verdict of the attempt's latest judged replay on the test case, or {@code null} if the attempt did not
-	 *   run it
+	 * @return the verdict of the attempt's latest evaluated replay on the test case, or {@code null} if the attempt did
+	 *   not run it
 	 */
 	private static Verdict promotedVerdict(PromptAuthorAttempt promptAuthor, DrawnTestCase testCase)
 	{
@@ -1403,11 +1403,11 @@ public final class TrialAdoption
 
 	/**
 	 * Returns the assertions that a trial passed. A passing trial passed every assertion, and a failed trial every
-	 * assertion that it did not fail, whichever built-in tool or judge decided each. A failure that names no assertion
-	 * passed none.
+	 * assertion that it did not fail, whichever built-in tool or evaluator decided each. A failure that names no
+	 * assertion passed none.
 	 *
 	 * @param test the trial's prompt test
-	 * @param trial the judged trial
+	 * @param trial the evaluated trial
 	 * @return the identifiers of the assertions that the trial passed, in the prompt test's assertion order
 	 */
 	private static Set<String> passedAssertions(PromptTest test, LogicalTrial trial)

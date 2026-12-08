@@ -124,9 +124,9 @@ public final class PeerTrialSessions implements SessionPort
 	}
 
 	@Override
-	public int judgeVersion()
+	public int evaluatorVersion()
 	{
-		return metadata.runtime().judgeVersion();
+		return metadata.runtime().evaluatorVersion();
 	}
 
 	@Override

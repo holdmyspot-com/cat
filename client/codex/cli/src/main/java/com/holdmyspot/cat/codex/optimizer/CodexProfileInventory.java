@@ -36,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * reasoning plus automatic task delegation, which changes what the agent does rather than how deeply it reasons, so
  * a model's highest effort is the one below it. A binding is the
  * top-level {@code model} and {@code model_reasoning_effort} of a custom agent's {@code .toml} file below an
- * {@code agents} directory. The frozen judge profile is independent of these bindings. The trial's profile supplies
+ * {@code agents} directory. The frozen evaluator profile is independent of these bindings. The trial's profile supplies
  * the {@code tool_output_token_limit} in its {@code config.toml}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.

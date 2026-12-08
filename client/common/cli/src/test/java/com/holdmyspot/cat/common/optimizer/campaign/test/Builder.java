@@ -100,7 +100,7 @@ public final class Builder
 	 */
 	public static final MeasurementIdentity OBSERVED = observed("model-a");
 	/**
-	 * Where a judged trial's harness events and file changes were retained, for trials whose evidence a test does not
+	 * Where an evaluated trial's harness events and file changes were retained, for trials whose evidence a test does not
 	 * read.
 	 */
 	public static final TrialFiles FILES = new TrialFiles(Path.of("/results/trial/transcript.jsonl").toAbsolutePath(),
@@ -921,7 +921,7 @@ public final class Builder
 		{
 			Harness harness = header.evaluationHarnesses().iterator().next();
 			TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(harness, contract.profiles()));
-			recorded = new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
+			recorded = new Contract(contract.requirements(), contract.tests(), profiles, contract.evaluator(),
 				contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 				contract.referencedFiles(), contract.evaluatorSettings());
 		}

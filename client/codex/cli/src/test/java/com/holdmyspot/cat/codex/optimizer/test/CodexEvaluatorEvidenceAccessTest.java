@@ -52,25 +52,25 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.toml.TomlMapper;
 
 /**
- * Tests that a Codex judge may read its trial's evidence, but not change it, while the rest of the host project stays
- * denied, however many nested sessions the trial's results folder holds.
+ * Tests that a Codex evaluator may read its trial's evidence, but not change it, while the rest of the host project
+ * stays denied, however many nested sessions the trial's results folder holds.
  * <p>
  * The bridge stands in for the Codex runner up to the Codex process: it parses the runner options that
  * {@link CodexSessions} sends, as the runner does, and builds the sandbox that the runner gives the session: the
  * permission profile of its thread and the command that starts its app-server. The scripted harness then plays the
- * judge's reply in place of Codex.
+ * evaluator's reply in place of Codex.
  */
-public final class CodexJudgeEvidenceAccessTest
+public final class CodexEvaluatorEvidenceAccessTest
 {
 	/**
-	 * The longest that the judge session may run.
+	 * The longest that the evaluator session may run.
 	 */
 	private static final Duration LIMIT = Duration.ofMinutes(5);
 
 	/**
 	 * Creates the test.
 	 */
-	public CodexJudgeEvidenceAccessTest()
+	public CodexEvaluatorEvidenceAccessTest()
 	{
 	}
 
@@ -86,25 +86,25 @@ public final class CodexJudgeEvidenceAccessTest
 	}
 
 	/**
-	 * Verifies that the sandbox of a Codex judge, started for a development trial inside the host project, lets the
-	 * judge read the trial's project and artifacts but write neither, denies it a sibling trial's session folder and the
-	 * host project's other files, and leaves its own project and home writable to the app-server.
+	 * Verifies that the sandbox of a Codex evaluator, started for a development trial inside the host project, lets the
+	 * evaluator read the trial's project and artifacts but write neither, denies it a sibling trial's session folder and
+	 * the host project's other files, and leaves its own project and home writable to the app-server.
 	 *
-	 * @param platform the platform that the judge runs on
+	 * @param platform the platform that the evaluator runs on
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
 	 * @throws ExecutionException   if the session cannot determine a result
 	 * @throws TimeoutException     if the session does not finish
 	 */
 	@Test(dataProvider = "platforms", timeOut = 120_000)
-	public void judgeReadsOnlyItsTrialsEvidence(Platform platform)
+	public void evaluatorReadsOnlyItsTrialsEvidence(Platform platform)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		// Requirement: R-P2
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			JudgeSandbox sandbox = startJudge(jvm, cleanup, platform, 0, true).sandbox();
+			EvaluatorSandbox sandbox = startEvaluator(jvm, cleanup, platform, 0, true).sandbox();
 
 			for (Path evidence : sandbox.evidence())
 				requireThat(sandbox.access(evidence), "access(" + evidence + ")").isEqualTo("read");
@@ -121,33 +121,33 @@ public final class CodexJudgeEvidenceAccessTest
 			}
 			for (String own : List.of("project", "home"))
 			{
-				Path path = sandbox.judgeFolder().resolve(own);
+				Path path = sandbox.evaluatorFolder().resolve(own);
 				requireThat(sandbox.mountedWritable(path), "mountedWritable(" + path + ")").isTrue();
 			}
 		}
 	}
 
 	/**
-	 * Verifies that the sandbox of a Codex judge whose trial ran beside hundreds of other trials stays small enough
-	 * for Codex to pass it to its sandbox helper, which receives the whole permission profile as one argument and
-	 * fails to start the judge's thread once that argument reaches Linux's limit of 128 KiB. The permission profile
-	 * and the app-server command each stay under 16 KiB, which no number of nested sessions changes, and the judge still
+	 * Verifies that the sandbox of a Codex evaluator whose trial ran beside hundreds of other trials stays small enough
+	 * for Codex to pass it to its sandbox helper, which receives the whole permission profile as one argument and fails
+	 * to start the evaluator's thread once that argument reaches Linux's limit of 128 KiB. The permission profile and the
+	 * app-server command each stay under 16 KiB, which no number of nested sessions changes, and the evaluator still
 	 * reads the trial's evidence but no sibling trial's session folder.
 	 *
-	 * @param platform the platform that the judge runs on
+	 * @param platform the platform that the evaluator runs on
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
 	 * @throws ExecutionException   if the session cannot determine a result
 	 * @throws TimeoutException     if the session does not finish
 	 */
 	@Test(dataProvider = "platforms", timeOut = 120_000)
-	public void judgeSandboxStaysBoundedAmongSessions(Platform platform)
+	public void evaluatorSandboxStaysBounded(Platform platform)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			JudgeSandbox sandbox = startJudge(jvm, cleanup, platform, 200, true).sandbox();
+			EvaluatorSandbox sandbox = startEvaluator(jvm, cleanup, platform, 200, true).sandbox();
 
 			int bound = 16 * 1024;
 			requireThat(sandbox.profileBytes(), "profileBytes").isLessThan(bound);
@@ -158,14 +158,14 @@ public final class CodexJudgeEvidenceAccessTest
 			requireThat(sandbox.access(sandbox.instructions()), "instructionsAccess").isEqualTo("deny");
 			for (String own : List.of("project", "home"))
 			{
-				Path path = sandbox.judgeFolder().resolve(own);
+				Path path = sandbox.evaluatorFolder().resolve(own);
 				requireThat(sandbox.mountedWritable(path), "mountedWritable(" + path + ")").isTrue();
 			}
 		}
 	}
 
 	/**
-	 * Verifies that a Codex judge on Linux whose caller's {@code PATH} has no bubblewrap fails before its harness
+	 * Verifies that a Codex evaluator on Linux whose caller's {@code PATH} has no bubblewrap fails before its harness
 	 * starts, and that the optimizer records the runner's message, which names the missing program and how to install
 	 * it.
 	 *
@@ -175,13 +175,13 @@ public final class CodexJudgeEvidenceAccessTest
 	 * @throws TimeoutException     if the session does not finish
 	 */
 	@Test(timeOut = 120_000)
-	public void judgeWithoutBubblewrapFailsOnLinux()
+	public void evaluatorWithoutBubblewrapFailsOnLinux()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			JudgeStart start = startJudge(jvm, cleanup, Platform.LINUX_X64, 0, false);
+			EvaluatorStart start = startEvaluator(jvm, cleanup, Platform.LINUX_X64, 0, false);
 
 			requireThat(start.result(), "result").isInstanceOf(SessionResult.Failed.class);
 			requireThat(((SessionResult.Failed) start.result()).reason(), "reason").
@@ -192,29 +192,29 @@ public final class CodexJudgeEvidenceAccessTest
 	}
 
 	/**
-	 * Starts a judge session for a development trial inside a host project, through a bridge that builds the judge's
-	 * sandbox as the Codex runner does and then serves the judge's reply. The host project lies in the JVM's temporary
-	 * directory.
+	 * Starts an evaluator session for a development trial inside a host project, through a bridge that builds the
+	 * evaluator's sandbox as the Codex runner does and then serves the evaluator's reply. The host project lies in the
+	 * JVM's temporary directory.
 	 *
 	 * @param jvm        the JVM scope
 	 * @param cleanup    deletes the fixture's directories
-	 * @param platform   the platform that the judge runs on
+	 * @param platform   the platform that the evaluator runs on
 	 * @param others     how many other nested sessions the trial's results folder holds besides the trial and one sibling
 	 * @param bubblewrap whether the caller's {@code PATH} has bubblewrap
-	 * @return how the session ended, with the judge's sandbox if the session completed
+	 * @return how the session ended, with the evaluator's sandbox if the session completed
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
 	 * @throws ExecutionException   if the session cannot determine a result
 	 * @throws TimeoutException     if the session does not finish
 	 */
-	private static JudgeStart startJudge(TestJvmScope jvm, TemporaryDirectories cleanup, Platform platform,
+	private static EvaluatorStart startEvaluator(TestJvmScope jvm, TemporaryDirectories cleanup, Platform platform,
 		int others, boolean bubblewrap) throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		Path hostProject = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-host-project-")).
 			toRealPath();
 		Path instructions = Files.writeString(hostProject.resolve("AGENTS.md"), "Follow the handbook.");
 		Path artifact = RoleRuleFixtures.write(hostProject.resolve("artifact"));
-		Path judgeSource = Files.createDirectories(hostProject.resolve("judge-source"));
+		Path evaluatorSource = Files.createDirectories(hostProject.resolve("evaluator-source"));
 		Path resultsFolder = hostProject.resolve(".cat/sessions/session-1/optimizer-nested-sessions/codex");
 		NestedSessionManager trials = new NestedSessionManager(jvm.fileLocks(), resultsFolder, Clock.systemUTC(),
 			Yielding.fileReplacer());
@@ -236,24 +236,24 @@ public final class CodexJudgeEvidenceAccessTest
 			Map.of(), hostProject, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer(),
 			Optional.empty(), hostProject);
 		List<Path> configurations = new CopyOnWriteArrayList<>();
-		List<Path> judgeFolders = new CopyOnWriteArrayList<>();
+		List<Path> evaluatorFolders = new CopyOnWriteArrayList<>();
 		List<SessionSandbox> sandboxes = new CopyOnWriteArrayList<>();
 		CodexSessions sessions = CodexSessionsSecrets.getCodexSessionsAccess().
 			newCodexSessions(settings, (arguments, input, output) ->
 		{
 			HarnessRunnerOptions options = CodexRunnerCli.options(arguments.toArray(String[]::new),
-				HarnessTemporaryRoot.withoutSession("The judge runs outside a harness session"));
-			NestedSessionManager judges = new NestedSessionManager(jvm.fileLocks(), options.resultsFolder(),
+				HarnessTemporaryRoot.withoutSession("The evaluator runs outside a harness session"));
+			NestedSessionManager evaluators = new NestedSessionManager(jvm.fileLocks(), options.resultsFolder(),
 				Clock.systemUTC(), Yielding.fileReplacer());
-			NestedSession judge = judges.create("codex");
-			Path configuration = judge.directory().resolve("home/config.toml");
-			Path project = judge.directory().resolve("project");
-			Path source = judge.directory().resolve("missing.toml");
+			NestedSession evaluator = evaluators.create("codex");
+			Path configuration = evaluator.directory().resolve("home/config.toml");
+			Path project = evaluator.directory().resolve("project");
+			Path source = evaluator.directory().resolve("missing.toml");
 			ChildPolicy inherited = null;
 			if (platform.isLinux() && bubblewrap)
 			{
 				Path reserved = Files.writeString(trialArtifacts.resolve("reserved.txt"), "reserved");
-				inherited = new ChildPolicy(List.of(judge.directory()), List.of(),
+				inherited = new ChildPolicy(List.of(evaluator.directory()), List.of(),
 					List.of(hostProject, reserved), List.of(), Set.of(), false);
 				CodexConnectionConfiguration.copy(source, configuration, project,
 					new HarnessDependencyCaches(List.of(), Map.of()), configuration.getParent().resolve("tmp"),
@@ -261,37 +261,37 @@ public final class CodexJudgeEvidenceAccessTest
 			}
 			else
 				CodexConnectionConfiguration.copy(source, configuration, project);
-			sandboxes.add(CodexRunner.sessionSandbox(configuration, judges, judge, options.readOnlyEvidence(),
+			sandboxes.add(CodexRunner.sessionSandbox(configuration, evaluators, evaluator, options.readOnlyEvidence(),
 				options.deniedReads(), platform, Map.of("PATH", bin.toString()), null,
 				CodexRunner.appServerCommand("codex", false), inherited));
 			configurations.add(configuration);
-			judgeFolders.add(judge.directory());
+			evaluatorFolders.add(evaluator.directory());
 			ScriptedHarness.serve(options.resultsFolder(), "codex", List.of(Turn.replies("{}")), input, output);
 		});
 
-		SessionResult result = sessions.start(new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, judgeSource,
-			List.of("judge"), List.of(effects, trialArtifacts), LIMIT, new TrialProfile("gpt-6-luna", "low"))).
+		SessionResult result = sessions.start(new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorSource,
+			List.of("evaluator"), List.of(effects, trialArtifacts), LIMIT, new TrialProfile("gpt-6-luna", "low"))).
 			completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
 
 		if (sandboxes.isEmpty())
-			return new JudgeStart(result, null);
+			return new EvaluatorStart(result, null);
 		requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
 		requireThat(configurations.size(), "configurations.size()").isEqualTo(1);
 		String configuration = Files.readString(configurations.getFirst());
 		JsonNode permissions = TomlMapper.builder().build().readTree(configuration).path("permissions");
 		SessionSandbox sandbox = sandboxes.getFirst();
-		return new JudgeStart(result, new JudgeSandbox(permissions, sandbox.profile(), profileBytes(configuration),
+		return new EvaluatorStart(result, new EvaluatorSandbox(permissions, sandbox.profile(), profileBytes(configuration),
 			sandbox.command(), List.of(effects, trialArtifacts), sibling.directory(), instructions,
-			judgeFolders.getFirst()));
+			evaluatorFolders.getFirst()));
 	}
 
 	/**
-	 * How a judge session ended.
+	 * How an evaluator session ended.
 	 *
 	 * @param result  the session's result
-	 * @param sandbox the sandbox that the judge received, or {@code null} if the runner refused to start it
+	 * @param sandbox the sandbox that the evaluator received, or {@code null} if the runner refused to start it
 	 */
-	private record JudgeStart(SessionResult result, JudgeSandbox sandbox)
+	private record EvaluatorStart(SessionResult result, EvaluatorSandbox sandbox)
 	{
 	}
 
@@ -311,7 +311,7 @@ public final class CodexJudgeEvidenceAccessTest
 	}
 
 	/**
-	 * The sandbox that a judge session received.
+	 * The sandbox that an evaluator session received.
 	 *
 	 * @param permissions  the {@code permissions} table of the session's configuration
 	 * @param profile      the profile that the thread names
@@ -320,14 +320,14 @@ public final class CodexJudgeEvidenceAccessTest
 	 * @param evidence     the trial's evidence
 	 * @param sibling      a sibling trial's session folder
 	 * @param instructions a file of the host project outside every nested session
-	 * @param judgeFolder  the judge's own session folder
+	 * @param evaluatorFolder  the evaluator's own session folder
 	 */
-	private record JudgeSandbox(JsonNode permissions, String profile, int profileBytes, List<String> command,
-		List<Path> evidence, Path sibling, Path instructions, Path judgeFolder)
+	private record EvaluatorSandbox(JsonNode permissions, String profile, int profileBytes, List<String> command,
+		List<Path> evidence, Path sibling, Path instructions, Path evaluatorFolder)
 	{
 		/**
 		 * Indicates whether the app-server's bubblewrap mounts leave an existing path writable, so that the thread's
-		 * permission profile alone decides whether the judge's commands may write it.
+		 * permission profile alone decides whether the evaluator's commands may write it.
 		 *
 		 * @param path an existing path
 		 * @return {@code true} unless the path is hidden or mounted read-only
@@ -340,13 +340,13 @@ public final class CodexJudgeEvidenceAccessTest
 		}
 
 		/**
-		 * Returns the access that the judge's commands have to an existing path outside the judge's workspace. The
+		 * Returns the access that the evaluator's commands have to an existing path outside the evaluator's workspace. The
 		 * app-server command's bubblewrap mounts decide what the app-server sees: a path under a {@code --tmpfs} that
 		 * no later bind reopens is hidden, and one under a {@code --ro-bind} is read-only. Inside that view, the
 		 * thread's permission profile, with the profiles that it extends, gives the path the access of the deepest
 		 * entry that covers it, as Codex's sandbox resolves overlapping entries.
 		 *
-		 * @param path an existing path outside the judge's workspace
+		 * @param path an existing path outside the evaluator's workspace
 		 * @return {@code read}, {@code write} or {@code deny}, or {@code none} if nothing restricts the path
 		 * @throws IOException if the real path of {@code path} cannot be read
 		 */

@@ -123,22 +123,22 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Confirms a new lineage with an updated judge while retaining other campaign-wide pins and acceptances.
+	 * Confirms a new lineage with an updated evaluator while retaining other campaign-wide pins and acceptances.
 	 */
 	@Test
-	public void confirmsGlobalJudgeUpgrade()
+	public void confirmsGlobalEvaluatorUpgrade()
 	{
-		MeasurementIdentity earlier = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "6",
+		MeasurementIdentity earlier = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "6",
 			MeasurementCondition.HARNESS_VERSION, "1.0"));
 		MeasurementIdentity accepted = new MeasurementIdentity(Map.of(MeasurementCondition.HARNESS_VERSION, "1.1"));
 		Campaign campaign = new Builder().confirmed().identity(earlier.acceptChanges(accepted)).build();
 		Campaign revising = Transitions.apply(campaign, new CampaignEvent.Revise());
-		MeasurementIdentity upgraded = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "7"));
+		MeasurementIdentity upgraded = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "7"));
 
 		Campaign confirmed = Transitions.apply(revising,
 			new CampaignEvent.Confirm(campaign.contract(), REVISED, 5L, upgraded));
 
-		requireThat(confirmed.identity().values().get(MeasurementCondition.JUDGE), "judge").isEqualTo("7");
+		requireThat(confirmed.identity().values().get(MeasurementCondition.EVALUATOR), "evaluator").isEqualTo("7");
 		requireThat(confirmed.identity().values().get(MeasurementCondition.HARNESS_VERSION), "harness").isEqualTo("1.0");
 		requireThat(confirmed.identity().acceptedChanges(), "accepted").isEqualTo(List.of(accepted));
 		requireThat(confirmed.lineages().size(), "lineages").isEqualTo(2);
@@ -834,7 +834,7 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Verifies that the evidence revision counts adopted outcomes: a judged outcome that waits for an earlier trial
+	 * Verifies that the evidence revision counts adopted outcomes: an evaluated outcome that waits for an earlier trial
 	 * does not advance it, and adopting both advances it by 2.
 	 */
 	@Test
@@ -869,7 +869,7 @@ public final class TransitionsTest
 			new InfrastructureAttempt(NOW.plusSeconds(10), TrialAttemptFailure.RATE_LIMITED, "rate limit reached"),
 			new InfrastructureAttempt(NOW.plusSeconds(20), TrialAttemptFailure.INTERRUPTED, "slice ended"),
 			new InfrastructureAttempt(NOW.plusSeconds(30), TrialAttemptFailure.INFRASTRUCTURE, "runner crashed"),
-			new InfrastructureAttempt(NOW.plusSeconds(40), TrialAttemptFailure.INFRASTRUCTURE, "invalid judge result"));
+			new InfrastructureAttempt(NOW.plusSeconds(40), TrialAttemptFailure.INFRASTRUCTURE, "invalid evaluator result"));
 		for (InfrastructureAttempt attempt : expected)
 		{
 			campaign = Transitions.apply(campaign, new CampaignEvent.Start(key));
@@ -897,7 +897,7 @@ public final class TransitionsTest
 		// Requirement: R-M5
 		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
 			cell("safety", 30, 0).build();
-		MeasurementIdentity observed = changed(campaign, MeasurementCondition.JUDGE);
+		MeasurementIdentity observed = changed(campaign, MeasurementCondition.EVALUATOR);
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(observed));
 		requireThat(campaign.runningAttempt().isPresent(), "pausedAttemptRuns").isTrue();
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.NEW_IDENTITY));
@@ -975,7 +975,7 @@ public final class TransitionsTest
 		TrialKey key = TransitionSteps.last(campaign);
 		DrawnTestCase testCase = campaign.trials().getFirst().testCase();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(key));
-		MeasurementIdentity observed = changed(campaign, MeasurementCondition.JUDGE);
+		MeasurementIdentity observed = changed(campaign, MeasurementCondition.EVALUATOR);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Complete(key, Verdict.FAIL, "", List.of(), null,
 			observed, null, List.of(), Builder.FILES));
 
@@ -1013,11 +1013,11 @@ public final class TransitionsTest
 	{
 		// Requirement: R-M3, R-M5
 		Campaign campaign = new Builder().confirmed().build();
-		MeasurementIdentity first = changed(campaign, MeasurementCondition.JUDGE);
+		MeasurementIdentity first = changed(campaign, MeasurementCondition.EVALUATOR);
 		MeasurementIdentity covered = first.replaceWith(new MeasurementIdentity(
 			Map.of(MeasurementCondition.CAT_VERSION, "different-informational-version")));
 		MeasurementIdentity unknown = first.replaceWith(new MeasurementIdentity(
-			Map.of(MeasurementCondition.JUDGE, "unaccepted-judge")));
+			Map.of(MeasurementCondition.EVALUATOR, "unaccepted-evaluator")));
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(first));
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(covered));
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(unknown));
@@ -1025,7 +1025,7 @@ public final class TransitionsTest
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.KEEP_IDENTITY));
 
 		requireThat(campaign.pendingDecisions(), "remainingPauses").isEqualTo(List.of(
-			new PendingDecision.MeasurementChanged(unknown, List.of(MeasurementCondition.JUDGE))));
+			new PendingDecision.MeasurementChanged(unknown, List.of(MeasurementCondition.EVALUATOR))));
 	}
 
 	/**

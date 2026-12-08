@@ -184,9 +184,10 @@ import tools.jackson.databind.node.ObjectNode;
  * cells for counting its rounds without progress; a development without one has counted no round for any test, so
  * campaigns that started before CAT counted them still load.
  * <p>
- * A trial outcome has a {@code judge} object only when a model judged it; a document without one reads as no judge
- * recorded. A campaign snapshot that holds a {@code development_judges} object, or an outcome that holds
- * {@code shadow} or {@code shadows}, comes from a version of CAT that examined cheaper judges; reading ignores them.
+ * A trial outcome has an {@code evaluator} object only when a model evaluated it; a document without one reads as no
+ * evaluator recorded. A campaign snapshot that holds a {@code development_judges} object, or an outcome that holds
+ * {@code shadow} or {@code shadows}, comes from a version of CAT that examined cheaper evaluators; reading ignores
+ * them.
  * <p>
  * A test case, or a failure group, has a {@code boundary_class} only when it is tagged; a campaign snapshot written
  * before test cases carried a boundary class has none, and reads as untagged test cases and groups with an empty
@@ -1110,8 +1111,8 @@ final class CampaignJson
 			node.put("input_tokens", outcome.inputTokens());
 			node.set("responses", writeResponses(outcome.responses()));
 			node.set("files", writeFiles(outcome.files()));
-			if (outcome.judge().isPresent())
-				writeProfile(node.putObject(EVALUATOR), outcome.judge().get());
+			if (outcome.evaluator().isPresent())
+				writeProfile(node.putObject(EVALUATOR), outcome.evaluator().get());
 			node.put("ended_early", outcome.endedEarly());
 		}
 		return root;
@@ -1136,11 +1137,11 @@ final class CampaignJson
 		JsonNode outcomeNode = nullable(root, "outcome");
 		if (outcomeNode != null)
 		{
-			Optional<TrialProfile> judge = readEvaluator(outcomeNode);
+			Optional<TrialProfile> evaluator = readEvaluator(outcomeNode);
 			outcome = new CampaignEvent.Complete(key, constant(outcomeNode, "verdict", Verdict.class),
 				text(outcomeNode, "rationale"), readFailedAssertions(outcomeNode), readClassification(outcomeNode),
 				readIdentity(field(outcomeNode, "observed")), nullableLong(outcomeNode, "input_tokens"),
-				readResponses(outcomeNode), readFiles(outcomeNode), judge,
+				readResponses(outcomeNode), readFiles(outcomeNode), evaluator,
 				outcomeNode.has("ended_early") && bool(outcomeNode, "ended_early"));
 		}
 		List<TrialSession> sessions = new ArrayList<>();
@@ -1486,7 +1487,7 @@ final class CampaignJson
 	/**
 	 * Converts where a trial session's harness events and file changes were retained to a document.
 	 *
-	 * @param files the paths, or {@code null} if the trial is not judged
+	 * @param files the paths, or {@code null} if the trial is not evaluated
 	 * @return the document, or a JSON null if {@code files} is null
 	 */
 	private JsonNode writeFiles(TrialFiles files)
@@ -1504,7 +1505,7 @@ final class CampaignJson
 	 * Reads where a trial session's harness events and file changes were retained.
 	 *
 	 * @param node the object that holds the {@code files} field
-	 * @return the paths, or {@code null} if the trial is not judged
+	 * @return the paths, or {@code null} if the trial is not evaluated
 	 */
 	private static TrialFiles readFiles(JsonNode node)
 	{
@@ -2509,8 +2510,8 @@ final class CampaignJson
 		node.set("responses", writeResponses(trial.responses()));
 		node.set("files", writeFiles(trial.files()));
 		node.put("ended_early", trial.endedEarly());
-		if (trial.judge().isPresent())
-			writeProfile(node.putObject(EVALUATOR), trial.judge().get());
+		if (trial.evaluator().isPresent())
+			writeProfile(node.putObject(EVALUATOR), trial.evaluator().get());
 		return node;
 	}
 
@@ -2524,13 +2525,13 @@ final class CampaignJson
 	{
 		Verdict verdict = nullableConstant(node, "verdict", Verdict.class);
 		String rationale = nullableText(node, "rationale");
-		Optional<TrialProfile> judge = readEvaluator(node);
+		Optional<TrialProfile> evaluator = readEvaluator(node);
 		return new LogicalTrial(readKey(field(node, "key")), readTestCase(field(node, "test_case")),
 			readIdentity(field(node, "identity")), readAllocation(field(node, "allocation")),
 			constant(node, "state", TrialState.class), verdict, rationale, readFailedAssertions(node),
 			readClassification(node),
 			integer(node, "infrastructure_failures"), readInfrastructureAttempts(node), integer(node, "observations"),
-			readResponses(node), readFiles(node), judge, node.has("ended_early") && bool(node, "ended_early"));
+			readResponses(node), readFiles(node), evaluator, node.has("ended_early") && bool(node, "ended_early"));
 	}
 
 	/**
@@ -3088,7 +3089,7 @@ final class CampaignJson
 	}
 
 	/**
-	 * Converts failures to a document. Each failure is its test case's document with the judge's rationale, the
+	 * Converts failures to a document. Each failure is its test case's document with the evaluator's rationale, the
 	 * failure's impact and the diagnostic reruns added.
 	 *
 	 * @param failures the failures

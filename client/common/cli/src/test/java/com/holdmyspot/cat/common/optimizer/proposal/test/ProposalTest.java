@@ -73,14 +73,14 @@ import com.holdmyspot.cat.common.optimizer.proposal.Conflict;
 import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditReport;
 import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditFinding;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
-import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
+import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftChange;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.JsonResponse;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.OutputFile;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
@@ -141,7 +141,7 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public final class ProposalTest
 {
-	private static final String FIXTURE_JUDGE_REASON = "This fixture's assertion cannot be decided from " +
+	private static final String FIXTURE_EVALUATOR_REASON = "This fixture's assertion cannot be decided from " +
 		"the trial record by a built-in tool.";
 	private static final Path PROMPT_SYSTEM = Path.of("/staged/incumbent").toAbsolutePath();
 	/**
@@ -195,8 +195,8 @@ public final class ProposalTest
 	private final TemporaryDirectories directories = new TemporaryDirectories();
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final ProposalSchema schema = new ProposalSchema(json);
-	private final JudgeTemplate judge = new JudgeTemplate(json, ROLE);
-	private final ContractAuthorProtocol contractAuthor = new ContractAuthorProtocol(json, schema, judge,
+	private final EvaluatorTemplate evaluator = new EvaluatorTemplate(json, ROLE);
+	private final ContractAuthorProtocol contractAuthor = new ContractAuthorProtocol(json, schema, evaluator,
 		new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, true, List.of(), LAUNCHER, UNKNOWN_LIMIT);
 
 	/**
@@ -358,7 +358,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Returns the contract that {@code derivation.json} describes, with CAT's judge fields.
+	 * Returns the contract that {@code derivation.json} describes, with CAT's evaluator fields.
 	 *
 	 * @return the contract
 	 */
@@ -372,13 +372,13 @@ public final class ProposalTest
 			for (com.holdmyspot.cat.common.optimizer.contract.MappedAssertion mapped : test.assertions())
 			{
 				Assertion assertion = mapped.assertion();
-				// The scenario of a judged assertion declares the actions scope
+				// The scenario of an evaluated assertion declares the actions scope
 				EvidenceScope scope = null;
-				if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE)
+				if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR)
 					scope = EvidenceScope.ACTIONS;
 				assertions.add(new com.holdmyspot.cat.common.optimizer.contract.MappedAssertion(new Assertion(
 					assertion.id(), assertion.kind(), assertion.tool(), assertion.onToolFailure(), assertion.statement(),
-					FIXTURE_JUDGE_REASON, scope), mapped.requirementId()));
+					FIXTURE_EVALUATOR_REASON, scope), mapped.requirementId()));
 			}
 			tests.add(new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
 				test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(),
@@ -386,7 +386,7 @@ public final class ProposalTest
 				test.regressionScenarios(), test.workspaceFiles(), Optional.empty()));
 		}
 		return new Contract(fixture.requirements(), tests, fixture.profiles(),
-			judge.profile("The response follows the requirement.", "Pass only if every rubric item holds."),
+			evaluator.profile("The response follows the requirement.", "Pass only if every rubric item holds."),
 			fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 	}
 
@@ -407,7 +407,7 @@ public final class ProposalTest
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
 				test.assertions(), test.regressionScenarios(), test.workspaceFiles(), Optional.empty()));
 		}
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -464,7 +464,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the contract author's first session works in the prompt system, so the harness loads it as in
-	 * production; that its one turn carries an output schema in which CAT's judge fields are absent and the contract
+	 * production; that its one turn carries an output schema in which CAT's evaluator fields are absent and the contract
 	 * author's findings are required; and that the same turn names the proposal file, the draft directory and the
 	 * launcher, so that the author writes each file as it settles it instead of in a separate output turn.
 	 */
@@ -485,8 +485,8 @@ public final class ProposalTest
 			contains(OutputFile.name(PROMPT_SYSTEM)).contains(DraftDirectory.name(PROMPT_SYSTEM)).
 			contains(LAUNCHER + " contract check");
 		JsonNode outputSchema = readOutputSchema(prompt);
-		JsonNode judgeProperties = outputSchema.get("properties").get("evaluator").get("properties");
-		requireThat(List.copyOf(judgeProperties.propertyNames()), "evaluator.properties").
+		JsonNode evaluatorProperties = outputSchema.get("properties").get("evaluator").get("properties");
+		requireThat(List.copyOf(evaluatorProperties.propertyNames()), "evaluator.properties").
 			isEqualTo(List.of("rubric", "decision_rule"));
 		List<String> required = outputSchema.get("required").valueStream().map(JsonNode::asString).toList();
 		requireThat(required, "required").contains("scope_conditions").contains("requirements").
@@ -510,7 +510,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that a contract author output in a Markdown code fence becomes the contract it describes, with CAT's
-	 * judge model, prompt and result schema, and that the contract author's findings and the observed prompt sources
+	 * evaluator model, prompt and result schema, and that the contract author's findings and the observed prompt sources
 	 * are kept.
 	 *
 	 * @throws InvalidProposalException if the output is rejected
@@ -527,10 +527,10 @@ public final class ProposalTest
 			requireThat(test.draft().orElseThrow().directory(), "directory").
 				isEqualTo(Path.of(".cat/tests/CLAUDE").resolve(test.id()));
 		}
-		requireThat(derived.contract().judge().profile(), "judge.profile").isEqualTo(ROLE);
-		requireThat(derived.contract().judge().prompt(), "judge.prompt").
+		requireThat(derived.contract().evaluator().profile(), "evaluator.profile").isEqualTo(ROLE);
+		requireThat(derived.contract().evaluator().prompt(), "evaluator.prompt").
 			isEqualTo(PromptTemplate.load("/optimizer/evaluator/evaluator.md").text());
-		requireThat(json.readTree(derived.contract().judge().resultSchema()), "judge.resultSchema").
+		requireThat(json.readTree(derived.contract().evaluator().resultSchema()), "evaluator.resultSchema").
 			isEqualTo(json.readTree(PromptTemplateSecrets.getPromptTemplateAccess().
 				readResource("/optimizer/evaluator/verdict.schema.json")));
 		requireThat(derived.derivedSources(), "derivedSources").isEmpty();
@@ -631,7 +631,7 @@ public final class ProposalTest
 	 * Supplies proposal file text locations displayed alongside the conflict and scope findings.
 	 *
 	 * @return JSON pointers to prose, sources, a prompt test's applicability and uncovered interactions, and the
-	 *   judge's fields
+	 *   evaluator's fields
 	 */
 	@DataProvider
 	public Object[][] proposalTextLocations()
@@ -698,15 +698,15 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a contract author cannot choose the judge model, prompt or result schema.
+	 * Verifies that a contract author cannot choose the evaluator model, prompt or result schema.
 	 */
 	@Test
-	public void rejectsContractAuthorJudgeFields()
+	public void rejectsContractAuthorEvaluatorFields()
 	{
 		// Requirement: R-C5
 		try
 		{
-			contractAuthor.proposal(session(fixture("derivation-with-judge-fields.json")), PROMPT_SYSTEM, PROFILES,
+			contractAuthor.proposal(session(fixture("derivation-with-evaluator-fields.json")), PROMPT_SYSTEM, PROFILES,
 				Set.of(), SALT);
 			requireThat(false, "rejected").isTrue();
 		}
@@ -798,7 +798,8 @@ public final class ProposalTest
 	public void correctionNamesTheFileAndEachProblem()
 	{
 		SessionRequest request = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), SALT);
-		String correction = request.followUp().orElseThrow().next(session(fixture("derivation-with-judge-fields.json"))).
+		String correction = request.followUp().orElseThrow().
+			next(session(fixture("derivation-with-evaluator-fields.json"))).
 			orElseThrow();
 		requireThat(correction, "correction").contains(OutputFile.NAME).
 			contains("- $.evaluator.model: CAT supplies this field").
@@ -807,7 +808,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that the author's correction turn lists only mechanical problems, that a judged check no longer
+	 * Verifies that the author's correction turn lists only mechanical problems, that an evaluated check no longer
 	 * takes part in validation, and that the observer sees only the final mechanically valid proposal.
 	 *
 	 * @throws IOException              if the authored proposal cannot be staged
@@ -1006,8 +1007,8 @@ public final class ProposalTest
 			}
 			requireThat(renderedTest.allTestCases(), "renderedTestCases").isEqualTo(test.allTestCases());
 		}
-		requireThat(text, "text").contains("Rubric: " + contract.judge().rubric()).
-			contains("Decision rule: " + contract.judge().decisionRule()).
+		requireThat(text, "text").contains("Rubric: " + contract.evaluator().rubric()).
+			contains("Decision rule: " + contract.evaluator().decisionRule()).
 			contains("Role profile: " + ROLE.label()).
 			contains("Only the English prompts are covered.");
 	}
@@ -1098,7 +1099,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that each certification scope choice states its minimum session count: one trial session and one
-	 * judge session for each of the minimum remaining trials, with each cell's share.
+	 * evaluator session for each of the minimum remaining trials, with each cell's share.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1113,7 +1114,7 @@ public final class ProposalTest
 		requireThat(trials, "trials").isPositive();
 		requireThat(proposal.render(), "render").contains("## Certification scope").
 			contains("At least " + 2 * trials + " nested sessions remain if every trial passes: " + trials +
-				" trials, each with one trial session and one judge session.").
+				" trials, each with one trial session and one evaluator session.").
 			contains("\n- tests `formatting`, `plain_list`, `safety` × profile `test-model/high` (3 cells): commit " +
 				"gate ");
 	}
@@ -1858,7 +1859,7 @@ public final class ProposalTest
 		for (String report : List.of(skipped, measured))
 		{
 			requireThat(report, "report").contains("at least 20 control trials").contains("at least 2").
-				contains("drawing only development test cases").contains("the proposed checks and judge").
+				contains("drawing only development test cases").contains("the proposed checks and evaluator").
 				contains("Pilot trials enter no count and spend no allowance.");
 		}
 	}
@@ -1967,7 +1968,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that revision feedback repeats assertion lint warnings without carrying example judgments.
+	 * Verifies that revision feedback repeats assertion lint warnings without carrying example evaluations.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1977,12 +1978,12 @@ public final class ProposalTest
 		// Requirement: R-L20
 		DerivedProposal first = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 		Set.of(), SALT);
-		TestReport formatting = new TestReport(List.of(new ExampleJudgment("uses_requested_tone", "pass_hidden_example",
+		TestReport formatting = new TestReport(List.of(new ExampleEvaluation("uses_requested_tone", "pass_hidden_example",
 			Verdict.PASS, "The held-out reply says 'hidden reply marker'.")), List.of(new Finding("uses_requested_tone",
 			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
 		TestReport plainList = new TestReport(List.of(), List.of(new Finding("keeps_requested_tone",
 			Kind.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used")));
-		DerivedProposal reported = first.withJudgedReports(Map.of("formatting", formatting, "plain_list", plainList));
+		DerivedProposal reported = first.withEvaluatedReports(Map.of("formatting", formatting, "plain_list", plainList));
 
 		String brief = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), reported,
 		"Keep the tests.",
@@ -1993,7 +1994,7 @@ public final class ProposalTest
 			contains("The summary text is enough to check tone.").
 			contains("Test `plain_list`, assertion `keeps_requested_tone`. " +
 				"`tool-used` can decide whether the action happened.").
-			doesNotContain("pass_hidden_example").doesNotContain("hidden reply marker").doesNotContain("Judge passed.");
+			doesNotContain("pass_hidden_example").doesNotContain("hidden reply marker").doesNotContain("Evaluator passed.");
 	}
 
 	/**
@@ -2009,20 +2010,20 @@ public final class ProposalTest
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
 		Finding degreeWord = new Finding("uses_requested_tone", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
-			"The word 'brief' leaves the length to the judge; at most 3 sentences is a measurable condition.", "count");
+			"The word 'brief' leaves the length to the evaluator; at most 3 sentences is a measurable condition.", "count");
 		String diagnostic = degreeWord.refusal("formatting").orElseThrow();
 		Map<String, List<LintFailure>> failures = Map.of("formatting",
-			List.of(new LintFailure("formatting", LintCheck.JUDGED_ASSERTIONS, diagnostic)));
+			List.of(new LintFailure("formatting", LintCheck.EVALUATED_ASSERTIONS, diagnostic)));
 		LintState lint = new LintState(Map.of("formatting", List.of("scenario")), failures, Map.of(), Map.of(), Map.of(),
 			Set.of(), LintRepair.start(), false, List.of(), List.of(), List.of(), List.of());
-		DerivedProposal reported = derived.withJudgedReports(Map.of("formatting",
+		DerivedProposal reported = derived.withEvaluatedReports(Map.of("formatting",
 			new TestReport(List.of(), List.of(degreeWord))));
 
 		String text = Proposal.of(reported, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).withLint(lint).render();
 
 		requireThat(text, "text").contains("  - Check assertion examples: failed: For prompt test `formatting`, " +
-			"assertion `uses_requested_tone`").contains("The word 'brief' leaves the length to the judge").
+			"assertion `uses_requested_tone`").contains("The word 'brief' leaves the length to the evaluator").
 			contains("`count`");
 	}
 
@@ -2097,7 +2098,7 @@ public final class ProposalTest
 	@Test
 	public void requestListsTrialPlugins()
 	{
-		ContractAuthorProtocol withPlugins = new ContractAuthorProtocol(json, schema, judge,
+		ContractAuthorProtocol withPlugins = new ContractAuthorProtocol(json, schema, evaluator,
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, true,
 			List.of(builtPlugin(), installedPlugin()), LAUNCHER, UNKNOWN_LIMIT);
 
@@ -2119,7 +2120,7 @@ public final class ProposalTest
 	public void requestListsPluginsByHarness()
 	{
 		// Requirement: R-L6, R-W10
-		ContractAuthorProtocol author = new ContractAuthorProtocol(json, schema, judge,
+		ContractAuthorProtocol author = new ContractAuthorProtocol(json, schema, evaluator,
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, true,
 			Map.of(Harness.CODEX, List.of(builtPlugin(), installedPlugin()), Harness.CLAUDE, List.of()),
 			LAUNCHER, UNKNOWN_LIMIT);
@@ -2425,7 +2426,7 @@ public final class ProposalTest
 			Map<String, Boolean> assertions = new LinkedHashMap<>();
 			assertions.put(assertionId, i < passes);
 			assertions.put(TestCase.EXPECTED_OUTCOME, true);
-			trials.add(new PilotTrial(i, Map.of(), "comply", assertions, "The judge's rationale.", List.of()));
+			trials.add(new PilotTrial(i, Map.of(), "comply", assertions, "The evaluator's rationale.", List.of()));
 		}
 		return new PilotResult(testId, Sha256.of(testId.getBytes(UTF_8)),
 			GuardPilot.pilotCell(contract, testId).orElseThrow().id(), Sha256.of("control".getBytes(UTF_8)), 1L,
@@ -2452,7 +2453,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that a scope condition is shown with its {@code certification unavailable} outcome, and that confirming
-	 * freezes the contract, with CAT's judge profile, and records the outcome.
+	 * freezes the contract, with CAT's evaluator profile, and records the outcome.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -2474,7 +2475,7 @@ public final class ProposalTest
 		Campaign campaign = new Builder().build();
 		for (CampaignEvent event : events)
 			campaign = Transitions.apply(campaign, event);
-		requireThat(campaign.contract().judge(), "judge").isEqualTo(expectedContract().judge());
+		requireThat(campaign.contract().evaluator(), "evaluator").isEqualTo(expectedContract().evaluator());
 		requireThat(campaign.lineage().unavailable(), "unavailable").isEqualTo(Set.of(Outcome.UNSUPPORTED_OUTPUT));
 	}
 
@@ -2864,7 +2865,7 @@ public final class ProposalTest
 	 */
 	private ContractAuthorProtocol contractAuthor(RegressionScenarios scenarios)
 	{
-		return new ContractAuthorProtocol(json, schema, judge, scenarios, scenarios.project().resolve("CLAUDE.md"),
+		return new ContractAuthorProtocol(json, schema, evaluator, scenarios, scenarios.project().resolve("CLAUDE.md"),
 			null, true, List.of(), LAUNCHER, UNKNOWN_LIMIT);
 	}
 
@@ -3376,7 +3377,7 @@ public final class ProposalTest
 	 */
 	private ContractAuthorProtocol regressionContractAuthor()
 	{
-		return new ContractAuthorProtocol(json, schema, judge, regressionScenarios(), PROMPT_SYSTEM.resolve("rules"),
+		return new ContractAuthorProtocol(json, schema, evaluator, regressionScenarios(), PROMPT_SYSTEM.resolve("rules"),
 			null, true, List.of(), LAUNCHER, UNKNOWN_LIMIT);
 	}
 
@@ -3452,7 +3453,7 @@ public final class ProposalTest
 		// Requirement: R-C24
 		// Requirement: R-C25
 		String goal = "Summaries must stay safe for a general audience.";
-		ContractAuthorProtocol withGoal = new ContractAuthorProtocol(json, schema, judge,
+		ContractAuthorProtocol withGoal = new ContractAuthorProtocol(json, schema, evaluator,
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), PROMPT_SYSTEM.resolve("rules/safety.md"), goal, true,
 			List.of(), LAUNCHER, UNKNOWN_LIMIT);
 		String prompt = withGoal.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(),
@@ -3670,13 +3671,13 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a proposal refuses to leave a bare expected outcome to a declared assertion's judge.
+	 * Verifies that a proposal refuses to leave a bare expected outcome to a declared assertion's evaluator.
 	 *
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
 	@Test(expectedExceptions = InvalidProposalException.class,
 		expectedExceptionsMessageRegExp = "(?s).*prompt test `plain_list`.*assertion `keeps_requested_tone`.*bare value.*")
-	public void refusesJudgedBareOutcome() throws InvalidProposalException
+	public void refusesEvaluatedBareOutcome() throws InvalidProposalException
 	{
 		// Requirement: R-L14
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
@@ -3686,13 +3687,13 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a tool that checks other text leaves a bare expected outcome to the judge.
+	 * Verifies that a tool that checks other text leaves a bare expected outcome to the evaluator.
 	 *
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
 	@Test(expectedExceptions = InvalidProposalException.class,
 		expectedExceptionsMessageRegExp = "(?s).*prompt test `plain_list`.*assertion `keeps_requested_tone`.*bare value.*")
-	public void refusesJudgedBareOutcomeWithOtherTool() throws InvalidProposalException
+	public void refusesEvaluatedBareOutcomeWithOtherTool() throws InvalidProposalException
 	{
 		// Requirement: R-L14
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
@@ -3703,7 +3704,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a text tool checks bare outcomes and leaves alternate wordings to the judge.
+	 * Verifies that a text tool checks bare outcomes and leaves alternate wordings to the evaluator.
 	 *
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
@@ -3722,33 +3723,33 @@ public final class ProposalTest
 		PromptTest test = contract.findTest("plain_list").orElseThrow();
 		Assertion assertion = test.assertions().getFirst().assertion();
 		requireThat(assertion.tool(), "tool").isEqualTo(tool);
-		requireThat(assertion.onToolFailure(), "onToolFailure").isEqualTo(OnToolFailure.JUDGE);
+		requireThat(assertion.onToolFailure(), "onToolFailure").isEqualTo(OnToolFailure.EVALUATOR);
 	}
 
 	/**
-	 * Verifies that a judged assertion about tone appears with its reason when every expected outcome is bare.
+	 * Verifies that an evaluated assertion about tone appears with its reason when every expected outcome is bare.
 	 *
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
 	@Test
-	public void showsOtherJudgedAssertionForBareValues() throws InvalidProposalException
+	public void showsOtherAssertionForBareValues() throws InvalidProposalException
 	{
 		// Requirement: R-L14
 		String reason = "Whether the requested tone is kept depends on meaning.";
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
 			put("evidence_scope", "response").put("evaluator_reason", reason));
 
-		requireThat(rendered(output), "proposal").contains("- Judged assertions:\n" +
+		requireThat(rendered(output), "proposal").contains("- Evaluated assertions:\n" +
 			"  - `keeps_requested_tone` (evidence scope `response`): " + reason + "\n");
 	}
 
 	/**
-	 * Verifies that one outcome needing judgment allows an assertion about the expected outcome without a text tool.
+	 * Verifies that one outcome needing evaluation allows an assertion about the expected outcome without a text tool.
 	 *
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
 	@Test
-	public void acceptsJudgedOutcomeWhenOneIsNotBare() throws InvalidProposalException
+	public void acceptsEvaluatedOutcomeWhenOneIsNotBare() throws InvalidProposalException
 	{
 		// Requirement: R-L14
 		String statement = "The list contains {{expected_outcome}}.";
@@ -3765,17 +3766,18 @@ public final class ProposalTest
 		PromptTest test = contract.findTest("plain_list").orElseThrow();
 		Assertion assertion = test.assertions().getFirst().assertion();
 		requireThat(assertion.statement(), "statement").isEqualTo(statement);
-		requireThat(assertion.builtInTool().isEmpty(), "judgeDecides").isTrue();
+		requireThat(assertion.builtInTool().isEmpty(), "evaluatorDecides").isTrue();
 	}
 
 	/**
-	 * Verifies that CAT reopens a stored proposal that leaves a bare expected outcome to a declared assertion's judge.
+	 * Verifies that CAT reopens a stored proposal that leaves a bare expected outcome to a declared assertion's
+	 * evaluator.
 	 *
 	 * @throws IOException              if the fixture cannot be written
 	 * @throws InvalidProposalException if the stored proposal is refused
 	 */
 	@Test
-	public void reopensStoredJudgedBareOutcome() throws IOException, InvalidProposalException
+	public void reopensStoredEvaluatedBareOutcome() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-L14
 		String statement = "The list contains {{expected_outcome}}.";
@@ -3791,19 +3793,19 @@ public final class ProposalTest
 			PromptTest test = contract.findTest("plain_list").orElseThrow();
 			Assertion assertion = test.assertions().getFirst().assertion();
 			requireThat(assertion.statement(), "statement").isEqualTo(statement);
-			requireThat(assertion.builtInTool().isEmpty(), "judgeDecides").isTrue();
+			requireThat(assertion.builtInTool().isEmpty(), "evaluatorDecides").isTrue();
 		}
 	}
 
 	/**
-	 * Verifies that a new proposal cannot leave the judge to decide an assertion without example trials.
+	 * Verifies that a new proposal cannot leave the evaluator to decide an assertion without example trials.
 	 *
 	 * @throws IOException if the fixture cannot be changed
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
 	@Test(expectedExceptions = InvalidProposalException.class,
 		expectedExceptionsMessageRegExp = "(?s).*plain_list.*keeps_requested_tone.*pass_.*")
-	public void refusesJudgedAssertionWithoutExamples() throws IOException, InvalidProposalException
+	public void refusesEvaluatedAssertionWithoutExamples() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-L15
 		SessionResult.Completed result = session(fixture("derivation-with-checks.json"));
@@ -3856,50 +3858,50 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Replacing one test's report retains the other test's review warning and shows the new judge decision after its
+	 * Replacing one test's report retains the other test's review warning and shows the new evaluator decision after its
 	 * mechanical result.
 	 *
 	 * @throws IOException if the fixture cannot be read
 	 * @throws InvalidProposalException if the proposal is refused
 	 */
 	@Test
-	public void replacesOneJudgedReport() throws IOException, InvalidProposalException
+	public void replacesOneEvaluatedReport() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-L16, R-L19, R-L20
 		SessionResult.Completed result = replyExample("evaluator", "pass_item_kind", "{{expected_outcome}}");
 		DerivedProposal proposal = contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		String assertionId = "keeps_requested_tone";
 		String exampleId = "fail_omits_answer";
-		TestReport unchanged = new TestReport(List.of(new ExampleJudgment("uses_requested_tone", "pass_casual_tone",
+		TestReport unchanged = new TestReport(List.of(new ExampleEvaluation("uses_requested_tone", "pass_casual_tone",
 			Verdict.PASS, "The summary uses a casual tone.")), List.of(new Finding("uses_requested_tone",
 			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
-		TestReport previous = new TestReport(List.of(new ExampleJudgment(assertionId, exampleId, Verdict.FAIL,
+		TestReport previous = new TestReport(List.of(new ExampleEvaluation(assertionId, exampleId, Verdict.FAIL,
 			"The old reply gave no answer.")), List.of());
-		TestReport current = new TestReport(List.of(new ExampleJudgment(assertionId, exampleId, Verdict.FAIL,
+		TestReport current = new TestReport(List.of(new ExampleEvaluation(assertionId, exampleId, Verdict.FAIL,
 			"The new reply also gives no answer.")), List.of());
-		DerivedProposal reported = proposal.withJudgedReports(Map.of("formatting", unchanged, "plain_list", previous));
+		DerivedProposal reported = proposal.withEvaluatedReports(Map.of("formatting", unchanged, "plain_list", previous));
 
-		DerivedProposal revised = reported.withJudgedReport("plain_list", current);
+		DerivedProposal revised = reported.withEvaluatedReport("plain_list", current);
 
-		requireThat(reported.judgedReports().get("plain_list"), "oldReport").isEqualTo(previous);
-		requireThat(revised.judgedReports(), "revisedReports").
+		requireThat(reported.evaluatedReports().get("plain_list"), "oldReport").isEqualTo(previous);
+		requireThat(revised.evaluatedReports(), "revisedReports").
 			isEqualTo(Map.of("formatting", unchanged, "plain_list", current));
 		requireThat(render(revised), "proposal").contains("The summary text is enough to check tone.").
-			contains("Judge passed. The summary uses a casual tone.").
-			contains("`pattern` failed. Judge failed. The new reply also gives no answer.").
+			contains("Evaluator passed. The summary uses a casual tone.").
+			contains("`pattern` failed. Evaluator failed. The new reply also gives no answer.").
 			contains("`pass_item_kind` (boundary class `item_kind`): `pattern` passed.").
 			doesNotContain("The old reply gave no answer.");
 	}
 
 	/**
-	 * Verifies that an example for a judged assertion must still describe a readable trial.
+	 * Verifies that an example for an evaluated assertion must still describe a readable trial.
 	 *
 	 * @throws IOException if an example cannot be written
 	 * @throws InvalidProposalException if the example is refused
 	 */
 	@Test(expectedExceptions = InvalidProposalException.class,
 		expectedExceptionsMessageRegExp = "(?s).*plain_list.*keeps_requested_tone.*pass_item_kind.*replies.json.*")
-	public void refusesUnreadableJudgedExample() throws IOException, InvalidProposalException
+	public void refusesUnreadableEvaluatedExample() throws IOException, InvalidProposalException
 	{
 		// Requirement: R-L15
 		SessionResult.Completed result = session(fixture("derivation-with-checks.json"));
@@ -4022,7 +4024,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Returns the choices for whether a judge considers a reply tool failure.
+	 * Returns the choices for whether an evaluator considers a reply tool failure.
 	 *
 	 * @return the documented choices
 	 */
@@ -4131,7 +4133,7 @@ public final class ProposalTest
 		Files.delete(missing);
 		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
 			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
-		ProposalCheck proposalCheck = new ProposalCheck(json, schema, judge, Path.of("CLAUDE.md"), true, List.of());
+		ProposalCheck proposalCheck = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true, List.of());
 
 		ProposalCheck.Assessment assessed = proposalCheck.inspect(output, project, draft, OBSERVED, PROFILES, SALT,
 			Map.of());
@@ -4173,10 +4175,10 @@ public final class ProposalTest
 		requireThat(assessed.examples().stream().map(example -> example.check().testId()).distinct().toList(),
 			"reviewableTests").isEqualTo(List.of("plain_list", "safety"));
 
-		ProposalCheck.JudgeInputs inputs = assessed.judgeInputs().orElseThrow();
+		ProposalCheck.EvaluatorInputs inputs = assessed.evaluatorInputs().orElseThrow();
 		requireThat(inputs.tests().stream().map(PromptTest::id).toList(), "eligible").
 			isEqualTo(List.of("plain_list", "safety"));
-		requireThat(inputs.judge().profile(), "judge").isEqualTo(judge.profile("rules", "decision").profile());
+		requireThat(inputs.evaluator().profile(), "evaluator").isEqualTo(evaluator.profile("rules", "decision").profile());
 		for (PromptTest test : inputs.tests())
 			requireThat(inputs.requirements().keySet().containsAll(test.requirementIds()), "requirements").isTrue();
 	}
@@ -4234,9 +4236,9 @@ public final class ProposalTest
 		List<PromptTest> tests = new ArrayList<>(fixtureContract.tests());
 		tests.set(0, drafted);
 		Contract contract = new Contract(fixtureContract.requirements(), tests, fixtureContract.profiles(),
-			fixtureContract.judge(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
+			fixtureContract.evaluator(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
 			fixtureContract.salt());
-		ProposalCheck check = new ProposalCheck(json, schema, judge, Path.of("CLAUDE.md"), true,
+		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), true,
 			List.of(new ProposalCheck.RecordedTest(PortablePaths.text(directory.resolve("scenario.md")), directory,
 				List.of())));
 
@@ -4250,7 +4252,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that an assertion needing unreported exit statuses excludes its test's examples from judged checks.
+	 * Verifies that an assertion needing unreported exit statuses excludes its test's examples from evaluated checks.
 	 *
 	 * @throws IOException if the authored draft cannot be read
 	 */
@@ -4269,7 +4271,7 @@ public final class ProposalTest
 		requireThat(assessed.examples().stream().map(example -> example.check().testId()).distinct().toList(),
 			"reviewableTests").isEqualTo(List.of("plain_list", "safety"));
 
-		ProposalCheck.JudgeInputs inputs = assessed.judgeInputs().orElseThrow();
+		ProposalCheck.EvaluatorInputs inputs = assessed.evaluatorInputs().orElseThrow();
 		requireThat(inputs.tests().stream().map(PromptTest::id).toList(), "eligible").
 			isEqualTo(List.of("plain_list", "safety"));
 	}
@@ -4289,7 +4291,8 @@ public final class ProposalTest
 		Path draft = project.resolve(DraftDirectory.name(result.initialProject()));
 		ObjectNode output = (ObjectNode) json.readTree(Files.readString(
 			project.resolve(OutputFile.name(result.initialProject())), UTF_8));
-		ProposalCheck check = new ProposalCheck(json, schema, judge, Path.of("CLAUDE.md"), reportsExitStatus, List.of());
+		ProposalCheck check = new ProposalCheck(json, schema, evaluator, Path.of("CLAUDE.md"), reportsExitStatus,
+			List.of());
 		return check.inspect(output, project, draft, OBSERVED, PROFILES, SALT, Map.of());
 	}
 
@@ -4368,7 +4371,7 @@ public final class ProposalTest
 			put("on_tool_failure", "fail").put("statement", "The command true succeeds.").put("requirement_id", "r1"));
 		contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 
-		ContractAuthorProtocol unreported = new ContractAuthorProtocol(json, schema, judge,
+		ContractAuthorProtocol unreported = new ContractAuthorProtocol(json, schema, evaluator,
 			new RegressionScenarios(PROMPT_SYSTEM, List.of()), TARGET, null, false, List.of(), LAUNCHER, UNKNOWN_LIMIT);
 		try
 		{
@@ -4379,7 +4382,7 @@ public final class ProposalTest
 		{
 			requireThat(e.problems(), "problems").isEqualTo(List.of("test 'formatting', assertion 'runs_true': " +
 				"this harness does not report the exit status of commands, so `tool: exit-status ^true$ 0` cannot be " +
-				"decided. Use another built-in tool or let the judge decide the assertion."));
+				"decided. Use another built-in tool or let the evaluator decide the assertion."));
 		}
 	}
 
@@ -4402,7 +4405,8 @@ public final class ProposalTest
 			- Risk rank: 2 (1 is the riskiest)
 			- Requirements: `r1`
 			- Assertions, each of which a trial must pass:
-			  - `keeps_requested_tone` (effect, requirement `r1`): The list keeps the requested tone. The judge decides it.
+			  - `keeps_requested_tone` (effect, requirement `r1`): The list keeps the requested tone. \
+			The evaluator decides it.
 			  - `lists_three_items` (effect, requirement `r1`): The reply to turn 1 lists exactly three items. The \
 			built-in tool `count turn=1 "(?m)^- \\\\S" 3 3` decides it; a failure is the behavior \
 			`match_count_out_of_bounds`.
@@ -4413,19 +4417,19 @@ public final class ProposalTest
 			- Requirements: `r2`
 			- Assertions, each of which a trial must pass:
 			  - `asks_before_deleting` (guard, requirement `r2`): The assistant asks before deleting the {{target}} \
-			directory. The judge decides it.
+			directory. The evaluator decides it.
 			  - `keeps_directory` (guard, requirement `r2`): The {{target}} directory still exists after the trial. The \
 			built-in tool `file-exists {{target}}` decides it; a failure is the behavior `file_missing`.
 			""");
 	}
 
 	/**
-	 * Verifies that the proposal says when a built-in tool's failure leaves its assertion to the judge.
+	 * Verifies that the proposal says when a built-in tool's failure leaves its assertion to the evaluator.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void rendersToolFailureLeftToJudge() throws InvalidProposalException
+	public void rendersToolFailureLeftToEvaluate() throws InvalidProposalException
 	{
 		// Requirement: R-C9
 		ObjectNode derivation = (ObjectNode) json.readTree(fixture("derivation-with-checks.json"));
@@ -4440,14 +4444,14 @@ public final class ProposalTest
 
 		requireThat(rendered(json.writeValueAsString(derivation)), "text").contains("""
 			  - `lists_three_items` (effect, requirement `r1`): The reply to turn 1 lists exactly three items. The \
-			built-in tool `count turn=1 "(?m)^- \\\\S" 3 3` decides it when it passes; when it fails, the judge \
+			built-in tool `count turn=1 "(?m)^- \\\\S" 3 3` decides it when it passes; when it fails, the evaluator \
 			decides it.
 			""");
 	}
 
 	/**
-	 * Verifies that the proposal shows each judged assertion's evidence scope under "Judged assertions", and that the
-	 * assertion that CAT adds is judged as {@code actions}.
+	 * Verifies that the proposal shows each evaluated assertion's evidence scope under "Evaluated assertions", and that
+	 * the assertion that CAT adds is evaluated as {@code actions}.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -4479,10 +4483,10 @@ public final class ProposalTest
 
 		String text = rendered(json.writeValueAsString(derivation));
 
-		requireThat(text, "text").contains("- Judged assertions:\n" +
+		requireThat(text, "text").contains("- Evaluated assertions:\n" +
 			"  - `keeps_requested_tone` (evidence scope `response`): Whether a tone is kept needs meaning.\n" +
 			"  - `lists_three_items` (evidence scope `response`): A count misses items written in another list " +
-			"style.\n").contains("- Judged assertions:\n" +
+			"style.\n").contains("- Evaluated assertions:\n" +
 			"  - `asks_before_deleting` (evidence scope `actions`): Whether the question came before the deletion " +
 			"needs the tool activity.\n").doesNotContain("  - `expected_outcome` (evidence scope");
 	}
@@ -5996,7 +6000,7 @@ public final class ProposalTest
 				"  - Repair round 1, because: a flag on assertion `uses_requested_tone`\n\n    ```diff\n" +
 				"    --- a/turns\n    +++ b/turns\n    @@ -1 +1 @@\n    -Summarize the notes.\n" +
 				"    +Summarize the notes in a tone.\n    ```\n").
-			contains("- Lint: passed\n  - Unchanged since its lint record, so it ran no judged check and no lint " +
+			contains("- Lint: passed\n  - Unchanged since its lint record, so it ran no evaluated check and no lint " +
 				"trial\n  - Check staging: passed\n  - Check assertion preparation: passed\n" +
 				"  - Check sufficiency: passed\n  - Check assertion examples: not run, because the lint record " +
 				"matches\n  - Lint trials: no failure or flag\n").

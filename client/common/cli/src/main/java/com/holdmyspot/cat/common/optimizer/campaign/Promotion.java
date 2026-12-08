@@ -27,7 +27,7 @@ import java.util.List;
  * has no outcome. The regression replays of each prompt test form a group. A group passes when none of its replays
  * fails; it regresses when its failures would occur with probability below 5%, {@code 1 / REGRESSION_BAR}, at the
  * working candidate's smoothed pass rate on the group's test cases. Otherwise the edit and the working candidate run
- * {@link #PAIRED_REPLAY_STEP} paired replays of the group's test cases, and the group is judged again, until it
+ * {@link #PAIRED_REPLAY_STEP} paired replays of the group's test cases, and the group is evaluated again, until it
  * regresses or has had {@link #MAXIMUM_PAIRED_REPLAYS} paired replays and passes.
  * <p>
  * The edit replaces the working candidate when it fixes at least one triggering test case and every group passes; it
@@ -61,7 +61,7 @@ public final class Promotion
 	 */
 	private static final int REGRESSION_BAR = 20;
 	/**
-	 * The number of paired replays that a group receives before it is judged again. Simulated at a 93% working pass
+	 * The number of paired replays that a group receives before it is evaluated again. Simulated at a 93% working pass
 	 * rate, the regression check with this step, {@link #REGRESSION_BAR} and {@link #MAXIMUM_PAIRED_REPLAYS} rejects an
 	 * equally good edit about 2.4% of the time per prompt test and an edit that passes 80% about 38% of the time.
 	 */
@@ -674,7 +674,7 @@ public final class Promotion
 	 * {@code p = (passes + 1) / (outcomes + 2)}, is below {@code 1 / REGRESSION_BAR}.
 	 *
 	 * @param failures the edit's failed replays
-	 * @param replays the edit's judged replays
+	 * @param replays the edit's evaluated replays
 	 * @param passes the working candidate's passes
 	 * @param outcomes the working candidate's outcomes
 	 * @return {@code true} when {@code REGRESSION_BAR * sum(C(replays, k) * a^k * b^(replays - k)) < (outcomes +

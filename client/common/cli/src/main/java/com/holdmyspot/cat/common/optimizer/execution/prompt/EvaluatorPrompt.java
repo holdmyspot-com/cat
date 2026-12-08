@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidencePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -40,31 +40,31 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Builds requests that evaluate one trial against the confirmed rubric and decision rule, and reads the verdict
- * from the judge's final response.
+ * from the evaluator's final response.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class JudgePrompt implements JudgeProtocol
+public final class EvaluatorPrompt implements EvaluatorProtocol
 {
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(10);
 	private final JsonMapper json;
-	private final Path judgeDirectory;
+	private final Path evaluatorDirectory;
 	private final JsonResponse responses;
 
 	/**
-	 * Creates the judge prompt.
+	 * Creates the evaluator prompt.
 	 *
 	 * @param json the operation-owned JSON mapper
-	 * @param judgeDirectory the existing directory that judge sessions work in; it must contain no prompt files, so
-	 *   those sessions do not load the candidate's instructions
+	 * @param evaluatorDirectory the existing directory that evaluator sessions work in; it must contain no prompt files,
+	 *   so those sessions do not load the candidate's instructions
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public JudgePrompt(JsonMapper json, Path judgeDirectory)
+	public EvaluatorPrompt(JsonMapper json, Path evaluatorDirectory)
 	{
 		requireThat(json, "json").isNotNull();
-		requireThat(judgeDirectory, "judgeDirectory").isNotNull();
+		requireThat(evaluatorDirectory, "evaluatorDirectory").isNotNull();
 		this.json = json;
-		this.judgeDirectory = judgeDirectory;
+		this.evaluatorDirectory = evaluatorDirectory;
 		this.responses = new JsonResponse(json);
 	}
 
@@ -87,7 +87,7 @@ public final class JudgePrompt implements JudgeProtocol
 	@Override
 	public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase,
 		SessionResult.Completed evidence,
-		List<JudgedAssertion> assertions, List<BuiltInToolResult> results, String evidenceSection)
+		List<EvaluatedAssertion> assertions, List<BuiltInToolResult> results, String evidenceSection)
 	{
 		requireThat(profile, "profile").isNotNull();
 		requireThat(testCase, "testCase").isNotNull();
@@ -96,13 +96,13 @@ public final class JudgePrompt implements JudgeProtocol
 		requireThat(results, "results").isNotNull();
 		requireThat(evidenceSection, "evidenceSection").isNotNull();
 		EvidenceScope scope = assertions.getFirst().scope();
-		for (JudgedAssertion judged : assertions)
+		for (EvaluatedAssertion evaluated : assertions)
 		{
-			if (judged.scope() != scope)
+			if (evaluated.scope() != scope)
 			{
-				throw new IllegalArgumentException("One judge session decides the assertions of one evidence scope, " +
+				throw new IllegalArgumentException("One evaluator session decides the assertions of one evidence scope, " +
 					"but '" + assertions.getFirst().assertion().id() + "' is " + EnumNames.lowerCase(scope) + " and '" +
-					judged.assertion().id() + "' is " + EnumNames.lowerCase(judged.scope()) + ".");
+					evaluated.assertion().id() + "' is " + EnumNames.lowerCase(evaluated.scope()) + ".");
 			}
 		}
 		ArrayNode responseArray = json.createArrayNode();
@@ -113,17 +113,17 @@ public final class JudgePrompt implements JudgeProtocol
 		}
 		Map<String, String> textByName = PromptTest.textByName(testCase.testCase());
 		ArrayNode assertionArray = json.createArrayNode();
-		for (JudgedAssertion judged : assertions)
+		for (EvaluatedAssertion evaluated : assertions)
 		{
 			ObjectNode node = assertionArray.addObject().
-				put("id", judged.assertion().id()).
-				put("statement", judged.assertion().statement(textByName));
-			Requirement requirement = judged.requirement();
+				put("id", evaluated.assertion().id()).
+				put("statement", evaluated.assertion().statement(textByName));
+			Requirement requirement = evaluated.requirement();
 			node.putObject("requirement").
 				put("id", requirement.id()).
 				put("description", requirement.description()).
 				put("source", requirement.source());
-			node.set("behaviors", json.valueToTree(judged.behaviors()));
+			node.set("behaviors", json.valueToTree(evaluated.behaviors()));
 		}
 		ArrayNode resultArray = json.createArrayNode();
 		for (BuiltInToolResult result : results)
@@ -150,7 +150,7 @@ public final class JudgePrompt implements JudgeProtocol
 				"responses", pretty(responseArray),
 				"result_schema", pretty(json.readTree(profile.resultSchema()))));
 			values.keySet().removeIf(name -> !template.contains("{{" + name + "}}"));
-			return new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, judgeDirectory,
+			return new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorDirectory,
 				List.of(new PromptTemplate(template).fill(values)), List.of(), TIME_LIMIT, profile.profile());
 		}
 		Path originalTranscript = evidence.transcript();
@@ -175,7 +175,7 @@ public final class JudgePrompt implements JudgeProtocol
 		if (profile.prompt().contains("{{transcript}}") && transcriptDirectory != null &&
 			!readOnly.contains(transcriptDirectory))
 			readOnly.add(transcriptDirectory);
-		return new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, judgeDirectory,
+		return new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorDirectory,
 			List.of(prompt.render(UnaryOperator.identity())), readOnly, TIME_LIMIT, profile.profile()).
 			withEvidencePrompt(prompt);
 	}
@@ -192,7 +192,7 @@ public final class JudgePrompt implements JudgeProtocol
 		return switch (onToolFailure)
 		{
 			case FAIL -> "fail";
-			case JUDGE -> "judge";
+			case EVALUATOR -> "evaluator";
 		};
 	}
 
@@ -214,10 +214,10 @@ public final class JudgePrompt implements JudgeProtocol
 	 * fence, that holds exactly {@code assertions}, as CAT's result schema requires. It holds one item per decided
 	 * assertion, each with exactly its {@code id}, a {@code verdict} of {@code pass} or {@code fail}, a non-blank
 	 * {@code rationale} and a {@code behavior}: {@code null} for a pass, and for a failure one of the behaviors that the
-	 * assertion admits. Each decision keeps its rationale as the judge wrote it.
+	 * assertion admits. Each decision keeps its rationale as the evaluator wrote it.
 	 */
 	@Override
-	public Optional<List<AssertionVerdict>> verdicts(SessionResult.Completed result, List<JudgedAssertion> decided)
+	public Optional<List<AssertionVerdict>> verdicts(SessionResult.Completed result, List<EvaluatedAssertion> decided)
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(decided, "decided").isNotNull();
@@ -227,9 +227,9 @@ public final class JudgePrompt implements JudgeProtocol
 		JsonNode items = output.get().get("assertions");
 		if (items == null || !items.isArray() || items.size() != decided.size())
 			return Optional.empty();
-		Map<String, JudgedAssertion> assertionById = new HashMap<>();
-		for (JudgedAssertion judged : decided)
-			assertionById.put(judged.assertion().id(), judged);
+		Map<String, EvaluatedAssertion> assertionById = new HashMap<>();
+		for (EvaluatedAssertion evaluated : decided)
+			assertionById.put(evaluated.assertion().id(), evaluated);
 		Set<String> named = new HashSet<>();
 		List<AssertionVerdict> verdicts = new ArrayList<>();
 		for (JsonNode item : items)
@@ -244,7 +244,7 @@ public final class JudgePrompt implements JudgeProtocol
 	}
 
 	/**
-	 * The judge's decision of one assertion.
+	 * The evaluator's decision of one assertion.
 	 *
 	 * @param id the assertion's identifier
 	 * @param rationale the evidence that decided it
@@ -255,14 +255,14 @@ public final class JudgePrompt implements JudgeProtocol
 	}
 
 	/**
-	 * Reads the judge's decision of one assertion.
+	 * Reads the evaluator's decision of one assertion.
 	 *
-	 * @param item one item of the judge's {@code assertions}
+	 * @param item one item of the evaluator's {@code assertions}
 	 * @param assertionById the decided assertions, by identifier
 	 * @return the decision, or empty if the item does not match the result schema, names an assertion outside
 	 *   {@code assertionById}, or names a behavior that its assertion does not admit
 	 */
-	private static Optional<Decided> decision(JsonNode item, Map<String, JudgedAssertion> assertionById)
+	private static Optional<Decided> decision(JsonNode item, Map<String, EvaluatedAssertion> assertionById)
 	{
 		if (!item.isObject() || item.size() != 4)
 			return Optional.empty();
@@ -275,7 +275,7 @@ public final class JudgePrompt implements JudgeProtocol
 		{
 			return Optional.empty();
 		}
-		JudgedAssertion assertion = assertionById.get(id.asString());
+		EvaluatedAssertion assertion = assertionById.get(id.asString());
 		if (assertion == null)
 			return Optional.empty();
 		return switch (verdict.asString())

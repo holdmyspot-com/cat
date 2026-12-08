@@ -67,7 +67,7 @@ public final class ServedSessionTest
 				List<String> arguments = new ArrayList<>(inputs.arguments());
 				arguments.addAll(List.of("--workspace", inputs.workspace.toString(), "--read-only-evidence",
 					inputs.evidence.toString(), "--deny-read", denied.toString(), "--instruction-files", "claude-md",
-					"--tool-output-token-limit", "4000", "--session-role", "judge", "--artifact", inputs.candidate.toString(),
+					"--tool-output-token-limit", "4000", "--session-role", "evaluator", "--artifact", inputs.candidate.toString(),
 					"--install-cat"));
 				StringWriter output = new StringWriter();
 
@@ -89,7 +89,7 @@ public final class ServedSessionTest
 				requireThat(Files.readString(Path.of(value(launch, "--read-only-evidence"))), "evidence").
 					isEqualTo("evidence");
 				requireThat(launch, "launch").contains(denied.toString()).containsAll(List.of("--install-cat",
-					"--instruction-files", "claude-md", "--tool-output-token-limit", "4000", "--session-role", "judge"));
+					"--instruction-files", "claude-md", "--tool-output-token-limit", "4000", "--session-role", "evaluator"));
 				requireThat(Files.readString(Path.of(value(launch, "--plugin")).resolve("marker")), "plugin").
 					isEqualTo("candidate");
 				JsonNode response = onlyResponse(parent);

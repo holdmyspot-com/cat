@@ -66,7 +66,7 @@ public final class Scheduler
 
 	/**
 	 * Plans admissions for cells whose harnesses can start work. An assigned trial for a held harness waits
-	 * without reserving a slot in the plan. Running or judged trials still count toward the concurrency windows.
+	 * without reserving a slot in the plan. Running or evaluated trials still count toward the concurrency windows.
 	 *
 	 * @param campaign the campaign
 	 * @param now the current time

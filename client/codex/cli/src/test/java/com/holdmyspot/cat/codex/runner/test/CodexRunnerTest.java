@@ -1022,7 +1022,7 @@ public final class CodexRunnerTest
 	}
 
 	/**
-	 * Verifies that a trial session, which reads no evidence, keeps the sandbox that it had before judges could read
+	 * Verifies that a trial session, which reads no evidence, keeps the sandbox that it had before evaluators could read
 	 * evidence, with bubblewrap on the {@code PATH}: its app-server runs without bubblewrap, which would hide nothing,
 	 * and its permission profile denies the whole results folder and the paths that the caller denies.
 	 *
@@ -1604,7 +1604,7 @@ public final class CodexRunnerTest
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void startsJudgeWithoutBubblewrapOffLinux() throws IOException
+	public void startsEvaluatorWithoutBubblewrapOffLinux() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())

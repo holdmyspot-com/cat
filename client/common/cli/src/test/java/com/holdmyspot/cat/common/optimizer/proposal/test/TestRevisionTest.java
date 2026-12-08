@@ -21,7 +21,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
-import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
+import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
@@ -269,7 +269,7 @@ public final class TestRevisionTest
 
 	/**
 	 * Verifies that the test revision brief repeats warnings for the examined assertion, excluding other test
-	 * findings and example judgments.
+	 * findings and example evaluations.
 	 *
 	 * @throws IOException if a file cannot be read or written
 	 * @throws InvalidProposalException if the confirmed proposal is refused
@@ -278,12 +278,12 @@ public final class TestRevisionTest
 	public void briefRepeatsExaminedWarning() throws IOException, InvalidProposalException
 	{
 		Examination examined = examination();
-		TestReport formatting = new TestReport(List.of(new ExampleJudgment("uses_requested_tone", "fail_hidden_example",
+		TestReport formatting = new TestReport(List.of(new ExampleEvaluation("uses_requested_tone", "fail_hidden_example",
 			Verdict.FAIL, "The held-out reply says 'hidden reply marker'.")), List.of(new Finding("uses_requested_tone",
 			Kind.ACTION_DECIDABLE_BY_TOOL, "A recorded update identifies the action.", "file-exists")));
 		TestReport plainList = new TestReport(List.of(), List.of(new Finding("keeps_requested_tone",
 			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the sibling reply matters.", null)));
-		DerivedProposal confirmed = examined.confirmed().withJudgedReports(
+		DerivedProposal confirmed = examined.confirmed().withEvaluatedReports(
 			Map.of("formatting", formatting, "plain_list", plainList));
 		Examination reported = new Examination(confirmed, examined.profiles(), examined.request(),
 			examined.evidenceSections());
@@ -294,13 +294,13 @@ public final class TestRevisionTest
 			contains("Test `formatting`, assertion `uses_requested_tone`. " +
 				"`file-exists` can decide whether the action happened.").
 			contains("A recorded update identifies the action.").doesNotContain("Only the sibling reply matters.").
-			doesNotContain("fail_hidden_example").doesNotContain("hidden reply marker").doesNotContain("Judge failed.");
+			doesNotContain("fail_hidden_example").doesNotContain("hidden reply marker").doesNotContain("Evaluator failed.");
 	}
 
 	/**
 	 * Verifies that the contract author's brief and the test revision's brief state both evidence scopes, the
 	 * {@code actions} fallback for an assertion that needs both or whose scope is unclear, and the duty to split an
-	 * assertion about an action between a built-in tool and a narrow judged assertion.
+	 * assertion about an action between a built-in tool and a narrow evaluated assertion.
 	 *
 	 * @throws IOException              if a file cannot be read or written
 	 * @throws InvalidProposalException if the confirmed proposal is refused
@@ -320,7 +320,7 @@ public final class TestRevisionTest
 				contains("`actions`: the assertion is about what the agent does").
 				contains("An assertion that needs both, or whose scope is unclear, is `actions`.").
 				contains("a built-in tool decides whether the action happened").
-				contains("a narrow judged assertion decides only the part that needs meaning").
+				contains("a narrow evaluated assertion decides only the part that needs meaning").
 				contains("names that part");
 		}
 	}
@@ -466,7 +466,7 @@ public final class TestRevisionTest
 	}
 
 	/**
-	 * Verifies that a corrected test with a judged assertion that declares no evidence scope is refused both when the
+	 * Verifies that a corrected test with an evaluated assertion that declares no evidence scope is refused both when the
 	 * session ends and by {@code contract check}, with the same problem, which names the scenario, the assertion and
 	 * the key.
 	 *

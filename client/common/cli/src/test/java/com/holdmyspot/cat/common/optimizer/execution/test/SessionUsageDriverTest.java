@@ -77,7 +77,7 @@ public final class SessionUsageDriverTest
 	 * stage, role, model and effort, and no agent.
 	 *
 	 * @param harness the harness whose driver started the sessions
-	 * @param trialStages the stages that the trial sessions and the judge sessions that judge them may belong to
+	 * @param trialStages the stages that the trial sessions and the evaluator sessions that evaluate them may belong to
 	 * @return the records by harness session ID
 	 * @throws IOException if the store cannot be read
 	 */
@@ -106,7 +106,7 @@ public final class SessionUsageDriverTest
 			requireThat(record.effort(), "effort").isEqualTo(session.request().profile().effort());
 			switch (role)
 			{
-				case TRIAL, JUDGE -> requireThat(trialStages, "trialStages").contains(record.stage());
+				case TRIAL, EVALUATOR -> requireThat(trialStages, "trialStages").contains(record.stage());
 				case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR ->
 					requireThat(record.stage(), "stage(" + role + ")").isEqualTo(OptimizationStage.DEVELOPMENT);
 				case CONTRACT_AUTHOR, MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER ->
@@ -174,7 +174,7 @@ public final class SessionUsageDriverTest
 				for (FakeSession session : harness.sessions().sessions())
 					sessions.put(session.sessionId().toCompletableFuture().join().orElseThrow(), session);
 				int trials = 0;
-				int judges = 0;
+				int evaluators = 0;
 				for (SessionUsageRecord record : records.values())
 				{
 					if (record.role().equals(SessionRole.TRIAL.label()))
@@ -188,14 +188,14 @@ public final class SessionUsageDriverTest
 						else
 							requireThat(record.usage(), "runningUsage").isNull();
 					}
-					else if (record.role().equals(SessionRole.JUDGE.label()))
+					else if (record.role().equals(SessionRole.EVALUATOR.label()))
 					{
-						++judges;
-						requireThat(record.usage(), "judgeUsage").isNull();
+						++evaluators;
+						requireThat(record.usage(), "evaluatorUsage").isNull();
 					}
 				}
 				requireThat(trials, "trials").isPositive();
-				requireThat(judges, "judges").isPositive();
+				requireThat(evaluators, "evaluators").isPositive();
 			}
 		}
 	}
@@ -304,7 +304,7 @@ public final class SessionUsageDriverTest
 					}
 				});
 			DriverContext context = new DriverContext(original.fileLocks(), refusing, original.sessions(),
-				original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.judge(),
+				original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.evaluator(),
 				original.classifier(), original.ranking(), original.promptAuthor(), original.values(), original.deliverer(),
 				original.calibrator(), original.terminator(), original.leftoverSessions(), original.editableFiles(),
 				original.promptSources(), original.environment(), original.lockFile(), original.random(),

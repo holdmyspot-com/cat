@@ -6,7 +6,7 @@ package com.holdmyspot.cat.common.optimizer.campaign;
 public enum TrialAttemptFailure
 {
 	/**
-	 * A provider error, crash or invalid judge result. It counts toward the infrastructure-failure limit.
+	 * A provider error, crash or invalid evaluator result. It counts toward the infrastructure-failure limit.
 	 */
 	INFRASTRUCTURE,
 	/**

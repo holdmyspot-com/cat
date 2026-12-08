@@ -369,7 +369,7 @@ public final class PromptAuthorManifestTest
 		Hunk changed = new Hunk(path, 1, 2, 3, 2, 4);
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
 				new PromptAuthorKind("mistyped path", List.of("f", "g"), FailureKind.GUIDANCE, List.of("h1"), ""),
-				new PromptAuthorKind("judge outage", List.of("h"), FailureKind.NOT_GUIDANCE, List.of(), "")),
+				new PromptAuthorKind("evaluator outage", List.of("h"), FailureKind.NOT_GUIDANCE, List.of(), "")),
 			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f", "g"), "Another read", "plain_list")));
 
 		requireThat(violations(manifest, Set.of("f", "g", "h"), List.of(changed)), "violations").isEmpty();
@@ -387,7 +387,7 @@ public final class PromptAuthorManifestTest
 		Path path = Path.of("rules/safety.md");
 		Hunk changed = new Hunk(path, 1, 2, 3, 2, 4);
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("judge outage", List.of("f"), FailureKind.NOT_GUIDANCE, List.of(), "")),
+				new PromptAuthorKind("evaluator outage", List.of("f"), FailureKind.NOT_GUIDANCE, List.of(), "")),
 			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"), "Another read", "plain_list")));
 
 		requireThat(violations(manifest, Set.of("f"), List.of(changed)), "violations").isEmpty();
@@ -519,7 +519,8 @@ public final class PromptAuthorManifestTest
 		List<Requirement> requirements = full.requirements().stream().filter(requirement -> requirement.id().equals("r2")).
 			toList();
 		List<PromptTest> tests = full.tests().stream().filter(test -> test.id().equals("safety")).toList();
-		Contract single = new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests), full.judge(),
+		Contract single = new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests),
+			full.evaluator(),
 			full.limitations(), full.minimumPassRate(), full.salt());
 		Path path = Path.of("rules/safety.md");
 		Hunk hunk = new Hunk(path, 1, 2, 3, 2, 4);

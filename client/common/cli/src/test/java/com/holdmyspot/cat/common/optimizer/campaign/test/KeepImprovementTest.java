@@ -278,7 +278,7 @@ public final class KeepImprovementTest
 		// Requirement: R-F6, R-M3
 		Campaign campaign = twoAttempts(new int[]{80, 100}, new int[]{60, 100}).build();
 		MeasurementIdentity observed = campaign.identity().replaceWith(new MeasurementIdentity(
-			Map.of(MeasurementCondition.JUDGE, "accepted-judge")));
+			Map.of(MeasurementCondition.EVALUATOR, "accepted-evaluator")));
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(observed));
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.KEEP_IDENTITY));
 

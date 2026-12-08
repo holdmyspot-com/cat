@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * The record of one guard pilot trial: a control trial of a development test case, decided by the proposed built-in
- * tools and judge.
+ * tools and evaluator.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -20,8 +20,8 @@ import java.util.Map;
  * @param expectedOutcome the result that a compliant reply gives
  * @param boundaryClass the boundary class of the test case, or an empty string if the test case is untagged
  * @param assertions indicates whether the trial passed each assertion that it decided, by assertion identifier. A
- *   failed built-in tool ends the trial without a judge, so the assertions that the judge decides are absent.
- * @param record the judge's rationale, or the record of the failed built-in tools
+ *   failed built-in tool ends the trial without an evaluator, so the assertions that the evaluator decides are absent.
+ * @param record the evaluator's rationale, or the record of the failed built-in tools
  * @param infrastructureAttempts why each earlier attempt of this trial ended without an outcome, in the order the
  *   attempts ended. The trial used the same test case on every retry.
  */
@@ -37,7 +37,7 @@ public record PilotTrial(int position, Map<String, String> values, String expect
 	 * @param expectedOutcome the result that a compliant reply gives
 	 * @param boundaryClass the boundary class of the test case, or an empty string if the test case is untagged
 	 * @param assertions whether the trial passed each assertion that it decided, by assertion identifier
-	 * @param record the judge's rationale, or the record of the failed built-in tools
+	 * @param record the evaluator's rationale, or the record of the failed built-in tools
 	 * @param infrastructureAttempts why each earlier attempt of this trial ended without an outcome
 	 * @throws NullPointerException if any of the arguments are null, or a map or list holds null
 	 * @throws IllegalArgumentException if {@code position} is negative, {@code expectedOutcome}, {@code record} or a
@@ -76,7 +76,7 @@ public record PilotTrial(int position, Map<String, String> values, String expect
 	 *   a text value, and the call of a generated value
 	 * @param expectedOutcome the result that a compliant reply gives
 	 * @param assertions whether the trial passed each assertion that it decided, by assertion identifier
-	 * @param record the judge's rationale, or the record of the failed built-in tools
+	 * @param record the evaluator's rationale, or the record of the failed built-in tools
 	 * @param infrastructureAttempts why each earlier attempt of this trial ended without an outcome
 	 * @throws NullPointerException if any of the arguments are null, or a map or list holds null
 	 * @throws IllegalArgumentException if {@code position} is negative, {@code expectedOutcome}, {@code record} or a

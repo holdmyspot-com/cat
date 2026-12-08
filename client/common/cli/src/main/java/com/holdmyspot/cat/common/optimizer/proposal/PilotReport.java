@@ -67,7 +67,7 @@ final class PilotReport
 		if (shared)
 			text.append(" on each applicable harness");
 		text.append(", with at least ").append(GuardPilot.TRIALS_PER_CLASS).
-			append(" trials of each boundary class. The pilot uses the proposed checks and judge, drawing only " +
+			append(" trials of each boundary class. The pilot uses the proposed checks and evaluator, drawing only " +
 				"development test cases. Control trials run the incumbent with the target prompt files emptied. " +
 				"Pilot trials enter no count and spend no allowance.\n");
 		for (PromptTest test : contract.tests())

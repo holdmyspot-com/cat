@@ -59,7 +59,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -75,7 +75,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
-import com.holdmyspot.cat.common.optimizer.execution.InFlight.Judging;
+import com.holdmyspot.cat.common.optimizer.execution.InFlight.Evaluating;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Pending;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Classifying;
 import com.holdmyspot.cat.common.optimizer.execution.SessionEvents.Event;
@@ -157,7 +157,7 @@ import java.util.stream.Stream;
  * Advances one campaign during one bounded run, called a slice.
  * <p>
  * {@link #open(DriverContext, String) Opening} a driver takes the campaign's write lock and reconciles what an earlier
- * driver left behind. Each {@link #step()} then consumes the sessions that ended, judges and adopts their outcomes,
+ * driver left behind. Each {@link #step()} then consumes the sessions that ended, evaluates and adopts their outcomes,
  * and starts the work that the campaign admits, in write-ahead order: an assignment is persisted
  * before its session starts, and an outcome before it is adopted. A step never blocks; {@link SliceRunner} waits
  * between steps.
@@ -165,9 +165,9 @@ import java.util.stream.Stream;
 public final class Driver implements AutoCloseable
 {
 	/**
-	 * Count the trial's session as an infrastructure failure after this many failed judge attempts.
+	 * Count the trial's session as an infrastructure failure after this many failed evaluator attempts.
 	 */
-	public static final int JUDGE_ATTEMPTS = 3;
+	public static final int EVALUATOR_ATTEMPTS = 3;
 	/**
 	 * Count a development failure as blocking after this many failed classifier attempts.
 	 */
@@ -211,7 +211,7 @@ public final class Driver implements AutoCloseable
 	private final Set<Harness> refusedHarnesses = EnumSet.noneOf(Harness.class);
 	private final Set<TrialKey> heldContinuations = new HashSet<>();
 	private final Object trialProgressLock = new Object();
-	private final List<Judging> judgingQueue = new ArrayList<>();
+	private final List<Evaluating> evaluatingQueue = new ArrayList<>();
 	private final List<Classifying> classifierQueue = new ArrayList<>();
 	private final SliceEvidence evidence = new SliceEvidence();
 	/**
@@ -505,9 +505,9 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Advances the campaign without blocking. A step consumes the sessions that ended, stops the slice on a host
-	 * interrupt or at the end of the grace period, starts pending classifiers and judges, and before the slice's deadline
-	 * starts the session that writes reproduction values after a failed certification attempt, commits, starts a prompt
-	 * author session and admits trials. Work whose logical trial the campaign discarded ends without an outcome.
+	 * interrupt or at the end of the grace period, starts pending classifiers and evaluators, and before the slice's
+	 * deadline starts the session that writes reproduction values after a failed certification attempt, commits, starts a
+	 * prompt author session and admits trials. Work whose logical trial the campaign discarded ends without an outcome.
 	 *
 	 * @return what follows
 	 * @throws IllegalStateException if the driver is closed
@@ -556,7 +556,7 @@ public final class Driver implements AutoCloseable
 
 		refreshHarnessHolds(now);
 		boolean started = startClassifiers(now);
-		started |= startJudges(now);
+		started |= startEvaluators(now);
 		discardRemovedTrials(now);
 		boolean canResume = cancellationEnd == null && now.isBefore(deadline) && isAdmissible() &&
 			campaign.throttle().allowsAdmission(now);
@@ -679,13 +679,13 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether no session runs and no completed trial waits for its judge or classifier.
+	 * Indicates whether no session runs and no completed trial waits for its evaluator or classifier.
 	 *
 	 * @return {@code true} if nothing is in flight
 	 */
 	private boolean isDrained()
 	{
-		return inFlight.isEmpty() && judgingQueue.isEmpty() && classifierQueue.isEmpty();
+		return inFlight.isEmpty() && evaluatingQueue.isEmpty() && classifierQueue.isEmpty();
 	}
 
 	/**
@@ -895,7 +895,7 @@ public final class Driver implements AutoCloseable
 		switch (session)
 		{
 			case InFlight.Trial trial -> trialEnded(trial, result, event.failure(), now);
-			case InFlight.Judge judge -> judgeEnded(judge.judging(), result, event.failure(), now);
+			case InFlight.Evaluator evaluator -> evaluatorEnded(evaluator.evaluating(), result, event.failure(), now);
 			case InFlight.Classifier classifier -> classifierEnded(classifier.classifying(), result, event.failure());
 			case InFlight.Ranking ranking -> rankingEnded(ranking, result, event.failure());
 			case InFlight.PromptAuthor promptAuthor -> promptAuthorEnded(promptAuthor, result, event.failure());
@@ -949,7 +949,7 @@ public final class Driver implements AutoCloseable
 		SessionRole role = switch (session)
 		{
 			case InFlight.Trial _ -> SessionRole.TRIAL;
-			case InFlight.Judge _ -> SessionRole.JUDGE;
+			case InFlight.Evaluator _ -> SessionRole.EVALUATOR;
 			case InFlight.Classifier _ -> SessionRole.TRIAL_FAILURE_CLASSIFIER;
 			case InFlight.Ranking _ -> SessionRole.PROMPT_APPROACH_RANKER;
 			case InFlight.PromptAuthor _ -> SessionRole.PROMPT_AUTHOR;
@@ -991,7 +991,7 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Consumes the end of a trial session. A completed session's built-in tools decide it or send it to its
-	 * judge; any other result returns the trial to the queue.
+	 * evaluator; any other result returns the trial to the queue.
 	 *
 	 * @param trial the session
 	 * @param result the session's result, or {@code null} if the session failed with an exception
@@ -1041,14 +1041,14 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Runs a completed trial's built-in tools first. A failed tool whose {@code on_tool_failure} is {@code fail}
-	 * fails its own assertion and no other, so the trial waits for a judge of every assertion that no passing or
-	 * failing tool decided: the assertions without a {@code tool}, the assertions whose failed tool leaves them to the
-	 * judge. The judge receives the tool results as evidence. A trial whose tools decide every assertion starts no
-	 * judge: it passes with the record of its tools, or fails with the record of each failed tool, and a failed
+	 * Runs a completed trial's built-in tools first. A failed tool whose {@code on_tool_failure} is {@code fail} fails
+	 * its own assertion and no other, so the trial waits for an evaluator of every assertion that no passing or failing
+	 * tool decided: the assertions without a {@code tool}, the assertions whose failed tool leaves them to the evaluator.
+	 * The evaluator receives the tool results as evidence. A trial whose tools decide every assertion starts no
+	 * evaluator: it passes with the record of its tools, or fails with the record of each failed tool, and a failed
 	 * development trial waits for its classifier before the failure is recorded. A tool that the record cannot decide, or
-	 * evidence that cannot be rendered, makes the attempt an infrastructure failure. A failure to read required
-	 * trial evidence escapes.
+	 * evidence that cannot be rendered, makes the attempt an infrastructure failure. A failure to read required trial
+	 * evidence escapes.
 	 *
 	 * @param trial the trial session
 	 * @param completed the trial session's result
@@ -1073,21 +1073,21 @@ public final class Driver implements AutoCloseable
 				describe(e), now);
 			return;
 		}
-		List<JudgedAssertion> judged = JudgedAssertion.of(test, campaign.contract().requirements(), results);
-		if (judged.isEmpty())
+		List<EvaluatedAssertion> evaluated = EvaluatedAssertion.of(test, campaign.contract().requirements(), results);
+		if (evaluated.isEmpty())
 		{
-			decideWithoutJudge(trial, completed, results, now);
+			decideWithoutEvaluator(trial, completed, results, now);
 			return;
 		}
 		String section = "";
-		if (judgeRendersEvidence())
+		if (evaluatorRendersEvidence())
 		{
 			Optional<String> rendered = renderEvidence(trial.key(), completed, now);
 			if (rendered.isEmpty())
 				return;
 			section = rendered.get();
 		}
-		queueJudging(new Pending(trial.key(), testCase, completed, section, judged, results, trial.concurrency()),
+		queueEvaluating(new Pending(trial.key(), testCase, completed, section, evaluated, results, trial.concurrency()),
 			now);
 	}
 
@@ -1101,7 +1101,7 @@ public final class Driver implements AutoCloseable
 	 * @param now the current time
 	 * @throws IOException if retained trial evidence, the store or the worktree cannot be read or written
 	 */
-	private void decideWithoutJudge(InFlight.Trial trial, SessionResult.Completed completed,
+	private void decideWithoutEvaluator(InFlight.Trial trial, SessionResult.Completed completed,
 		List<BuiltInToolResult> results, Instant now) throws IOException
 	{
 		DrawnTestCase testCase = trial.testCase();
@@ -1150,21 +1150,21 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Queues the judge sessions of a completed trial. Each assertion is decided by the assertion evaluator that the
+	 * Queues the evaluator sessions of a completed trial. Each assertion is decided by the assertion evaluator that the
 	 * contract certified for it while the certification holds, and by the xhigh-tier evaluator otherwise.
 	 * <p>
-	 * The trial's judged assertions are grouped by evidence scope and certified evaluator, and each group is judged on
-	 * its own, the {@code response} scope first.
+	 * The trial's evaluated assertions are grouped by evidence scope and certified evaluator, and each group is evaluated
+	 * on its own, the {@code response} scope first.
 	 *
 	 * @param pending the completed trial
 	 * @param now the current time
 	 * @throws IOException if the evidence, the store or the worktree cannot be read or written, or an assertion
 	 *   evaluator agent cannot be resolved
 	 */
-	private void queueJudging(Pending pending, Instant now) throws IOException
+	private void queueEvaluating(Pending pending, Instant now) throws IOException
 	{
-		TrialJudgments trial = new TrialJudgments(pending, unitsOf(pending));
-		for (TrialJudgments.Unit unit : trial.units())
+		TrialEvaluations trial = new TrialEvaluations(pending, unitsOf(pending));
+		for (TrialEvaluations.Unit unit : trial.units())
 		{
 			if (trial.isAbandoned())
 				return;
@@ -1173,65 +1173,65 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Groups a trial's judged assertions by evidence scope and by the assertion evaluator that decides them.
+	 * Groups a trial's evaluated assertions by evidence scope and by the assertion evaluator that decides them.
 	 *
 	 * @param pending the completed trial
 	 * @return the units, the {@code response} scope's first
 	 * @throws IOException if an assertion evaluator agent cannot be resolved
 	 */
-	private List<TrialJudgments.Unit> unitsOf(Pending pending) throws IOException
+	private List<TrialEvaluations.Unit> unitsOf(Pending pending) throws IOException
 	{
 		Contract contract = campaign.contract();
 		String testId = pending.testCase().testId();
-		List<TrialJudgments.Unit> units = new ArrayList<>();
+		List<TrialEvaluations.Unit> units = new ArrayList<>();
 		for (EvidenceScope scope : EvidenceScope.values())
 		{
-			Map<AssertionEvaluatorProfile, List<JudgedAssertion>> byJudge = new LinkedHashMap<>();
-			for (JudgedAssertion assertion : pending.assertions())
+			Map<AssertionEvaluatorProfile, List<EvaluatedAssertion>> byEvaluator = new LinkedHashMap<>();
+			for (EvaluatedAssertion assertion : pending.assertions())
 			{
 				if (assertion.scope() != scope)
 					continue;
 				AssertionEvaluatorTierResolution resolution = evaluators.of(contract, testId, assertion.assertion().id());
-				AssertionEvaluatorProfile judge = contract.judge().withResolution(resolution);
-				byJudge.computeIfAbsent(judge, _ -> new ArrayList<>()).add(assertion);
+				AssertionEvaluatorProfile evaluator = contract.evaluator().withResolution(resolution);
+				byEvaluator.computeIfAbsent(evaluator, _ -> new ArrayList<>()).add(assertion);
 			}
-			for (Map.Entry<AssertionEvaluatorProfile, List<JudgedAssertion>> group : byJudge.entrySet())
-				units.add(new TrialJudgments.Unit(scope, group.getKey(), group.getValue()));
+			for (Map.Entry<AssertionEvaluatorProfile, List<EvaluatedAssertion>> group : byEvaluator.entrySet())
+				units.add(new TrialEvaluations.Unit(scope, group.getKey(), group.getValue()));
 		}
 		return units;
 	}
 
 	/**
-	 * Queues the judge session of one unit of a completed trial.
+	 * Queues the evaluator session of one unit of a completed trial.
 	 * <p>
-	 * An {@code actions} unit's verdicts are never looked up or recorded, so its judge always runs. For a
-	 * {@code response} unit, the judge's stored verdicts of the trial's replies replace its session: a unit whose
+	 * An {@code actions} unit's verdicts are never looked up or recorded, so its evaluator always runs. For a
+	 * {@code response} unit, the evaluator's stored verdicts of the trial's replies replace its session: a unit whose
 	 * assertions all have one is decided with them. A unit whose missing verdicts a queued or running session of
-	 * another trial decides waits for that session and then looks again. Otherwise the judge decides the missing
+	 * another trial decides waits for that session and then looks again. Otherwise the evaluator decides the missing
 	 * assertions.
 	 *
-	 * @param trial the judging of the trial
+	 * @param trial the evaluating of the trial
 	 * @param unit the unit
 	 * @param now the current time
 	 * @throws IOException if the evidence, the store or the worktree cannot be read or written
 	 */
-	private void queueScope(TrialJudgments trial, TrialJudgments.Unit unit, Instant now) throws IOException
+	private void queueScope(TrialEvaluations trial, TrialEvaluations.Unit unit, Instant now) throws IOException
 	{
 		EvidenceScope scope = unit.scope();
-		List<JudgedAssertion> assertions = unit.assertions();
+		List<EvaluatedAssertion> assertions = unit.assertions();
 		Pending pending = trial.pending();
-		AssertionEvaluatorProfile judge = unit.judge();
+		AssertionEvaluatorProfile evaluator = unit.evaluator();
 		if (scope == EvidenceScope.ACTIONS)
 		{
-			queueSession(trial, assertions, judge, null);
+			queueSession(trial, assertions, evaluator, null);
 			return;
 		}
-		Map<String, VerdictKey> keys = keys(judge, pending, assertions);
+		Map<String, VerdictKey> keys = keys(evaluator, pending, assertions);
 		VerdictRecords verdicts = verdicts();
 		Map<String, VerdictRecord> stored = new HashMap<>();
 		Map<String, VerdictKey> missingKeys = new LinkedHashMap<>();
-		List<JudgedAssertion> missing = new ArrayList<>();
-		for (JudgedAssertion assertion : assertions)
+		List<EvaluatedAssertion> missing = new ArrayList<>();
+		for (EvaluatedAssertion assertion : assertions)
 		{
 			String id = assertion.assertion().id();
 			VerdictKey key = keys.get(id);
@@ -1246,51 +1246,53 @@ public final class Driver implements AutoCloseable
 		}
 		if (missing.isEmpty())
 		{
-			// Every assertion has a stored verdict, so no judge session runs
-			Judging hit = new Judging(pending.key(), pending.testCase(), pending.evidence(), pending.evidenceSection(),
-				assertions, pending.results(), 1, pending.concurrency(), judge,
-				new Judging.Recording(assertions, Map.of(), stored, new ArrayList<>()), trial);
-			judged(hit, merged(hit, stored), now);
+			// Every assertion has a stored verdict, so no evaluator session runs
+			Evaluating hit = new Evaluating(pending.key(), pending.testCase(), pending.evidence(), pending.evidenceSection(),
+				assertions, pending.results(), 1, pending.concurrency(), evaluator,
+				new Evaluating.Recording(assertions, Map.of(), stored, new ArrayList<>()), trial);
+			evaluated(hit, merged(hit, stored), now);
 			return;
 		}
-		Optional<Judging> running = judgingOf(missingKeys.values());
+		Optional<Evaluating> running = evaluatingOf(missingKeys.values());
 		if (running.isPresent())
 		{
-			running.get().recording().waiters().add(new Judging.Waiter(trial, unit));
+			running.get().recording().waiters().add(new Evaluating.Waiter(trial, unit));
 			return;
 		}
-		queueSession(trial, missing, judge, new Judging.Recording(assertions, missingKeys, stored, new ArrayList<>()));
+		queueSession(trial, missing, evaluator, new Evaluating.Recording(assertions, missingKeys, stored,
+			new ArrayList<>()));
 	}
 
 	/**
-	 * Queues the judge session of one evidence scope of a trial.
+	 * Queues the evaluator session of one evidence scope of a trial.
 	 *
-	 * @param trial the judging of the trial
+	 * @param trial the evaluating of the trial
 	 * @param assertions the assertions that the session decides, all of one scope
-	 * @param judge the judge
-	 * @param recording the judge's stored verdicts, or {@code null} if the assertions are of the {@code actions}
+	 * @param evaluator the evaluator
+	 * @param recording the evaluator's stored verdicts, or {@code null} if the assertions are of the {@code actions}
 	 *   scope
 	 */
-	private void queueSession(TrialJudgments trial, List<JudgedAssertion> assertions, AssertionEvaluatorProfile judge,
-		Judging.Recording recording)
+	private void queueSession(TrialEvaluations trial, List<EvaluatedAssertion> assertions,
+		AssertionEvaluatorProfile evaluator,
+		Evaluating.Recording recording)
 	{
 		Pending pending = trial.pending();
-		judgingQueue.add(new Judging(pending.key(), pending.testCase(), pending.evidence(), pending.evidenceSection(),
-			assertions, pending.results(), 1, pending.concurrency(), judge, recording, trial));
+		evaluatingQueue.add(new Evaluating(pending.key(), pending.testCase(), pending.evidence(), pending.evidenceSection(),
+			assertions, pending.results(), 1, pending.concurrency(), evaluator, recording, trial));
 	}
 
 	/**
-	 * Returns the keys of a trial's {@code response} assertions under a judge.
+	 * Returns the keys of a trial's {@code response} assertions under an evaluator.
 	 *
-	 * @param judge the judge
+	 * @param evaluator the evaluator
 	 * @param pending the completed trial
 	 * @param assertions the assertions, all of the {@code response} scope
 	 * @return the key of each assertion by its identifier
 	 */
-	private Map<String, VerdictKey> keys(AssertionEvaluatorProfile judge, Pending pending,
-		List<JudgedAssertion> assertions)
+	private Map<String, VerdictKey> keys(AssertionEvaluatorProfile evaluator, Pending pending,
+		List<EvaluatedAssertion> assertions)
 	{
-		List<VerdictKey> keys = verdicts().keys(judge, pending.testCase(), assertions, pending.evidence());
+		List<VerdictKey> keys = verdicts().keys(evaluator, pending.testCase(), assertions, pending.evidence());
 		Map<String, VerdictKey> byId = new LinkedHashMap<>();
 		for (int i = 0; i < assertions.size(); ++i)
 			byId.put(assertions.get(i).assertion().id(), keys.get(i));
@@ -1305,53 +1307,53 @@ public final class Driver implements AutoCloseable
 	private VerdictRecords verdicts()
 	{
 		return new VerdictRecords(context.store(), campaign.header().id(), campaign.header().harness(),
-			context.sessions().judgeVersion());
+			context.sessions().evaluatorVersion());
 	}
 
 	/**
-	 * Returns the queued or running judge session that decides any of the keys, for a trial whose verdicts it would
+	 * Returns the queued or running evaluator session that decides any of the keys, for a trial whose verdicts it would
 	 * store.
 	 *
 	 * @param keys the keys
-	 * @return the session's judged trial, or empty if none decides them
+	 * @return the session's evaluated trial, or empty if none decides them
 	 */
-	private Optional<Judging> judgingOf(Collection<VerdictKey> keys)
+	private Optional<Evaluating> evaluatingOf(Collection<VerdictKey> keys)
 	{
-		List<Judging> candidates = new ArrayList<>(judgingQueue);
+		List<Evaluating> candidates = new ArrayList<>(evaluatingQueue);
 		for (InFlight session : inFlight.values())
 		{
-			if (session instanceof InFlight.Judge judge)
-				candidates.add(judge.judging());
+			if (session instanceof InFlight.Evaluator evaluator)
+				candidates.add(evaluator.evaluating());
 		}
-		for (Judging judging : candidates)
+		for (Evaluating evaluating : candidates)
 		{
-			if (judging.recording() != null && !isAbandoned(judging) &&
-				findRunningTrial(judging.key()).isPresent() &&
-				!Collections.disjoint(judging.recording().keys().values(), keys))
+			if (evaluating.recording() != null && !isAbandoned(evaluating) &&
+				findRunningTrial(evaluating.key()).isPresent() &&
+				!Collections.disjoint(evaluating.recording().keys().values(), keys))
 			{
-				return Optional.of(judging);
+				return Optional.of(evaluating);
 			}
 		}
 		return Optional.empty();
 	}
 
 	/**
-	 * Stores the verdicts of a judge session, unless verdicts are stored under their keys already, and returns the
-	 * trial's judgment from the verdicts that count: for each assertion, the first verdict stored under its key.
+	 * Stores the verdicts of an evaluator session, unless verdicts are stored under their keys already, and returns the
+	 * trial's evaluation from the verdicts that count: for each assertion, the first verdict stored under its key.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @param decided the session's verdicts
-	 * @return the judgment
+	 * @return the evaluation
 	 * @throws IOException if the store cannot be read or written
 	 */
-	private Judgment recorded(Judging judging, List<AssertionVerdict> decided) throws IOException
+	private Evaluation recorded(Evaluating evaluating, List<AssertionVerdict> decided) throws IOException
 	{
-		Judging.Recording recording = judging.recording();
+		Evaluating.Recording recording = evaluating.recording();
 		if (recording == null)
-			return AssertionVerdict.judgment(decided);
+			return AssertionVerdict.evaluation(decided);
 		VerdictRecords verdicts = verdicts();
-		TrialProfile profile = judging.judge().profile();
-		String trial = trialName(judging.key());
+		TrialProfile profile = evaluating.evaluator().profile();
+		String trial = trialName(evaluating.key());
 		Map<String, VerdictRecord> counted = new HashMap<>(recording.stored());
 		for (AssertionVerdict verdict : decided)
 		{
@@ -1359,20 +1361,20 @@ public final class Driver implements AutoCloseable
 			counted.put(verdict.assertion(), verdicts.write(key, new VerdictRecord(verdict, profile.model(),
 				profile.effort(), trial)));
 		}
-		return merged(judging, counted);
+		return merged(evaluating, counted);
 	}
 
 	/**
-	 * Returns a trial's judgment from the verdict of each of its assertions. A verdict that another trial's session
+	 * Returns a trial's evaluation from the verdict of each of its assertions. A verdict that another trial's session
 	 * made names that trial.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @param counted the verdict that counts for each assertion, by assertion identifier
-	 * @return the judgment
+	 * @return the evaluation
 	 */
-	private static Judgment merged(Judging judging, Map<String, VerdictRecord> counted)
+	private static Evaluation merged(Evaluating evaluating, Map<String, VerdictRecord> counted)
 	{
-		return VerdictRecords.judgment(judging.recording().judged(), counted, trialName(judging.key()));
+		return VerdictRecords.evaluation(evaluating.recording().evaluated(), counted, trialName(evaluating.key()));
 	}
 
 	/**
@@ -1388,21 +1390,21 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Lets the trials that wait for a judge session look for their verdicts again, once the session has stored its
+	 * Lets the trials that wait for an evaluator session look for their verdicts again, once the session has stored its
 	 * verdicts or can store none.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @param now the current time
 	 * @throws IOException if the evidence, the store or the worktree cannot be read or written
 	 */
-	private void release(Judging judging, Instant now) throws IOException
+	private void release(Evaluating evaluating, Instant now) throws IOException
 	{
-		Judging.Recording recording = judging.recording();
+		Evaluating.Recording recording = evaluating.recording();
 		if (recording == null || recording.waiters().isEmpty())
 			return;
-		List<Judging.Waiter> waiters = List.copyOf(recording.waiters());
+		List<Evaluating.Waiter> waiters = List.copyOf(recording.waiters());
 		recording.waiters().clear();
-		for (Judging.Waiter waiter : waiters)
+		for (Evaluating.Waiter waiter : waiters)
 		{
 			if (findRunningTrial(waiter.trial().pending().key()).isPresent() && !waiter.trial().isAbandoned())
 				queueScope(waiter.trial(), waiter.unit(), now);
@@ -1410,13 +1412,13 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether the frozen judge template names the rendered trial evidence.
+	 * Indicates whether the frozen evaluator template names the rendered trial evidence.
 	 *
-	 * @return {@code true} if judges receive the evidence section
+	 * @return {@code true} if evaluators receive the evidence section
 	 */
-	private boolean judgeRendersEvidence()
+	private boolean evaluatorRendersEvidence()
 	{
-		return campaign.contract().judge().prompt().contains("{{evidence}}");
+		return campaign.contract().evaluator().prompt().contains("{{evidence}}");
 	}
 
 	/**
@@ -1445,7 +1447,7 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Returns the record of built-in tools that labels a trial in place of a judge's rationale.
+	 * Returns the record of built-in tools that labels a trial in place of an evaluator's rationale.
 	 *
 	 * @param heading the record's first line
 	 * @param results the tools' results
@@ -1481,28 +1483,28 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether a judge session was started or failed to start. Starts judges of completed trials while
+	 * Indicates whether an evaluator session was started or failed to start. Starts evaluators of completed trials while
 	 * capacity is free and no throttle holds admissions. The grace
-	 * period does not stop judges, since a trial without a verdict reruns.
+	 * period does not stop evaluators, since a trial without a verdict reruns.
 	 *
 	 * @param now the current time
-	 * @return {@code true} if a judge session was started or failed to start
+	 * @return {@code true} if an evaluator session was started or failed to start
 	 * @throws IOException if the store cannot be written
 	 */
-	private boolean startJudges(Instant now) throws IOException
+	private boolean startEvaluators(Instant now) throws IOException
 	{
 		boolean started = false;
-		while (!judgingQueue.isEmpty() && freeCapacity() > 0 && ownerAllowsAdmission(now))
+		while (!evaluatingQueue.isEmpty() && freeCapacity() > 0 && ownerAllowsAdmission(now))
 		{
-			Judging judging = judgingQueue.removeFirst();
-			if (findRunningTrial(judging.key()).isEmpty() || isAbandoned(judging))
+			Evaluating evaluating = evaluatingQueue.removeFirst();
+			if (findRunningTrial(evaluating.key()).isEmpty() || isAbandoned(evaluating))
 			{
-				release(judging, now);
+				release(evaluating, now);
 				continue;
 			}
 			started = true;
-			SessionRequest request = context.judge().request(judging.judge(), judging.testCase(),
-				judging.evidence(), judging.assertions(), judging.results(), judging.evidenceSection());
+			SessionRequest request = context.evaluator().request(evaluating.evaluator(), evaluating.testCase(),
+				evaluating.evidence(), evaluating.assertions(), evaluating.results(), evaluating.evidenceSection());
 			SessionHandle handle;
 			try
 			{
@@ -1510,155 +1512,158 @@ public final class Driver implements AutoCloseable
 			}
 			catch (IOException e)
 			{
-				judgeFailed(judging, "The judge session could not start: " + describe(e), now);
+				evaluatorFailed(evaluating, "The evaluator session could not start: " + describe(e), now);
 				continue;
 			}
-			OptimizationStage stage = OptimizationStage.of(judging.key().purpose());
+			OptimizationStage stage = OptimizationStage.of(evaluating.key().purpose());
 			trackUsage(handle, request, stage, campaign.header().harness());
-			register(new InFlight.Judge(judging, handle));
+			register(new InFlight.Evaluator(evaluating, handle));
 		}
 		return started;
 	}
 
 	/**
-	 * Consumes the end of a judge session. A valid verdict completes the trial, after the classifier of a failed
-	 * development trial; anything else reruns the judge with the same evidence.
+	 * Consumes the end of an evaluator session. A valid verdict completes the trial, after the classifier of a failed
+	 * development trial; anything else reruns the evaluator with the same evidence.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @param result the session's result, or {@code null} if the session failed with an exception
 	 * @param failure the exception, or {@code null}
 	 * @param now the current time
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void judgeEnded(Judging judging, SessionResult result, Throwable failure, Instant now)
+	private void evaluatorEnded(Evaluating evaluating, SessionResult result, Throwable failure, Instant now)
 		throws IOException
 	{
-		if (findRunningTrial(judging.key()).isEmpty() || isAbandoned(judging))
+		if (findRunningTrial(evaluating.key()).isEmpty() || isAbandoned(evaluating))
 		{
-			release(judging, now);
+			release(evaluating, now);
 			return;
 		}
 		String reason;
 		switch (result)
 		{
-			case null -> reason = "The judge session failed: " + describe(failure);
+			case null -> reason = "The evaluator session failed: " + describe(failure);
 			case SessionResult.Completed completed ->
 			{
-				Optional<List<AssertionVerdict>> verdicts = context.judge().verdicts(completed, judging.assertions());
+				Optional<List<AssertionVerdict>> verdicts = context.evaluator().verdicts(completed, evaluating.assertions());
 				if (verdicts.isPresent())
 				{
 					// Only a result that matches the result schema stores verdicts
-					judged(judging, recorded(judging, verdicts.get()), now);
-					release(judging, now);
+					evaluated(evaluating, recorded(evaluating, verdicts.get()), now);
+					release(evaluating, now);
 					return;
 				}
-				reason = "The judge's output does not match its result schema";
+				reason = "The evaluator's output does not match its result schema";
 			}
 			case SessionResult.RateLimited _, SessionResult.Refused _, SessionResult.LaunchRefused _ ->
 			{
-				// A rate limit or a refusal is not a failure of the judge, which reruns once the shared hold ends or the
+				// A rate limit or a refusal is not a failure of the evaluator, which reruns once the shared hold ends or the
 				// user runs the command again
-				judgingQueue.add(judging);
+				evaluatingQueue.add(evaluating);
 				return;
 			}
-			case SessionResult.Interrupted _ -> reason = "The judge session was interrupted";
+			case SessionResult.Interrupted _ -> reason = "The evaluator session was interrupted";
 			case SessionResult.Failed failed -> reason = failed.reason();
 		}
-		judgeFailed(judging, reason, now);
+		evaluatorFailed(evaluating, reason, now);
 	}
 
 	/**
-	 * Indicates whether the judge failed to judge the trial that a judge session belongs to, in the session's scope or
-	 * another, so that the trial reruns and the session's result is ignored.
+	 * Indicates whether the evaluator failed to evaluate the trial that an evaluator session belongs to, in the session's
+	 * scope or another, so that the trial reruns and the session's result is ignored.
 	 *
-	 * @param judging the judged trial
-	 * @return {@code true} if the trial's judging was abandoned
+	 * @param evaluating the evaluated trial
+	 * @return {@code true} if the trial's evaluating was abandoned
 	 */
-	private static boolean isAbandoned(Judging judging)
+	private static boolean isAbandoned(Evaluating evaluating)
 	{
-		return judging.trial().isAbandoned();
+		return evaluating.trial().isAbandoned();
 	}
 
 	/**
 	 * Consumes the verdict of one evidence scope of a trial, and completes the trial once every scope is decided.
 	 *
-	 * @param judging the judged trial
-	 * @param judgment the verdict of the scope's assertions
+	 * @param evaluating the evaluated trial
+	 * @param evaluation the verdict of the scope's assertions
 	 * @param now the current time
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void judged(Judging judging, Judgment judgment, Instant now) throws IOException
+	private void evaluated(Evaluating evaluating, Evaluation evaluation, Instant now) throws IOException
 	{
-		TrialJudgments trial = judging.trial();
-		if (!trial.decide(judging.assertions().getFirst().scope(), judging.judge(), judgment))
+		TrialEvaluations trial = evaluating.trial();
+		if (!trial.decide(evaluating.assertions().getFirst().scope(), evaluating.evaluator(), evaluation))
 			return;
-		judgedTrial(judging, trial.judgment(), now);
+		evaluatedTrial(evaluating, trial.evaluation(), now);
 	}
 
 	/**
-	 * Completes a judged trial, or queues the classifier of a failed development trial. A trial whose built-in tool
-	 * failed under {@code on_tool_failure: fail} fails whatever the judge decided, with the tool's assertion among its
-	 * failures and the judge's own failures after it.
+	 * Completes an evaluated trial, or queues the classifier of a failed development trial. A trial whose built-in tool
+	 * failed under {@code on_tool_failure: fail} fails whatever the evaluator decided, with the tool's assertion among
+	 * its failures and the evaluator's own failures after it.
 	 *
-	 * @param judging one of the trial's judged scopes
-	 * @param judgment the verdict and rationale of every scope
+	 * @param evaluating one of the trial's evaluated scopes
+	 * @param evaluation the verdict and rationale of every scope
 	 * @param now the current time
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void judgedTrial(Judging judging, Judgment judgment, Instant now) throws IOException
+	private void evaluatedTrial(Evaluating evaluating, Evaluation evaluation, Instant now) throws IOException
 	{
-		List<BuiltInToolResult> failedTools = failedTools(judging.results());
-		Verdict verdict = judgment.verdict();
-		String rationale = judgment.rationale();
-		List<FailedAssertion> failures = judgment.failures();
+		List<BuiltInToolResult> failedTools = failedTools(evaluating.results());
+		Verdict verdict = evaluation.verdict();
+		String rationale = evaluation.rationale();
+		List<FailedAssertion> failures = evaluation.failures();
 		if (!failedTools.isEmpty())
 		{
-			// A failed tool fails its own assertion, and the judge's verdicts on the others stand as they are
+			// A failed tool fails its own assertion, and the evaluator's verdicts on the others stand as they are
 			verdict = Verdict.FAIL;
-			rationale = turnEndNote(toolRecord("Failed built-in tools:", failedTools), judging.evidence()) + "\n\n" +
+			rationale = turnEndNote(toolRecord("Failed built-in tools:", failedTools), evaluating.evidence()) + "\n\n" +
 				rationale;
 			failures = Stream.concat(failedAssertions(failedTools).stream(), failures.stream()).toList();
 		}
-		if (verdict != Verdict.FAIL || (judging.key().purpose() != Purpose.DEVELOPMENT &&
-			judging.key().purpose() != Purpose.RACE))
+		if (verdict != Verdict.FAIL || (evaluating.key().purpose() != Purpose.DEVELOPMENT &&
+			evaluating.key().purpose() != Purpose.RACE))
 		{
-			complete(judging.key(), judging.testCase(), judging.concurrency(), judging.evidence(), verdict, rationale,
-				failures, null, Optional.of(judging.trial().judge()));
+			complete(evaluating.key(), evaluating.testCase(), evaluating.concurrency(), evaluating.evidence(), verdict,
+				rationale,
+				failures, null, Optional.of(evaluating.trial().evaluator()));
 			return;
 		}
-		String section = judging.evidenceSection();
-		if (!judgeRendersEvidence())
+		String section = evaluating.evidenceSection();
+		if (!evaluatorRendersEvidence())
 		{
-			Optional<String> rendered = renderEvidence(judging.key(), judging.evidence(), now);
+			Optional<String> rendered = renderEvidence(evaluating.key(), evaluating.evidence(), now);
 			if (rendered.isEmpty())
 				return;
 			section = rendered.get();
 		}
-		classifierQueue.add(new Classifying(judging.key(), judging.testCase(), judging.evidence(), section,
-			judging.results(), rationale, failures, 1, judging.concurrency(), Optional.of(judging.trial().judge())));
+		classifierQueue.add(new Classifying(evaluating.key(), evaluating.testCase(), evaluating.evidence(), section,
+			evaluating.results(), rationale, failures, 1, evaluating.concurrency(), Optional.of(evaluating.trial().
+				evaluator())));
 	}
 
 	/**
-	 * Reruns a judge with the same evidence. Once the judge has failed {@value #JUDGE_ATTEMPTS} times, the trial
-	 * returns to the queue as an infrastructure failure.
+	 * Reruns an evaluator with the same evidence. Once the evaluator has failed {@value #EVALUATOR_ATTEMPTS} times, the
+	 * trial returns to the queue as an infrastructure failure.
 	 *
-	 * @param judging the judged trial
-	 * @param reason why the judge failed
+	 * @param evaluating the evaluated trial
+	 * @param reason why the evaluator failed
 	 * @param now the current time
 	 * @throws IOException if the store cannot be written
 	 */
-	private void judgeFailed(Judging judging, String reason, Instant now) throws IOException
+	private void evaluatorFailed(Evaluating evaluating, String reason, Instant now) throws IOException
 	{
-		if (judging.attempt() < JUDGE_ATTEMPTS)
+		if (evaluating.attempt() < EVALUATOR_ATTEMPTS)
 		{
-			judgingQueue.add(judging.retry());
+			evaluatingQueue.add(evaluating.retry());
 			return;
 		}
-		judging.trial().abandon();
-		fail(judging.key(), TrialAttemptFailure.INFRASTRUCTURE, "The judge failed " + JUDGE_ATTEMPTS + " times. Last " +
+		evaluating.trial().abandon();
+		fail(evaluating.key(), TrialAttemptFailure.INFRASTRUCTURE, "The evaluator failed " + EVALUATOR_ATTEMPTS +
+			" times. Last " +
 			"failure: " + reason, now);
 		// The trials that waited for the failed session look again, and run their own
-		release(judging, now);
+		release(evaluating, now);
 	}
 
 	/**
@@ -1679,7 +1684,7 @@ public final class Driver implements AutoCloseable
 			if (findRunningTrial(classifying.key()).isEmpty())
 				continue;
 			started = true;
-			SessionRequest request = context.classifier().request(campaign.contract().judge().profile(),
+			SessionRequest request = context.classifier().request(campaign.contract().evaluator().profile(),
 				classifying.testCase(), classifying.evidence(), classifying.results(), classifying.evidenceSection(),
 				classifying.rationale());
 			SessionHandle handle;
@@ -1769,7 +1774,7 @@ public final class Driver implements AutoCloseable
 	private void completeClassified(Classifying classifying, TrialFailureClassification classification) throws IOException
 	{
 		complete(classifying.key(), classifying.testCase(), classifying.concurrency(), classifying.evidence(), Verdict.FAIL,
-			classifying.rationale(), classifying.failures(), classification, classifying.judge());
+			classifying.rationale(), classifying.failures(), classification, classifying.evaluator());
 	}
 
 	/**
@@ -1784,8 +1789,8 @@ public final class Driver implements AutoCloseable
 	 * @param concurrency the number of trial sessions that ran once the trial's session started
 	 * @param trial the trial session's result
 	 * @param verdict the trial's label
-	 * @param rationale the judge's rationale, preceded by the record of the failed tools when a built-in tool failed,
-	 *   or that record alone when no judge ran
+	 * @param rationale the evaluator's rationale, preceded by the record of the failed tools when a built-in tool failed,
+	 *   or that record alone when no evaluator ran
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
 	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
@@ -1799,30 +1804,30 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Records a trial's verdict, naming the judge whose verdict counts. Otherwise as the overload without it.
+	 * Records a trial's verdict, naming the evaluator whose verdict counts. Otherwise as the overload without it.
 	 *
 	 * @param key the logical trial
 	 * @param testCase the trial's test case
 	 * @param concurrency the number of trial sessions that ran once the trial's session started
 	 * @param trial the trial session's result
 	 * @param verdict the trial's label
-	 * @param rationale the judge's rationale, preceded by the record of the failed tools when a built-in tool failed,
-	 *   or that record alone when no judge ran
+	 * @param rationale the evaluator's rationale, preceded by the record of the failed tools when a built-in tool failed,
+	 *   or that record alone when no evaluator ran
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
 	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
-	 * @param judge the profile of the judge whose verdict decided the trial, or empty if built-in tools did
+	 * @param evaluator the profile of the evaluator whose verdict decided the trial, or empty if built-in tools did
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
 	 *   cannot be deleted
 	 */
 	private void complete(TrialKey key, DrawnTestCase testCase, int concurrency, SessionResult.Completed trial,
 		Verdict verdict, String rationale, List<FailedAssertion> failures, TrialFailureClassification classification,
-			Optional<TrialProfile> judge)
+			Optional<TrialProfile> evaluator)
 		throws IOException
 	{
 		MeasurementIdentity observed = observedIdentity(testCase, trial);
 		TrialFiles files = new TrialFiles(trial.transcript(), trial.effects(), trial.initialProject());
 		CampaignEvent.Complete complete = new CampaignEvent.Complete(key, verdict, rationale, failures,
-			classification, observed, trialInputTokens(trial), trial.responses(), files, judge, trial.endedEarly());
+			classification, observed, trialInputTokens(trial), trial.responses(), files, evaluator, trial.endedEarly());
 		boolean recorded = campaign.identity().differences(observed).isEmpty();
 		if (recorded)
 		{
@@ -2272,7 +2277,7 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Renders the evidence section of each of the working candidate's development failures, as a judge receives it,
+	 * Renders the evidence section of each of the working candidate's development failures, as an evaluator receives it,
 	 * against the project as the failure's trial started. A failure whose trial's transcript, effects or initial
 	 * project are no longer retained has no section.
 	 *
@@ -3180,10 +3185,10 @@ public final class Driver implements AutoCloseable
 					if (!trialRequests.containsKey(trial.key()))
 						abandoned.add(trial.key());
 				}
-				case InFlight.Judge judge ->
+				case InFlight.Evaluator evaluator ->
 				{
-					abandoned.add(judge.judging().key());
-					abandoned.addAll(waiters(judge.judging()));
+					abandoned.add(evaluator.evaluating().key());
+					abandoned.addAll(waiters(evaluator.evaluating()));
 				}
 				case InFlight.Classifier classifier -> abandoned.add(classifier.classifying().key());
 				// Prompt authors have no logical trial to queue
@@ -3204,15 +3209,15 @@ public final class Driver implements AutoCloseable
 					failure.addSuppressed(e);
 			}
 		}
-		for (Judging judging : judgingQueue)
+		for (Evaluating evaluating : evaluatingQueue)
 		{
-			abandoned.add(judging.key());
-			abandoned.addAll(waiters(judging));
+			abandoned.add(evaluating.key());
+			abandoned.addAll(waiters(evaluating));
 		}
 		for (Classifying classifying : classifierQueue)
 			abandoned.add(classifying.key());
 		inFlight.clear();
-		judgingQueue.clear();
+		evaluatingQueue.clear();
 		classifierQueue.clear();
 		Campaign before = campaign;
 		for (TrialKey key : abandoned)
@@ -3228,10 +3233,10 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Interrupts the trial, judge and classifier sessions whose logical trial the campaign discarded, and drops the
-	 * judges and classifiers that wait for such a trial. Their trials have no outcome to record, so no failure is
-	 * recorded either. The trials that waited for a dropped judge session look for their verdicts again. Every session
-	 * is interrupted even if interrupting one fails.
+	 * Interrupts the trial, evaluator and classifier sessions whose logical trial the campaign discarded, and drops the
+	 * evaluators and classifiers that wait for such a trial. Their trials have no outcome to record, so no failure is
+	 * recorded either. The trials that waited for a dropped evaluator session look for their verdicts again. Every
+	 * session is interrupted even if interrupting one fails.
 	 *
 	 * @param now the current time
 	 * @throws IOException if a session cannot be interrupted, or the evidence, the store or the worktree cannot be read
@@ -3239,9 +3244,10 @@ public final class Driver implements AutoCloseable
 	 */
 	private void discardRemovedTrials(Instant now) throws IOException
 	{
-		List<Judging> discarded = new ArrayList<>(judgingQueue.stream().filter(judging -> isRemoved(judging.key())).
+		List<Evaluating> discarded = new ArrayList<>(evaluatingQueue.stream().
+			filter(evaluating -> isRemoved(evaluating.key())).
 			toList());
-		judgingQueue.removeAll(discarded);
+		evaluatingQueue.removeAll(discarded);
 		classifierQueue.removeIf(classifying -> isRemoved(classifying.key()));
 		IOException failure = null;
 		for (Iterator<InFlight> sessions = inFlight.values().iterator(); sessions.hasNext();)
@@ -3250,14 +3256,14 @@ public final class Driver implements AutoCloseable
 			TrialKey key = switch (session)
 			{
 				case InFlight.Trial trial -> trial.key();
-				case InFlight.Judge judge -> judge.judging().key();
+				case InFlight.Evaluator evaluator -> evaluator.evaluating().key();
 				case InFlight.Classifier classifier -> classifier.classifying().key();
 				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ -> null;
 			};
 			if (key == null || !isRemoved(key))
 				continue;
-			if (session instanceof InFlight.Judge judge)
-				discarded.add(judge.judging());
+			if (session instanceof InFlight.Evaluator evaluator)
+				discarded.add(evaluator.evaluating());
 			// The session's late result is ignored
 			sessions.remove();
 			try
@@ -3272,24 +3278,24 @@ public final class Driver implements AutoCloseable
 					failure.addSuppressed(e);
 			}
 		}
-		// The trials that waited for a discarded trial's judge session look again, and run their own
-		for (Judging judging : discarded)
-			release(judging, now);
+		// The trials that waited for a discarded trial's evaluator session look again, and run their own
+		for (Evaluating evaluating : discarded)
+			release(evaluating, now);
 		if (failure != null)
 			throw failure;
 	}
 
 	/**
-	 * Returns the trials that wait for a judge session.
+	 * Returns the trials that wait for an evaluator session.
 	 *
-	 * @param judging the judged trial
+	 * @param evaluating the evaluated trial
 	 * @return the waiting trials
 	 */
-	private static List<TrialKey> waiters(Judging judging)
+	private static List<TrialKey> waiters(Evaluating evaluating)
 	{
-		if (judging.recording() == null)
+		if (evaluating.recording() == null)
 			return List.of();
-		return judging.recording().waiters().stream().map(waiter -> waiter.trial().pending().key()).toList();
+		return evaluating.recording().waiters().stream().map(waiter -> waiter.trial().pending().key()).toList();
 	}
 
 	/**

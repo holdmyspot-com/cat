@@ -10,7 +10,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Converts stored documents between the evaluator names that CAT writes and the judge names that earlier versions
+ * Converts stored documents between the evaluator names that CAT writes and the evaluator names that earlier versions
  * wrote, so that a test can build the document that an earlier version stored, and check that a document holds none
  * of the earlier names.
  */
@@ -23,12 +23,13 @@ public final class EarlierNames
 		"evaluator_reason", "judge_reason",
 		"evaluator_harness", "judge_harness",
 		"evaluator_version", "judge_version",
-		"evaluated_assertion_reports", "judged_assertion_reports");
+		"evaluated_assertion_reports", "judged_assertion_reports",
+		"evaluating", "judging");
 	/**
 	 * The properties that earlier versions held, which no document that CAT writes holds.
 	 */
 	private static final Set<String> EARLIER_KEYS = Set.of("judge", "judge_reason", "judge_harness",
-		"judge_version", "judged_assertion_reports", "expected_outcome_judge_reason");
+		"judge_version", "judged_assertion_reports", "expected_outcome_judge_reason", "judging");
 	/**
 	 * The values that earlier versions stored, which no document that CAT writes holds as a string.
 	 */
@@ -86,7 +87,7 @@ public final class EarlierNames
 
 	/**
 	 * Returns a copy of a document that CAT wrote, as an earlier version would have stored it: the evaluator names
-	 * replaced by the judge names. The property {@code evaluator} that names a harness stays.
+	 * replaced by the evaluator names. The property {@code evaluator} that names a harness stays.
 	 *
 	 * @param node the document
 	 * @return the earlier form of the document

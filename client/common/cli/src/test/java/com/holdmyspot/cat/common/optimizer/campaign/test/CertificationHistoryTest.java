@@ -67,9 +67,9 @@ public final class CertificationHistoryTest
 	public void retainsAcceptedObservations() throws IOException
 	{
 		// Requirement: R-M6
-		MeasurementIdentity original = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "original"));
+		MeasurementIdentity original = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "original"));
 		MeasurementIdentity accepted = original.acceptChanges(new MeasurementIdentity(
-			Map.of(MeasurementCondition.JUDGE, "accepted")));
+			Map.of(MeasurementCondition.EVALUATOR, "accepted")));
 		CertificationHistory history = CertificationHistory.EMPTY.appended(recordOf(1, accepted));
 		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -191,30 +191,30 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * Only the harness that judged a trial can verify the judge version of a peer-only certification.
+	 * Only the harness that evaluated a trial can verify the evaluator version of a peer-only certification.
 	 */
 	@Test
-	public void peerCertificateChecksOwnerJudge()
+	public void peerCertificateChecksOwnerEvaluator()
 	{
 		// Requirement: R-M7, R-L9
 		MeasurementIdentity identity = new MeasurementIdentity(Map.of(
-			MeasurementCondition.JUDGE_HARNESS, "codex", MeasurementCondition.JUDGE, "1"), Map.of("example",
+			MeasurementCondition.EVALUATOR_HARNESS, "codex", MeasurementCondition.EVALUATOR, "1"), Map.of("example",
 			Map.of(MeasurementCondition.PROVIDER, "claude")));
 		CertificationRecord peer = new CertificationRecord(TARGET, 1, CertificationScope.LATEST_VERSIONS,
 			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
 			List.of(new CellResult("example", "example", 100, 0, Map.of(), Map.of())), Map.of(), identity);
 
-		MeasurementIdentity actualJudge = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "codex",
-			MeasurementCondition.JUDGE, "2"));
-		Applicability changed = peer.applicability(peer.promptFiles(), actualJudge, Contract.DEFAULT_MINIMUM_PASS_RATE);
-		requireThat(changed.status(), "ownerJudgeStatus").isEqualTo(Applicability.Status.HISTORICAL);
-		requireThat(changed.changed(), "changed").isEqualTo(List.of(MeasurementCondition.JUDGE));
+		MeasurementIdentity actualEvaluator = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "codex",
+			MeasurementCondition.EVALUATOR, "2"));
+		Applicability changed = peer.applicability(peer.promptFiles(), actualEvaluator, Contract.DEFAULT_MINIMUM_PASS_RATE);
+		requireThat(changed.status(), "ownerEvaluatorStatus").isEqualTo(Applicability.Status.HISTORICAL);
+		requireThat(changed.changed(), "changed").isEqualTo(List.of(MeasurementCondition.EVALUATOR));
 
 		MeasurementIdentity harness = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "claude",
-			MeasurementCondition.JUDGE, "3"));
+			MeasurementCondition.EVALUATOR, "3"));
 		Applicability unchecked = peer.applicability(peer.promptFiles(), harness, Contract.DEFAULT_MINIMUM_PASS_RATE);
-		requireThat(unchecked.status(), "peerJudgeStatus").isEqualTo(Applicability.Status.CURRENT);
-		requireThat(unchecked.unchecked(), "unchecked").contains(MeasurementCondition.JUDGE);
+		requireThat(unchecked.status(), "peerEvaluatorStatus").isEqualTo(Applicability.Status.CURRENT);
+		requireThat(unchecked.unchecked(), "unchecked").contains(MeasurementCondition.EVALUATOR);
 	}
 
 	/**

@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  * is {@code none}, so that its sessions run without reasoning.
  * <p>
  * A binding is the {@code model} and {@code effort} frontmatter of a skill's {@code SKILL.md} or of a subagent's
- * {@code .md} file below an {@code agents} directory; {@code inherit} binds nothing. The frozen judge profile is
+ * {@code .md} file below an {@code agents} directory; {@code inherit} binds nothing. The frozen evaluator profile is
  * independent of these bindings. CAT does not know how many bytes of a tool output Claude
  * Code keeps whole, so the inventory states no tool-output limit.
  * <p>

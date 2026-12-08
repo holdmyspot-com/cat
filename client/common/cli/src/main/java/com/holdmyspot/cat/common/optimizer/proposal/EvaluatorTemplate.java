@@ -12,20 +12,20 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The fields of every judge profile that CAT supplies: the model and effort used by contract author, judge and prompt
- * author sessions (the role profile), the judge prompt, the prompt of sessions that judge only replies and the result
- * schema.
+ * The fields of every evaluator profile that CAT supplies: the model and effort used by contract author, evaluator and
+ * prompt author sessions (the role profile), the evaluator prompt, the prompt of sessions that evaluate only replies
+ * and the result schema.
  * <p>
  * The contract author proposes only the rubric and the decision rule. CAT adds its own fields before it validates the
- * proposal, so a prompt system cannot choose how it is judged, and confirmation freezes the complete profile in the
+ * proposal, so a prompt system cannot choose how it is evaluated, and confirmation freezes the complete profile in the
  * contract.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class JudgeTemplate
+public final class EvaluatorTemplate
 {
 	/**
-	 * The names of the {@code judge} properties that CAT supplies.
+	 * The names of the {@code evaluator} properties that CAT supplies.
 	 */
 	static final List<String> OWNED_FIELDS = List.of("model", "effort", "prompt", "response_prompt",
 		"result_schema");
@@ -42,12 +42,12 @@ public final class JudgeTemplate
 	 * Creates a template.
 	 *
 	 * @param json the operation-owned JSON mapper
-	 * @param role the harness's role profile, which the contract author, judge and prompt author sessions run under
+	 * @param role the harness's role profile, which the contract author, evaluator and prompt author sessions run under
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code role} does not name both a model and an effort
-	 * @throws UncheckedIOException if a packaged judge prompt or the result schema cannot be read
+	 * @throws UncheckedIOException if a packaged evaluator prompt or the result schema cannot be read
 	 */
-	public JudgeTemplate(JsonMapper json, TrialProfile role)
+	public EvaluatorTemplate(JsonMapper json, TrialProfile role)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(role, "role").isNotNull();
@@ -61,9 +61,9 @@ public final class JudgeTemplate
 	}
 
 	/**
-	 * Returns the judge profile for a rubric and a decision rule.
+	 * Returns the evaluator profile for a rubric and a decision rule.
 	 *
-	 * @param rubric the semantic criteria that the judge applies
+	 * @param rubric the semantic criteria that the evaluator applies
 	 * @param decisionRule when a trial passes and when it fails
 	 * @return the profile
 	 * @throws NullPointerException if any of the arguments are null
@@ -79,7 +79,7 @@ public final class JudgeTemplate
 	/**
 	 * Returns the role profile.
 	 *
-	 * @return the profile that the contract author, judge and prompt author sessions run under
+	 * @return the profile that the contract author, evaluator and prompt author sessions run under
 	 */
 	TrialProfile role()
 	{
@@ -87,16 +87,16 @@ public final class JudgeTemplate
 	}
 
 	/**
-	 * Adds CAT's fields to the {@code judge} object of a proposal.
+	 * Adds CAT's fields to the {@code evaluator} object of a proposal.
 	 *
-	 * @param judge the {@code judge} object, which holds none of CAT's fields
+	 * @param evaluator the {@code evaluator} object, which holds none of CAT's fields
 	 */
-	void complete(ObjectNode judge)
+	void complete(ObjectNode evaluator)
 	{
-		judge.put("model", role.model());
-		judge.put("effort", role.effort());
-		judge.put("prompt", prompt);
-		judge.put("response_prompt", responsePrompt);
-		judge.set("result_schema", json.readTree(resultSchema));
+		evaluator.put("model", role.model());
+		evaluator.put("effort", role.effort());
+		evaluator.put("prompt", prompt);
+		evaluator.put("response_prompt", responsePrompt);
+		evaluator.set("result_schema", json.readTree(resultSchema));
 	}
 }

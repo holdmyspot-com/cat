@@ -6,7 +6,7 @@ package com.holdmyspot.cat.common.runner;
 public enum TurnMode
 {
 	/**
-	 * The caller judges the turn's reply, so the turn is not over until the harness has nothing left to add to it. A
+	 * The caller evaluates the turn's reply, so the turn is not over until the harness has nothing left to add to it. A
 	 * Claude turn then waits for its background tasks to finish.
 	 */
 	STANDARD,

@@ -103,7 +103,7 @@ final class LintFixture
 	}
 
 	/**
-	 * Returns a runner whose trials and judges follow one script.
+	 * Returns a runner whose trials and evaluators follow one script.
 	 *
 	 * @param script    the script
 	 * @param workspace the workspace
@@ -117,19 +117,19 @@ final class LintFixture
 	}
 
 	/**
-	 * Returns a runner whose judges follow a script and whose harnesses start trials on their own ports.
+	 * Returns a runner whose evaluators follow a script and whose harnesses start trials on their own ports.
 	 *
-	 * @param judges     the script of the judges
+	 * @param evaluators     the script of the evaluators
 	 * @param harnesses the port of each harness
 	 * @param workspace  the workspace
 	 * @param ceiling    the most sessions that run at a time
 	 * @param store      the store that holds the campaign's verdicts
 	 * @return the runner
 	 */
-	static LintTrials lint(SessionScript judges, Map<Harness, SessionPort> harnesses, FakeWorkspacePort workspace,
+	static LintTrials lint(SessionScript evaluators, Map<Harness, SessionPort> harnesses, FakeWorkspacePort workspace,
 		int ceiling, InMemoryCampaignStore store)
 	{
-		return new LintTrials(judges.port(), harnesses, workspace, PROMPT, judges.judge(),
+		return new LintTrials(evaluators.port(), harnesses, workspace, PROMPT, evaluators.evaluator(),
 			new VerdictRecords(store, CAMPAIGN, Harness.CLAUDE, 1), JSON, ceiling);
 	}
 
@@ -143,7 +143,7 @@ final class LintFixture
 		Contract contract = TierFixtures.tieredContract();
 		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, contract.profiles(),
 			Harness.CODEX, contract.profiles()));
-		return new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
+		return new Contract(contract.requirements(), contract.tests(), profiles, contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -239,7 +239,7 @@ final class LintFixture
 				return test;
 			return existing;
 		}).toList();
-		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 			contract.referencedFiles());
 	}

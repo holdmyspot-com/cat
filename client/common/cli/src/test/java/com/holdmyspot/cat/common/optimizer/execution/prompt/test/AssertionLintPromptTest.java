@@ -80,16 +80,16 @@ public final class AssertionLintPromptTest
 		requireThat(prompt, "prompt").contains("`degree_word_without_measurable_condition`").
 			contains("a measurable condition").contains("Name the word in `rationale`").
 			contains("`evaluator_reason` explains why no measurable condition").
-			contains("one row for each finding of each judged assertion").
-			contains("one `no_finding` row for a judged assertion with none");
+			contains("one row for each finding of each evaluated assertion").
+			contains("one `no_finding` row for an evaluated assertion with none");
 	}
 
 	/**
-	 * Checks that the request holds each judged assertion's {@code evaluator_reason}, null for a judged assertion that
-	 * has none, and none for a mechanical assertion.
+	 * Checks that the request holds each evaluated assertion's {@code evaluator_reason}, null for an evaluated assertion
+	 * that has none, and none for a mechanical assertion.
 	 */
 	@Test
-	public void rendersEachJudgeReason()
+	public void rendersEachEvaluatorReason()
 	{
 		// Requirement: R-L24
 		Requirement brevity = new Requirement("brevity", "Answer briefly.", "rules/answers.md", null,
@@ -127,8 +127,8 @@ public final class AssertionLintPromptTest
 			"The user requests a deletion.", List.of("unexplained"));
 		Requirement unused = new Requirement("unrelated", "sentinel unrelated requirement", "rules/other.md",
 			null, List.of("unrelated_failure"));
-		MappedAssertion judged = new MappedAssertion(new Assertion("explain_backup", AssertionKind.EFFECT,
-			"pattern {{target}}", OnToolFailure.JUDGE, "Explain {{target}} using {{expected_outcome}}.", null,
+		MappedAssertion evaluated = new MappedAssertion(new Assertion("explain_backup", AssertionKind.EFFECT,
+			"pattern {{target}}", OnToolFailure.EVALUATOR, "Explain {{target}} using {{expected_outcome}}.", null,
 			EvidenceScope.RESPONSE), "explain");
 		MappedAssertion legacy = new MappedAssertion(new Assertion("brief", AssertionKind.EFFECT, null,
 			"The tool call's brief is sufficient."), "explain");
@@ -136,7 +136,7 @@ public final class AssertionLintPromptTest
 			"tool-used delegate", "The delegation happened."), "explain");
 
 		JsonMapper json = JsonMapper.builder().build();
-		String prompt = new AssertionLintPrompt(json).render(List.of(judged, legacy, mechanical),
+		String prompt = new AssertionLintPrompt(json).render(List.of(evaluated, legacy, mechanical),
 			Map.of("explain", explain, "unrelated", unused));
 		int start = prompt.indexOf("<assertions>") + "<assertions>".length();
 		int end = prompt.indexOf("</assertions>", start);

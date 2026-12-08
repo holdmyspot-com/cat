@@ -41,9 +41,9 @@ public final class EarlyTrialEndTest
 		requireThat(EarlyTrialEnd.isSettled(scoped, result(scoped, true), 2), "scope_turn_2_settled").isTrue();
 		requireThat(EarlyTrialEnd.isSettled(unscoped, result(unscoped, false), 1), "contradiction_settled").isTrue();
 		requireThat(EarlyTrialEnd.isSettled(unscoped, result(unscoped, true), 1), "pass_pending").isFalse();
-		BuiltInToolResult judgeFallback = new BuiltInToolResult(new Assertion("sample", AssertionKind.EFFECT,
-			"exact-text expected", OnToolFailure.JUDGE, "sample assertion"), false, "mismatch");
-		requireThat(EarlyTrialEnd.isSettled(unscoped, judgeFallback, 1), "judge_fallback_unsettled").isFalse();
+		BuiltInToolResult evaluatorFallback = new BuiltInToolResult(new Assertion("sample", AssertionKind.EFFECT,
+			"exact-text expected", OnToolFailure.EVALUATOR, "sample assertion"), false, "mismatch");
+		requireThat(EarlyTrialEnd.isSettled(unscoped, evaluatorFallback, 1), "evaluator_fallback_unsettled").isFalse();
 	}
 
 	/** Checks that effect assertions settle only when later turns cannot change their evidence. */

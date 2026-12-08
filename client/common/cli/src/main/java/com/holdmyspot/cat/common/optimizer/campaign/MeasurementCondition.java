@@ -22,14 +22,14 @@ public enum MeasurementCondition
 	 */
 	GENERATOR,
 	/**
-	 * The version of the judge that the harness's sessions run, which stands for the judge's role profile, prompt,
-	 * rubric, decision rule and result schema, and the evidence section rendered for the same harness events.
+	 * The version of the evaluator that the harness's sessions run, which stands for the evaluator's role profile,
+	 * prompt, rubric, decision rule and result schema, and the evidence section rendered for the same harness events.
 	 */
-	JUDGE,
+	EVALUATOR,
 	/**
-	 * The owning harness that runs the judge when trials are dispatched to separately selected harnesses.
+	 * The owning harness that runs the evaluator when trials are dispatched to separately selected harnesses.
 	 */
-	JUDGE_HARNESS,
+	EVALUATOR_HARNESS,
 	/**
 	 * The trial model as observed in harness events.
 	 */
@@ -116,8 +116,8 @@ public enum MeasurementCondition
 		{
 			case CONTRACT -> "contract";
 			case GENERATOR -> "generator";
-			case JUDGE -> "judge version";
-			case JUDGE_HARNESS -> "judge harness";
+			case EVALUATOR -> "evaluator version";
+			case EVALUATOR_HARNESS -> "evaluator harness";
 			case MODEL -> "trial model";
 			case REASONING -> "trial reasoning";
 			case TOOL_OUTPUT_LIMIT -> "trial tool-output token limit";
@@ -157,7 +157,7 @@ public enum MeasurementCondition
 	 * Indicates whether the condition's value depends on the harness that runs the sessions, so that another
 	 * harness cannot observe the value that a result records.
 	 *
-	 * @return {@code true} for the harness, its version, the session environment version and release, the judge
+	 * @return {@code true} for the harness, its version, the session environment version and release, the evaluator
 	 *   harness and version, the trial model, its reasoning and tool-output token limit, and the trial plugins
 	 *   listed for each harness in the prompt test configuration
 	 */
@@ -165,7 +165,8 @@ public enum MeasurementCondition
 	{
 		return switch (this)
 		{
-			case PROVIDER, HARNESS_VERSION, SESSION_ENVIRONMENT_VERSION, SESSION_ENVIRONMENT_RELEASE, JUDGE, JUDGE_HARNESS,
+			case PROVIDER, HARNESS_VERSION, SESSION_ENVIRONMENT_VERSION, SESSION_ENVIRONMENT_RELEASE, EVALUATOR,
+				EVALUATOR_HARNESS,
 				MODEL, REASONING, TOOL_OUTPUT_LIMIT, TRIAL_PLUGINS, PLUGIN_BASES, PLUGIN_VERSIONS, PLUGIN_BUILDS,
 				PLUGIN_MAPPINGS -> true;
 			default -> false;

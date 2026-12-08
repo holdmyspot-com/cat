@@ -29,7 +29,7 @@ import java.util.Set;
 
 /**
  * Composes a harness's session adapter, which decides which files load, with {@link Driver} to verify that a prompt
- * author attempt that imports files that its project links to is judged by what trials receive.
+ * author attempt that imports files that its project links to is evaluated by what trials receive.
  */
 public final class DriverPromptAuthorLinksContract
 {

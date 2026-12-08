@@ -149,10 +149,10 @@ public final class AttemptSelection
 	 * and paired replays.
 	 *
 	 * @param replays the attempt's promotion replays
-	 * @return the judged replay count
+	 * @return the evaluated replay count
 	 * @throws NullPointerException if {@code replays} is null
 	 */
-	public static long judgedReplays(List<PromotionReplay> replays)
+	public static long evaluatedReplays(List<PromotionReplay> replays)
 	{
 		requireThat(replays, "replays").isNotNull();
 		return replays.stream().filter(replay -> isOwn(replay) && replay.verdict() != null).count();

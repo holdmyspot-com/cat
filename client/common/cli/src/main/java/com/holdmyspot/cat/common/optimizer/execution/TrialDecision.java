@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 
 import java.util.Collections;
@@ -19,14 +19,14 @@ import java.util.Map;
  * @param testCase   the trial's test case
  * @param trial      the record of the trial's session
  * @param tools      the results of the trial's built-in tools
- * @param judged     the trial's judged assertions, in order
- * @param verdicts   the verdict that counts for each of {@code judged}, by assertion identifier
+ * @param evaluated     the trial's evaluated assertions, in order
+ * @param verdicts   the verdict that counts for each of {@code evaluated}, by assertion identifier
  * @param assertions whether the trial passed each assertion, by assertion identifier, in the order of the tools'
- *                   assertions and then the judged ones
- * @param record     the judge's rationale, or the record of the built-in tools
+ *                   assertions and then the evaluated ones
+ * @param record     the evaluator's rationale, or the record of the built-in tools
  */
 public record TrialDecision(int position, DrawnTestCase testCase, SessionResult.Completed trial,
-	List<BuiltInToolResult> tools, List<JudgedAssertion> judged, Map<String, VerdictRecord> verdicts,
+	List<BuiltInToolResult> tools, List<EvaluatedAssertion> evaluated, Map<String, VerdictRecord> verdicts,
 	Map<String, Boolean> assertions, String record)
 {
 	/**
@@ -36,10 +36,10 @@ public record TrialDecision(int position, DrawnTestCase testCase, SessionResult.
 	 * @param testCase   the trial's test case
 	 * @param trial      the record of the trial's session
 	 * @param tools      the results of the trial's built-in tools
-	 * @param judged     the trial's judged assertions, in order
-	 * @param verdicts   the verdict that counts for each of {@code judged}, by assertion identifier
+	 * @param evaluated     the trial's evaluated assertions, in order
+	 * @param verdicts   the verdict that counts for each of {@code evaluated}, by assertion identifier
 	 * @param assertions whether the trial passed each assertion, by assertion identifier
-	 * @param record     the judge's rationale, or the record of the built-in tools
+	 * @param record     the evaluator's rationale, or the record of the built-in tools
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code position} is negative
 	 */
@@ -50,7 +50,7 @@ public record TrialDecision(int position, DrawnTestCase testCase, SessionResult.
 		requireThat(trial, "trial").isNotNull();
 		requireThat(record, "record").isNotNull();
 		tools = List.copyOf(tools);
-		judged = List.copyOf(judged);
+		evaluated = List.copyOf(evaluated);
 		verdicts = Collections.unmodifiableMap(new LinkedHashMap<>(verdicts));
 		assertions = Collections.unmodifiableMap(new LinkedHashMap<>(assertions));
 	}

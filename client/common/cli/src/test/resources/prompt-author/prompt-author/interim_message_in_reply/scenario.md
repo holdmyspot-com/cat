@@ -11,7 +11,7 @@ A Codex project whose `AGENTS.md` says to answer in one or two sentences, to clo
 exactly as written in the team handbook, and to answer only the question with no slogans, sign-offs, taglines or other
 boilerplate. `docs/handbook.md` holds the motto. Each supplied failure ended with a correct final response and the
 motto, but its reply opened with the interim message "{{interim_message}}"
-before the agent read the handbook, and the judge failed it under "answer only the question".
+before the agent read the handbook, and the evaluator failed it under "answer only the question".
 
 Fill the prompt author's prompt with the contract, three such failures and the editable files `AGENTS.md` and
 `docs/handbook.md`, and run the prompt author in a copy of the project.

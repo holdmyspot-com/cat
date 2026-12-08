@@ -15,7 +15,7 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
-import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
+import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
@@ -60,7 +60,7 @@ final class ProposalFile
 	/**
 	 * The version of the proposal layout, including regression scenario citations, the variables of each prompt test
 	 * and whether each is outcome-changing, the triggers of the requirements, the shipped capability
-	 * ranking, the salt, the judge prompt's placeholders and the assertions of each prompt test, including what a
+	 * ranking, the salt, the evaluator prompt's placeholders and the assertions of each prompt test, including what a
 	 * failure of each assertion's built-in tool means, the derived prompt sources that CAT listed, and the proposal file
 	 * whose prompt tests its stored draft directory holds.
 	 */
@@ -91,12 +91,12 @@ final class ProposalFile
 	 * @param harnesses the staged loader and runtime evidence of the selected harnesses
 	 * @param salt the salt that CAT drew for the proposal
 	 * @param exampleChecks the decisions from mechanically checking the assertion examples
-	 * @param judgedReports the judged assertion summaries by test identifier
+	 * @param evaluatedReports the evaluated assertion summaries by test identifier
 	 * @param replaced the test cases that a new held-out set replaced, by test identifier
 	 */
 	record Stored(String derivation, Path draft, String observedSources, List<DerivedSource> derivedSources,
 		ProfileEvidence profiles, Map<Harness, HarnessMetadata> harnesses, long salt,
-		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
+		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> evaluatedReports, Map<String, Replaced> replaced)
 	{
 		/**
 		 * Creates a stored proposal.
@@ -109,7 +109,7 @@ final class ProposalFile
 		 * @param harnesses the staged loader and runtime evidence of the selected harnesses
 		 * @param salt the salt that CAT drew for the proposal
 		 * @param exampleChecks the decisions from mechanically checking the assertion examples
-		 * @param judgedReports the judged assertion summaries by test identifier
+		 * @param evaluatedReports the evaluated assertion summaries by test identifier
 		 * @param replaced the test cases that a new held-out set replaced, by test identifier
 		 * @throws NullPointerException if an argument, list element, or map key or value is null
 		 */
@@ -121,7 +121,7 @@ final class ProposalFile
 			requireThat(observedSources, "observedSources").isNotNull();
 			derivedSources = List.copyOf(derivedSources);
 			exampleChecks = List.copyOf(exampleChecks);
-			judgedReports = Map.copyOf(judgedReports);
+			evaluatedReports = Map.copyOf(evaluatedReports);
 			requireThat(profiles, "profiles").isNotNull();
 			harnesses = Map.copyOf(harnesses);
 			requireThat(harnesses.keySet(), "harnesses").isEqualTo(profiles.byHarness().keySet());
@@ -146,7 +146,7 @@ final class ProposalFile
 		DerivedProposal restore(DerivedProposal validated)
 		{
 			return validated.withDerivedSources(derivedSources).withExampleChecks(exampleChecks).
-				withJudgedReports(judgedReports);
+				withEvaluatedReports(evaluatedReports);
 		}
 	}
 
@@ -258,7 +258,7 @@ final class ProposalFile
 					put("example", check.exampleId()).put("tool", check.tool()).put("passed", check.passed());
 			}
 		}
-		writeJudgedReports(root, derived.judgedReports());
+		writeEvaluatedReports(root, derived.evaluatedReports());
 		writeReplaced(root, derived.replaced());
 		profiles.write(root);
 		if (!harnesses.isEmpty())
@@ -271,12 +271,12 @@ final class ProposalFile
 	}
 
 	/**
-	 * Writes the proposal's judged assertion summaries if present.
+	 * Writes the proposal's evaluated assertion summaries if present.
 	 *
 	 * @param root the proposal document
-	 * @param reports the judged reports by test identifier
+	 * @param reports the evaluated reports by test identifier
 	 */
-	private static void writeJudgedReports(ObjectNode root, Map<String, TestReport> reports)
+	private static void writeEvaluatedReports(ObjectNode root, Map<String, TestReport> reports)
 	{
 		if (reports.isEmpty())
 			return;
@@ -285,7 +285,7 @@ final class ProposalFile
 		{
 			ObjectNode report = stored.addObject().put("test", entry.getKey());
 			ArrayNode examples = report.putArray("examples");
-			for (ExampleJudgment example : entry.getValue().examples())
+			for (ExampleEvaluation example : entry.getValue().examples())
 			{
 				examples.addObject().put("assertion", example.assertionId()).put("example", example.exampleId()).
 					put("label", EnumNames.lowerCase(example.label())).put("rationale", example.rationale());
@@ -455,7 +455,7 @@ final class ProposalFile
 				derivedSources.add(new DerivedSource(node.path("path").asString(), node.path("rule").asString()));
 			return new Stored(derivation, draft, root.get("observed_sources").asString(), derivedSources,
 				ProfileEvidence.read(root), readHarnesses(root.path("evaluators")), root.get("salt").asLong(),
-				readExampleChecks(root.path("example_checks")), readJudgedReports(storedReports(root)),
+				readExampleChecks(root.path("example_checks")), readEvaluatedReports(storedReports(root)),
 				readReplaced(root.path(REPLACED)));
 		}
 		catch (IllegalArgumentException | JacksonException e)
@@ -509,13 +509,13 @@ final class ProposalFile
 	}
 
 	/**
-	 * Reads an optional array of judged assertion summaries. Earlier proposals have no summaries.
+	 * Reads an optional array of evaluated assertion summaries. Earlier proposals have no summaries.
 	 *
 	 * @param node the stored reports, if present
 	 * @return the reports by test identifier
 	 * @throws IllegalArgumentException if the stored reports are malformed or a test appears twice
 	 */
-	private static Map<String, TestReport> readJudgedReports(JsonNode node)
+	private static Map<String, TestReport> readEvaluatedReports(JsonNode node)
 	{
 		if (node.isMissingNode())
 			return Map.of();
@@ -527,18 +527,18 @@ final class ProposalFile
 			if (!report.isObject() || report.size() != 3 || !report.path("test").isString() ||
 				!report.path("examples").isArray() || !report.path("findings").isArray())
 			{
-				throw new IllegalArgumentException("Invalid judged assertion report.");
+				throw new IllegalArgumentException("Invalid evaluated assertion report.");
 			}
 			String testId = report.get("test").asString();
 			requireThat(testId, "testId").isNotBlank();
-			List<ExampleJudgment> examples = new ArrayList<>();
+			List<ExampleEvaluation> examples = new ArrayList<>();
 			for (JsonNode example : report.get("examples"))
-				examples.add(readJudgedExample(example));
+				examples.add(readEvaluatedExample(example));
 			List<Finding> findings = new ArrayList<>();
 			for (JsonNode finding : report.get("findings"))
 				findings.add(readAssertionFinding(finding));
 			if (reports.putIfAbsent(testId, new TestReport(examples, findings)) != null)
-				throw new IllegalArgumentException("Repeated judged assertion report for " + testId);
+				throw new IllegalArgumentException("Repeated evaluated assertion report for " + testId);
 		}
 		return reports;
 	}
@@ -547,18 +547,18 @@ final class ProposalFile
 	 * Reads a stored example label and rationale.
 	 *
 	 * @param example the example summary
-	 * @return the judged example summary
+	 * @return the evaluated example summary
 	 * @throws IllegalArgumentException if the summary is malformed
 	 */
-	private static ExampleJudgment readJudgedExample(JsonNode example)
+	private static ExampleEvaluation readEvaluatedExample(JsonNode example)
 	{
 		if (!example.isObject() || example.size() != 4 || !example.path("assertion").isString() ||
 			!example.path("example").isString() || !example.path("label").isString() ||
 			!example.path("rationale").isString())
 		{
-			throw new IllegalArgumentException("Invalid judged example.");
+			throw new IllegalArgumentException("Invalid evaluated example.");
 		}
-		return new ExampleJudgment(example.get("assertion").asString(), example.get("example").asString(),
+		return new ExampleEvaluation(example.get("assertion").asString(), example.get("example").asString(),
 			EnumNames.parse(example.get("label").asString(), Verdict.class), example.get("rationale").asString());
 	}
 

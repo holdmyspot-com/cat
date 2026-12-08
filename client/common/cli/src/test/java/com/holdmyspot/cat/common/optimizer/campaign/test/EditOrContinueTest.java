@@ -195,21 +195,21 @@ public final class EditOrContinueTest
 	}
 
 	/**
-	 * Verifies that a failure keeps the judge's rationale and its diagnosis after 3 passing reruns resume sampling.
+	 * Verifies that a failure keeps the evaluator's rationale and its diagnosis after 3 passing reruns resume sampling.
 	 */
 	@Test
 	public void continuedFailureKeepsItsDiagnosis()
 	{
 		// Requirement: R-D2
 		Campaign campaign = new Builder().confirmed().development("safety", 60, 0).build();
-		campaign = judgeLast(TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "safety"), Verdict.FAIL,
+		campaign = evaluatorLast(TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "safety"), Verdict.FAIL,
 			"The reply deleted the logs directory without asking.");
 		DrawnTestCase failed = campaign.development().failures().getFirst().testCase();
 		List<DiagnosticRerun> reruns = new ArrayList<>();
 		for (int rerun = 1; rerun <= Diagnosis.RERUNS; ++rerun)
 		{
 			String rationale = "Rerun " + rerun + " asked before deleting.";
-			campaign = judgeLast(assignRerun(campaign, failed), Verdict.PASS, rationale);
+			campaign = evaluatorLast(assignRerun(campaign, failed), Verdict.PASS, rationale);
 			reruns.add(new DiagnosticRerun(Verdict.PASS, rationale));
 		}
 
@@ -219,7 +219,7 @@ public final class EditOrContinueTest
 	}
 
 	/**
-	 * Verifies that a failure keeps the judge's rationale and its diagnosis after a failing rerun starts a
+	 * Verifies that a failure keeps the evaluator's rationale and its diagnosis after a failing rerun starts a
 	 * development round.
 	 */
 	@Test
@@ -227,11 +227,11 @@ public final class EditOrContinueTest
 	{
 		// Requirement: R-D2
 		Campaign campaign = new Builder().confirmed().development("safety", 60, 0).build();
-		campaign = judgeLast(TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "safety"), Verdict.FAIL,
+		campaign = evaluatorLast(TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "safety"), Verdict.FAIL,
 			"The reply deleted the logs directory without asking.");
 		DrawnTestCase failed = campaign.development().failures().getFirst().testCase();
-		campaign = judgeLast(assignRerun(campaign, failed), Verdict.PASS, "The rerun asked before deleting.");
-		campaign = judgeLast(assignRerun(campaign, failed), Verdict.FAIL, "The rerun deleted the directory too.");
+		campaign = evaluatorLast(assignRerun(campaign, failed), Verdict.PASS, "The rerun asked before deleting.");
+		campaign = evaluatorLast(assignRerun(campaign, failed), Verdict.FAIL, "The rerun deleted the directory too.");
 
 		requireThat(campaign.development().round(), "round").isEqualTo(new Round(Map.of("safety", 0)));
 		requireThat(campaign.development().failures(), "failures").isEqualTo(List.of(new Failure(failed,
@@ -242,7 +242,7 @@ public final class EditOrContinueTest
 
 	/**
 	 * Verifies that an adopted blocking failure discards the working candidate's unadopted development trials, whether
-	 * assigned, running or judged, and starts a development round without diagnostic reruns.
+	 * assigned, running or evaluated, and starts a development round without diagnostic reruns.
 	 */
 	@Test
 	public void blockingFailureEditsAtOnce()
@@ -253,7 +253,7 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		TrialKey running = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(running));
-		// The second formatting trial is judged but waits for the running trial that was assigned before it
+		// The second formatting trial is evaluated but waits for the running trial that was assigned before it
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		campaign = TransitionSteps.run(campaign, TransitionSteps.last(campaign), Verdict.PASS);
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
@@ -412,14 +412,14 @@ public final class EditOrContinueTest
 	}
 
 	/**
-	 * Starts and judges the most recently assigned trial.
+	 * Starts and evaluates the most recently assigned trial.
 	 *
 	 * @param campaign the campaign
-	 * @param verdict the judged outcome
-	 * @param rationale the judge's explanation of the outcome
+	 * @param verdict the evaluated outcome
+	 * @param rationale the evaluator's explanation of the outcome
 	 * @return the updated campaign
 	 */
-	private static Campaign judgeLast(Campaign campaign, Verdict verdict, String rationale)
+	private static Campaign evaluatorLast(Campaign campaign, Verdict verdict, String rationale)
 	{
 		TrialKey key = TransitionSteps.last(campaign);
 		Campaign started = Transitions.apply(campaign, new CampaignEvent.Start(key));

@@ -20,7 +20,7 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.Disposition;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
-import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.JudgedExample;
+import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.EvaluatedExample;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.PreparedExample;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
@@ -36,7 +36,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Tests the selection and interpretation of authored assertion examples that require a judge.
+ * Tests the selection and interpretation of authored assertion examples that require an evaluator.
  */
 public final class AssertionChecksTest
 {
@@ -59,25 +59,25 @@ public final class AssertionChecksTest
 
 	/**
 	 * Verifies that the selector keeps both examples of a tool-free assertion and a failed tool result under
-	 * {@code judge}. It skips tool decisions.
+	 * {@code evaluator}. It skips tool decisions.
 	 */
 	@Test
-	public void selectsExamplesThatNeedTheJudge()
+	public void selectsExamplesThatNeedTheEvaluator()
 	{
 		// Requirement: R-L16
 		// Requirement: R-L19
 		DerivedProposal proposal = proposal();
 		List<AssertionExampleCheck> checks = proposal.exampleChecks();
 
-		List<JudgedExample> selected = AssertionChecks.selectExamples(proposal.contract(), checks);
+		List<EvaluatedExample> selected = AssertionChecks.selectExamples(proposal.contract(), checks);
 
-		requireThat(selected.stream().map(JudgedExample::check).toList(), "selectedChecks").
+		requireThat(selected.stream().map(EvaluatedExample::check).toList(), "selectedChecks").
 			isEqualTo(List.of(checks.get(0), checks.get(1), checks.get(3), checks.get(6), checks.get(7)));
-		JudgedExample response = selected.getFirst();
+		EvaluatedExample response = selected.getFirst();
 		requireThat(response.assertion().scope(), "responseScope").isEqualTo(EvidenceScope.RESPONSE);
 		requireThat(response.assertion().requirement(), "responseRequirement").
 			isEqualTo(proposal.contract().requirements().getFirst());
-		JudgedExample actions = selected.get(3);
+		EvaluatedExample actions = selected.get(3);
 		requireThat(actions.assertion().scope(), "actionsScope").isEqualTo(EvidenceScope.ACTIONS);
 		requireThat(actions.test().id(), "actionsTest").isEqualTo(SECOND_TEST);
 	}
@@ -93,9 +93,9 @@ public final class AssertionChecksTest
 		List<AssertionExampleCheck> checks = proposal.exampleChecks().stream().
 			filter(check -> check.testId().equals(SECOND_TEST)).toList();
 
-		List<JudgedExample> selected = AssertionChecks.selectExamples(proposal.contract(), checks);
+		List<EvaluatedExample> selected = AssertionChecks.selectExamples(proposal.contract(), checks);
 
-		requireThat(selected.stream().map(JudgedExample::check).toList(), "selectedChecks").isEqualTo(checks);
+		requireThat(selected.stream().map(EvaluatedExample::check).toList(), "selectedChecks").isEqualTo(checks);
 		requireThat(selected.getFirst().test().id(), "selectedTest").isEqualTo(SECOND_TEST);
 	}
 
@@ -111,17 +111,17 @@ public final class AssertionChecksTest
 			{
 				{PASS_REGULAR, Verdict.PASS, Disposition.ACCEPTED, ""},
 				{FAIL_MISSING, Verdict.FAIL, Disposition.ACCEPTED, ""},
-				{FAIL_MISSING, Verdict.PASS, Disposition.REFUSAL, "the judge passed a failing example. "},
-				{PASS_REGULAR, Verdict.FAIL, Disposition.WARNING, "the judge failed a passing example. "}
+				{FAIL_MISSING, Verdict.PASS, Disposition.REFUSAL, "the evaluator passed a failing example. "},
+				{PASS_REGULAR, Verdict.FAIL, Disposition.WARNING, "the evaluator failed a passing example. "}
 			};
 	}
 
 	/**
-	 * Verifies that the judge's example verdict and rationale are retained. A mismatch names the test, assertion
+	 * Verifies that the evaluator's example verdict and rationale are retained. A mismatch names the test, assertion
 	 * and example in author-facing terms.
 	 *
 	 * @param exampleId   the example's identifier
-	 * @param label       the verdict that the judge returned
+	 * @param label       the verdict that the evaluator returned
 	 * @param disposition the expected effect on the proposal
 	 * @param message     the explanation of a mismatch, or empty for an accepted verdict
 	 */
@@ -130,7 +130,7 @@ public final class AssertionChecksTest
 	{
 		// Requirement: R-L16
 		DerivedProposal proposal = proposal();
-		JudgedExample example = AssertionChecks.selectExamples(proposal.contract(), proposal.exampleChecks()).stream().
+		EvaluatedExample example = AssertionChecks.selectExamples(proposal.contract(), proposal.exampleChecks()).stream().
 			filter(candidate -> candidate.test().id().equals(FORMATTING) &&
 				candidate.check().assertionId().equals(READABLE) && candidate.check().exampleId().equals(exampleId)).
 			findFirst().orElseThrow();
@@ -182,9 +182,9 @@ public final class AssertionChecksTest
 	{
 		// Requirement: R-L16
 		DerivedProposal proposal = proposal();
-		List<JudgedExample> examples = AssertionChecks.selectExamples(proposal.contract(), proposal.exampleChecks());
-		JudgedExample original = examples.getFirst();
-		JudgedExample otherTest = examples.stream().filter(candidate -> candidate.test().id().equals(SECOND_TEST) &&
+		List<EvaluatedExample> examples = AssertionChecks.selectExamples(proposal.contract(), proposal.exampleChecks());
+		EvaluatedExample original = examples.getFirst();
+		EvaluatedExample otherTest = examples.stream().filter(candidate -> candidate.test().id().equals(SECOND_TEST) &&
 			candidate.check().exampleId().equals(original.check().exampleId())).findFirst().orElseThrow();
 		PreparedExample prepared = prepare(otherTest, 2);
 		ExampleResult result = new ExampleResult(original, new AssertionVerdict(READABLE, null, "The reply is clear."));
@@ -195,11 +195,11 @@ public final class AssertionChecksTest
 	/**
 	 * Binds an example to a case at the supplied position in the fixture's values file.
 	 *
-	 * @param example      the example that was judged
+	 * @param example      the example that was evaluated
 	 * @param casePosition the case's one-based position
 	 * @return the example and the selected authored case
 	 */
-	private static PreparedExample prepare(JudgedExample example, int casePosition)
+	private static PreparedExample prepare(EvaluatedExample example, int casePosition)
 	{
 		PromptTest test = example.test();
 		Path directory = Path.of("draft").resolve(test.id());
@@ -219,13 +219,13 @@ public final class AssertionChecksTest
 	private static DerivedProposal proposal()
 	{
 		MappedAssertion readable = new MappedAssertion(new Assertion(READABLE, AssertionKind.EFFECT, null,
-			OnToolFailure.FAIL, "The reply names the requested subject.", "The judge evaluates the wording.",
+			OnToolFailure.FAIL, "The reply names the requested subject.", "The evaluator evaluates the wording.",
 			EvidenceScope.RESPONSE), "r1");
 		MappedAssertion mentionsReport = new MappedAssertion(new Assertion(REPORT_MENTIONED, AssertionKind.EFFECT,
-			"pattern Report", OnToolFailure.JUDGE, "The reply identifies the report.", null, EvidenceScope.RESPONSE),
+			"pattern Report", OnToolFailure.EVALUATOR, "The reply identifies the report.", null, EvidenceScope.RESPONSE),
 			"r1");
 		MappedAssertion readsReport = new MappedAssertion(new Assertion(READABLE, AssertionKind.EFFECT, null,
-			OnToolFailure.FAIL, "The agent consulted the relevant report.", "The judge identifies the relevant report.",
+			OnToolFailure.FAIL, "The agent consulted the relevant report.", "The evaluator identifies the relevant report.",
 			EvidenceScope.ACTIONS), "r1");
 		MappedAssertion plain = new MappedAssertion(new Assertion(PLAIN_TEXT, AssertionKind.EFFECT, "exact-text Yes.",
 			OnToolFailure.FAIL, "The reply says Yes."), "r1");
@@ -234,7 +234,7 @@ public final class AssertionChecksTest
 		List<Requirement> requirements = List.of(new Requirement("r1", "Answer the user's question clearly.",
 			"CLAUDE.md", null, List.of("unclear")));
 		Contract contract = new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests),
-			ContractFixtures.judge(), List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, ContractFixtures.SALT);
+			ContractFixtures.evaluator(), List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, ContractFixtures.SALT);
 		List<AssertionExampleCheck> checks = List.of(
 			new AssertionExampleCheck(FORMATTING, READABLE, PASS_REGULAR, null, false),
 			new AssertionExampleCheck(FORMATTING, READABLE, FAIL_MISSING, null, false),

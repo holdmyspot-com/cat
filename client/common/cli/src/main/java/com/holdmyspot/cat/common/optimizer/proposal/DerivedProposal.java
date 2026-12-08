@@ -23,7 +23,7 @@ import java.util.Set;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param contract the proposed contract, with the judge model, effort, prompt and result schema that CAT supplies
+ * @param contract the proposed contract, with the evaluator model, effort, prompt and result schema that CAT supplies
  * @param derivedSources the prompt files that load although no harness event reports them
  * @param scopeConditions the conditions that make certification unavailable
  * @param conflicts the groups of requirements that no reply can satisfy together
@@ -36,19 +36,19 @@ import java.util.Set;
  * @param changes how each prompt test relates to the recorded prompt tests, by prompt test identifier; empty until
  *   the caller compares the draft with the project
  * @param exampleChecks the mechanical results for the assertion examples, in test and assertion order
- * @param judgedReports the report summaries by test identifier
+ * @param evaluatedReports the report summaries by test identifier
  * @param replaced the test cases that a new held-out set replaced, by test identifier; each is one of the test's
  *   committed test cases, so that every later validation of the test keeps it in the development part
  */
 public record DerivedProposal(Contract contract, List<DerivedSource> derivedSources,
 	List<ScopeCondition> scopeConditions, List<Conflict> conflicts, List<BlockedEditFinding> blockedEdits,
 	String observedSources, String derivation, Path draft, Map<String, DraftChange> changes,
-	List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
+	List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> evaluatedReports, Map<String, Replaced> replaced)
 {
 	/**
 	 * Creates a derived proposal.
 	 *
-	 * @param contract the proposed contract, with the judge model, effort, prompt and result schema that CAT supplies
+	 * @param contract the proposed contract, with the evaluator model, effort, prompt and result schema that CAT supplies
 	 * @param derivedSources the prompt files that load although no harness event reports them
 	 * @param scopeConditions the conditions that make certification unavailable
 	 * @param conflicts the groups of requirements that no reply can satisfy together
@@ -59,7 +59,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @param draft the draft directory that holds the prompt tests as files
 	 * @param changes how each prompt test relates to the recorded prompt tests, by prompt test identifier
 	 * @param exampleChecks the mechanical results for the assertion examples
-	 * @param judgedReports the report summaries by test identifier
+	 * @param evaluatedReports the report summaries by test identifier
 	 * @param replaced the test cases that a new held-out set replaced, by test identifier
 	 * @throws NullPointerException if any of the arguments are null, or a list or map contains null
 	 * @throws IllegalArgumentException if any report or replaced test identifiers, {@code observedSources} or
@@ -78,8 +78,8 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		requireThat(changes, "changes").isNotNull();
 		changes = Collections.unmodifiableMap(new LinkedHashMap<>(changes));
 		exampleChecks = List.copyOf(exampleChecks);
-		judgedReports = Map.copyOf(judgedReports);
-		for (String testId : judgedReports.keySet())
+		evaluatedReports = Map.copyOf(evaluatedReports);
+		for (String testId : evaluatedReports.keySet())
 			requireThat(testId, "testId").isNotBlank();
 		replaced = Map.copyOf(replaced);
 		for (String testId : replaced.keySet())
@@ -98,21 +98,21 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @param draft the directory that holds the prompt tests
 	 * @param changes the status of each prompt test relative to those recorded in the project
 	 * @param exampleChecks the mechanical results for the assertion examples
-	 * @param judgedReports the report summaries by test identifier
+	 * @param evaluatedReports the report summaries by test identifier
 	 * @throws NullPointerException     if a required value is null
 	 * @throws IllegalArgumentException if any report identifiers, {@code observedSources} or {@code derivation} are
 	 *                                  blank
 	 */
 	public DerivedProposal(Contract contract, List<DerivedSource> derivedSources, List<ScopeCondition> scopeConditions,
 		List<Conflict> conflicts, String observedSources, String derivation, Path draft, Map<String, DraftChange> changes,
-		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports)
+		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> evaluatedReports)
 	{
 		this(contract, derivedSources, scopeConditions, conflicts, List.of(), observedSources, derivation, draft,
-			changes, exampleChecks, judgedReports, Map.of());
+			changes, exampleChecks, evaluatedReports, Map.of());
 	}
 
 	/**
-	 * Creates a proposal before judged reports are attached.
+	 * Creates a proposal before evaluated reports are attached.
 	 *
 	 * @param contract the proposed contract
 	 * @param derivedSources the prompt files that load although no harness event reports them
@@ -144,7 +144,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withDerivedSources(List<DerivedSource> sources)
 	{
 		return new DerivedProposal(contract, sources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, judgedReports, replaced);
+			derivation, draft, changes, exampleChecks, evaluatedReports, replaced);
 	}
 
 	/**
@@ -159,7 +159,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withDraft(Path draft, Map<String, DraftChange> changes)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, judgedReports, replaced);
+			derivation, draft, changes, exampleChecks, evaluatedReports, replaced);
 	}
 
 	/**
@@ -172,18 +172,18 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withExampleChecks(List<AssertionExampleCheck> checks)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, checks, judgedReports, replaced);
+			derivation, draft, changes, checks, evaluatedReports, replaced);
 	}
 
 	/**
-	 * Returns this proposal with a complete snapshot of its judged reports.
+	 * Returns this proposal with a complete snapshot of its evaluated reports.
 	 *
 	 * @param reports the reports by test identifier
 	 * @return the proposal
 	 * @throws NullPointerException     if the reports or a key or value is null
 	 * @throws IllegalArgumentException if a test identifier is blank
 	 */
-	public DerivedProposal withJudgedReports(Map<String, TestReport> reports)
+	public DerivedProposal withEvaluatedReports(Map<String, TestReport> reports)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
 			derivation, draft, changes, exampleChecks, reports, replaced);
@@ -198,11 +198,11 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @throws NullPointerException     if either argument is null
 	 * @throws IllegalArgumentException if the test identifier is blank
 	 */
-	public DerivedProposal withJudgedReport(String testId, TestReport report)
+	public DerivedProposal withEvaluatedReport(String testId, TestReport report)
 	{
-		Map<String, TestReport> reports = new LinkedHashMap<>(judgedReports);
+		Map<String, TestReport> reports = new LinkedHashMap<>(evaluatedReports);
 		reports.put(testId, report);
-		return withJudgedReports(reports);
+		return withEvaluatedReports(reports);
 	}
 
 	/**
@@ -216,7 +216,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withReplaced(Map<String, Replaced> replaced)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, judgedReports, replaced);
+			derivation, draft, changes, exampleChecks, evaluatedReports, replaced);
 	}
 
 	/**
@@ -225,7 +225,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @param examples the example labels and rationales
 	 * @param findings the assertion lint's findings
 	 */
-	public record TestReport(List<ExampleJudgment> examples, List<Finding> findings)
+	public record TestReport(List<ExampleEvaluation> examples, List<Finding> findings)
 	{
 		/**
 		 * A report without example decisions or review findings.
@@ -245,11 +245,11 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 			examples = List.copyOf(examples);
 			findings = List.copyOf(findings);
 			Set<List<String>> identities = new HashSet<>();
-			for (ExampleJudgment example : examples)
+			for (ExampleEvaluation example : examples)
 			{
 				if (!identities.add(List.of(example.assertionId(), example.exampleId())))
 				{
-					throw new IllegalArgumentException("Duplicate judgment for assertion " + example.assertionId() +
+					throw new IllegalArgumentException("Duplicate evaluation for assertion " + example.assertionId() +
 						" and example " + example.exampleId());
 				}
 			}
@@ -261,22 +261,22 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 *
 	 * @param assertionId the assertion identifier
 	 * @param exampleId the example identifier
-	 * @param label the judge's verdict
-	 * @param rationale the judge's reason for its verdict
+	 * @param label the evaluator's verdict
+	 * @param rationale the evaluator's reason for its verdict
 	 */
-	public record ExampleJudgment(String assertionId, String exampleId, Verdict label, String rationale)
+	public record ExampleEvaluation(String assertionId, String exampleId, Verdict label, String rationale)
 	{
 		/**
-		 * Creates an example judgment.
+		 * Creates an example evaluation.
 		 *
 		 * @param assertionId the assertion identifier
 		 * @param exampleId the example identifier
-		 * @param label the judge's verdict
-		 * @param rationale the judge's reason for its verdict
+		 * @param label the evaluator's verdict
+		 * @param rationale the evaluator's reason for its verdict
 		 * @throws NullPointerException     if an argument is null
 		 * @throws IllegalArgumentException if an identifier or rationale is blank
 		 */
-		public ExampleJudgment
+		public ExampleEvaluation
 		{
 			requireThat(assertionId, "assertionId").isNotBlank();
 			requireThat(exampleId, "exampleId").isNotBlank();
@@ -285,17 +285,17 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		}
 
 		/**
-		 * Returns the label and rationale for an example that the judge decided.
+		 * Returns the label and rationale for an example that the evaluator decided.
 		 *
-		 * @param result the judged example result
+		 * @param result the evaluated example result
 		 * @return the reporting summary
 		 * @throws NullPointerException if {@code result} is null
 		 */
-		public static ExampleJudgment of(ExampleResult result)
+		public static ExampleEvaluation of(ExampleResult result)
 		{
 			requireThat(result, "result").isNotNull();
 			AssertionExampleCheck check = result.example().check();
-			return new ExampleJudgment(check.assertionId(), check.exampleId(), result.verdict().verdict(),
+			return new ExampleEvaluation(check.assertionId(), check.exampleId(), result.verdict().verdict(),
 				result.verdict().rationale());
 		}
 	}

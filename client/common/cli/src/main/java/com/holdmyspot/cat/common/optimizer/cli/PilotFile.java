@@ -31,7 +31,7 @@ import java.util.UUID;
  * Persists the guard pilot of the latest proposal in the campaign's {@code held_out} directory, so that a resumed
  * campaign presents the same results and a revision reruns only the controls whose conditions changed.
  * <p>
- * The file holds held-out content: the values of the development test cases that the trials ran and the judges'
+ * The file holds held-out content: the values of the development test cases that the trials ran and the evaluators'
  * rationales, and each unfinished trial's recovery state.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.

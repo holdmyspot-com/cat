@@ -286,7 +286,7 @@ public final class TestSessionsContractTest
 	}
 
 	/**
-	 * A settled reply check cannot skip a later turn while a declared assertion needs whole-trial judgment.
+	 * A settled reply check cannot skip a later turn while a declared assertion needs whole-trial evaluation.
 	 *
 	 * @throws IOException if the trial evidence cannot be prepared or read
 	 * @throws InterruptedException if waiting for completion is interrupted
@@ -295,7 +295,7 @@ public final class TestSessionsContractTest
 	 */
 	// Requirement: R-E25
 	@Test(timeOut = 60_000)
-	public void judgedAssertionRunsRemainingTurns()
+	public void evaluatedAssertionRunsRemainingTurns()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		List<String> requests = new ArrayList<>();
@@ -372,7 +372,7 @@ public final class TestSessionsContractTest
 	}
 
 	/**
-	 * Runs the shared check that a scripted judge session completes and leaves
+	 * Runs the shared check that a scripted evaluator session completes and leaves
 	 * the local evidence fixture bytes unchanged.
 	 *
 	 * @throws IOException          if the trial evidence cannot be prepared or read
@@ -381,12 +381,12 @@ public final class TestSessionsContractTest
 	 * @throws TimeoutException     if the session does not complete
 	 */
 	@Test(timeOut = 60_000)
-	public void judgeKeepsLocalEvidence()
+	public void evaluatorKeepsLocalEvidence()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
 		{
-			contract(jvm, List.of(quickTurn())).judgeKeepsLocalEvidence();
+			contract(jvm, List.of(quickTurn())).evaluatorKeepsLocalEvidence();
 		}
 	}
 

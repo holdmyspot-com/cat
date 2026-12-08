@@ -17,9 +17,9 @@ public enum OptimizationStage
 	 */
 	LINT,
 	/**
-	 * Choosing the judge of each judged assertion. It runs inside lint and again after the guard pilot.
+	 * Choosing the evaluator of each evaluated assertion. It runs inside lint and again after the guard pilot.
 	 */
-	JUDGE_SELECTION,
+	EVALUATOR_SELECTION,
 	/**
 	 * The guard pilot.
 	 */
@@ -52,7 +52,7 @@ public enum OptimizationStage
 	 */
 	public String label()
 	{
-		return name().toLowerCase(Locale.ROOT).replace("judge", "evaluator").replace('_', ' ');
+		return name().toLowerCase(Locale.ROOT).replace('_', ' ');
 	}
 
 	/**

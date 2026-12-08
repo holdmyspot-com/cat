@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The record of a completed trial that its built-in tools and its judge decide from: every turn's ordered assistant
+ * The record of a completed trial that its built-in tools and its evaluator decide from: every turn's ordered assistant
  * messages, every tool call of the main agent and its children, the copy of the project as it was when the trial
  * started, and the project copy that holds the trial's file effects.
  * <p>
@@ -61,7 +61,7 @@ public final class TrialEvidence extends RecordedTrial
 	}
 
 	/**
-	 * Renders the record as the judge's evidence section.
+	 * Renders the record as the evaluator's evidence section.
 	 *
 	 * @return the section
 	 * @throws IOException if either copy of the project cannot be read

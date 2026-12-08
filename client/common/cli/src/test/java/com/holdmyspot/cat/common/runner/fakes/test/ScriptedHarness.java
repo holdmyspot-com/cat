@@ -43,8 +43,8 @@ import java.util.concurrent.CountDownLatch;
  * (Lifecycle Overview and Interrupt an active turn): interruption produces a terminal notification and may have no
  * final assistant message. Claude interrupt support is documented by Agent SDK v0.2.163's
  * <a href="https://github.com/anthropics/claude-agent-sdk-python/blob/v0.2.163/src/claude_agent_sdk/client.py">
- * ClaudeSDKClient.interrupt</a>; Claude Code 2.1.304's recorded interrupted judge turn,
- * {@code client/claude/cli/src/test/resources/optimizer/sessions/interrupted-judge-turn-1.jsonl}, ends with an
+ * ClaudeSDKClient.interrupt</a>; Claude Code 2.1.304's recorded interrupted evaluator turn,
+ * {@code client/claude/cli/src/test/resources/optimizer/sessions/interrupted-evaluator-turn-1.jsonl}, ends with an
  * {@code error_during_execution} result, which fails the turn, so a session that plays Claude fails an interrupted
  * turn.
  * Agent SDK v0.2.163's

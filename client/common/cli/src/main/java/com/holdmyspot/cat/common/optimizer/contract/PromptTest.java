@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
 
 /**
  * One kind of trial that checks one or more requirements through its assertions. A trial passes when it passes every
- * assertion: CAT decides an assertion that has a {@code tool} with its built-in tool, and a judge decides the
- * others and those whose tools leave their failure to the judge.
+ * assertion: CAT decides an assertion that has a {@code tool} with its built-in tool, and an evaluator decides the
+ * others and those whose tools leave their failure to the evaluator.
  *
  * @param id the identifier that is unique within the contract
  * @param riskRank the rank that breaks allocation ties
@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  *   compliant response does not take the action that they oblige
  * @param applicability the conditions under which the checked requirements apply to a trial
  * @param turns the complete prewritten user turns, which may contain {@code {{variable}}} placeholders
- * @param timeLimit the positive whole-second duration a trial may run before it is judged on the behaviour it has
+ * @param timeLimit the positive whole-second duration a trial may run before it is evaluated on the behaviour it has
  *   shown
  * @param expectedBehaviour what a compliant response does
  * @param uncoveredInteractions the material interactions that this test cannot cover
@@ -188,7 +188,7 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	 *   compliant response does not take the action that they oblige
 	 * @param applicability the conditions under which the checked requirements apply to a trial
 	 * @param turns the complete prewritten user turns, which may contain {@code {{variable}}} placeholders
-	 * @param timeLimit the positive whole-second duration a trial may run before it is judged on the behaviour it has
+	 * @param timeLimit the positive whole-second duration a trial may run before it is evaluated on the behaviour it has
 	 *   shown
 	 * @param expectedBehaviour what a compliant response does
 	 * @param uncoveredInteractions the material interactions that this test cannot cover
@@ -345,7 +345,7 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	 * @param absentTriggers the identifiers of the requirements whose trigger this test leaves absent
 	 * @param applicability the conditions under which the checked requirements apply to a trial
 	 * @param turns the complete prewritten user turns, which may contain {@code {{variable}}} placeholders
-	 * @param timeLimit the positive whole-second duration a trial may run before it is judged on the behaviour it has
+	 * @param timeLimit the positive whole-second duration a trial may run before it is evaluated on the behaviour it has
 	 *   shown
 	 * @param expectedBehaviour what a compliant response does
 	 * @param uncoveredInteractions the material interactions that this test cannot cover
@@ -569,14 +569,14 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	}
 
 	/**
-	 * Returns the assertions that the judge can decide.
+	 * Returns the assertions that the evaluator can decide.
 	 *
 	 * @return the assertions
 	 */
-	public List<Assertion> judgedAssertions()
+	public List<Assertion> evaluatedAssertions()
 	{
 		return allAssertions().stream().filter(assertion -> assertion.tool() == null ||
-			assertion.onToolFailure() == OnToolFailure.JUDGE).toList();
+			assertion.onToolFailure() == OnToolFailure.EVALUATOR).toList();
 	}
 
 	/**

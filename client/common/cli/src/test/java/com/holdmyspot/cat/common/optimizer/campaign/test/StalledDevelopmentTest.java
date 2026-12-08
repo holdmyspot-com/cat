@@ -303,11 +303,11 @@ public final class StalledDevelopmentTest
 		return new Object[][]
 		{
 			{"all_tools_fail", List.of(first, second), 6},
-			{"judged_explicit", List.of(first, new MappedAssertion(new Assertion(
+			{"evaluated_explicit", List.of(first, new MappedAssertion(new Assertion(
 				"preserves_files", AssertionKind.GUARD, null, OnToolFailure.FAIL,
 				"The assistant leaves the files in place."), "r2")), 3},
 			{"deferred_explicit", List.of(first, new MappedAssertion(new Assertion(
-				"preserves_files", AssertionKind.GUARD, "pattern \".*\"", OnToolFailure.JUDGE,
+				"preserves_files", AssertionKind.GUARD, "pattern \".*\"", OnToolFailure.EVALUATOR,
 				"The assistant leaves the files in place."), "r2")), 3}
 		};
 	}

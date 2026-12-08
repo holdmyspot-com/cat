@@ -35,7 +35,7 @@ import java.util.Optional;
  * Tests how evaluator selection tunes an evaluated assertion on its assertion tuning trials, the cheapest assertion
  * evaluator tier first, with fake sessions.
  */
-public final class JudgeCalibrationTest
+public final class EvaluatorCalibrationTest
 {
 	private static final String LOW = "model-low";
 	private static final String MEDIUM = "model-medium";
@@ -46,7 +46,7 @@ public final class JudgeCalibrationTest
 	/**
 	 * Creates the test.
 	 */
-	public JudgeCalibrationTest()
+	public EvaluatorCalibrationTest()
 	{
 	}
 
@@ -269,7 +269,7 @@ public final class JudgeCalibrationTest
 		requireThat(result.assertionText(), "assertionText").contains("version 6");
 		requireThat(result.trials().size(), "trials").isEqualTo(SelectionFixture.TRIALS);
 		List<SessionRequest> mediumRequests = script.requests.stream().filter(request ->
-			request.role() == SessionRole.JUDGE && request.profile().model().equals(MEDIUM)).toList();
+			request.role() == SessionRole.EVALUATOR && request.profile().model().equals(MEDIUM)).toList();
 		requireThat(mediumRequests.size(), "mediumSessions").isEqualTo(2 * SelectionFixture.TRIALS);
 		for (SessionRequest request : mediumRequests)
 			requireThat(request.turns().getFirst(), "mediumRequest").contains("version 6");
@@ -295,7 +295,7 @@ public final class JudgeCalibrationTest
 		requireThat(fixture.developmentCases(), "development").isNotEmpty();
 		SessionRequest writer = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).getFirst();
 		requireThat(writer.part().name(), "part").isEqualTo("DEVELOPMENT");
-		for (SessionRequest request : script.requests.stream().filter(r -> r.role() != SessionRole.JUDGE).toList())
+		for (SessionRequest request : script.requests.stream().filter(r -> r.role() != SessionRole.EVALUATOR).toList())
 		{
 			String turn = request.turns().getFirst();
 			for (TestCase testCase : heldOut)
@@ -323,7 +323,7 @@ public final class JudgeCalibrationTest
 
 		MadeUpTrialsProtocol protocol = new MadeUpTrialsProtocol(fixture.json);
 		SessionRequest request = protocol.request(Path.of("author"), SelectionFixture.AUTHORING,
-			MadeUpTrialsJob.CERTIFICATION, fixture.judged(result.assertionText(),
+			MadeUpTrialsJob.CERTIFICATION, fixture.evaluated(result.assertionText(),
 				com.holdmyspot.cat.common.optimizer.contract.EvidenceScope.RESPONSE), fixture.test,
 			fixture.developmentCases());
 		String turn = request.turns().getFirst();
@@ -429,7 +429,7 @@ public final class JudgeCalibrationTest
 		requireThat(result.harnesses().get(0).evaluator().model(), "claude").isEqualTo("claude-low");
 		requireThat(result.harnesses().get(1).evaluator().model(), "codex").isEqualTo("codex-medium");
 		requireThat(result.harnesses().get(1).reason(), "codexReason").isNull();
-		for (SessionRequest request : script.requests(SessionRole.JUDGE))
+		for (SessionRequest request : script.requests(SessionRole.EVALUATOR))
 		{
 			if (request.profile().model().equals("codex-medium"))
 				requireThat(request.turns().getFirst(), "codexMedium").contains("version 1");
@@ -480,7 +480,7 @@ public final class JudgeCalibrationTest
 		List<String> models = SelectionFixture.evaluatorModels(script.requests);
 		requireThat(models.contains("codex-medium"), "codexMedium").isFalse();
 		requireThat(models.contains("claude-xhigh"), "claudeXhigh").isFalse();
-		for (SessionRequest request : script.requests(SessionRole.JUDGE))
+		for (SessionRequest request : script.requests(SessionRole.EVALUATOR))
 		{
 			String model = request.profile().model();
 			if (model.equals("claude-medium") || model.equals("claude-high"))
@@ -509,7 +509,7 @@ public final class JudgeCalibrationTest
 				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 			IOException e = expectThrows(IOException.class, () -> select(script, tiers));
 			requireThat(e.getMessage(), "message").contains(missing).contains("'claude'");
-			requireThat(script.requests(SessionRole.JUDGE), "evaluatorSessions").isEmpty();
+			requireThat(script.requests(SessionRole.EVALUATOR), "evaluatorSessions").isEmpty();
 		}
 	}
 
@@ -601,7 +601,7 @@ public final class JudgeCalibrationTest
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
 				script, harnesses.create(root));
-			return selection.select(fixture.test, fixture.judged(), project, authorDirectory, scratch);
+			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch);
 		}
 	}
 

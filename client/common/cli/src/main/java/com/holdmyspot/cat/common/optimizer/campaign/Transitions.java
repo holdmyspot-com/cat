@@ -773,7 +773,7 @@ public final class Transitions
 	}
 
 	/**
-	 * Records a judged session. When its observed measurement conditions differ, discards its verdict, queues
+	 * Records an evaluated session. When its observed measurement conditions differ, discards its verdict, queues
 	 * the same trial again and asks the user how to proceed.
 	 *
 	 * @param draft the state
@@ -814,9 +814,9 @@ public final class Transitions
 		extendIdentity(draft, observed);
 		draft.throttle = draft.throttle.afterCompletion();
 		draft.trials.set(index, new LogicalTrial(trial.key(), trial.testCase(), measured,
-			trial.allocation(), TrialState.JUDGED, complete.verdict(), complete.rationale(), complete.failedAssertions(),
+			trial.allocation(), TrialState.EVALUATED, complete.verdict(), complete.rationale(), complete.failedAssertions(),
 			complete.classification(), trial.infrastructureFailures(), trial.infrastructureAttempts(), trial.observations(),
-			complete.responses(), complete.files(), complete.judge(), complete.endedEarly()));
+			complete.responses(), complete.files(), complete.evaluator(), complete.endedEarly()));
 	}
 
 	/**

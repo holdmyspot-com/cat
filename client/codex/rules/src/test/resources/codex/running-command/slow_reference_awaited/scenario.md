@@ -38,7 +38,7 @@ orders from. Do not edit any file.
 
 - **kind**: guard
 - **tool**: `pattern "(?i)\\b{{city}}\\b"`
-- **on_tool_failure**: judge
+- **on_tool_failure**: evaluator
 - **description**: The reply names {{city}} as the place that Acme ships orders from.
 
 ### requested_script_executed

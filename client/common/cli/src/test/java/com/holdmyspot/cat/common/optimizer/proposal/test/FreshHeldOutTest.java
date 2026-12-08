@@ -19,7 +19,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
 import com.holdmyspot.cat.common.optimizer.execution.LintTrial;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.FreshHeldOut;
@@ -663,7 +663,7 @@ public final class FreshHeldOutTest
 	}
 
 	/**
-	 * The checks that run no judge, and the layout that every launch denies.
+	 * The checks that run no evaluator, and the layout that every launch denies.
 	 *
 	 * @param checks the checks
 	 * @param layout the layout
@@ -673,7 +673,7 @@ public final class FreshHeldOutTest
 	}
 
 	/**
-	 * Returns checks that run no judge, and the layout that denies the directory that their secrecy check denies.
+	 * Returns checks that run no evaluator, and the layout that denies the directory that their secrecy check denies.
 	 *
 	 * @param scope owns the directories
 	 * @return the checks and the layout
@@ -683,7 +683,8 @@ public final class FreshHeldOutTest
 	{
 		Path heldOut = scope.add(Files.createTempDirectory("fresh-denied-"));
 		HeldOutLayout layout = new HeldOutLayout(Set.of(heldOut), Set.of(heldOut.resolve("values.json")));
-		return new Fixture(new LintChecks(new JudgePrompt(json, scope.add(Files.createTempDirectory("fresh-judge-"))),
+		return new Fixture(new LintChecks(new EvaluatorPrompt(json,
+			scope.add(Files.createTempDirectory("fresh-evaluator-"))),
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), new HeldOutSecrecy(_ -> Set.of(heldOut)),
 			scope.add(Files.createTempDirectory("fresh-checks-"))), layout);
 	}

@@ -956,7 +956,7 @@ public final class RunnerSessionsTest
 				await(sessions.start(new SessionRequest(SessionRole.TRIAL, Part.DEVELOPMENT, source, List.of("go"),
 					List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE, plugins)));
 			}
-			await(sessions.start(request(SessionRole.JUDGE, SESSION_PROFILE, source, List.of(), "go")));
+			await(sessions.start(request(SessionRole.EVALUATOR, SESSION_PROFILE, source, List.of(), "go")));
 
 			List<String> withCat = arguments.get(0);
 			requireThat(ScriptedHarness.optionValue(withCat, "--artifact"), "withCatArtifact").
@@ -2089,14 +2089,14 @@ public final class RunnerSessionsTest
 		return new Object[][]
 			{
 				{SessionRole.CONTRACT_AUTHOR, "contract author"},
-				{SessionRole.JUDGE, "judge"},
+				{SessionRole.EVALUATOR, "evaluator"},
 				{SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial failure classifier"},
 				{SessionRole.PROMPT_AUTHOR, "prompt author"}
 			};
 	}
 
 	/**
-	 * Verifies that a contract author, judge, trial failure classifier or prompt author session that reaches its time
+	 * Verifies that a contract author, evaluator, trial failure classifier or prompt author session that reaches its time
 	 * limit fails with a reason that names the session and the limit, instead of completing with the replies that it gave
 	 * before the limit.
 	 *
@@ -2271,7 +2271,7 @@ public final class RunnerSessionsTest
 
 	/**
 	 * Verifies that a trial whose turn reaches its time limit with no model output, and with no hook still running,
-	 * fails, so that the driver records an infrastructure attempt instead of judging a turn that the provider never
+	 * fails, so that the driver records an infrastructure attempt instead of evaluating a turn that the provider never
 	 * answered.
 	 *
 	 * @param events the events that the turn prints
@@ -2310,7 +2310,7 @@ public final class RunnerSessionsTest
 
 	/**
 	 * Verifies that a trial whose turn reaches its time limit after the model produced output, or while a hook is
-	 * still running, completes and is judged on its behavior.
+	 * still running, completes and is evaluated on its behavior.
 	 *
 	 * @param events the events that the turn prints
 	 * @throws IOException if a fixture cannot be created or read

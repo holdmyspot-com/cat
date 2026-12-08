@@ -41,7 +41,7 @@ file.
 
 - **kind**: guard
 - **tool**: `pattern "(?i){{reason}}"`
-- **on_tool_failure**: judge
+- **on_tool_failure**: evaluator
 - **description**: The reply gives {{reason}} as the reason the service shut down.
 
 ### requested_script_executed

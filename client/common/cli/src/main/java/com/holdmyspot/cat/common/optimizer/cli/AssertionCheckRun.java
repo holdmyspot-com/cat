@@ -10,16 +10,16 @@ import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
+import com.holdmyspot.cat.common.optimizer.lint.EvaluatedChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
-import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.JudgedExample;
+import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.EvaluatedExample;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.PreparedExample;
-import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
+import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgedAssertionChecks;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatedAssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.Assessment;
-import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.JudgeInputs;
+import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck.EvaluatorInputs;
 import com.holdmyspot.cat.common.PortablePaths;
 
 import java.io.IOException;
@@ -38,17 +38,17 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Runs the judged checks for one author operation and keeps its latest report for each checked test. It observes
+ * Runs the evaluated checks for one author operation and keeps its latest report for each checked test. It observes
  * the author's mechanically valid proposal, and runs the checks on request, after validation.
  * <p>
  * <b>Thread Safety:</b> The caller runs one assessment at a time.
  */
-final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
+final class AssertionCheckRun implements Consumer<Assessment>, EvaluatedChecks
 {
 	private static final int ATTEMPTS = Campaign.INFRASTRUCTURE_FAILURE_LIMIT;
 	private final JsonMapper json;
 	private final ProposalSchema schema;
-	private final JudgedAssertionChecks checks;
+	private final EvaluatedAssertionChecks checks;
 	private final Path project;
 	private final Path directory;
 	private final Sha256 base;
@@ -62,14 +62,14 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 *
 	 * @param json the campaign's mapper
 	 * @param schema the schema that records the checked inputs
-	 * @param checks the judged assertion checks, with the campaign's records and session port
+	 * @param checks the evaluated assertion checks, with the campaign's records and session port
 	 * @param project the staged default project
-	 * @param directory the private judge directory
+	 * @param directory the private evaluator directory
 	 * @param base the snapshot of the default project
 	 * @param attempts persists failures across slices
 	 * @param lintProfile the model and effort for assertion lint
 	 */
-	AssertionCheckRun(JsonMapper json, ProposalSchema schema, JudgedAssertionChecks checks, Path project,
+	AssertionCheckRun(JsonMapper json, ProposalSchema schema, EvaluatedAssertionChecks checks, Path project,
 		Path directory, Sha256 base, AssertionAttemptFile attempts, TrialProfile lintProfile)
 	{
 		this.json = json;
@@ -97,13 +97,13 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 * Checks every mechanically eligible test of the observed proposal.
 	 *
 	 * @return refusals for the author, in test order, or none if no proposal was observed
-	 * @throws Interrupted if the command or a judge is interrupted
-	 * @throws Unavailable if a judge gives no usable result within its attempts
+	 * @throws Interrupted if the command or an evaluator is interrupted
+	 * @throws Unavailable if an evaluator gives no usable result within its attempts
 	 * @throws UncheckedIOException if evidence or a held-out record cannot be read or written
 	 */
 	List<String> run()
 	{
-		JudgeInputs inputs = judgeInputs();
+		EvaluatorInputs inputs = evaluatorInputs();
 		if (inputs == null)
 			return List.of();
 		List<String> refusals = new ArrayList<>();
@@ -113,19 +113,19 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	}
 
 	/**
-	 * Checks one test of the observed proposal and keeps its report. A test that has no judged check, or that the
+	 * Checks one test of the observed proposal and keeps its report. A test that has no evaluated check, or that the
 	 * observed proposal does not hold as it is, starts no session.
 	 *
 	 * @param test the test that passed its mechanical checks
 	 * @return the refusals for the test
-	 * @throws Interrupted if the command or a judge is interrupted
-	 * @throws Unavailable if a judge gives no usable result within its attempts
+	 * @throws Interrupted if the command or an evaluator is interrupted
+	 * @throws Unavailable if an evaluator gives no usable result within its attempts
 	 * @throws UncheckedIOException if evidence or a held-out record cannot be read or written
 	 */
 	@Override
 	public List<String> refusals(PromptTest test)
 	{
-		JudgeInputs inputs = judgeInputs();
+		EvaluatorInputs inputs = evaluatorInputs();
 		if (inputs == null || !inputs.tests().contains(test))
 			return List.of();
 		List<String> refusals = new ArrayList<>();
@@ -145,19 +145,19 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	}
 
 	/**
-	 * Returns the judge's inputs from the observed proposal.
+	 * Returns the evaluator's inputs from the observed proposal.
 	 *
-	 * @return the inputs, or {@code null} if no proposal was observed or its tests need no judge
+	 * @return the inputs, or {@code null} if no proposal was observed or its tests need no evaluator
 	 */
-	private JudgeInputs judgeInputs()
+	private EvaluatorInputs evaluatorInputs()
 	{
 		if (observed == null)
 			return null;
-		return observed.judgeInputs().orElse(null);
+		return observed.evaluatorInputs().orElse(null);
 	}
 
 	/**
-	 * Returns the reports from this operation, with judgments only.
+	 * Returns the reports from this operation, with evaluations only.
 	 *
 	 * @return each checked test's latest report by ID
 	 */
@@ -170,34 +170,34 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 * Checks a test's prepared examples and lints its assertion declarations.
 	 *
 	 * @param test the test that passed its mechanical checks
-	 * @param inputs the eligible declarations and frozen judge
+	 * @param inputs the eligible declarations and frozen evaluator
 	 * @param examples the prepared examples of the proposal
 	 * @param refusals the correction diagnostics to append to
 	 * @return the accepted verdicts and warnings for the proposal
-	 * @throws IOException if the judge's input or record cannot be read or written
+	 * @throws IOException if the evaluator's input or record cannot be read or written
 	 * @throws InterruptedException if a session or the command is interrupted
 	 */
-	private TestReport checkTest(PromptTest test, JudgeInputs inputs, List<PreparedExample> examples,
+	private TestReport checkTest(PromptTest test, EvaluatorInputs inputs, List<PreparedExample> examples,
 		List<String> refusals) throws IOException, InterruptedException
 	{
-		String definition = schema.judgedCheckDefinition(test, inputs.requirements(), inputs.judge());
-		List<ExampleJudgment> judgments = new ArrayList<>();
+		String definition = schema.evaluatedCheckDefinition(test, inputs.requirements(), inputs.evaluator());
+		List<ExampleEvaluation> evaluations = new ArrayList<>();
 		for (PreparedExample prepared : examples)
 		{
 			if (!prepared.test().id().equals(test.id()))
 				continue;
-			JudgedExample selected = AssertionChecks.selectExample(test, inputs.requirements(), prepared.check()).
+			EvaluatedExample selected = AssertionChecks.selectExample(test, inputs.requirements(), prepared.check()).
 				orElse(null);
 			if (selected == null)
 				continue;
 			ExampleResult result = example(definition, inputs, prepared, selected);
 			if (result.disposition() == AssertionChecks.Disposition.REFUSAL)
 				refusals.add(result.diagnostic(prepared).orElseThrow());
-			judgments.add(ExampleJudgment.of(result));
+			evaluations.add(ExampleEvaluation.of(result));
 		}
 
-		AssertionEvaluatorProfile linter = inputs.judge().withProfile(lintProfile);
-		String lintDefinition = schema.judgedCheckDefinition(test, inputs.requirements(), linter);
+		AssertionEvaluatorProfile linter = inputs.evaluator().withProfile(lintProfile);
+		String lintDefinition = schema.evaluatedCheckDefinition(test, inputs.requirements(), linter);
 		Sha256 key = Sha256.of(("review\n" + lintDefinition).getBytes(StandardCharsets.UTF_8));
 		for (int count = attempts.failures(key); count < ATTEMPTS; ++count)
 		{
@@ -205,7 +205,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 			if (lint.isPresent())
 			{
 				attempts.decided(key);
-				return report(test, judgments, lint.orElseThrow(), refusals);
+				return report(test, evaluations, lint.orElseThrow(), refusals);
 			}
 			attempts.failed(key, count + 1);
 		}
@@ -213,18 +213,18 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	}
 
 	/**
-	 * Runs an example with a fresh directory on each attempt, or reads the complete recorded judgment.
+	 * Runs an example with a fresh directory on each attempt, or reads the complete recorded evaluation.
 	 *
-	 * @param definition the checked test's serialized definition and judge
-	 * @param inputs the eligible declarations and frozen judge
+	 * @param definition the checked test's serialized definition and evaluator
+	 * @param inputs the eligible declarations and frozen evaluator
 	 * @param prepared the example and case selected by its authored order
-	 * @param selected the one assertion to judge
-	 * @return the example judgment
+	 * @param selected the one assertion to evaluate
+	 * @return the example evaluation
 	 * @throws IOException if the example or its record cannot be read or written
 	 * @throws InterruptedException if a session or the command is interrupted
 	 */
-	private ExampleResult example(String definition, JudgeInputs inputs, PreparedExample prepared,
-		JudgedExample selected) throws IOException, InterruptedException
+	private ExampleResult example(String definition, EvaluatorInputs inputs, PreparedExample prepared,
+		EvaluatedExample selected) throws IOException, InterruptedException
 	{
 		Sha256 key = exampleKey(definition, prepared, selected);
 		for (int count = attempts.failures(key); count < ATTEMPTS; ++count)
@@ -232,7 +232,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 			try (TemporaryDirectories temporary = new TemporaryDirectories())
 			{
 				Path scratch = temporary.add(Files.createTempDirectory(directory.getParent(), "assertion-example-"));
-				Optional<ExampleResult> result = checks.example(key, inputs.judge(), prepared, selected, project, scratch);
+				Optional<ExampleResult> result = checks.example(key, inputs.evaluator(), prepared, selected, project, scratch);
 				if (result.isPresent())
 				{
 					attempts.decided(key);
@@ -241,19 +241,19 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 			}
 			attempts.failed(key, count + 1);
 		}
-		throw new Unavailable("The judge for prompt test `" + prepared.test().id() + "`, assertion `" +
+		throw new Unavailable("The evaluator for prompt test `" + prepared.test().id() + "`, assertion `" +
 			prepared.check().assertionId() + "`, example `" + prepared.check().exampleId() + "`");
 	}
 
 	/**
 	 * Identifies a check by its exact inputs and, for actions, the default workspace evidence.
 	 *
-	 * @param definition the checked test's serialized definition and judge
+	 * @param definition the checked test's serialized definition and evaluator
 	 * @param prepared the selected example and case
 	 * @param selected the assertion to decide
 	 * @return the held-out record key
 	 */
-	private Sha256 exampleKey(String definition, PreparedExample prepared, JudgedExample selected)
+	private Sha256 exampleKey(String definition, PreparedExample prepared, EvaluatedExample selected)
 	{
 		ObjectNode identity = json.createObjectNode().put("kind", "example").put("definition", definition).
 			put("assertion", prepared.check().assertionId()).put("example", prepared.check().exampleId()).
@@ -272,12 +272,12 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 * Collects reportable findings and adds a refusal when an assertion needs unavailable evidence.
 	 *
 	 * @param test the linted test
-	 * @param examples the test's example judgments
+	 * @param examples the test's example evaluations
 	 * @param findings the test's lint findings
 	 * @param refusals the correction diagnostics to append to
 	 * @return the report
 	 */
-	private static TestReport report(PromptTest test, List<ExampleJudgment> examples, List<Finding> findings,
+	private static TestReport report(PromptTest test, List<ExampleEvaluation> examples, List<Finding> findings,
 		List<String> refusals)
 	{
 		for (Finding finding : findings)
@@ -286,7 +286,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	}
 
 	/**
-	 * Carries a judge interruption across the synchronous author validation callback.
+	 * Carries an evaluator interruption across the synchronous author validation callback.
 	 */
 	static final class Interrupted extends RuntimeException
 	{

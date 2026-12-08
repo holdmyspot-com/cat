@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -58,7 +58,7 @@ import java.util.UUID;
  * Runs the lint trials of prompt tests before CAT presents a proposal: one trial on the incumbent and one on the
  * control source for each test case of a test, development and held-out alike, in the test's weakest cell of the
  * lint harness: the harness that the campaign starts in when it evaluates the test, and otherwise the first harness by
- * name that does. The trials run through the lint harness's own port, and that harness's judge version reads their
+ * name that does. The trials run through the lint harness's own port, and that harness's evaluator version reads their
  * evidence. What the trials show about a test is in {@link LintResult#findings}.
  * <p>
  * Lint trials are targeted, as the guard pilot's trials are: they enter no count, record no campaign event and spend no
@@ -89,7 +89,7 @@ public final class LintTrials
 	private final WorkspacePort workspace;
 	private final Path target;
 	private final GuardPilot.DirectoryRemoval directoryRemoval;
-	private final JudgeProtocol judge;
+	private final EvaluatorProtocol evaluator;
 	private final VerdictRecords verdicts;
 	private final JsonMapper json;
 	private final int ceiling;
@@ -97,11 +97,11 @@ public final class LintTrials
 	/**
 	 * Creates the runner.
 	 *
-	 * @param sessions   starts judges, and the trials of a harness without its own port
+	 * @param sessions   starts evaluators, and the trials of a harness without its own port
 	 * @param harnesses starts the trials of each harness that has its own port
 	 * @param workspace  stages the sources
 	 * @param target     the normalized project-relative path of the target prompt file
-	 * @param judge      builds judge requests and reads their verdicts
+	 * @param evaluator      builds evaluator requests and reads their verdicts
 	 * @param verdicts   the campaign's verdict records, which lint trials take and write as any trial does
 	 * @param json       the JSON mapper that edits a dependent hook registration
 	 * @param ceiling    the most sessions that run at a time
@@ -110,14 +110,14 @@ public final class LintTrials
 	 *                                  positive
 	 */
 	public LintTrials(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace, Path target,
-		JudgeProtocol judge, VerdictRecords verdicts, JsonMapper json, int ceiling)
+		EvaluatorProtocol evaluator, VerdictRecords verdicts, JsonMapper json, int ceiling)
 	{
 		requireThat(sessions, "sessions").isNotNull();
 		requireThat(harnesses, "harnesses").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
 		requireThat(PortablePaths.isRooted(target), "target.isRooted()").isFalse();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(verdicts, "verdicts").isNotNull();
 		requireThat(json, "json").isNotNull();
 		requireThat(ceiling, "ceiling").isPositive();
@@ -126,7 +126,7 @@ public final class LintTrials
 		this.workspace = workspace;
 		this.target = target;
 		this.directoryRemoval = TemporaryDirectories::deleteRecursively;
-		this.judge = judge;
+		this.evaluator = evaluator;
 		this.verdicts = verdicts;
 		this.json = json;
 		this.ceiling = ceiling;
@@ -138,8 +138,8 @@ public final class LintTrials
 	 * An earlier trial is decided again on its record, without a session, when its project copies remain and nothing
 	 * that shapes its session changed: the source that it ran on and the files of it that its project holds, the cell
 	 * and its profile, the test case with its turns, values and workspace files, the trial plugins and the harness's
-	 * session environment. The built-in tools then run again on the record, a judged assertion whose judging is
-	 * unchanged keeps its verdict, and a judge decides only the other judged assertions. Any other trial runs a
+	 * session environment. The built-in tools then run again on the record, an evaluated assertion whose evaluating is
+	 * unchanged keeps its verdict, and an evaluator decides only the other evaluated assertions. Any other trial runs a
 	 * session. An earlier trial that no trial is decided on again has its project copies deleted, and an earlier
 	 * launch that no trial resumes is discarded.
 	 * <p>
@@ -259,7 +259,7 @@ public final class LintTrials
 				batch.stagedOn(harnessSources);
 			}
 			Map<String, LintResult> reserved = places;
-			new TrialRun(sessions, target, judge, verdicts, directoryRemoval, ceiling, NOUN, contract, batches,
+			new TrialRun(sessions, target, evaluator, verdicts, directoryRemoval, ceiling, NOUN, contract, batches,
 				() -> checkpoint.save(snapshot(reserved, batches)), slice).run();
 		}
 		for (LintBatch batch : batches)
@@ -333,7 +333,7 @@ public final class LintTrials
 	 * Returns the port that starts the trials of a harness.
 	 *
 	 * @param harness the harness
-	 * @return the harness's own port, or the port that starts judges if the harness has none
+	 * @return the harness's own port, or the port that starts evaluators if the harness has none
 	 */
 	private SessionPort trialSessions(Harness harness)
 	{
@@ -426,7 +426,7 @@ public final class LintTrials
 			}
 			reused = reusable(earlier, plan, pending.keySet(), obsolete);
 		}
-		LintBatch batch = new LintBatch(test, cell, conditions, testCases, plan, reused, pending, contract.judge());
+		LintBatch batch = new LintBatch(test, cell, conditions, testCases, plan, reused, pending, contract.evaluator());
 		if (earlier != null)
 		{
 			String pause = retainedPause(earlier, pending);
@@ -591,7 +591,7 @@ public final class LintTrials
 			boolean spent = recovery.values().removeIf(PilotTrialRecovery::isExhausted);
 			if (!result.paused() && !spent)
 				return result;
-			return new LintResult(result.testId(), result.harness(), result.cellId(), result.judgeVersion(),
+			return new LintResult(result.testId(), result.harness(), result.cellId(), result.evaluatorVersion(),
 				result.plan(),
 				result.trials(), UNFINISHED, false, recovery);
 		});
@@ -737,10 +737,10 @@ public final class LintTrials
 		private final LintHarness conditions;
 		private final Harness harness;
 		/**
-		 * The judge version of the harness that the trials run in, which reads their evidence.
+		 * The evaluator version of the harness that the trials run in, which reads their evidence.
 		 */
-		private final int judgeVersion;
-		private final AssertionEvaluatorProfile judgeProfile;
+		private final int evaluatorVersion;
+		private final AssertionEvaluatorProfile evaluatorProfile;
 		/**
 		 * The trial of each position that ended; {@code null} for a trial that did not.
 		 */
@@ -760,11 +760,11 @@ public final class LintTrials
 		 * @param plan          the digest of everything that shapes each trial's session, by position
 		 * @param reused        the earlier trial of each position that is decided again on its record
 		 * @param undecided     the earlier recovery state that the trials keep, by position
-		 * @param judgeProfile  the contract's judge
+		 * @param evaluatorProfile  the contract's evaluator
 		 */
 		LintBatch(PromptTest test, Cell cell, LintHarness conditions, List<TestCase> testCases, List<Sha256> plan,
 			Map<Integer, LintTrial> reused, Map<Integer, PilotTrialRecovery> undecided,
-				AssertionEvaluatorProfile judgeProfile)
+				AssertionEvaluatorProfile evaluatorProfile)
 		{
 			// A reused trial is decided again, so no trial counts as ended before the run
 			super(test, cell, conditions.trialSessions(), plan.size(), NOUN, 0, undecided);
@@ -773,8 +773,8 @@ public final class LintTrials
 			this.reused = Map.copyOf(reused);
 			this.conditions = conditions;
 			this.harness = conditions.harness();
-			this.judgeVersion = conditions.trialSessions().judgeVersion();
-			this.judgeProfile = judgeProfile;
+			this.evaluatorVersion = conditions.trialSessions().evaluatorVersion();
+			this.evaluatorProfile = evaluatorProfile;
 			this.trials = new LintTrial[plan.size()];
 		}
 
@@ -856,33 +856,33 @@ public final class LintTrials
 
 		@Override
 		public Map<String, VerdictRecord> keptVerdicts(int position, DrawnTestCase testCase,
-			SessionResult.Completed trial, List<JudgedAssertion> assertions)
+			SessionResult.Completed trial, List<EvaluatedAssertion> assertions)
 		{
 			LintTrial earlier = reused.get(position);
 			// A trial whose earlier record could not be read ran a new session, which no earlier verdict decided
 			if (earlier == null || !earlier.session().equals(trial))
 				return Map.of();
 			Map<String, VerdictRecord> kept = new LinkedHashMap<>();
-			for (JudgedAssertion assertion : assertions)
+			for (EvaluatedAssertion assertion : assertions)
 			{
 				String id = assertion.assertion().id();
 				VerdictRecord verdict = earlier.verdicts().get(id);
-				if (verdict != null && judging(testCase, assertion).equals(earlier.judging().get(id)))
+				if (verdict != null && evaluating(testCase, assertion).equals(earlier.evaluating().get(id)))
 					kept.put(id, verdict);
 			}
 			return kept;
 		}
 
 		/**
-		 * Returns the digest of what decides a judged assertion's verdict on a trial.
+		 * Returns the digest of what decides an evaluated assertion's verdict on a trial.
 		 *
 		 * @param testCase  the trial's test case
-		 * @param assertion the judged assertion
+		 * @param assertion the evaluated assertion
 		 * @return the digest
 		 */
-		private Sha256 judging(DrawnTestCase testCase, JudgedAssertion assertion)
+		private Sha256 evaluating(DrawnTestCase testCase, EvaluatedAssertion assertion)
 		{
-			return LintKeys.judging(judgeVersion, judgeProfile, testCase, assertion);
+			return LintKeys.evaluating(evaluatorVersion, evaluatorProfile, testCase, assertion);
 		}
 
 		@Override
@@ -899,19 +899,19 @@ public final class LintTrials
 		{
 			int position = decision.position();
 			Map<String, VerdictRecord> decidedVerdicts = new LinkedHashMap<>();
-			Map<String, Sha256> judging = new LinkedHashMap<>();
-			for (JudgedAssertion assertion : decision.judged())
+			Map<String, Sha256> evaluating = new LinkedHashMap<>();
+			for (EvaluatedAssertion assertion : decision.evaluated())
 			{
 				String id = assertion.assertion().id();
 				VerdictRecord verdict = decision.verdicts().get(id);
 				if (verdict != null)
 				{
 					decidedVerdicts.put(id, verdict);
-					judging.put(id, judging(decision.testCase(), assertion));
+					evaluating.put(id, evaluating(decision.testCase(), assertion));
 				}
 			}
 			trials[position] = new LintTrial(position, LintPlan.role(position), decision.testCase().testCase(),
-				plan.get(position), decision.trial(), decision.assertions(), decidedVerdicts, judging, decision.record(),
+				plan.get(position), decision.trial(), decision.assertions(), decidedVerdicts, evaluating, decision.record(),
 				Optional.empty(), attempts(position, decision.trial(), infrastructureAttempts));
 		}
 
@@ -982,7 +982,7 @@ public final class LintTrials
 				return result(UNFINISHED, false);
 			if (!isPaused())
 				return earlier;
-			return new LintResult(earlier.testId(), earlier.harness(), earlier.cellId(), earlier.judgeVersion(),
+			return new LintResult(earlier.testId(), earlier.harness(), earlier.cellId(), earlier.evaluatorVersion(),
 				earlier.plan(),
 				earlier.trials(), stopReason(), true, earlier.pendingTrials());
 		}
@@ -1004,7 +1004,7 @@ public final class LintTrials
 					if (trial != null)
 						ended.add(trial);
 				}
-				return new LintResult(test().id(), harness, cell().id(), judgeVersion, plan, ended, reason, pause,
+				return new LintResult(test().id(), harness, cell().id(), evaluatorVersion, plan, ended, reason, pause,
 					pendingTrials());
 			}
 		}

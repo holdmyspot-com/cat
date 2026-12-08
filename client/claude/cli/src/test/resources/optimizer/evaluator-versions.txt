@@ -1,5 +1,5 @@
-# The judge versions that ClaudeSessions has declared, one per line, each followed by the SHA-256 hash of the judge
-# profile and rendered evidence section that ClaudeJudgeVersionTest computes from fixed input. When the hash changes,
+# The evaluator versions that ClaudeSessions has declared, one per line, each followed by the SHA-256 hash of the evaluator
+# profile and rendered evidence section that ClaudeEvaluatorVersionTest computes from fixed input. When the hash changes,
 # increment the version in ClaudeSessions and add a line for the new version.
 1 569c6083358ec4735820d534e25218064aa3d6df16f3a9e08635abf9924b04fa
 2 be6cec353d2b55afa1a1726c30f6d1aa1250ad26dc099ce1ff9be1c5e3f93e01
@@ -14,12 +14,14 @@
 11 a3032a4e24d1b345475629f43f88b10f5e718c2ae38ecb7e3186538ff892d5c2
 12 a3032a4e24d1b345475629f43f88b10f5e718c2ae38ecb7e3186538ff892d5c2
 13 a3032a4e24d1b345475629f43f88b10f5e718c2ae38ecb7e3186538ff892d5c2
-# Served judges now receive paths to the broker's evidence copies.
+# Served evaluators now receive paths to the broker's evidence copies.
 14 a3032a4e24d1b345475629f43f88b10f5e718c2ae38ecb7e3186538ff892d5c2
-# Judged assertions of the response scope are judged from the replies alone, with the response prompt.
+# Evaluated assertions of the response scope are evaluated from the replies alone, with the response prompt.
 15 515d1d6b7edb3fb482dd998a8f418d1b73bfcc8db810c84f9ec99cf0ad09cb3b
 16 9796574181484c11a59f81167a95e8ff47582b07b956a16aea570c82e2311fe8
 # The optimizer role profile is the binding of executor-xhigh: fable at high effort.
 17 4ec058f329a027f134117ffe887b6321506d9e9abc42e8f246f8df1627021440
 # The evaluator's model and effort are no longer part of the hash: each evaluator setting records them with its agent.
 18 03144cdfdb58d29c1a46bf45e6b7732ecd10111e41521887451112e2634935b9
+# The evaluator prompts and the on_tool_failure value now use the word evaluator for the role.
+19 70507d1bc4b12fe8c14c37485e3ca104ed76d87752450250c7dc8dd3196c2246

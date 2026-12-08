@@ -170,7 +170,7 @@ public final class PeerTrialSessionsTest
 		FakeProfileInventory profiles = new FakeProfileInventory();
 		return new HarnessMetadata(Harness.CLAUDE,
 			new ProfileEvidence(profiles.inventory(), profiles.ranking(), Map.of()),
-			ContractFixtures.judge().profile(), List.of(), "0".repeat(64), List.of(),
+			ContractFixtures.evaluator().profile(), List.of(), "0".repeat(64), List.of(),
 			new HarnessRuntime("test-1.0", 1, "1.0", 1, true), Optional.empty());
 	}
 

@@ -117,7 +117,7 @@ public final class PromptOptimizerCliTest
 				HarnessMetadata result = HarnessMetadata.read(JsonMapper.builder().build(),
 					new ByteArrayInputStream(bytes.toByteArray()));
 				requireThat(result.harness(), "harness").isEqualTo(harness);
-				requireThat(result.roleProfile(), "roleProfile").isEqualTo(ContractFixtures.judge().profile());
+				requireThat(result.roleProfile(), "roleProfile").isEqualTo(ContractFixtures.evaluator().profile());
 				requireThat(result.profiles().inventory(), "inventory").isEqualTo(FakeProfileInventory.INVENTORY);
 				requireThat(result.loaderFiles(), "stagedLoaderFiles").isEmpty();
 				requireThat(result.loaderPaths().orElseThrow(), "configuredLoaderPaths").size().isEqualTo(1);

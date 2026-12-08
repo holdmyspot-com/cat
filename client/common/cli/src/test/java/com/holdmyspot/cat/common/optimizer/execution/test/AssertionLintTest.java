@@ -32,20 +32,21 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class AssertionLintTest
 {
-	private static final Path JUDGE_DIRECTORY = Path.of("review", "judge");
-	private static final AssertionEvaluatorProfile FROZEN = new AssertionEvaluatorProfile(new TrialProfile("frozen-judge",
-		"high"), "Evaluate a trial.", "Judge the trial.", "Use the trial verdict.", "{}");
+	private static final Path EVALUATOR_DIRECTORY = Path.of("review", "evaluator");
+	private static final AssertionEvaluatorProfile FROZEN = new AssertionEvaluatorProfile(
+		new TrialProfile("frozen-evaluator", "high"), "Evaluate a trial.", "Evaluate the trial.",
+		"Use the trial verdict.", "{}");
 	private static final MappedAssertion FILE = new MappedAssertion(new Assertion("saved_file", AssertionKind.EFFECT,
 		null, OnToolFailure.FAIL, "The agent saved the file.", "Requires meaning.", EvidenceScope.RESPONSE), "save");
 	private static final MappedAssertion REPLY = new MappedAssertion(new Assertion("explained", AssertionKind.EFFECT,
-		"pattern backup", OnToolFailure.JUDGE, "The assistant explains why it needs a backup.", null,
+		"pattern backup", OnToolFailure.EVALUATOR, "The assistant explains why it needs a backup.", null,
 		EvidenceScope.ACTIONS), "explain");
 	private static final MappedAssertion COMMAND = new MappedAssertion(new Assertion("ran_command",
 		AssertionKind.EFFECT, null, "The agent ran the backup tool."), "save");
 	private static final MappedAssertion MECHANICAL = new MappedAssertion(new Assertion("left_file",
 		AssertionKind.EFFECT, "file-exists backup.txt", "The backup file exists."), "save");
 	private static final MappedAssertion SHORT = new MappedAssertion(new Assertion("short_answer", AssertionKind.EFFECT,
-		null, OnToolFailure.FAIL, "The reply is short.", "Brevity needs a judge.", EvidenceScope.RESPONSE), "answer");
+		null, OnToolFailure.FAIL, "The reply is short.", "Brevity needs an evaluator.", EvidenceScope.RESPONSE), "answer");
 
 	private final AssertionLint lint = new AssertionLint(JsonMapper.builder().build());
 
@@ -63,12 +64,12 @@ public final class AssertionLintTest
 	public void skipsMechanicalOnlyTest()
 	{
 		// Requirement: R-L16
-		requireThat(lint.request(JUDGE_DIRECTORY, FROZEN, List.of(MECHANICAL), Map.of()).isEmpty(), "skipped").
+		requireThat(lint.request(EVALUATOR_DIRECTORY, FROZEN, List.of(MECHANICAL), Map.of()).isEmpty(), "skipped").
 			isTrue();
 	}
 
 	/**
-	 * Checks that a judge fallback and its mechanical context receive one held-out lint under the frozen profile.
+	 * Checks that an evaluator fallback and its mechanical context receive one held-out lint under the frozen profile.
 	 */
 	@Test
 	public void requestsOneHeldOutLint()
@@ -77,12 +78,12 @@ public final class AssertionLintTest
 		// Requirement: R-L20
 		Requirement requirement = new Requirement("explain", "Explain the need for a backup.", "rules/backup.md",
 			null, List.of("unexplained"));
-		SessionRequest request = lint.request(JUDGE_DIRECTORY, FROZEN, List.of(MECHANICAL, REPLY),
+		SessionRequest request = lint.request(EVALUATOR_DIRECTORY, FROZEN, List.of(MECHANICAL, REPLY),
 			Map.of(requirement.id(), requirement)).orElseThrow();
-		requireThat(request.role(), "role").isEqualTo(SessionRole.JUDGE);
+		requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR);
 		requireThat(request.part(), "part").isEqualTo(Part.HELD_OUT);
 		requireThat(request.profile(), "profile").isEqualTo(FROZEN.profile());
-		requireThat(request.source(), "source").isEqualTo(JUDGE_DIRECTORY);
+		requireThat(request.source(), "source").isEqualTo(EVALUATOR_DIRECTORY);
 		requireThat(request.timeLimit(), "timeLimit").isEqualTo(Duration.ofMinutes(10));
 		requireThat(request.readOnly(), "readOnly").isEmpty();
 		requireThat(request.files().isEmpty(), "noFiles").isTrue();
@@ -131,7 +132,7 @@ public final class AssertionLintTest
 		// Requirement: R-L24
 		String output = output(
 			item("short_answer", "degree_word_without_measurable_condition",
-				"The word 'short' leaves the length to the judge.", "count [.!?] 1 3"),
+				"The word 'short' leaves the length to the evaluator.", "count [.!?] 1 3"),
 			item("ran_command", "degree_word_without_measurable_condition", "The word 'promptly' sets no time.",
 				null));
 
@@ -139,7 +140,7 @@ public final class AssertionLintTest
 
 		requireThat(findings, "findings").isEqualTo(List.of(
 			new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
-				"The word 'short' leaves the length to the judge.", "count"),
+				"The word 'short' leaves the length to the evaluator.", "count"),
 			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 				"The word 'promptly' sets no time.", null)));
 		requireThat(findings.get(0).kind().refuses(), "withTool").isTrue();
@@ -177,22 +178,22 @@ public final class AssertionLintTest
 	{
 		// Requirement: R-L24
 		Finding withTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
-			"The word 'short' leaves the length to the judge.", "count");
+			"The word 'short' leaves the length to the evaluator.", "count");
 		Finding withoutTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
-			"The word 'short' leaves the length to the judge.", null);
+			"The word 'short' leaves the length to the evaluator.", null);
 		Finding warning = new Finding("explained", Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the reply matters.", null);
 
 		requireThat(withTool.refusal("brevity").orElseThrow(), "withTool").
-			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the judge.").
+			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the evaluator.").
 			contains("measurable condition").contains("`count`").contains("`evaluator_reason`");
 		requireThat(withoutTool.refusal("brevity").orElseThrow(), "withoutTool").
-			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the judge.").
+			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the evaluator.").
 			contains("measurable condition").contains("`evaluator_reason`").doesNotContain("`count`");
 		requireThat(warning.refusal("brevity").isEmpty(), "warning").isTrue();
 	}
 
 	/**
-	 * Accepts a complete lint that finds nothing when the judge only decides meaning from action evidence.
+	 * Accepts a complete lint that finds nothing when the evaluator only decides meaning from action evidence.
 	 */
 	@Test
 	public void acceptsLintWithoutFindings()
@@ -209,7 +210,7 @@ public final class AssertionLintTest
 	}
 
 	/**
-	 * Rejects a report that cannot establish a complete and admissible decision for every judged assertion.
+	 * Rejects a report that cannot establish a complete and admissible decision for every evaluated assertion.
 	 *
 	 * @param description the reason CAT rejects the output
 	 * @param output the linter's final response
@@ -232,8 +233,8 @@ public final class AssertionLintTest
 		String clean = item("ran_command", "no_finding", "The scope is suitable.", null);
 		return new Object[][]
 		{
-			{"missing judged assertion", output()},
-			{"duplicate judged assertion", output(clean, clean)},
+			{"missing evaluated assertion", output()},
+			{"duplicate evaluated assertion", output(clean, clean)},
 			{"unknown assertion", output(clean, item("unknown", "no_finding", "Suitable.", null))},
 			{"mechanical assertion", output(clean, item("left_file", "no_finding", "Suitable.", null))},
 			{"finding contradicts scope",

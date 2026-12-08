@@ -20,13 +20,13 @@ public final class SessionRequestFixtures
 	 * Returns the part of the contract that a session of a role reads, taking a trial to be a development trial.
 	 *
 	 * @param role the session's role
-	 * @return {@link Part#HELD_OUT} for the judge, otherwise {@link Part#DEVELOPMENT}
+	 * @return {@link Part#HELD_OUT} for the evaluator, otherwise {@link Part#DEVELOPMENT}
 	 */
 	public static Part partOf(SessionRole role)
 	{
 		return switch (role)
 		{
-			case JUDGE -> Part.HELD_OUT;
+			case EVALUATOR -> Part.HELD_OUT;
 			case TRIAL, TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR, CONTRACT_AUTHOR,
 				MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER -> Part.DEVELOPMENT;
 		};

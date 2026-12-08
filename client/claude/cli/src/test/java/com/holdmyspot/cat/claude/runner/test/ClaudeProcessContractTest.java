@@ -23,15 +23,15 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Runs {@link HarnessProcessContract} on {@link ClaudeProcess} over a {@link FakeHarnessCli} that plays the Claude CLI.
  * <p>
- * A reply's lines have the shape of those that Claude Code 2.1.286 printed in the timelines under
- * {@code runner/turn-boundary}: the {@code running} state, {@code system/init}, one assistant event per message, the
- * root result and the {@code idle} state. A rejected turn prints the error result that Claude Code 2.1.310 printed
- * when it could not reach the model service, trimmed from a 2026-10-28 runner transcript, as in
- * {@link ClaudeProcessTest}. A turn that blocks until it is interrupted plays Claude Code 2.1.304's recorded
- * interrupted judge turn, {@code optimizer/sessions/interrupted-judge-turn-1.jsonl}: it prints the lines before the
- * {@code control_response} line, and prints the rest, which end the turn with an {@code error_during_execution}
- * result, once the runner asks Claude to interrupt. A harness that exits prints the {@code running} state and
- * {@code system/init} and then ends its output and exits.
+ * A reply's lines have the shape of those that Claude Code 2.1.286 printed in the timelines under {@code
+ * runner/turn-boundary}: the {@code running} state, {@code system/init}, one assistant event per message, the root
+ * result and the {@code idle} state. A rejected turn prints the error result that Claude Code 2.1.310 printed when it
+ * could not reach the model service, trimmed from a 2026-10-28 runner transcript, as in {@link ClaudeProcessTest}. A
+ * turn that blocks until it is interrupted plays Claude Code 2.1.304's recorded interrupted evaluator turn, {@code
+ * optimizer/sessions/interrupted-evaluator-turn-1.jsonl}: it prints the lines before the {@code control_response} line,
+ * and prints the rest, which end the turn with an {@code error_during_execution} result, once the runner asks Claude to
+ * interrupt. A harness that exits prints the {@code running} state and {@code system/init} and then ends its output and
+ * exits.
  */
 public final class ClaudeProcessContractTest extends HarnessProcessContract
 {
@@ -160,7 +160,7 @@ public final class ClaudeProcessContractTest extends HarnessProcessContract
 	private static List<String> interruptedTurn() throws IOException
 	{
 		try (InputStream stream = ClaudeProcessContractTest.class.getResourceAsStream(
-			"/optimizer/sessions/interrupted-judge-turn-1.jsonl"))
+			"/optimizer/sessions/interrupted-evaluator-turn-1.jsonl"))
 		{
 			requireThat(stream, "resource").isNotNull();
 			return new String(stream.readAllBytes(), UTF_8).lines().toList();

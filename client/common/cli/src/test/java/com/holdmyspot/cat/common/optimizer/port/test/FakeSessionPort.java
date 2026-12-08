@@ -59,9 +59,9 @@ public class FakeSessionPort implements SessionPort
 	 */
 	public static final String SESSION_ENVIRONMENT_RELEASE = "0.7";
 	/**
-	 * The judge version that every fake port reports.
+	 * The evaluator version that every fake port reports.
 	 */
-	public static final int JUDGE_VERSION = 7;
+	public static final int EVALUATOR_VERSION = 7;
 	/**
 	 * The directories that a port reports as holding its runs unless the test supplies its own: a results folder and a
 	 * held-out results folder, as a real port has, which do not exist.
@@ -104,9 +104,9 @@ public class FakeSessionPort implements SessionPort
 	 */
 	private volatile int sessionEnvironmentVersion = SESSION_ENVIRONMENT_VERSION;
 	/**
-	 * The version that {@link #judgeVersion()} reports.
+	 * The version that {@link #evaluatorVersion()} reports.
 	 */
-	private volatile int judgeVersion = JUDGE_VERSION;
+	private volatile int evaluatorVersion = EVALUATOR_VERSION;
 	/**
 	 * What the test does with each session as it starts.
 	 */
@@ -199,21 +199,21 @@ public class FakeSessionPort implements SessionPort
 	}
 
 	@Override
-	public int judgeVersion()
+	public int evaluatorVersion()
 	{
-		return judgeVersion;
+		return evaluatorVersion;
 	}
 
 	/**
-	 * Sets the judge version, as a port of another CAT release reports it.
+	 * Sets the evaluator version, as a port of another CAT release reports it.
 	 *
-	 * @param version the version that {@link #judgeVersion()} reports; by default, {@link #JUDGE_VERSION}
+	 * @param version the version that {@link #evaluatorVersion()} reports; by default, {@link #EVALUATOR_VERSION}
 	 * @throws IllegalArgumentException if {@code version} is not positive
 	 */
-	public void judgeVersion(int version)
+	public void evaluatorVersion(int version)
 	{
 		requireThat(version, "version").isPositive();
-		this.judgeVersion = version;
+		this.evaluatorVersion = version;
 	}
 
 	@Override

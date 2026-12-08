@@ -17,5 +17,5 @@ public enum TrialState
 	 * The trial has a pass or fail result and waits for earlier trials with the same cell, purpose, snapshot and series
 	 * to enter campaign evidence first.
 	 */
-	JUDGED
+	EVALUATED
 }

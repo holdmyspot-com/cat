@@ -23,14 +23,14 @@ import java.util.Optional;
  *
  * @param role the kind of work that the session performs
  * @param part the part of the contract whose content the session may read: {@link Part#HELD_OUT} for formal and
- *   baseline trials and for judges, which run under the held-out results folder and are denied nothing, and
+ *   baseline trials and for evaluators, which run under the held-out results folder and are denied nothing, and
  *   {@link Part#DEVELOPMENT} for every other session, which is denied reading every held-out location
  * @param source the directory that the session works in
  * @param turns the complete turn sequence, sent one turn at a time
- * @param readOnly paths that the session may read but never write, such as a judge's evidence
+ * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
  * @param timeLimit how long the session may run before its remaining turns are abandoned
  * @param profile the model and reasoning effort that the session starts under: a trial's cell profile, or the role
- *   profile for the contract author, judge and prompt author. It names both, so the session never runs under the
+ *   profile for the contract author, evaluator and prompt author. It names both, so the session never runs under the
  *   harness's default model or effort.
  * @param files the files that the workspace receives on top of {@code source} before the first turn: a trial's
  *   workspace files, or the contract author's draft directory; {@link TestWorkspace#NONE} for every other session
@@ -57,11 +57,11 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param part the part of the contract whose content the session may read
 	 * @param source the directory that the session works in
 	 * @param turns the complete turn sequence, sent one turn at a time
-	 * @param readOnly paths that the session may read but never write, such as a judge's evidence
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if a judge's
+	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, or if the {@code part} of a trial failure classifier, a prompt
 	 *   approach ranker, a prompt author, the contract author, a made-up trials author or an assertion rewriter is not
 	 *   {@link Part#DEVELOPMENT}
@@ -79,12 +79,12 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param part the part of the contract whose content the session may read
 	 * @param source the directory that the session works in
 	 * @param turns the complete turn sequence, sent one turn at a time
-	 * @param readOnly paths that the session may read but never write, such as a judge's evidence
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if a judge's
+	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
 	 *   ranker, a prompt author, the contract author, a made-up trials author or an assertion rewriter is not
 	 *   {@link Part#DEVELOPMENT}, or if a session other than a
@@ -103,13 +103,13 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param part the part of the contract whose content the session may read
 	 * @param source the directory that the session works in
 	 * @param turns the complete turn sequence, sent one turn at a time
-	 * @param readOnly paths that the session may read but never write, such as a judge's evidence
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
 	 * @param plugins the plugin directories that a trial installs, and no other plugin
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if a judge's
+	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
 	 *   ranker, a prompt author, the contract author, a made-up trials author or an assertion rewriter is not
 	 *   {@link Part#DEVELOPMENT}, if a session other than a trial
@@ -128,14 +128,14 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param part the part of the contract whose content the session may read
 	 * @param source the directory that the session works in
 	 * @param turns the complete turn sequence, sent one turn at a time
-	 * @param readOnly paths that the session may read but never write, such as a judge's evidence
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
 	 * @param plugins the plugin directories that a trial installs, and no other plugin
 	 * @param followUp chooses at most one turn to send after the last of {@code turns}
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if a judge's
+	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
 	 *   ranker, a prompt author, the contract author, a made-up trials author or an assertion rewriter is not
 	 *   {@link Part#DEVELOPMENT}, if a session other than a trial
@@ -155,7 +155,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param part the part of the contract whose content the session may read
 	 * @param source the directory that the session works in
 	 * @param turns the complete turn sequence, sent one turn at a time
-	 * @param readOnly paths that the session may read but never write, such as a judge's evidence
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
@@ -180,7 +180,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param part the part of the contract whose content the session may read
 	 * @param source the directory that the session works in
 	 * @param turns the complete turn sequence, sent one turn at a time
-	 * @param readOnly paths that the session may read but never write, such as a judge's evidence
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
@@ -191,7 +191,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param evidencePrompt the optional first turn whose evidence paths the runner supplies
 	 * @param pluginInputs the ordered trial plugin inputs
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if a judge's
+	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
 	 *   ranker, a prompt author, the contract author, a made-up trials author or an assertion rewriter is not
 	 *   {@link Part#DEVELOPMENT}, if a session other than a trial
@@ -205,7 +205,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 		Part rolePart = switch (role)
 		{
 			case TRIAL -> part;
-			case JUDGE -> Part.HELD_OUT;
+			case EVALUATOR -> Part.HELD_OUT;
 			case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR, CONTRACT_AUTHOR, MADE_UP_TRIALS_AUTHOR,
 				ASSERTION_REWRITER -> Part.DEVELOPMENT;
 		};

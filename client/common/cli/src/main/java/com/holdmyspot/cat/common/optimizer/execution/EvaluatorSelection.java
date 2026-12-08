@@ -9,7 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
@@ -125,7 +125,7 @@ public final class EvaluatorSelection
 	 *                              for the cheapest, medium or high tier
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	public EvaluatorSelectionResult select(PromptTest test, JudgedAssertion assertion, Path project,
+	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
 		Path authorDirectory, Path scratch) throws IOException, InterruptedException
 	{
 		requireThat(test, "test").isNotNull();
@@ -135,7 +135,7 @@ public final class EvaluatorSelection
 		requireThat(scratch, "scratch").isNotNull();
 		List<Member> members = new ArrayList<>(harnesses.size());
 		for (SelectionHarness harness : harnesses)
-			members.add(new Member(harness, new AssertionExampleEvidence(json, harness.judge()), resolveTiers(harness)));
+			members.add(new Member(harness, new AssertionExampleEvidence(json, harness.protocol()), resolveTiers(harness)));
 		List<TestCase> cases = split.testCases(test, Part.DEVELOPMENT);
 		if (cases.isEmpty())
 			throw new IOException("The prompt test '" + test.id() + "' has no development test case");
@@ -186,7 +186,7 @@ public final class EvaluatorSelection
 	 * @throws IOException          if the session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private List<MadeUpTrial> writeTrials(PromptTest test, JudgedAssertion assertion, Path authorDirectory,
+	private List<MadeUpTrial> writeTrials(PromptTest test, EvaluatedAssertion assertion, Path authorDirectory,
 		List<TestCase> cases, Path scratch) throws IOException, InterruptedException
 	{
 		SessionRequest request = madeUpTrials.request(authorDirectory, authoring, MadeUpTrialsJob.TUNING, assertion,
@@ -223,7 +223,7 @@ public final class EvaluatorSelection
 		int previous = Integer.MAX_VALUE;
 		while (true)
 		{
-			JudgedAssertion current = state.current();
+			EvaluatedAssertion current = state.current();
 			List<TuningRecord> records = new ArrayList<>(state.live.size());
 			for (MadeUpTrial trial : state.live)
 			{
@@ -275,7 +275,7 @@ public final class EvaluatorSelection
 		}
 		if (remaining.isEmpty())
 			return new EvaluatorSelectionResult.HarnessSelection(name, member.ladder().getFirst(), null, List.of());
-		JudgedAssertion current = state.current();
+		EvaluatedAssertion current = state.current();
 		for (AssertionEvaluatorTierResolution resolution : member.ladder().subList(1, member.ladder().size()))
 		{
 			remaining.clear();
@@ -308,7 +308,7 @@ public final class EvaluatorSelection
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private List<AssertionVerdict> verdicts(State state, Member member, AssertionEvaluatorTierResolution resolution,
-		JudgedAssertion current, MadeUpTrial trial, Map<String, List<AssertionVerdict>> cache)
+		EvaluatedAssertion current, MadeUpTrial trial, Map<String, List<AssertionVerdict>> cache)
 		throws IOException, InterruptedException
 	{
 		List<AssertionVerdict> given = cache.get(trial.id());
@@ -327,7 +327,7 @@ public final class EvaluatorSelection
 			SessionResult.Completed completed = completed(member.harness().sessions().run(request),
 				"The assertion evaluator session of the harness '" + member.harness().name() +
 				"' for the made-up trial '" + trial.id() + "'");
-			Optional<List<AssertionVerdict>> decided = member.harness().judge().verdicts(completed, List.of(current));
+			Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
 			if (decided.isEmpty() || decided.get().size() != 1)
 			{
 				throw new IOException("The verdict of the harness '" + member.harness().name() + "' for the made-up " +
@@ -382,7 +382,7 @@ public final class EvaluatorSelection
 		private final List<TestCase> cases;
 		private final Path project;
 		private final Path scratch;
-		private final JudgedAssertion declared;
+		private final EvaluatedAssertion declared;
 		private final List<MadeUpTrial> live = new ArrayList<>();
 		private final List<EvaluatorSelectionResult.Rewrite> rewrites = new ArrayList<>();
 		private final List<EvaluatorSelectionResult.Change> changes = new ArrayList<>();
@@ -398,7 +398,7 @@ public final class EvaluatorSelection
 		 * @param scratch   the scratch directory
 		 * @param declared  the evaluated assertion with its declared text
 		 */
-		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, JudgedAssertion declared)
+		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, EvaluatedAssertion declared)
 		{
 			this.test = test;
 			this.cases = cases;
@@ -413,11 +413,11 @@ public final class EvaluatorSelection
 		 *
 		 * @return the assertion
 		 */
-		JudgedAssertion current()
+		EvaluatedAssertion current()
 		{
 			Assertion assertion = declared.assertion();
-			return new JudgedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
-				assertion.onToolFailure(), text, assertion.judgeReason(), assertion.evidenceScope()),
+			return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
+				assertion.onToolFailure(), text, assertion.evaluatorReason(), assertion.evidenceScope()),
 				declared.requirement());
 		}
 

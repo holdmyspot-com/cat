@@ -85,11 +85,12 @@ public final class ClaudeSessions extends RunnerSessions
 	 */
 	private static final String SESSION_ENVIRONMENT_RELEASE = "1.0";
 	/**
-	 * The version of the judge that Claude sessions run. Increment it in every release that changes the judge's role
-	 * profile, prompts, rubric, decision rule or result schema, or the evidence a judge receives for the same harness
-	 * events, and register the new version with the hash of the judge profile and the rendered evidence section.
+	 * The version of the evaluator that Claude sessions run. Increment it in every release that changes the evaluator's
+	 * role profile, prompts, rubric, decision rule or result schema, or the evidence an evaluator receives for the same
+	 * harness events, and register the new version with the hash of the evaluator profile and the rendered evidence
+	 * section.
 	 */
-	private static final int JUDGE_VERSION = 18;
+	private static final int EVALUATOR_VERSION = 19;
 	/**
 	 * The managed settings files that an administrator installs on Linux and on macOS.
 	 */
@@ -189,9 +190,9 @@ public final class ClaudeSessions extends RunnerSessions
 	}
 
 	@Override
-	public int judgeVersion()
+	public int evaluatorVersion()
 	{
-		return JUDGE_VERSION;
+		return EVALUATOR_VERSION;
 	}
 
 	/**
@@ -723,9 +724,9 @@ public final class ClaudeSessions extends RunnerSessions
 	/**
 	 * {@inheritDoc}
 	 * <p>
-	 * A trial and a judge start with the launch settings of {@link ClaudeSessionRole}: both get a five-minute prompt
-	 * cache, and the judge, which only reads evidence, is offered only the tools that read and search files. The other
-	 * roles keep Claude Code's defaults.
+	 * A trial and an evaluator start with the launch settings of {@link ClaudeSessionRole}: both get a five-minute prompt
+	 * cache, and the evaluator, which only reads evidence, is offered only the tools that read and search files. The
+	 * other roles keep Claude Code's defaults.
 	 */
 	@Override
 	protected List<String> roleArguments(SessionRole role)
@@ -733,7 +734,7 @@ public final class ClaudeSessions extends RunnerSessions
 		return switch (role)
 		{
 			case TRIAL -> List.of(ClaudeSessionRole.OPTION, ClaudeSessionRole.TRIAL.optionValue());
-			case JUDGE -> List.of(ClaudeSessionRole.OPTION, ClaudeSessionRole.JUDGE.optionValue());
+			case EVALUATOR -> List.of(ClaudeSessionRole.OPTION, ClaudeSessionRole.EVALUATOR.optionValue());
 			default -> List.of();
 		};
 	}

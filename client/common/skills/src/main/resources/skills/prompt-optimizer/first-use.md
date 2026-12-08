@@ -166,7 +166,7 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	not an escalation of a choice and not an interruption of the skill, even when the proposal lists conflicts or says
 	that certification is unavailable. When the result also holds a `message`, show the `message` after the proposal. If
 	the result holds a `message` but no `proposal_file`, show the `message`.
-	- The proposal's `Judged assertions` section explains why each assertion is left to the judge. If a built-in tool
+	- The proposal's `Evaluated assertions` section explains why each assertion is left to the evaluator. If a built-in tool
 		could decide one, include that in the user's feedback for `request-changes`.
 	- When the result of `start`, `request-changes` or `decide <campaign> retry` has `status` `running` and no
 		`proposal_file`, lint or the guard pilot is not finished: each runs in slices, and this result ends one. Show its

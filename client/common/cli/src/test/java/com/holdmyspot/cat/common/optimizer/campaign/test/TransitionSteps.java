@@ -153,7 +153,7 @@ final class TransitionSteps
 	 *
 	 * @param campaign the campaign
 	 * @param key the trial
-	 * @param verdict the judged outcome
+	 * @param verdict the evaluated outcome
 	 * @return the updated campaign
 	 */
 	static Campaign run(Campaign campaign, TrialKey key, Verdict verdict)
@@ -167,7 +167,7 @@ final class TransitionSteps
 	 *
 	 * @param campaign the campaign
 	 * @param key the trial
-	 * @param verdict the judged outcome
+	 * @param verdict the evaluated outcome
 	 * @return the updated campaign
 	 */
 	static Campaign complete(Campaign campaign, TrialKey key, Verdict verdict)
@@ -180,8 +180,8 @@ final class TransitionSteps
 	 *
 	 * @param campaign the campaign
 	 * @param key the trial
-	 * @param verdict the judged outcome
-	 * @param rationale the judge's explanation of the outcome
+	 * @param verdict the evaluated outcome
+	 * @param rationale the evaluator's explanation of the outcome
 	 * @return the updated campaign
 	 */
 	static Campaign complete(Campaign campaign, TrialKey key, Verdict verdict, String rationale)
@@ -225,7 +225,7 @@ final class TransitionSteps
 	 * @param campaign the campaign
 	 * @param purpose a representative purpose
 	 * @param cell the trial's cell identifier
-	 * @param verdict the judged outcome
+	 * @param verdict the evaluated outcome
 	 * @return the updated campaign
 	 */
 	static Campaign adopt(Campaign campaign, Purpose purpose, String cell, Verdict verdict)
@@ -242,7 +242,7 @@ final class TransitionSteps
 	 * @param series the trial's series
 	 * @param snapshot the snapshot that the trial runs
 	 * @param testCase the targeted test case
-	 * @param verdict the judged outcome
+	 * @param verdict the evaluated outcome
 	 * @return the updated campaign
 	 */
 	static Campaign adopt(Campaign campaign, Purpose purpose, int series, Sha256 snapshot, DrawnTestCase testCase,
@@ -287,7 +287,7 @@ final class TransitionSteps
 	 * @param campaign the campaign
 	 * @param reference the kind of reference trial
 	 * @param cell the trial's cell identifier
-	 * @param verdict the judged outcome
+	 * @param verdict the evaluated outcome
 	 * @param failedAssertions the assertions that a failed trial failed
 	 * @return the updated campaign
 	 */

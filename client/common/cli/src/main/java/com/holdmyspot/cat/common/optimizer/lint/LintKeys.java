@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -24,17 +24,18 @@ import java.util.TreeMap;
  * <p>
  * A trial's <b>reuse key</b> covers everything that its session receives: its source, cell, turns, test case values,
  * workspace files, trial plugins, time limit and the measurement identity. A trial whose key is unchanged starts no
- * session, and its stored record is decided again. Assertions, built-in tools, examples, the rubric and the judge are
- * not part of it, because they decide a record and do not shape it.
+ * session, and its stored record is decided again. Assertions, built-in tools, examples, the rubric and the evaluator
+ * are not part of it, because they decide a record and do not shape it.
  * <p>
- * A judged assertion's <b>judging digest</b> covers everything that its judge receives besides the trial's record: the
- * judge, the test case and the assertion. A verdict whose digest is unchanged on a reused record is kept; the judge
- * decides the assertion again only when its statement, evidence scope, rubric, decision rule or judge changed.
+ * An evaluated assertion's <b>evaluating digest</b> covers everything that its evaluator receives besides the trial's
+ * record: the evaluator, the test case and the assertion. A verdict whose digest is unchanged on a reused record is
+ * kept; the evaluator decides the assertion again only when its statement, evidence scope, rubric, decision rule or
+ * evaluator changed.
  */
 public final class LintKeys
 {
 	private static final String REUSE_FORMAT = "cat-lint-reuse-key-v1";
-	private static final String JUDGING_FORMAT = "cat-lint-judging-v1";
+	private static final String EVALUATING_FORMAT = "cat-lint-judging-v1";
 
 	/**
 	 * Prevents instantiation.
@@ -112,27 +113,27 @@ public final class LintKeys
 	}
 
 	/**
-	 * Returns the judging digest of a judged assertion of a lint trial.
+	 * Returns the evaluating digest of an evaluated assertion of a lint trial.
 	 *
-	 * @param judgeVersion the version of the harness's judge
-	 * @param judge        the judge that decides the assertion
+	 * @param evaluatorVersion the version of the harness's evaluator
+	 * @param evaluator        the evaluator that decides the assertion
 	 * @param testCase     the trial's test case
 	 * @param assertion    the assertion
 	 * @return the digest
 	 * @throws NullPointerException     if any of the arguments are null
-	 * @throws IllegalArgumentException if the judge has no prompt for the assertion's evidence scope
+	 * @throws IllegalArgumentException if the evaluator has no prompt for the assertion's evidence scope
 	 */
-	public static Sha256 judging(int judgeVersion, AssertionEvaluatorProfile judge, DrawnTestCase testCase,
-		JudgedAssertion assertion)
+	public static Sha256 evaluating(int evaluatorVersion, AssertionEvaluatorProfile evaluator, DrawnTestCase testCase,
+		EvaluatedAssertion assertion)
 	{
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(testCase, "testCase").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();
-		TrialProfile profile = judge.profile();
-		DigestEncoder encoder = new DigestEncoder().text(JUDGING_FORMAT).text(profile.model()).text(profile.effort()).
-			number(judgeVersion);
-		for (String text : List.of(judge.prompt(assertion.scope()), judge.rubric(), judge.decisionRule(),
-			judge.resultSchema()))
+		TrialProfile profile = evaluator.profile();
+		DigestEncoder encoder = new DigestEncoder().text(EVALUATING_FORMAT).text(profile.model()).text(profile.effort()).
+			number(evaluatorVersion);
+		for (String text : List.of(evaluator.prompt(assertion.scope()), evaluator.rubric(), evaluator.decisionRule(),
+			evaluator.resultSchema()))
 		{
 			encoder.text(text);
 		}

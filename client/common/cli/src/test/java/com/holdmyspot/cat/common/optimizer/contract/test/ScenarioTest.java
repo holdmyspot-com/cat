@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.ExpectedBehavior;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.Scenario;
@@ -43,7 +43,7 @@ public final class ScenarioTest
 		Summarize `docs/{{notes}}`.
 		""";
 	/**
-	 * One judged assertion.
+	 * One evaluated assertion.
 	 */
 	private static final String ASSERTIONS = """
 		## Assertions
@@ -309,7 +309,7 @@ public final class ScenarioTest
 	}
 
 	/**
-	 * Verifies that a guard assertion without a {@code tool} is decided by the judge, and that the expected
+	 * Verifies that a guard assertion without a {@code tool} is decided by the evaluator, and that the expected
 	 * outcome's placeholder is allowed in it.
 	 *
 	 * @throws ScenarioFormatException if the scenario is refused
@@ -333,13 +333,13 @@ public final class ScenarioTest
 	}
 
 	/**
-	 * Verifies that an assertion can leave a failure of its built-in tool to the judge, that {@code fail} is the
-	 * default, and that a rendered scenario writes {@code on_tool_failure} only when it is {@code judge}.
+	 * Verifies that an assertion can leave a failure of its built-in tool to the evaluator, that {@code fail} is the
+	 * default, and that a rendered scenario writes {@code on_tool_failure} only when it is {@code evaluator}.
 	 *
 	 * @throws ScenarioFormatException if the scenario is refused
 	 */
 	@Test
-	public void parsesToolFailureLeftToJudge() throws ScenarioFormatException
+	public void parsesToolFailureLeftToEvaluate() throws ScenarioFormatException
 	{
 		// Requirement: R-C20
 		Scenario scenario = Scenario.parse(VARIABLES + TURN + """
@@ -362,7 +362,7 @@ public final class ScenarioTest
 			""");
 			requireThat(scenario.assertions(), "assertions").isEqualTo(List.of(
 			new Assertion("component_named", AssertionKind.EFFECT, "pattern \"(?i)session store\"",
-				OnToolFailure.JUDGE, "The reply names the session store in any wording.",
+				OnToolFailure.EVALUATOR, "The reply names the session store in any wording.",
 				"The wording can be correct without matching this exact phrase."),
 			new Assertion("notes_read", AssertionKind.EFFECT, "read-in-full docs/{{notes}}", OnToolFailure.FAIL,
 				"The agent reads all of `docs/{{notes}}`.")));
@@ -397,8 +397,8 @@ public final class ScenarioTest
 		Scenario earlier = Scenario.parse(VARIABLES + TURN + assertion.formatted("judge", "judge_reason"));
 
 		requireThat(earlier, "earlier").isEqualTo(current);
-		requireThat(current.assertions().getFirst().onToolFailure(), "onToolFailure").isEqualTo(OnToolFailure.JUDGE);
-		requireThat(current.assertions().getFirst().judgeReason(), "reason").
+		requireThat(current.assertions().getFirst().onToolFailure(), "onToolFailure").isEqualTo(OnToolFailure.EVALUATOR);
+		requireThat(current.assertions().getFirst().evaluatorReason(), "reason").
 			isEqualTo("The wording can be correct without matching this exact phrase.");
 		String rendered = earlier.render();
 		requireThat(rendered, "rendered").contains("- **on_tool_failure**: evaluator\n").
@@ -430,12 +430,12 @@ public final class ScenarioTest
 		requireThat(refusal, "refusal").contains("judge_reason").contains("evaluator_reason");
 
 		Scenario scenario = Scenario.parse(VARIABLES + TURN + assertion.formatted("Correctness needs meaning."));
-		requireThat(scenario.assertions().getFirst().judgeReason(), "reason").isEqualTo("Correctness needs meaning.");
+		requireThat(scenario.assertions().getFirst().evaluatorReason(), "reason").isEqualTo("Correctness needs meaning.");
 	}
 
 	/**
 	 * Verifies that {@code on_tool_failure} without a {@code tool}, or with a value other than {@code fail} or
-	 * {@code judge}, is refused at its line.
+	 * {@code evaluator}, is refused at its line.
 	 */
 	@Test
 	public void refusesInvalidToolFailure()
@@ -443,7 +443,7 @@ public final class ScenarioTest
 		// Requirement: R-C20
 		String heading = VARIABLES + TURN + "## Assertions\n\n### summary_given\n\n- **kind**: effect\n";
 		String description = "- **description**: The reply summarizes the notes.\n";
-		requireThat(refusal(heading + "- **on_tool_failure**: judge\n" + description), "noTool").
+		requireThat(refusal(heading + "- **on_tool_failure**: evaluator\n" + description), "noTool").
 			startsWith("Line 12:").contains("tool");
 		requireThat(refusal(heading + "- **tool**: `pattern notes`\n- **on_tool_failure**: retry\n" + description),
 			"unknownValue").startsWith("Line 13:").contains("retry");
@@ -788,10 +788,10 @@ public final class ScenarioTest
 	}
 
 	/**
-	 * Refuses the retired subsection even when it provides only a judge reason.
+	 * Refuses the retired subsection even when it provides only an evaluator reason.
 	 */
 	@Test
-	public void refusesExpectedOutcomeJudgeReason()
+	public void refusesExpectedOutcomeEvaluatorReason()
 	{
 		// Requirement: R-L17
 		String retired = VARIABLES + TURN + ASSERTIONS + """
@@ -829,7 +829,7 @@ public final class ScenarioTest
 	}
 
 	/**
-	 * The recorded reader ignores the retired tool and judge reason and keeps the declarations on either side.
+	 * The recorded reader ignores the retired tool and evaluator reason and keeps the declarations on either side.
 	 *
 	 * @throws ScenarioFormatException if the recorded scenario is refused
 	 */
@@ -842,7 +842,7 @@ public final class ScenarioTest
 			### expected_outcome
 
 			- **tool**: `pattern "(?i){{expected_outcome}}"`
-			- **on_tool_failure**: judge
+			- **on_tool_failure**: evaluator
 			- **judge_reason**: A reply can state the correct result in wording the pattern misses.
 			""";
 		String second = """
@@ -1063,7 +1063,7 @@ public final class ScenarioTest
 	}
 
 	/**
-	 * Returns a scenario with one variable, one turn and one judged assertion, which renders as {@link #VARIABLES},
+	 * Returns a scenario with one variable, one turn and one evaluated assertion, which renders as {@link #VARIABLES},
 	 * {@link #TURN} and {@link #ASSERTIONS}.
 	 *
 	 * @return the scenario
@@ -1091,7 +1091,7 @@ public final class ScenarioTest
 
 	/**
 	 * Verifies that {@code evidence_scope} parses as either value on an assertion without a tool and on one whose tool
-	 * leaves a failure to the judge, and that the scenario renders it and parses back.
+	 * leaves a failure to the evaluator, and that the scenario renders it and parses back.
 	 *
 	 * @throws ScenarioFormatException if the scenario is refused
 	 */
@@ -1120,7 +1120,7 @@ public final class ScenarioTest
 
 			- **kind**: effect
 			- **tool**: `pattern "(?i)session store"`
-			- **on_tool_failure**: judge
+			- **on_tool_failure**: evaluator
 			- **description**: The reply names the session store in any wording.
 			- **evidence_scope**: response
 			- **judge_reason**: The wording can be correct without matching this exact phrase.
@@ -1129,7 +1129,7 @@ public final class ScenarioTest
 
 			- **kind**: effect
 			- **tool**: `tool-used Read`
-			- **on_tool_failure**: judge
+			- **on_tool_failure**: evaluator
 			- **description**: The agent opens the notes in any way.
 			- **evidence_scope**: actions
 			- **judge_reason**: The agent may open them with another tool.
@@ -1141,9 +1141,9 @@ public final class ScenarioTest
 				"The brief that the agent gave its child agent was sufficient.", "Sufficiency needs meaning.",
 				EvidenceScope.ACTIONS),
 			new Assertion("component_named", AssertionKind.EFFECT, "pattern \"(?i)session store\"",
-				OnToolFailure.JUDGE, "The reply names the session store in any wording.",
+				OnToolFailure.EVALUATOR, "The reply names the session store in any wording.",
 				"The wording can be correct without matching this exact phrase.", EvidenceScope.RESPONSE),
-			new Assertion("notes_tool", AssertionKind.EFFECT, "tool-used Read", OnToolFailure.JUDGE,
+			new Assertion("notes_tool", AssertionKind.EFFECT, "tool-used Read", OnToolFailure.EVALUATOR,
 				"The agent opens the notes in any way.", "The agent may open them with another tool.",
 				EvidenceScope.ACTIONS)));
 		String rendered = scenario.render();
@@ -1153,8 +1153,8 @@ public final class ScenarioTest
 	}
 
 	/**
-	 * Verifies that a recorded scenario without {@code evidence_scope} parses, and that each of its judged assertions
-	 * is judged as {@code actions}, while a declared scope is kept.
+	 * Verifies that a recorded scenario without {@code evidence_scope} parses, and that each of its evaluated assertions
+	 * is evaluated as {@code actions}, while a declared scope is kept.
 	 *
 	 * @throws ScenarioFormatException if the scenario is refused
 	 */
@@ -1167,12 +1167,12 @@ public final class ScenarioTest
 			List.of("wrong_summary"));
 		Assertion undeclared = recorded.assertions().getFirst();
 		requireThat(undeclared.evidenceScope(), "declared").isNull();
-		requireThat(new JudgedAssertion(undeclared, requirement).scope(), "undeclared").
+		requireThat(new EvaluatedAssertion(undeclared, requirement).scope(), "undeclared").
 			isEqualTo(EvidenceScope.ACTIONS);
 		requireThat(recorded.render(), "rendered").doesNotContain("evidence_scope");
 
 		Scenario declared = Scenario.parse(VARIABLES + TURN + ASSERTIONS + "- **evidence_scope**: response\n");
-		requireThat(new JudgedAssertion(declared.assertions().getFirst(), requirement).scope(), "declared").
+		requireThat(new EvaluatedAssertion(declared.assertions().getFirst(), requirement).scope(), "declared").
 			isEqualTo(EvidenceScope.RESPONSE);
 	}
 
@@ -1192,7 +1192,7 @@ public final class ScenarioTest
 			contains("has no evidence_scope");
 		requireThat(refusal(heading + description + "- **evidence_scope**: both\n"), "unknownValue").
 			startsWith("Line 13:").contains("both").contains("response or actions");
-		requireThat(refusal(heading + "- **tool**: `tool-used Read`\n- **on_tool_failure**: judge\n" + description +
+		requireThat(refusal(heading + "- **tool**: `tool-used Read`\n- **on_tool_failure**: evaluator\n" + description +
 			"- **evidence_scope**: response\n"), "notReplyTool").startsWith("Line 15:").contains("tool-used").
 			contains("replies");
 	}

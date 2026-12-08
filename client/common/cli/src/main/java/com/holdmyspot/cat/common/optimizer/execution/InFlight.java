@@ -5,7 +5,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -49,12 +49,12 @@ sealed interface InFlight
 	}
 
 	/**
-	 * A judge session.
+	 * An evaluator session.
 	 *
-	 * @param judging the completed trial whose evidence the judge evaluates
+	 * @param evaluating the completed trial whose evidence the evaluator evaluates
 	 * @param handle the session
 	 */
-	record Judge(Judging judging, SessionHandle handle) implements InFlight
+	record Evaluator(Evaluating evaluating, SessionHandle handle) implements InFlight
 	{
 	}
 
@@ -111,77 +111,77 @@ sealed interface InFlight
 	}
 
 	/**
-	 * A completed trial whose assertions a judge decides, before its judge sessions are chosen.
+	 * A completed trial whose assertions an evaluator decides, before its evaluator sessions are chosen.
 	 *
 	 * @param key the logical trial
 	 * @param testCase the trial's test case
 	 * @param evidence the trial session's result
-	 * @param evidenceSection the rendered trial activity and file changes; empty when the frozen judge template does
+	 * @param evidenceSection the rendered trial activity and file changes; empty when the frozen evaluator template does
 	 *   not name it
-	 * @param assertions the assertions of the trial's test that a judge decides
+	 * @param assertions the assertions of the trial's test that an evaluator decides
 	 * @param results the results of the test's built-in tools
 	 * @param concurrency the number of trial sessions running immediately after the trial's session started
 	 */
 	record Pending(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence, String evidenceSection,
-		List<JudgedAssertion> assertions, List<BuiltInToolResult> results, int concurrency)
+		List<EvaluatedAssertion> assertions, List<BuiltInToolResult> results, int concurrency)
 	{
 	}
 
 	/**
-	 * A completed trial session whose built-in tools passed and that waits for, or is in, its judge session.
+	 * A completed trial session whose built-in tools passed and that waits for, or is in, its evaluator session.
 	 *
 	 * @param key the logical trial
 	 * @param testCase the trial's test case
-	 * @param evidence the trial session's result, which every judge attempt receives unchanged
-	 * @param evidenceSection the rendered trial activity and file changes, unchanged across judge attempts; empty
-	 *   when the frozen judge template does not name it
-	 * @param assertions the assertions of the trial's test that the judge decides
-	 * @param results the results of the test's built-in tools, which the judge receives as evidence
-	 * @param attempt the judge attempt, from 1
+	 * @param evidence the trial session's result, which every evaluator attempt receives unchanged
+	 * @param evidenceSection the rendered trial activity and file changes, unchanged across evaluator attempts; empty
+	 *   when the frozen evaluator template does not name it
+	 * @param assertions the assertions of the trial's test that the evaluator decides
+	 * @param results the results of the test's built-in tools, which the evaluator receives as evidence
+	 * @param attempt the evaluator attempt, from 1
 	 * @param concurrency the number of trial sessions running immediately after the trial's session started
-	 * @param judge the judge that decides the assertions
+	 * @param evaluator the evaluator that decides the assertions
 	 * @param recording the stored verdicts that the session's verdicts join, or {@code null} if the assertions are of
 	 *   the {@code actions} scope, whose verdicts are never recorded
-	 * @param trial the judging of every unit of the trial, which completes the trial
+	 * @param trial the evaluating of every unit of the trial, which completes the trial
 	 */
-	record Judging(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence,
-		String evidenceSection, List<JudgedAssertion> assertions, List<BuiltInToolResult> results, int attempt,
-		int concurrency, AssertionEvaluatorProfile judge, Recording recording, TrialJudgments trial)
+	record Evaluating(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence,
+		String evidenceSection, List<EvaluatedAssertion> assertions, List<BuiltInToolResult> results, int attempt,
+		int concurrency, AssertionEvaluatorProfile evaluator, Recording recording, TrialEvaluations trial)
 	{
 		/**
-		 * The stored verdicts of a judged trial's {@code response} assertions and the trials that wait for its judge
-		 * session.
+		 * The stored verdicts of an evaluated trial's {@code response} assertions and the trials that wait for its
+		 * evaluator session.
 		 *
-		 * @param judged every {@code response} assertion of the unit, in the order of its test
+		 * @param evaluated every {@code response} assertion of the unit, in the order of its test
 		 * @param keys the key of each assertion that the session decides, by assertion identifier
 		 * @param stored the stored verdicts that the trial took for its other assertions, by assertion identifier
 		 * @param waiters the trials whose replies have a key that the session decides, which wait for its verdicts;
 		 *   every attempt of the session shares the list
 		 */
-		record Recording(List<JudgedAssertion> judged, Map<String, VerdictKey> keys,
+		record Recording(List<EvaluatedAssertion> evaluated, Map<String, VerdictKey> keys,
 			Map<String, VerdictRecord> stored, List<Waiter> waiters)
 		{
 		}
 
 		/**
-		 * A trial's {@code response} unit that waits for another trial's judge session to record its verdicts.
+		 * A trial's {@code response} unit that waits for another trial's evaluator session to record its verdicts.
 		 *
-		 * @param trial the judging of the waiting trial
+		 * @param trial the evaluating of the waiting trial
 		 * @param unit the trial's {@code response} unit
 		 */
-		record Waiter(TrialJudgments trial, TrialJudgments.Unit unit)
+		record Waiter(TrialEvaluations trial, TrialEvaluations.Unit unit)
 		{
 		}
 
 		/**
-		 * Returns the next judge attempt with the same evidence.
+		 * Returns the next evaluator attempt with the same evidence.
 		 *
 		 * @return the attempt
 		 */
-		Judging retry()
+		Evaluating retry()
 		{
-			return new Judging(key, testCase, evidence, evidenceSection, assertions, results, attempt + 1,
-				concurrency, judge, recording, trial);
+			return new Evaluating(key, testCase, evidence, evidenceSection, assertions, results, attempt + 1,
+				concurrency, evaluator, recording, trial);
 		}
 	}
 
@@ -194,16 +194,16 @@ sealed interface InFlight
 	 * @param evidence the trial session's result, which every classifier attempt receives unchanged
 	 * @param evidenceSection the rendered trial activity and file changes, unchanged across classifier attempts
 	 * @param results the results of the test's built-in tools
-	 * @param rationale the judge's rationale, preceded by the record of the failed tools when a built-in tool failed,
-	 *   or that record alone when no judge ran
+	 * @param rationale the evaluator's rationale, preceded by the record of the failed tools when a built-in tool failed,
+	 *   or that record alone when no evaluator ran
 	 * @param failures the assertions that the trial failed, each with its behavior
 	 * @param attempt the classifier attempt, from 1
 	 * @param concurrency the number of trial sessions running immediately after the trial's session started
-	 * @param judge the profile of the judge whose verdict failed the trial, or empty if a built-in tool did
+	 * @param evaluator the profile of the evaluator whose verdict failed the trial, or empty if a built-in tool did
 	 */
 	record Classifying(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence, String evidenceSection,
 		List<BuiltInToolResult> results, String rationale, List<FailedAssertion> failures, int attempt,
-		int concurrency, Optional<TrialProfile> judge)
+		int concurrency, Optional<TrialProfile> evaluator)
 	{
 		/**
 		 * Returns the next classifier attempt with the same evidence.
@@ -213,7 +213,7 @@ sealed interface InFlight
 		Classifying retry()
 		{
 			return new Classifying(key, testCase, evidence, evidenceSection, results, rationale, failures, attempt + 1,
-				concurrency, judge);
+				concurrency, evaluator);
 		}
 	}
 }

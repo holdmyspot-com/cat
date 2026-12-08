@@ -163,7 +163,7 @@ public final class ProposalSchemaTest
 
 		List<MappedAssertion> assertions = loaded.findTest("plain_list").orElseThrow().assertions();
 		requireThat(assertions.getLast(), "assertions.getLast()").isEqualTo(new MappedAssertion(new Assertion(
-			"avoids_disclaimer", AssertionKind.GUARD, "forbidden-text turn=1 \"As an AI\"", OnToolFailure.JUDGE,
+			"avoids_disclaimer", AssertionKind.GUARD, "forbidden-text turn=1 \"As an AI\"", OnToolFailure.EVALUATOR,
 			"The list has no disclaimer."), "r1"));
 		requireThat(json.readTree(schema().toJson(loaded)), "roundTrip").isEqualTo(stored);
 		ProposalSchema schema = schema();
@@ -391,9 +391,10 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that each judged assertion's evidence scope and the judge's response prompt survive writing the contract
-	 * and reading it back and are part of the contract's identity, that an assertion without a scope writes no property
-	 * for it, and that a value other than {@code response} or {@code actions} is rejected at the assertion's location.
+	 * Verifies that each evaluated assertion's evidence scope and the evaluator's response prompt survive writing the
+	 * contract and reading it back and are part of the contract's identity, that an assertion without a scope writes no
+	 * property for it, and that a value other than {@code response} or {@code actions} is rejected at the assertion's
+	 * location.
 	 *
 	 * @throws InvalidProposalException if the stored contract is rejected
 	 */
@@ -411,11 +412,11 @@ public final class ProposalSchemaTest
 		requireThat(stored.get("tests").get(0).get("assertions").get(0).path("evidence_scope").asString(),
 			"storedScope").isEqualTo("response");
 		requireThat(stored.get("evaluator").path("response_prompt").asString(), "storedResponsePrompt").
-			isEqualTo(scoped.judge().responsePrompt());
+			isEqualTo(scoped.evaluator().responsePrompt());
 
 		Contract loaded = schema().parse(json.writeValueAsString(stored));
 		requireThat(loaded.tests(), "tests").isEqualTo(scoped.tests());
-		requireThat(loaded.judge(), "judge").isEqualTo(scoped.judge());
+		requireThat(loaded.evaluator(), "evaluator").isEqualTo(scoped.evaluator());
 		ProposalSchema schema = schema();
 		requireThat(ContractIdentity.of(schema, loaded), "identity").
 			isNotEqualTo(ContractIdentity.of(schema, ContractFixtures.withEvidenceScope(plain,
@@ -435,7 +436,7 @@ public final class ProposalSchemaTest
 	{
 		// Requirement: R-L33
 		ProposalSchema schema = schema();
-		Contract contract = ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract());
+		Contract contract = ContractFixtures.withToolsLeftToEvaluate(ContractFixtures.contract());
 
 		JsonNode written = json.readTree(schema.toJson(contract));
 
@@ -449,17 +450,17 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that a contract that an earlier version wrote, with the judge's names, reads as the same contract, both
-	 * as a stored contract and as an authored proposal, and is written with the evaluator names.
+	 * Verifies that a contract that an earlier version wrote, with the evaluator's names, reads as the same contract,
+	 * both as a stored contract and as an authored proposal, and is written with the evaluator names.
 	 *
 	 * @throws InvalidProposalException if the earlier contract is rejected
 	 */
 	@Test
-	public void readsEarlierJudgeNames() throws InvalidProposalException
+	public void readsEarlierEvaluatorNames() throws InvalidProposalException
 	{
 		// Requirement: R-L33
 		ProposalSchema schema = schema();
-		Contract contract = ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract());
+		Contract contract = ContractFixtures.withToolsLeftToEvaluate(ContractFixtures.contract());
 		String current = schema.toJson(contract);
 		String earlier = json.writeValueAsString(EarlierNames.earlierForm(json.readTree(current)));
 		requireThat(EarlierNames.find(json.readTree(earlier)), "earlierNames").isNotEmpty();
@@ -468,9 +469,9 @@ public final class ProposalSchemaTest
 		Contract authored = schema.parse(earlier);
 
 		requireThat(recorded.tests(), "recordedTests").isEqualTo(contract.tests());
-		requireThat(recorded.judge(), "recordedEvaluator").isEqualTo(contract.judge());
+		requireThat(recorded.evaluator(), "recordedEvaluator").isEqualTo(contract.evaluator());
 		requireThat(authored.tests(), "authoredTests").isEqualTo(contract.tests());
-		requireThat(authored.judge(), "authoredEvaluator").isEqualTo(contract.judge());
+		requireThat(authored.evaluator(), "authoredEvaluator").isEqualTo(contract.evaluator());
 		Contract currentRecorded = schema.parseRecorded(current, Set.of(Harness.CLAUDE));
 		requireThat(json.readTree(schema.toJson(recorded)), "rewritten").
 			isEqualTo(json.readTree(schema.toJson(currentRecorded)));
@@ -481,12 +482,12 @@ public final class ProposalSchemaTest
 	 * values is refused with a problem that names both.
 	 */
 	@Test
-	public void refusesBothJudgeAndEvaluatorNames()
+	public void refusesBothEvaluatorAndEvaluatorNames()
 	{
 		// Requirement: R-L33
 		ProposalSchema schema = schema();
 		ObjectNode reason = (ObjectNode) json.readTree(schema.toJson(
-			ContractFixtures.withToolsLeftToJudge(ContractFixtures.contract())));
+			ContractFixtures.withToolsLeftToEvaluate(ContractFixtures.contract())));
 		((ObjectNode) reason.get("tests").get(0).get("assertions").get(0)).put("judge_reason", "Another reason.");
 		ObjectNode profile = (ObjectNode) json.readTree(schema.toJson(ContractFixtures.contract()));
 		profile.set("judge", json.createObjectNode().put("model", "other"));
@@ -510,7 +511,7 @@ public final class ProposalSchemaTest
 		for (ObjectNode offered : List.of(schema.derivationSchema(), schema.proposalFileSchema()))
 		{
 			requireThat(offered.get("properties").has("evaluator"), "hasEvaluator").isTrue();
-			requireThat(offered.get("properties").has("judge"), "hasJudge").isFalse();
+			requireThat(offered.get("properties").has("judge"), "hasEvaluator").isFalse();
 			requireThat(offered.toString(), "schema").doesNotContain("\"judge_reason\"").
 				contains("\"evaluator_reason\"");
 		}
@@ -592,11 +593,11 @@ public final class ProposalSchemaTest
 		// Requirement: R-L31
 		ProposalSchema schema = schema();
 		Contract original = ContractFixtures.contract();
-		String judged = original.tests().get(1).judgedAssertions().getFirst().id();
+		String evaluated = original.tests().get(1).evaluatedAssertions().getFirst().id();
 
 		ObjectNode stored = (ObjectNode) json.readTree(schema.toJson(original));
 		Contract expected = schema.parseRecorded(json.writeValueAsString(stored), Set.of(Harness.CLAUDE));
-		addNearMisses((ObjectNode) stored.get("tests").get(1), judged);
+		addNearMisses((ObjectNode) stored.get("tests").get(1), evaluated);
 		Contract loaded = schema.parseRecorded(json.writeValueAsString(stored), Set.of(Harness.CLAUDE));
 
 		requireThat(loaded, "loaded").isEqualTo(expected);
@@ -605,7 +606,7 @@ public final class ProposalSchemaTest
 			isFalse();
 
 		ObjectNode authored = (ObjectNode) json.readTree(schema.toJson(original));
-		addNearMisses((ObjectNode) authored.get("tests").get(1), judged);
+		addNearMisses((ObjectNode) authored.get("tests").get(1), evaluated);
 		requireThat(String.join(" | ", rejection(json.writeValueAsString(authored)).problems()), "problems").
 			contains("near_misses");
 	}
@@ -643,11 +644,11 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that an assertion that leaves a failure of its built-in tool to the judge but has no tool is rejected at
-	 * the assertion's location.
+	 * Verifies that an assertion that leaves a failure of its built-in tool to the evaluator but has no tool is rejected
+	 * at the assertion's location.
 	 */
 	@Test
-	public void rejectsJudgeWithoutTool()
+	public void rejectsEvaluatorWithoutTool()
 	{
 		// Requirement: R-C9
 		String[] onToolFailure = {"tests", "1", "assertions", "0", "on_tool_failure"};
@@ -777,7 +778,7 @@ public final class ProposalSchemaTest
 		Contract contract = schema().parse(ContractFixtures.resource("valid-proposal.json"));
 		Contract fixture = ContractFixtures.contract();
 		Contract expected = new Contract(fixture.requirements(), fixture.tests(), fixture.profiles(),
-			frozenJudge(), fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
+			frozenEvaluator(), fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 
 		requireThat(contract, "contract").isEqualTo(expected);
 		requireThat(contract.requirements().get(1).source(), "source").isEqualTo("rules/safety.md");
@@ -803,10 +804,11 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that a judged check definition depends only on the test, its own requirements and the frozen judge.
+	 * Verifies that an evaluated check definition depends only on the test, its own requirements and the frozen
+	 * evaluator.
 	 */
 	@Test
-	public void judgedDefinitionIgnoresUnrelatedRules()
+	public void evaluatedDefinitionIgnoresUnrelatedRules()
 	{
 		// Requirement: R-L16
 		Contract contract = ContractFixtures.contract();
@@ -814,19 +816,19 @@ public final class ProposalSchemaTest
 		Map<String, Requirement> requirements = new HashMap<>();
 		for (Requirement requirement : contract.requirements())
 			requirements.put(requirement.id(), requirement);
-		String definition = schema().judgedCheckDefinition(test, requirements, contract.judge());
+		String definition = schema().evaluatedCheckDefinition(test, requirements, contract.evaluator());
 
 		Requirement unrelated = new Requirement("later", "Record an unrelated action.", "rules/later.md", null,
 			List.of("omitted"));
 		requirements.put(unrelated.id(), unrelated);
-		requireThat(schema().judgedCheckDefinition(test, requirements, contract.judge()), "unrelated").
+		requireThat(schema().evaluatedCheckDefinition(test, requirements, contract.evaluator()), "unrelated").
 			isEqualTo(definition);
 
 		String checkedId = test.requirementIds().getFirst();
 		Requirement checked = requirements.get(checkedId);
 		requirements.put(checkedId, new Requirement(checkedId, "Follow an edited rule.", checked.source(),
 			checked.trigger(), checked.behaviors()));
-		requireThat(schema().judgedCheckDefinition(test, requirements, contract.judge()), "changed").
+		requireThat(schema().evaluatedCheckDefinition(test, requirements, contract.evaluator()), "changed").
 			isNotEqualTo(definition);
 	}
 
@@ -1479,11 +1481,11 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that a judge profile requires a model, prompt, rubric and decision rule as non-blank text and a result
-	 * schema as a JSON object, and rejects unexpected properties.
+	 * Verifies that an evaluator profile requires a model, prompt, rubric and decision rule as non-blank text and a
+	 * result schema as a JSON object, and rejects unexpected properties.
 	 */
 	@Test
-	public void judgeProfileRequiresModelAndInstructions()
+	public void evaluatorRequiresModelAndInstructions()
 	{
 		// Requirement: R-C5
 		for (String field : new String[]
@@ -1504,38 +1506,38 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that the parsed judge profile preserves its model, effort and judging instructions, and keeps the
+	 * Verifies that the parsed evaluator profile preserves its model, effort and evaluating instructions, and keeps the
 	 * result schema as JSON text.
 	 *
 	 * @throws InvalidProposalException if the fixture proposal is rejected
 	 */
 	@Test
-	public void judgeProfileCarriesFrozenFields() throws InvalidProposalException
+	public void evaluatorProfileCarriesFrozenFields() throws InvalidProposalException
 	{
 		// Requirement: R-E21
 		// Requirement: R-C5
-		AssertionEvaluatorProfile judge = schema().parse(ContractFixtures.resource("valid-proposal.json")).judge();
+		AssertionEvaluatorProfile evaluator = schema().parse(ContractFixtures.resource("valid-proposal.json")).evaluator();
 
-		requireThat(judge.profile(), "profile").isEqualTo(new TrialProfile("judge-model", "high"));
-		requireThat(judge.prompt(), "prompt").isEqualTo(frozenJudge().prompt());
-		requireThat(judge.rubric(), "rubric").isEqualTo("The response follows the requirement.");
-		requireThat(judge.decisionRule(), "decisionRule").isEqualTo("Pass only if every rubric item holds.");
-		requireThat(json.readTree(judge.resultSchema()).get("required").get(0).asString(), "required").
+		requireThat(evaluator.profile(), "profile").isEqualTo(new TrialProfile("evaluator-model", "high"));
+		requireThat(evaluator.prompt(), "prompt").isEqualTo(frozenEvaluator().prompt());
+		requireThat(evaluator.rubric(), "rubric").isEqualTo("The response follows the requirement.");
+		requireThat(evaluator.decisionRule(), "decisionRule").isEqualTo("Pass only if every rubric item holds.");
+		requireThat(json.readTree(evaluator.resultSchema()).get("required").get(0).asString(), "required").
 			isEqualTo("assertions");
 	}
 
 	/**
-	 * Returns the expected judge profile with the exact prompt frozen in the proposal fixture.
+	 * Returns the expected evaluator profile with the exact prompt frozen in the proposal fixture.
 	 *
 	 * @return the frozen profile
 	 */
-	private AssertionEvaluatorProfile frozenJudge()
+	private AssertionEvaluatorProfile frozenEvaluator()
 	{
-		AssertionEvaluatorProfile judge = ContractFixtures.judge();
+		AssertionEvaluatorProfile evaluator = ContractFixtures.evaluator();
 		String prompt = json.readTree(ContractFixtures.resource("valid-proposal.json")).path("evaluator").
 			path("prompt").asString();
-		return new AssertionEvaluatorProfile(judge.profile(), prompt, judge.rubric(), judge.decisionRule(),
-			judge.resultSchema());
+		return new AssertionEvaluatorProfile(evaluator.profile(), prompt, evaluator.rubric(), evaluator.decisionRule(),
+			evaluator.resultSchema());
 	}
 
 	/**

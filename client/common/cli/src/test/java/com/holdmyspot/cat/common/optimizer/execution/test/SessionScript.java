@@ -6,10 +6,10 @@ import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -37,11 +37,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
- * The test's script for the sessions of a {@link FakeSessionPort}, which it ends as soon as they start. A trial
- * replies with the text that the test's script chooses for its request; a judge replies, in the format of the
- * judge's result schema, with the verdict that the reply of the trial under evidence names. The judge reads that
- * trial from the evidence directory of its request. The script's {@link #judge() judge} is the production
- * {@link JudgePrompt}, which also records the assertions that it asks each judge session to decide.
+ * The test's script for the sessions of a {@link FakeSessionPort}, which it ends as soon as they start. A trial replies
+ * with the text that the test's script chooses for its request; an evaluator replies, in the format of the evaluator's
+ * result schema, with the verdict that the reply of the trial under evidence names. The evaluator reads that trial from
+ * the evidence directory of its request. The script's {@link #evaluator() evaluator} is the production {@link
+ * EvaluatorPrompt}, which also records the assertions that it asks each evaluator session to decide.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -56,15 +56,15 @@ final class SessionScript
 	private final Object lock = new Object();
 	private final List<SessionResult.Completed> trials = new ArrayList<>();
 	/**
-	 * The trial reply that each judge request shows, by the request's turn.
+	 * The trial reply that each evaluator request shows, by the request's turn.
 	 */
 	private final Map<String, String> trialReplies = new HashMap<>();
 	/**
-	 * The assertions that each judge request decides, by the request's turn.
+	 * The assertions that each evaluator request decides, by the request's turn.
 	 */
-	private final Map<String, List<JudgedAssertion>> judged = new HashMap<>();
-	private final List<String> judgedReplies = new ArrayList<>();
-	private final JudgePrompt judgePrompt;
+	private final Map<String, List<EvaluatedAssertion>> evaluated = new HashMap<>();
+	private final List<String> evaluatedReplies = new ArrayList<>();
+	private final EvaluatorPrompt evaluatorPrompt;
 	private final Map<SessionRole, Deque<SessionResult>> rejections = new EnumMap<>(SessionRole.class);
 	private final Map<SessionRole, Integer> skips = new EnumMap<>(SessionRole.class);
 	private volatile Throwable trialCrash;
@@ -105,16 +105,16 @@ final class SessionScript
 		this.port = port;
 		this.directory = directory;
 		this.replies = replies;
-		Path judgeDirectory = directory.resolve("judge");
+		Path evaluatorDirectory = directory.resolve("evaluator");
 		try
 		{
-			Files.createDirectories(judgeDirectory);
+			Files.createDirectories(evaluatorDirectory);
 		}
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
 		}
-		this.judgePrompt = new JudgePrompt(JsonMapper.builder().build(), judgeDirectory);
+		this.evaluatorPrompt = new EvaluatorPrompt(JsonMapper.builder().build(), evaluatorDirectory);
 		port.onStart(this::answer);
 	}
 
@@ -129,24 +129,24 @@ final class SessionScript
 	}
 
 	/**
-	 * Returns the production judge prompt, which records the assertions of each judge request.
+	 * Returns the production evaluator prompt, which records the assertions of each evaluator request.
 	 *
-	 * @return the judge
+	 * @return the evaluator
 	 */
-	JudgeProtocol judge()
+	EvaluatorProtocol evaluator()
 	{
-		return new JudgeProtocol()
+		return new EvaluatorProtocol()
 		{
 			@Override
 			public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase,
-				SessionResult.Completed evidence, List<JudgedAssertion> assertions, List<BuiltInToolResult> results,
+				SessionResult.Completed evidence, List<EvaluatedAssertion> assertions, List<BuiltInToolResult> results,
 				String evidenceSection)
 			{
-				SessionRequest request = judgePrompt.request(profile, testCase, evidence, assertions, results,
+				SessionRequest request = evaluatorPrompt.request(profile, testCase, evidence, assertions, results,
 					evidenceSection);
 				synchronized (lock)
 				{
-					judged.put(request.turns().getFirst(), assertions);
+					evaluated.put(request.turns().getFirst(), assertions);
 					trialReplies.put(request.turns().getFirst(), evidence.responses().getFirst().getFirst());
 				}
 				return request;
@@ -154,23 +154,23 @@ final class SessionScript
 
 			@Override
 			public Optional<List<AssertionVerdict>> verdicts(SessionResult.Completed result,
-				List<JudgedAssertion> decided)
+				List<EvaluatedAssertion> decided)
 			{
-				return judgePrompt.verdicts(result, decided);
+				return evaluatorPrompt.verdicts(result, decided);
 			}
 		};
 	}
 
 	/**
-	 * Returns the reply of the trial that each judge session read.
+	 * Returns the reply of the trial that each evaluator session read.
 	 *
-	 * @return the replies, in the order that the judge sessions started
+	 * @return the replies, in the order that the evaluator sessions started
 	 */
-	List<String> judgedReplies()
+	List<String> evaluatedReplies()
 	{
 		synchronized (lock)
 		{
-			return List.copyOf(judgedReplies);
+			return List.copyOf(evaluatedReplies);
 		}
 	}
 
@@ -342,7 +342,7 @@ final class SessionScript
 			result = trial;
 		}
 		else
-			result = completed(number, judgeReply(request));
+			result = completed(number, evaluatorReply(request));
 		session.end(result);
 	}
 
@@ -381,23 +381,23 @@ final class SessionScript
 	}
 
 	/**
-	 * Returns what the judge replies after reading the trial that a judge request names as its evidence.
+	 * Returns what the evaluator replies after reading the trial that an evaluator request names as its evidence.
 	 *
-	 * @param request the judge session's request
-	 * @return a result in the format of the judge's result schema that fails the assertion named by a
+	 * @param request the evaluator session's request
+	 * @return a result in the format of the evaluator's result schema that fails the assertion named by a
 	 *   {@code fail:<assertion>} trial reply, or the trial reply itself if it is {@code invalid}; otherwise a
 	 *   result that passes every assertion
 	 */
-	private String judgeReply(SessionRequest request)
+	private String evaluatorReply(SessionRequest request)
 	{
 		String turn = request.turns().getFirst();
 		String trialReply;
-		List<JudgedAssertion> decided;
+		List<EvaluatedAssertion> decided;
 		synchronized (lock)
 		{
 			trialReply = trialReplies.get(turn);
-			decided = judged.get(turn);
-			judgedReplies.add(trialReply);
+			decided = evaluated.get(turn);
+			evaluatedReplies.add(trialReply);
 		}
 		if (trialReply.equals("invalid"))
 			return trialReply;
@@ -406,7 +406,7 @@ final class SessionScript
 			failedId = trialReply.substring("fail:".length());
 		ArrayNode items = JsonMapper.builder().build().createArrayNode();
 		boolean failedDecided = false;
-		for (JudgedAssertion assertion : decided)
+		for (EvaluatedAssertion assertion : decided)
 		{
 			ObjectNode item = items.addObject().put("id", assertion.assertion().id());
 			if (assertion.assertion().id().equals(failedId))
@@ -419,7 +419,7 @@ final class SessionScript
 				item.put("verdict", "pass").put("rationale", "The assertion holds.").putNull("behavior");
 		}
 		if (failedId != null && !failedDecided)
-			throw new IllegalStateException("The judge does not decide " + failedId);
+			throw new IllegalStateException("The evaluator does not decide " + failedId);
 		ObjectNode reply = JsonMapper.builder().build().createObjectNode();
 		reply.set("assertions", items);
 		return reply.toString();

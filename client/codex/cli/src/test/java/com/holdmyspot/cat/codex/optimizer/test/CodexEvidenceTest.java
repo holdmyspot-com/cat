@@ -50,7 +50,7 @@ public final class CodexEvidenceTest
 		return new Object[][]
 		{
 			{"trial-turn-1.jsonl", 0, 1, 0},
-			{"judge-turn-1.jsonl", 0, 1, 0},
+			{"evaluator-turn-1.jsonl", 0, 1, 0},
 			{"author-turn-1.jsonl", 5, 3, 0},
 			{"deriver-turn-1.jsonl", 12, 2, 1}
 		};

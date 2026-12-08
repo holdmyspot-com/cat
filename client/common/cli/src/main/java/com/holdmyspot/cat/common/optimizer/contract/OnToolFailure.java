@@ -6,12 +6,12 @@ package com.holdmyspot.cat.common.optimizer.contract;
 public enum OnToolFailure
 {
 	/**
-	 * The failure fails the trial, and no judge decides the assertion.
+	 * The failure fails the trial, and no evaluator decides the assertion.
 	 */
 	FAIL,
 	/**
-	 * The failure leaves the assertion to the judge, which decides it from its statement and receives the tool's
+	 * The failure leaves the assertion to the evaluator, which decides it from its statement and receives the tool's
 	 * result as evidence rather than a verdict.
 	 */
-	JUDGE
+	EVALUATOR
 }

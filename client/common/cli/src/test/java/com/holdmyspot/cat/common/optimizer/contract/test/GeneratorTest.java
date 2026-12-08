@@ -361,11 +361,11 @@ public final class GeneratorTest
 			List.of("It costs {{price}}; repeat: {{price}}."), java.time.Duration.ofMinutes(1), "Complies.", List.of(),
 			List.of(new VariableDeclaration("price", "The price that the turn quotes.")), List.of(),
 			List.of(ContractFixtures.testCase("$5 and \\1", Map.of("price", "$5 and \\1"))),
-			List.of(ContractFixtures.judged("complies", AssertionKind.EFFECT, "Complies.", "r1")), List.of(), List.of());
+			List.of(ContractFixtures.evaluated("complies", AssertionKind.EFFECT, "Complies.", "r1")), List.of(), List.of());
 		Contract original = ContractFixtures.contract();
 		List<PromptTest> tests = List.of(test);
 		Contract contract = new Contract(checked(original, tests), tests,
-			ContractFixtures.profiles(checked(original, tests), tests), original.judge(),
+			ContractFixtures.profiles(checked(original, tests), tests), original.evaluator(),
 			original.limitations(), original.minimumPassRate(), original.salt());
 
 		// The test's one expected outcome belongs to one part; draw from a stream of that part
@@ -724,7 +724,7 @@ public final class GeneratorTest
 			java.time.Duration.ofMinutes(1), "Names the capital.", List.of(),
 			List.of(new VariableDeclaration("country", "The country whose capital the turn asks for."),
 				new VariableDeclaration("workspace", "The workspace that the question is asked in.")), List.of(),
-			testCases, List.of(ContractFixtures.judged("names_capital", AssertionKind.EFFECT, "Names the capital.", "r1")),
+			testCases, List.of(ContractFixtures.evaluated("names_capital", AssertionKind.EFFECT, "Names the capital.", "r1")),
 			List.of(), List.of());
 	}
 
@@ -753,7 +753,7 @@ public final class GeneratorTest
 		Contract original = ContractFixtures.contract();
 		List<PromptTest> tests = List.of(capitalTest(countries, List.of("alpha"), classes));
 		return new Contract(checked(original, tests), tests,
-			ContractFixtures.profiles(checked(original, tests), tests), original.judge(),
+			ContractFixtures.profiles(checked(original, tests), tests), original.evaluator(),
 			original.limitations(), original.minimumPassRate(), CAPITAL_SALT);
 	}
 

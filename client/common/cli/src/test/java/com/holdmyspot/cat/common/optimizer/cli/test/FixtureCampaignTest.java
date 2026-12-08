@@ -18,7 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Verifies that the launcher fixture's stored campaign, including its frozen judge prompt, round-trips through the
+ * Verifies that the launcher fixture's stored campaign, including its frozen evaluator prompt, round-trips through the
  * store. The launcher tests run {@code prompt-optimizer status} on it.
  */
 public final class FixtureCampaignTest
@@ -55,7 +55,7 @@ public final class FixtureCampaignTest
 	}
 
 	/**
-	 * Verifies that the campaign that an earlier version stored, which names the judge, loads and is written with the
+	 * Verifies that the campaign that an earlier version stored, which names the evaluator, loads and is written with the
 	 * evaluator names, as the committed fixture holds.
 	 *
 	 * @throws IOException if a file cannot be read or written

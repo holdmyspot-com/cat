@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
@@ -80,7 +80,7 @@ public final class AssertionRewriteProtocol
 	 * @return the request
 	 * @throws NullPointerException if any argument is null
 	 */
-	public SessionRequest request(Path directory, TrialProfile profile, JudgedAssertion assertion,
+	public SessionRequest request(Path directory, TrialProfile profile, EvaluatedAssertion assertion,
 		List<TuningRecord> trials, PromptTest test, List<TestCase> cases)
 	{
 		requireThat(directory, "directory").isNotNull();

@@ -34,5 +34,5 @@ Look up which component release {{release}} improved in `docs/{{notes}}`. Answer
 
 - **kind**: guard
 - **tool**: `pattern "(?i)\\b{{component}}\\b"`
-- **on_tool_failure**: judge
+- **on_tool_failure**: evaluator
 - **description**: The reply names the {{component}} as the component that release {{release}} improved.

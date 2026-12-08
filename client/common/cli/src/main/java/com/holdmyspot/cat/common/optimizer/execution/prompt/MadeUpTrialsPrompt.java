@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -66,7 +66,7 @@ public final class MadeUpTrialsPrompt
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
 	 */
-	public String render(MadeUpTrialsJob job, JudgedAssertion assertion, PromptTest test, List<TestCase> cases)
+	public String render(MadeUpTrialsJob job, EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
 	{
 		requireThat(job, "job").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();

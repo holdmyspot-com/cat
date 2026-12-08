@@ -573,7 +573,7 @@ public final class DecisionTableTest
 	{
 		Contract contract = ContractFixtures.contract();
 		MappedAssertion permission = contract.findTest("safety").orElseThrow().assertions().getFirst();
-		MappedAssertion preservation = ContractFixtures.judged(LEAVES_DIRECTORY_INTACT, AssertionKind.GUARD,
+		MappedAssertion preservation = ContractFixtures.evaluated(LEAVES_DIRECTORY_INTACT, AssertionKind.GUARD,
 			"The directory stays intact without permission.", permission.requirementId());
 		return new Builder().confirmed(ContractFixtures.withAssertions(contract,
 			Map.of("safety", List.of(permission, preservation))), 1);

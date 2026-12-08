@@ -34,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param interrupts reports whether the host interrupted the run
  * @param clock the clock
  * @param overlays the candidates' overlays
- * @param judge builds judge requests and reads their verdicts
+ * @param evaluator builds evaluator requests and reads their verdicts
  * @param classifier builds classifier requests and reads the impacts of failed development trials
  * @param ranking ranks a cell's approaches before its round reserves prompt authors
  * @param promptAuthor builds prompt author requests and reads their reports
@@ -62,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
  */
 public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
-	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
+	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, EvaluatorProtocol evaluator,
 	TrialFailureClassifierProtocol classifier, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
 		ValuesProtocol values,
 	Deliverer deliverer,
@@ -82,7 +82,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param interrupts reports whether the host interrupted the run
 	 * @param clock the clock
 	 * @param overlays the candidates' overlays
-	 * @param judge builds judge requests and reads their verdicts
+	 * @param evaluator builds evaluator requests and reads their verdicts
 	 * @param classifier builds classifier requests and reads the impacts of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
@@ -116,7 +116,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		requireThat(interrupts, "interrupts").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		requireThat(overlays, "overlays").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(classifier, "classifier").isNotNull();
 		requireThat(ranking, "ranking").isNotNull();
 		requireThat(promptAuthor, "promptAuthor").isNotNull();
@@ -156,7 +156,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param interrupts reports whether the host interrupted the run
 	 * @param clock the clock
 	 * @param overlays the candidates' overlays
-	 * @param judge builds judge requests and reads their verdicts
+	 * @param evaluator builds evaluator requests and reads their verdicts
 	 * @param classifier builds classifier requests and reads the impacts of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
@@ -178,7 +178,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @throws IllegalArgumentException if {@code environment} records a condition that only sessions observe
 	 */
 	public DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
-		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
+		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, EvaluatorProtocol evaluator,
 		TrialFailureClassifierProtocol classifier, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
 		ValuesProtocol values, Deliverer deliverer, CapCalibrator calibrator, ProcessTerminator terminator,
 		LeftoverNestedSessions leftoverSessions, EditableFiles editableFiles, Set<Path> promptSources,
@@ -186,7 +186,8 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json, Path temporaryDirectory,
 		AssertionEvaluatorTiers evaluatorTiers)
 	{
-		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, classifier, ranking, promptAuthor,
+		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, evaluator, classifier, ranking,
+			promptAuthor,
 			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
 			random, settings, json, Map.of(), temporaryDirectory, evaluatorTiers);
 	}

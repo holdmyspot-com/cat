@@ -9,14 +9,14 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
-import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
@@ -39,8 +39,8 @@ import java.util.Set;
 /**
  * Runs the checks of lint that run no trial, in one pass: held-out secrecy and the calibration of the first
  * certification attempt's cap, once for the pass, and then, for every prompt test of a contract, staging, assertion
- * preparation and sufficiency, and then the judged checks of the tests that passed them and have no matching lint
- * record. A test that fails a check gets no judged check, and the other tests are still checked.
+ * preparation and sufficiency, and then the evaluated checks of the tests that passed them and have no matching lint
+ * record. A test that fails a check gets no evaluated check, and the other tests are still checked.
  * <p>
  * No evidence that a check returns names a part of the split, because the contract author reads it.
  * <p>
@@ -48,7 +48,7 @@ import java.util.Set;
  */
 public final class LintChecks
 {
-	private final JudgeProtocol judge;
+	private final EvaluatorProtocol evaluator;
 	private final CapCalibrator calibrator;
 	private final HeldOutSecrecy secrecy;
 	private final Path temporaryDirectory;
@@ -57,23 +57,23 @@ public final class LintChecks
 	/**
 	 * Creates the checks, which ask each built-in tool itself whether it accepts a test case's values.
 	 *
-	 * @param judge              renders the judge prompts
+	 * @param evaluator              renders the evaluator prompts
 	 * @param calibrator         calibrates the first certification attempt's cap
 	 * @param secrecy            checks that development sessions cannot read held-out content
 	 * @param temporaryDirectory the existing directory in which a check stages a workspace, which this class empties
 	 *                           again
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public LintChecks(JudgeProtocol judge, CapCalibrator calibrator, HeldOutSecrecy secrecy,
+	public LintChecks(EvaluatorProtocol evaluator, CapCalibrator calibrator, HeldOutSecrecy secrecy,
 		Path temporaryDirectory)
 	{
-		this(judge, calibrator, secrecy, temporaryDirectory, BuiltInTool::validate);
+		this(evaluator, calibrator, secrecy, temporaryDirectory, BuiltInTool::validate);
 	}
 
 	/**
 	 * Creates the checks.
 	 *
-	 * @param judge              renders the judge prompts
+	 * @param evaluator              renders the evaluator prompts
 	 * @param calibrator         calibrates the first certification attempt's cap
 	 * @param secrecy            checks that development sessions cannot read held-out content
 	 * @param temporaryDirectory the existing directory in which a check stages a workspace, which this class empties
@@ -81,15 +81,15 @@ public final class LintChecks
 	 * @param toolAcceptance     checks that a built-in tool accepts a test case's values
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public LintChecks(JudgeProtocol judge, CapCalibrator calibrator, HeldOutSecrecy secrecy,
+	public LintChecks(EvaluatorProtocol evaluator, CapCalibrator calibrator, HeldOutSecrecy secrecy,
 		Path temporaryDirectory, ToolAcceptance toolAcceptance)
 	{
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(calibrator, "calibrator").isNotNull();
 		requireThat(secrecy, "secrecy").isNotNull();
 		requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
 		requireThat(toolAcceptance, "toolAcceptance").isNotNull();
-		this.judge = judge;
+		this.evaluator = evaluator;
 		this.calibrator = calibrator;
 		this.secrecy = secrecy;
 		this.temporaryDirectory = temporaryDirectory;
@@ -98,24 +98,24 @@ public final class LintChecks
 
 	/**
 	 * Checks held-out secrecy and the cap's calibration, and then every prompt test of a contract. A test with a
-	 * matching lint record still gets every check but the judged ones. If a development session could read held-out
+	 * matching lint record still gets every check but the evaluated ones. If a development session could read held-out
 	 * content, or the cap does not calibrate at the contract's minimum pass rate, which is CAT's defect and no test's,
 	 * nothing else is checked.
 	 *
 	 * @param contract the contract that the proposal would freeze
-	 * @param matched  the tests whose lint record matches, which get no judged check
-	 * @param judged   runs the judged checks of a test
+	 * @param matched  the tests whose lint record matches, which get no evaluated check
+	 * @param evaluated   runs the evaluated checks of a test
 	 * @param layout   where the campaign keeps held-out content
 	 * @return a pause if held-out content is exposed or the cap does not calibrate; otherwise the failures of every
 	 *   test
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws UncheckedIOException if a directory cannot be created or removed
 	 */
-	public LintOutcome run(Contract contract, Set<String> matched, JudgedChecks judged, HeldOutLayout layout)
+	public LintOutcome run(Contract contract, Set<String> matched, EvaluatedChecks evaluated, HeldOutLayout layout)
 	{
 		requireThat(contract, "contract").isNotNull();
 		requireThat(matched, "matched").isNotNull();
-		requireThat(judged, "judged").isNotNull();
+		requireThat(evaluated, "evaluated").isNotNull();
 		Optional<SecrecyBreach> breach = secrecy.check(layout);
 		if (breach.isPresent())
 			return new LintOutcome.Exposed(breach.get());
@@ -133,8 +133,8 @@ public final class LintChecks
 				sufficiency(contract, test, own);
 				if (own.isEmpty() && !matched.contains(test.id()))
 				{
-					for (String refusal : judged.refusals(test))
-						own.add(new LintFailure(test.id(), LintCheck.JUDGED_ASSERTIONS, refusal));
+					for (String refusal : evaluated.refusals(test))
+						own.add(new LintFailure(test.id(), LintCheck.EVALUATED_ASSERTIONS, refusal));
 				}
 				failures.addAll(own);
 			}
@@ -202,8 +202,8 @@ public final class LintChecks
 	}
 
 	/**
-	 * Checks that every built-in tool accepts each test case's values, and that every judged assertion's judge prompt
-	 * renders for each test case.
+	 * Checks that every built-in tool accepts each test case's values, and that every evaluated assertion's evaluator
+	 * prompt renders for each test case.
 	 *
 	 * @param contract    the contract
 	 * @param test        the test
@@ -214,11 +214,11 @@ public final class LintChecks
 	private void preparation(Contract contract, PromptTest test, TemporaryDirectories directories,
 		List<LintFailure> failures) throws IOException
 	{
-		Map<EvidenceScope, List<JudgedAssertion>> judged = new LinkedHashMap<>();
+		Map<EvidenceScope, List<EvaluatedAssertion>> evaluated = new LinkedHashMap<>();
 		try
 		{
-			for (JudgedAssertion assertion : JudgedAssertion.ofJudgeable(test, contract.requirements()))
-				judged.computeIfAbsent(assertion.scope(), _ -> new ArrayList<>()).add(assertion);
+			for (EvaluatedAssertion assertion : EvaluatedAssertion.ofEvaluable(test, contract.requirements()))
+				evaluated.computeIfAbsent(assertion.scope(), _ -> new ArrayList<>()).add(assertion);
 		}
 		catch (IllegalArgumentException e)
 		{
@@ -226,7 +226,7 @@ public final class LintChecks
 			return;
 		}
 		SessionResult.Completed evidence = null;
-		if (!judged.isEmpty())
+		if (!evaluated.isEmpty())
 			evidence = evidence(directories);
 		List<TestCase> testCases = test.allTestCases();
 		for (int i = 0; i < testCases.size(); ++i)
@@ -252,15 +252,15 @@ public final class LintChecks
 				continue;
 			DrawnTestCase drawn = new DrawnTestCase(test.id(), test.id(), testCase, test.expandTurns(testCase),
 				test.expectedBehaviour(), "lint", DrawStream.Kind.FORMAL, 0, true);
-			for (Map.Entry<EvidenceScope, List<JudgedAssertion>> group : judged.entrySet())
+			for (Map.Entry<EvidenceScope, List<EvaluatedAssertion>> group : evaluated.entrySet())
 			{
 				try
 				{
-					judge.request(contract.judge(), drawn, evidence, group.getValue(), List.of(), "");
+					evaluator.request(contract.evaluator(), drawn, evidence, group.getValue(), List.of(), "");
 				}
 				catch (IllegalArgumentException e)
 				{
-					failures.add(new LintFailure(test.id(), LintCheck.ASSERTION_PREPARATION, "The judge prompt of " +
+					failures.add(new LintFailure(test.id(), LintCheck.ASSERTION_PREPARATION, "The evaluator prompt of " +
 						"the assertions with the " + EnumNames.lowerCase(group.getKey()) +
 						" evidence scope does not render for " + describe(i, testCase) + ": " + e.getMessage()));
 				}
@@ -269,7 +269,7 @@ public final class LintChecks
 	}
 
 	/**
-	 * Returns the stand-in for a trial's result, which a judge prompt renders against.
+	 * Returns the stand-in for a trial's result, which an evaluator prompt renders against.
 	 *
 	 * @param directories owns the directories that this method creates
 	 * @return a result with one empty reply and an empty project
@@ -277,7 +277,7 @@ public final class LintChecks
 	 */
 	private SessionResult.Completed evidence(TemporaryDirectories directories) throws IOException
 	{
-		Path directory = directories.add(Files.createTempDirectory(temporaryDirectory, "lint-judge-"));
+		Path directory = directories.add(Files.createTempDirectory(temporaryDirectory, "lint-evaluator-"));
 		Path transcript = Files.createFile(directory.resolve("transcript.jsonl"));
 		Path effects = Files.createDirectory(directory.resolve("effects"));
 		Path initialProject = Files.createDirectory(directory.resolve("initial-project"));

@@ -55,7 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>CAT asked for an interrupt: {@link SessionResult.Interrupted}, even if the harness then failed;</li>
  *   <li>the provider rejected a request for a rate limit: {@link SessionResult.RateLimited};</li>
  *   <li>the provider refused a request with HTTP status 403: {@link SessionResult.Refused};</li>
- *   <li>a contract author, judge, classifier or prompt author session exceeded its time limit:
+ *   <li>a contract author, evaluator, classifier or prompt author session exceeded its time limit:
  *   {@link SessionResult.Failed}, because the limit says nothing about the prompt under test and the session must be
  *   retried;</li>
  *   <li>a trial session whose turn exceeded the time limit with no model output and no running hook:
@@ -63,7 +63,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>the harness failed or ended early: {@link SessionResult.Failed};</li>
  *   <li>otherwise {@link SessionResult.Completed}. A trial session that exceeded its time limit in a turn that had
  *   model output or a running hook is completed with the replies it had, because exceeding the time limit is trial
- *   behavior to judge rather than retry.</li>
+ *   behavior to evaluate rather than retry.</li>
  * </ol>
  * <p>
  * A rejection or a refusal sets the harness's shared hold in its {@link HarnessCapacity}, and a turn that completes

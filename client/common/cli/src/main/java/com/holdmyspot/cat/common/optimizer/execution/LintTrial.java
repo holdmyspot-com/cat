@@ -27,15 +27,15 @@ import java.util.Optional;
  * @param session                the record of the trial's session
  * @param assertions             whether the trial passed each assertion, by assertion identifier; empty for a failed
  *                               trial
- * @param verdicts               the judge's verdict of each judged assertion, by assertion identifier
- * @param judging                the digest of what decided each of {@code verdicts}, by assertion identifier
- * @param record                 the judge's rationale, the record of the built-in tools, or why the trial failed
+ * @param verdicts               the evaluator's verdict of each evaluated assertion, by assertion identifier
+ * @param evaluating                the digest of what decided each of {@code verdicts}, by assertion identifier
+ * @param record                 the evaluator's rationale, the record of the built-in tools, or why the trial failed
  * @param failure                the failure that the trial ended with, or empty if it was decided
  * @param infrastructureAttempts why the trial's earlier attempts ended without an outcome
  */
 public record LintTrial(int position, LintRole role, TestCase testCase, Sha256 reuseKey,
 	SessionResult.Completed session, Map<String, Boolean> assertions, Map<String, VerdictRecord> verdicts,
-	Map<String, Sha256> judging, String record, Optional<LintFinding> failure, List<String> infrastructureAttempts)
+	Map<String, Sha256> evaluating, String record, Optional<LintFinding> failure, List<String> infrastructureAttempts)
 {
 	/**
 	 * Creates a trial.
@@ -46,14 +46,14 @@ public record LintTrial(int position, LintRole role, TestCase testCase, Sha256 r
 	 * @param reuseKey               the digest of everything that shaped the trial's session
 	 * @param session                the record of the trial's session
 	 * @param assertions             whether the trial passed each assertion, by assertion identifier
-	 * @param verdicts               the judge's verdict of each judged assertion, by assertion identifier
-	 * @param judging                the digest of what decided each of {@code verdicts}, by assertion identifier
-	 * @param record                 the judge's rationale, the record of the built-in tools, or why the trial failed
+	 * @param verdicts               the evaluator's verdict of each evaluated assertion, by assertion identifier
+	 * @param evaluating                the digest of what decided each of {@code verdicts}, by assertion identifier
+	 * @param record                 the evaluator's rationale, the record of the built-in tools, or why the trial failed
 	 * @param failure                the failure that the trial ended with, or empty if it was decided
 	 * @param infrastructureAttempts why the trial's earlier attempts ended without an outcome
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code position} is negative, {@code failure} is a flag, a failed trial has
-	 *                                  assertions, or {@code judging} and {@code verdicts} name other assertions
+	 *                                  assertions, or {@code evaluating} and {@code verdicts} name other assertions
 	 */
 	public LintTrial
 	{
@@ -69,10 +69,10 @@ public record LintTrial(int position, LintRole role, TestCase testCase, Sha256 r
 			requireThat(failure.get().isFailure(), "failure.isFailure()").isTrue();
 			requireThat(assertions, "assertions").isEmpty();
 		}
-		requireThat(judging.keySet(), "judging.keySet()").isEqualTo(verdicts.keySet(), "verdicts.keySet()");
+		requireThat(evaluating.keySet(), "evaluating.keySet()").isEqualTo(verdicts.keySet(), "verdicts.keySet()");
 		assertions = Collections.unmodifiableMap(new LinkedHashMap<>(assertions));
 		verdicts = Collections.unmodifiableMap(new LinkedHashMap<>(verdicts));
-		judging = Collections.unmodifiableMap(new LinkedHashMap<>(judging));
+		evaluating = Collections.unmodifiableMap(new LinkedHashMap<>(evaluating));
 		infrastructureAttempts = List.copyOf(infrastructureAttempts);
 	}
 

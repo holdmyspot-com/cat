@@ -49,7 +49,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests {@link Promotion} and the prompt author attempts that it judges.
+ * Tests {@link Promotion} and the prompt author attempts that it evaluates.
  */
 public final class PromotionTest
 {
@@ -181,7 +181,7 @@ public final class PromotionTest
 	}
 
 	/**
-	 * Returns a judged replay.
+	 * Returns an evaluated replay.
 	 *
 	 * @param role the replay's role
 	 * @param testCase the test case
@@ -206,7 +206,8 @@ public final class PromotionTest
 	}
 
 	/**
-	 * Judges synthetic replay evidence against a working candidate with four failing outcomes per triggering test case.
+	 * Evaluators synthetic replay evidence against a working candidate with four failing outcomes per triggering test
+	 * case.
 	 *
 	 * @param attempt the tested attempt
 	 * @param regressions its regression evidence
@@ -323,7 +324,7 @@ public final class PromotionTest
 
 	/**
 	 * Three contenders share one assigned reference by content and all wait for its verdict without counting it as
-	 * their own promotion evidence; once it is judged, each plans its own paired replays.
+	 * their own promotion evidence; once it is evaluated, each plans its own paired replays.
 	 */
 	// Requirement: R-D12
 	@Test
@@ -435,7 +436,7 @@ public final class PromotionTest
 	 */
 	// Requirement: R-D3
 	@Test
-	public void unjudgedRunIsPending()
+	public void unevaluatedRunIsPending()
 	{
 		// Requirement: R-D3
 		DrawnTestCase logs = targeted("safety", "logs");
@@ -810,13 +811,13 @@ public final class PromotionTest
 	}
 
 	/**
-	 * Each prompt test's regression replays are judged on their own: three failures in four replays would be unlikely if
-	 * pooled across both prompt tests, but neither prompt test's failures are, so each plans paired replays that cycle
+	 * Each prompt test's regression replays are evaluated on their own: three failures in four replays would be unlikely
+	 * if pooled across both prompt tests, but neither prompt test's failures are, so each plans paired replays that cycle
 	 * through its own test cases, starting with those the attempt failed.
 	 */
 	// Requirement: R-D3
 	@Test
-	public void groupsAreJudgedSeparately()
+	public void groupsAreEvaluatedSeparately()
 	{
 		DrawnTestCase logs = targeted("safety", "logs");
 		DrawnTestCase formal = targeted("formatting", "formal");

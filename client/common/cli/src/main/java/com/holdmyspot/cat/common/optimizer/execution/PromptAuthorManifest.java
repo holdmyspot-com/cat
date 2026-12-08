@@ -266,7 +266,7 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 	}
 
 	/**
-	 * Checks completeness and citations, without judging the semantic quality of an edit.
+	 * Checks completeness and citations, without evaluating the semantic quality of an edit.
 	 *
 	 * @param received the exact failure identifiers supplied to this prompt author
 	 * @param changed the actual changed hunks

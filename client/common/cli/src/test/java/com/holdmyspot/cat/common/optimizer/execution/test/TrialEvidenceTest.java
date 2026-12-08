@@ -172,9 +172,9 @@ public final class TrialEvidenceTest
 	}
 
 	/**
-	 * Verifies that the record reads a file as it was when the trial started, apart from the trial's changes, including
-	 * a fixture that the trial's staged source lacks, and renders the judge's evidence section from the activity and the
-	 * changes since the trial started.
+	 * Verifies that the record reads a file as it was when the trial started, apart from the trial's changes, including a
+	 * fixture that the trial's staged source lacks, and renders the evaluator's evidence section from the activity and
+	 * the changes since the trial started.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */

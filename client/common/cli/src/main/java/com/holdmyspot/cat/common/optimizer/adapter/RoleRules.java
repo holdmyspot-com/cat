@@ -27,7 +27,7 @@ final class RoleRules
 			CONTRACT_DESIGN, Path.of("include/common/rule-organization.md"),
 			Path.of("include/common/prompt-file-dependencies.md"), Path.of("include/common/prompt-file-references.md")),
 		SessionRole.CONTRACT_AUTHOR, List.of(CONTRACT_DESIGN),
-		SessionRole.JUDGE, List.of(), SessionRole.MADE_UP_TRIALS_AUTHOR, List.of(),
+		SessionRole.EVALUATOR, List.of(), SessionRole.MADE_UP_TRIALS_AUTHOR, List.of(),
 		SessionRole.ASSERTION_REWRITER, List.of(),
 		SessionRole.TRIAL_FAILURE_CLASSIFIER, List.of(), SessionRole.PROMPT_APPROACH_RANKER, List.of(),
 		SessionRole.TRIAL, List.of());

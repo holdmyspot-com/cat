@@ -6,8 +6,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Renders a trial's record as the evidence section that the judge reads: where the trial's transcript and files are,
- * the activity of every turn, and the files that the trial changed.
+ * Renders a trial's record as the evidence section that the evaluator reads: where the trial's transcript and files
+ * are, the activity of every turn, and the files that the trial changed.
  */
 public final class EvidenceSection
 {

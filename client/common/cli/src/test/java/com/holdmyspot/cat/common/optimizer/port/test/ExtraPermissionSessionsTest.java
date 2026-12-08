@@ -59,12 +59,12 @@ public final class ExtraPermissionSessionsTest
 		SessionPort port = new ExtraPermissionSessions(wrapped, extra);
 
 		port.start(request(SessionRole.TRIAL, Part.DEVELOPMENT));
-		port.start(request(SessionRole.JUDGE, Part.HELD_OUT));
+		port.start(request(SessionRole.EVALUATOR, Part.HELD_OUT));
 
 		requireThat(wrapped.sessions().size(), "sessions.size()").isEqualTo(2);
 		for (FakeSessionPort.FakeSession session : wrapped.sessions())
 			requireThat(session.request().extraPermissions(), "extraPermissions").isEqualTo(extra);
-		requireThat(port.judgeVersion(), "judgeVersion").isEqualTo(FakeSessionPort.JUDGE_VERSION);
+		requireThat(port.evaluatorVersion(), "evaluatorVersion").isEqualTo(FakeSessionPort.EVALUATOR_VERSION);
 	}
 
 	/**
@@ -86,7 +86,7 @@ public final class ExtraPermissionSessionsTest
 	}
 
 	/**
-	 * Verifies that support work uses its selected profile while trial and judge requests retain their profiles.
+	 * Verifies that support work uses its selected profile while trial and evaluator requests retain their profiles.
 	 *
 	 * @throws IOException if a session fails to start
 	 */
@@ -97,16 +97,16 @@ public final class ExtraPermissionSessionsTest
 		TrialProfile support = new TrialProfile("model-b", "low");
 		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
 			Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support, SessionRole.CONTRACT_AUTHOR, support));
-		SessionRequest judge = request(SessionRole.JUDGE, Part.HELD_OUT);
+		SessionRequest evaluator = request(SessionRole.EVALUATOR, Part.HELD_OUT);
 		SessionRequest trial = request(SessionRole.TRIAL, Part.DEVELOPMENT);
 
 		port.start(request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT));
 		port.start(request(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT));
-		port.start(judge);
+		port.start(evaluator);
 		port.start(trial);
 
 		requireThat(wrapped.sessions().stream().map(session -> session.request().profile()).toList(), "profiles").
-			isEqualTo(List.of(support, support, judge.profile(), trial.profile()));
+			isEqualTo(List.of(support, support, evaluator.profile(), trial.profile()));
 	}
 
 	/**
@@ -124,10 +124,10 @@ public final class ExtraPermissionSessionsTest
 		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
 			Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support));
 		SessionRequest classifier = request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT);
-		SessionRequest judge = request(SessionRole.JUDGE, Part.HELD_OUT);
+		SessionRequest evaluator = request(SessionRole.EVALUATOR, Part.HELD_OUT);
 
 		requireThat(port.effectiveProfile(classifier), "classifier").isEqualTo(support);
-		requireThat(port.effectiveProfile(judge), "judge").isEqualTo(judge.profile());
+		requireThat(port.effectiveProfile(evaluator), "evaluator").isEqualTo(evaluator.profile());
 		port.start(classifier);
 		requireThat(wrapped.sessions().getFirst().request().profile(),
 			"started").isEqualTo(port.effectiveProfile(classifier));

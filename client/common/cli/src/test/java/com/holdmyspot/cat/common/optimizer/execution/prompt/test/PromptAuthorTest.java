@@ -388,7 +388,7 @@ public final class PromptAuthorTest
 		requireThat(counts.get("safety").get("failures").asInt(), "failures").isEqualTo(2);
 		JsonNode shown = json.readTree(section(turn, "The confirmed contract", "\n\nThe edits that this campaign"));
 		JsonNode confirmed = json.readTree(schema.toJson(contract));
-		for (String property : List.of("requirements", "trial_profiles", "judge", "limitations"))
+		for (String property : List.of("requirements", "trial_profiles", "evaluator", "limitations"))
 			requireThat(shown.get(property), property).isEqualTo(confirmed.get(property));
 	}
 
@@ -790,7 +790,7 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that the prompt author request includes the rationale of each failure, which is the judge's rationale
+	 * Verifies that the prompt author request includes the rationale of each failure, which is the evaluator's rationale
 	 * or, for a failed built-in tool, the tool's record, and the diagnostic reruns of each development failure
 	 * with their rationales.
 	 */
@@ -817,7 +817,7 @@ public final class PromptAuthorTest
 
 		requireThat(turn, "turn").
 			contains("preceded when a built-in tool failed by the record of CAT's built-in tools that failed").
-			contains("A failed built-in tool fails only its own assertion, so the judge still decides the").
+			contains("A failed built-in tool fails only its own assertion, so the evaluator still decides the").
 			contains("other assertions; a tool whose `on_tool_failure` is `evaluator` never fails its assertion.");
 		JsonNode failures = json.readTree(section(turn, "failed for the working candidate",
 			"\n\nThe development counts"));
@@ -898,7 +898,7 @@ public final class PromptAuthorTest
 			contains("Correct every `routing` and `guidance` kind").
 			contains("instead of restating the instruction").
 			contains("| 4 | safety | rejected | yes | skipped \\| confirmation (guidance, 2); " +
-				"judge outage (not_guidance, 1); missing route (routing, 1) |").
+				"evaluator outage (not_guidance, 1); missing route (routing, 1) |").
 			doesNotContain("rules/earlier-only.md").doesNotContain("earlier-hunk-id").
 			doesNotContain("Overwriting a file").doesNotContain("earlier dissimilar case").
 			doesNotContain("manifest rejected").doesNotContain("9876");
@@ -934,7 +934,7 @@ public final class PromptAuthorTest
 		{
 			String result = results[(number - 1) % results.length].name().toLowerCase(Locale.ROOT);
 			String row = "| " + number + " | safety | " + result + " | no | skipped \\| confirmation " +
-				"(guidance, 2); judge outage (not_guidance, 1); missing route (routing, 1) |";
+				"(guidance, 2); evaluator outage (not_guidance, 1); missing route (routing, 1) |";
 			requireThat(turn, "turn").contains(row);
 			int position = turn.indexOf(row);
 			requireThat(position, "rowPosition").isGreaterThan(previous);
@@ -955,7 +955,7 @@ public final class PromptAuthorTest
 		return new PromptAuthorDiagnosis(number, 1, "safety", Builder.snapshot("candidate-1"),
 			List.of(new PromptAuthorKind("skipped | confirmation", List.of("f1", "f2"), FailureKind.GUIDANCE,
 				List.of("earlier-hunk-id"), ""),
-				new PromptAuthorKind("judge outage", List.of("f3"), FailureKind.NOT_GUIDANCE, List.of(), ""),
+				new PromptAuthorKind("evaluator outage", List.of("f3"), FailureKind.NOT_GUIDANCE, List.of(), ""),
 				new PromptAuthorKind("missing route", List.of("f4"), FailureKind.ROUTING, List.of("earlier-hunk-id"), "")),
 			List.of(new HunkEvidence("earlier-hunk-id", Path.of("rules/earlier-only.md"), 9876, 9877, 9876, 9878,
 				List.of("f1", "f2", "f4"), analogous, "earlier dissimilar case")), rejections,

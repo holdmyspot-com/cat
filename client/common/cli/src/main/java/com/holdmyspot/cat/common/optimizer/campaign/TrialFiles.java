@@ -5,8 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.nio.file.Path;
 
 /**
- * Where a judged trial session's harness events and file changes were retained. Any path may no longer exist when it
- * is read.
+ * Where an evaluated trial session's harness events and file changes were retained. Any path may no longer exist when
+ * it is read.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *

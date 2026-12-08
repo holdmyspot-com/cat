@@ -203,12 +203,12 @@ public final class OptimizerCoreTest
 		"and removes its worktrees through it.";
 
 	/**
-	 * Matches the identifier of each assertion that a judge request lists, which its turn holds as a JSON array of
+	 * Matches the identifier of each assertion that an evaluator request lists, which its turn holds as a JSON array of
 	 * objects indented by two spaces.
 	 */
 	private static final Pattern DECIDED_ASSERTION = Pattern.compile("(?m)^  \"id\" : \"([^\"]+)\"");
 	/**
-	 * The answer of a trial that runs without the target prompt, which the judge fails.
+	 * The answer of a trial that runs without the target prompt, which the evaluator fails.
 	 */
 	private static final String CONTROL_ANSWER = "answer without the prompt";
 	/**
@@ -469,7 +469,7 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that the status of a campaign reports the tokens that its recorded sessions used, by stage, role and
-	 * tier, against the judge profile that the campaign's contract froze, whichever harness reports it.
+	 * tier, against the evaluator profile that the campaign's contract froze, whichever harness reports it.
 	 */
 	@Test
 	public void statusReportsTheTokenUsageProfile() throws Exception
@@ -482,12 +482,12 @@ public final class OptimizerCoreTest
 			{
 				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
 				Campaign campaign = store.load(project.campaign()).orElseThrow();
-				TrialProfile frozen = campaign.contract().judge().profile();
+				TrialProfile frozen = campaign.contract().evaluator().profile();
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
 					OptimizationStage.DEVELOPMENT, "trial", null, "session-1", frozen.model(), frozen.effort(),
 					new TokenUsage(100, 40, 20, 0)));
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "judge", null, "session-2", "other-model", "other-effort", null));
+					OptimizationStage.CERTIFICATION, "evaluator", null, "session-2", "other-model", "other-effort", null));
 			}
 			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
 			{
@@ -506,7 +506,7 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that the xhigh row of the token usage profile is bound to the harness's xhigh assertion evaluator
-	 * agent's resolution, not to the judge profile that the campaign's contract froze, and that a campaign that waits
+	 * agent's resolution, not to the evaluator profile that the campaign's contract froze, and that a campaign that waits
 	 * for its first confirmed contract has the row too.
 	 *
 	 * @param confirmed whether the campaign has a confirmed contract
@@ -524,9 +524,9 @@ public final class OptimizerCoreTest
 			{
 				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "judge", null, "session-1", xhigh.model(), xhigh.effort(), null));
+					OptimizationStage.CERTIFICATION, "evaluator", null, "session-1", xhigh.model(), xhigh.effort(), null));
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "judge", null, "session-2", "other-model", "other-effort", null));
+					OptimizationStage.CERTIFICATION, "evaluator", null, "session-2", "other-model", "other-effort", null));
 				command.evaluatorTiers().define(xhigh);
 
 				TokenUsageProfile profile = new OptimizerCore(command).status(project.campaign()).status().tokenUsage();
@@ -1337,7 +1337,7 @@ public final class OptimizerCoreTest
 		private final List<String> followUps = new ArrayList<>();
 		private final ManualClock clock;
 		private final Function<SessionRequest, SessionResult> script;
-		private Function<SessionRequest, SessionResult> judgeEnd = _ -> null;
+		private Function<SessionRequest, SessionResult> evaluatorEnd = _ -> null;
 		/**
 		 * How far each session advances the clock.
 		 */
@@ -1427,9 +1427,9 @@ public final class OptimizerCoreTest
 		private SessionResult answer(SessionRequest request)
 		{
 			clock.advance(sessionDuration);
-			if (request.role() == SessionRole.JUDGE)
+			if (request.role() == SessionRole.EVALUATOR)
 			{
-				SessionResult ended = judgeEnd.apply(request);
+				SessionResult ended = evaluatorEnd.apply(request);
 				if (ended != null)
 					return ended;
 			}
@@ -1917,7 +1917,7 @@ public final class OptimizerCoreTest
 					yield ended;
 				yield trialResult(request, scratch.resolve("trial-" + number));
 			}
-			case JUDGE -> new SessionResult.Completed(transcript, List.of(List.of(judgment(request))), effects,
+			case EVALUATOR -> new SessionResult.Completed(transcript, List.of(List.of(evaluation(request))), effects,
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 			case PROMPT_APPROACH_RANKER -> new SessionResult.Failed("Ranking unavailable in this fixture", List.of());
 			case TRIAL_FAILURE_CLASSIFIER -> new SessionResult.Completed(transcript, List.of(List.of(
@@ -1981,7 +1981,7 @@ public final class OptimizerCoreTest
 		{
 			throw new UncheckedIOException(e);
 		}
-		// A trial without the target prompt answers otherwise, and the judge fails it, as a prompt test that needs the
+		// A trial without the target prompt answers otherwise, and the evaluator fails it, as a prompt test that needs the
 		// prompt expects
 		String answer = "answer";
 		if (request.controlSource())
@@ -2152,14 +2152,14 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a judge's output that passes every assertion that the judge request lists, except in an example without
-	 * an answer, and except an effect assertion in a trial that ran without the target prompt, where only the guard
-	 * assertions pass.
+	 * Returns an evaluator's output that passes every assertion that the evaluator request lists, except in an example
+	 * without an answer, and except an effect assertion in a trial that ran without the target prompt, where only the
+	 * guard assertions pass.
 	 *
-	 * @param request the judge request, whose turn lists the decided assertions as indented JSON
+	 * @param request the evaluator request, whose turn lists the decided assertions as indented JSON
 	 * @return the output
 	 */
-	private static String judgment(SessionRequest request)
+	private static String evaluation(SessionRequest request)
 	{
 		String turn = request.turns().getFirst();
 		if (turn.startsWith("# Assertion lint"))
@@ -2191,7 +2191,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a valid assertion lint with no findings for the judge fixture.
+	 * Returns a valid assertion lint with no findings for the evaluator fixture.
 	 *
 	 * @param turn the lint's prompt
 	 * @return the lint result
@@ -3035,14 +3035,14 @@ public final class OptimizerCoreTest
 			{
 			}));
 			repository.sessions().usage.put(SessionRole.TRIAL, List.of(new TokenUsage(100, 20, 30, 10)));
-			repository.sessions().usage.put(SessionRole.JUDGE, List.of(new TokenUsage(200, 40, 60, 20)));
+			repository.sessions().usage.put(SessionRole.EVALUATOR, List.of(new TokenUsage(200, 40, 60, 20)));
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 			String id = result.status().campaignId();
 			requireThat(id, "id").matches("20261001T000000Z-[0-9a-f]{6}");
 			List<SessionRole> roles = repository.sessions().roles();
 			requireThat(roles.getFirst(), "firstRole").isEqualTo(SessionRole.CONTRACT_AUTHOR);
 			requireThat(roles.subList(1, roles.size()).stream().
-				allMatch(role -> role == SessionRole.TRIAL || role == SessionRole.JUDGE), "pilotRoles").isTrue();
+				allMatch(role -> role == SessionRole.TRIAL || role == SessionRole.EVALUATOR), "pilotRoles").isTrue();
 			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			requireThat(trials.size(), "trials").isEqualTo(3 * GuardPilot.TRIALS);
 			for (SessionRequest trial : trials)
@@ -3056,7 +3056,7 @@ public final class OptimizerCoreTest
 				"decidedPilots").
 				isEqualTo(4);
 			requireThat(result.status().tokens().roles().keySet(), "tokens").doesNotContain(SessionRole.TRIAL).
-				doesNotContain(SessionRole.JUDGE);
+				doesNotContain(SessionRole.EVALUATOR);
 			requireThat(repository.directory(id).resolve("held_out/proposal.json"), "proposalFile").isRegularFile();
 			requireThat(repository.directory(id).resolve("held_out/pilot.json"), "pilotFile").isRegularFile();
 			Campaign campaign = repository.load(id);
@@ -3069,12 +3069,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that assertion examples and lints run under the held-out judge before any guard pilot trial starts.
+	 * Verifies that assertion examples and lints run under the held-out evaluator before any guard pilot trial starts.
 	 *
 	 * @throws Exception if the model-free command or campaign fixture fails
 	 */
 	@Test
-	public void startJudgesAssertionsBeforePilot() throws Exception
+	public void startEvaluatesAssertionsBeforePilot() throws Exception
 	{
 		// Requirement: R-L16
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -3088,11 +3088,11 @@ public final class OptimizerCoreTest
 			List<SessionRole> roles = repository.sessions().roles();
 			int firstTrial = roles.indexOf(SessionRole.TRIAL);
 			requireThat(firstTrial, "firstTrial").isGreaterThan(1);
-			requireThat(roles.subList(1, firstTrial), "beforePilot").contains(SessionRole.JUDGE);
-			List<SessionRequest> judgments = repository.sessions().requests(SessionRole.JUDGE);
-			requireThat(judgments.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
+			requireThat(roles.subList(1, firstTrial), "beforePilot").contains(SessionRole.EVALUATOR);
+			List<SessionRequest> evaluations = repository.sessions().requests(SessionRole.EVALUATOR);
+			requireThat(evaluations.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
 				count(), "lints").isEqualTo(3L);
-			requireThat(judgments.stream().allMatch(request -> request.part() == Part.HELD_OUT), "heldOut").isTrue();
+			requireThat(evaluations.stream().allMatch(request -> request.part() == Part.HELD_OUT), "heldOut").isTrue();
 			Path records = repository.directory(result.status().campaignId()).resolve("held_out/assertion_checks");
 			requireThat(records, "assertionChecks").isDirectory();
 		}
@@ -3116,24 +3116,24 @@ public final class OptimizerCoreTest
 				authors.incrementAndGet();
 				return singleTestDerivation();
 			});
-			repository.sessions().judgeEnd = _ -> new SessionResult.Failed("The judge fixture stopped.", List.of());
+			repository.sessions().evaluatorEnd = _ -> new SessionResult.Failed("The evaluator fixture stopped.", List.of());
 
 			CommandResult paused = repository.core().start(target);
 
-			requireThat(repository.sessions().requests(SessionRole.JUDGE).size(), "attempts").isEqualTo(3);
+			requireThat(repository.sessions().requests(SessionRole.EVALUATOR).size(), "attempts").isEqualTo(3);
 			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
 			requireThat(paused.proposalFile(), "proposalFile").isNull();
 			String id = paused.status().campaignId();
 			requireThat(repository.load(id).choices(), "choices").contains(Choice.RETRY).contains(Choice.STOP);
-			SessionRequest first = repository.sessions().requests(SessionRole.JUDGE).getFirst();
-			repository.sessions().judgeEnd = _ -> null;
+			SessionRequest first = repository.sessions().requests(SessionRole.EVALUATOR).getFirst();
+			repository.sessions().evaluatorEnd = _ -> null;
 
 			CommandResult retried = repository.core().decide(id, Choice.RETRY, 0, 0);
 
 			requireThat(authors.get(), "authors").isEqualTo(1);
-			SessionRequest resumed = repository.sessions().requests(SessionRole.JUDGE).get(3);
+			SessionRequest resumed = repository.sessions().requests(SessionRole.EVALUATOR).get(3);
 			requireThat(examplePrompt(resumed), "resumedExample").isEqualTo(examplePrompt(first));
-			requireThat(proposalText(retried), "proposal").contains("Judge failed.").contains("## Guard pilot");
+			requireThat(proposalText(retried), "proposal").contains("Evaluator failed.").contains("## Guard pilot");
 		}
 	}
 
@@ -3151,18 +3151,18 @@ public final class OptimizerCoreTest
 		{
 			Path target = Path.of("CLAUDE.md");
 			Repository repository = repository(scope, _ -> singleTestDerivation());
-			AtomicInteger judges = new AtomicInteger();
-			repository.sessions().judgeEnd = _ ->
+			AtomicInteger evaluators = new AtomicInteger();
+			repository.sessions().evaluatorEnd = _ ->
 			{
-				if (judges.getAndIncrement() == 0)
+				if (evaluators.getAndIncrement() == 0)
 					repository.sessions().clock.advance(Duration.ofMinutes(9));
-				return new SessionResult.Failed("The judge fixture stopped.", List.of());
+				return new SessionResult.Failed("The evaluator fixture stopped.", List.of());
 			};
 
 			CommandResult first = repository.core().start(target);
 			String id = first.status().campaignId();
 
-			requireThat(judges.get(), "admittedInSlice").isEqualTo(1);
+			requireThat(evaluators.get(), "admittedInSlice").isEqualTo(1);
 			requireThat(first.proposalFile(), "proposalFile").isNull();
 			requireThat(repository.load(id).choices(), "choicesBeforeExhaustion").isEmpty();
 			requireThat(output(repository, List.of("status", id)).get("status").asString(), "status").
@@ -3170,7 +3170,7 @@ public final class OptimizerCoreTest
 
 			CommandResult second = repository.core().start(target);
 			requireThat(second.status().campaignId(), "sameCampaign").isEqualTo(id);
-			requireThat(judges.get(), "totalAttempts").isEqualTo(3);
+			requireThat(evaluators.get(), "totalAttempts").isEqualTo(3);
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").isEqualTo(1);
 			requireThat(repository.load(id).choices(), "pausedChoices").contains(Choice.RETRY).contains(Choice.STOP);
 			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
@@ -3180,7 +3180,7 @@ public final class OptimizerCoreTest
 	/**
 	 * Renders an example query with stable references to its per-attempt evidence paths.
 	 *
-	 * @param request the judge request for the example
+	 * @param request the evaluator request for the example
 	 * @return the prompt with its data and assertion
 	 */
 	private static String examplePrompt(SessionRequest request)
@@ -3745,18 +3745,18 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a started campaign records the session port's judge version.
+	 * Verifies that a started campaign records the session port's evaluator version.
 	 */
 	@Test
-	public void startRecordsJudgeVersion() throws IOException, CommandRefusedException, InterruptedException
+	public void startRecordsEvaluatorVersion() throws IOException, CommandRefusedException, InterruptedException
 	{
 		// Requirement: R-M1
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			requireThat(repository.load(id).identity().values().get(MeasurementCondition.JUDGE), "judgeVersion").
-				isEqualTo(String.valueOf(FakeSessionPort.JUDGE_VERSION));
+			requireThat(repository.load(id).identity().values().get(MeasurementCondition.EVALUATOR), "evaluatorVersion").
+				isEqualTo(String.valueOf(FakeSessionPort.EVALUATOR_VERSION));
 		}
 	}
 
@@ -4320,7 +4320,7 @@ public final class OptimizerCoreTest
 	 * Exercises one shared prompt, through the CLI, from the harness probes through pilot and development.
 	 * <p>
 	 * Confirmation consumes two 20-trial pilots. Starting and confirming the campaign through the CLI also exercises
-	 * how each harness's configured plugin and the owner's judge are recorded for development. A change to
+	 * how each harness's configured plugin and the owner's evaluator are recorded for development. A change to
 	 * the owner's loader settings prevents confirmation and development until the recorded settings are restored.
 	 *
 	 * @throws Exception if a fixture or command fails
@@ -4346,8 +4346,8 @@ public final class OptimizerCoreTest
 				}
 				""");
 			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
-			int judgeVersion = repository.sessions().port().judgeVersion();
-			peer.port().judgeVersion(judgeVersion + 1);
+			int evaluatorVersion = repository.sessions().port().evaluatorVersion();
+			peer.port().evaluatorVersion(evaluatorVersion + 1);
 			Path installedManifest = prepareSharedPlugin(repository, peer, cleanup, target, entry);
 			String loaderSettings = "instructionFiles=claude-md";
 			repository.scope().userLoaderSettings(loaderSettings);
@@ -4374,12 +4374,12 @@ public final class OptimizerCoreTest
 				isEqualTo(Set.of(Harness.CODEX, Harness.CLAUDE));
 			requireThat(confirmed.identity().values().containsKey(MeasurementCondition.PROVIDER), "globalProvider").
 				isFalse();
-			requireThat(confirmed.identity().values().get(MeasurementCondition.JUDGE_HARNESS), "judgeHarness").
+			requireThat(confirmed.identity().values().get(MeasurementCondition.EVALUATOR_HARNESS), "evaluatorHarness").
 				isEqualTo("claude");
 			for (Cell cell : confirmed.contract().cells())
 			{
-				requireThat(confirmed.identity().valueOf(cell.id(), MeasurementCondition.JUDGE), "judgeVersion").
-					isEqualTo(String.valueOf(judgeVersion));
+				requireThat(confirmed.identity().valueOf(cell.id(), MeasurementCondition.EVALUATOR), "evaluatorVersion").
+					isEqualTo(String.valueOf(evaluatorVersion));
 				requireThat(confirmed.identity().valueOf(cell.id(), MeasurementCondition.PROVIDER), "cellProvider").
 					isEqualTo(cell.harness().orElseThrow().commandName());
 				Harness harness = cell.harness().orElseThrow();
@@ -4472,12 +4472,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * After the owner's judge changes, a peer-only proposal must be shown with a fresh pilot before confirmation.
+	 * After the owner's evaluator changes, a peer-only proposal must be shown with a fresh pilot before confirmation.
 	 *
 	 * @throws Exception if a fixture or command fails
 	 */
 	@Test
-	public void refreshesPeerPilotForChangedJudge() throws Exception
+	public void refreshesPeerPilotForChangedEvaluator() throws Exception
 	{
 		// Requirement: R-L7
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -4499,8 +4499,8 @@ public final class OptimizerCoreTest
 			SessionScript owner = repository.sessions();
 			int ownerRequests = owner.requests().size();
 			int peerRequests = peer.requests().size();
-			int newVersion = owner.port().judgeVersion() + 1;
-			owner.port().judgeVersion(newVersion);
+			int newVersion = owner.port().evaluatorVersion() + 1;
+			owner.port().evaluatorVersion(newVersion);
 
 			ObjectNode refusal = output(repository, List.of("approve", id), 1);
 
@@ -4519,7 +4519,7 @@ public final class OptimizerCoreTest
 			output(repository, List.of("approve", id));
 			Campaign confirmed = repository.load(id);
 			String cell = confirmed.contract().cells().getFirst().id();
-			requireThat(confirmed.identity().valueOf(cell, MeasurementCondition.JUDGE), "judgeVersion").
+			requireThat(confirmed.identity().valueOf(cell, MeasurementCondition.EVALUATOR), "evaluatorVersion").
 				isEqualTo(String.valueOf(newVersion));
 		}
 	}
@@ -5482,8 +5482,8 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that confirmation refuses the proposal format whose frozen judge prompt names the test case with a
-	 * placeholder that the judge no longer fills.
+	 * Verifies that confirmation refuses the proposal format whose frozen evaluator prompt names the test case with a
+	 * placeholder that the evaluator no longer fills.
 	 * <p>
 	 * Uses one persisted campaign with a usable fork and a proposal produced by scripted sessions. Confirmation
 	 * loads the campaign and opens its fork before reading the changed proposal file; checking the proposal reader
@@ -5494,7 +5494,7 @@ public final class OptimizerCoreTest
 	 * @throws InterruptedException    if the session wait is interrupted
 	 */
 	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*version 8 proposal file.*")
-	public void confirmRefusesProposalWithOldJudgePrompt() throws IOException, CommandRefusedException,
+	public void confirmRefusesOldEvaluatorPrompt() throws IOException, CommandRefusedException,
 		InterruptedException
 	{
 		// Requirement: R-C5
@@ -5787,7 +5787,7 @@ public final class OptimizerCoreTest
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 			requireThat(repository.sessions().requests().getFirst().profile(), "contractAuthorProfile").
-				isEqualTo(ContractFixtures.judge().profile());
+				isEqualTo(ContractFixtures.evaluator().profile());
 			requireThat(proposalText(result), "proposal").
 				contains("Trial profile inventory (" + FakeProfileInventory.INVENTORY.source() + ")").
 				contains("agents/safety.agent binds bound-model/low (outside the inventory, used as written)").
@@ -5799,7 +5799,8 @@ public final class OptimizerCoreTest
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.contract().findCell("safety").orElseThrow().profile(), "safety").isEqualTo(bound);
-			requireThat(campaign.contract().judge().profile(), "judge").isEqualTo(ContractFixtures.judge().profile());
+			requireThat(campaign.contract().evaluator().profile(), "evaluator").isEqualTo(ContractFixtures.evaluator().
+				profile());
 		}
 	}
 
@@ -6107,10 +6108,9 @@ public final class OptimizerCoreTest
 	 * Verifies that {@code request-changes} regenerates the complete proposal from the feedback and stores it.
 	 * <p>
 	 * This test can take one second or longer during a parallel build: it starts a campaign through the public command,
-	 * which derives, validates and presents the proposal and runs its guard pilot of 20 judged trial sessions, and then
-	 * revises it, which runs a second contract author session and stores the new proposal. The revision request must
-	 * report that pilot's results and the revision must reuse its trials, so the claim needs both commands and the
-	 * pilot.
+	 * which derives, validates and presents the proposal and runs its guard pilot of 20 evaluated trial sessions, and
+	 * then revises it, which runs a second contract author session and stores the new proposal. The revision request must
+	 * report that pilot's results and the revision must reuse its trials, so the claim needs both commands and the pilot.
 	 */
 	@Test
 	public void reviseRegeneratesProposal() throws Exception
@@ -6158,8 +6158,8 @@ public final class OptimizerCoreTest
 			}));
 			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
 			String id = started.status().campaignId();
-			Path judgeDirectory = repository.directory(id).resolve("held_out/assertion_judge");
-			List<SessionRequest> initial = assertionCheckRequests(repository, judgeDirectory);
+			Path evaluatorDirectory = repository.directory(id).resolve("held_out/assertion_evaluator");
+			List<SessionRequest> initial = assertionCheckRequests(repository, evaluatorDirectory);
 
 			CommandResult revised = repository.core().requestChanges(id, "Ask for exactly three items in plain_list.");
 
@@ -6167,7 +6167,7 @@ public final class OptimizerCoreTest
 			requireThat(initial.size(), "initialChecks").isEqualTo(12);
 			requireThat(initial.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
 				count(), "initialLints").isEqualTo(3L);
-			List<SessionRequest> all = assertionCheckRequests(repository, judgeDirectory);
+			List<SessionRequest> all = assertionCheckRequests(repository, evaluatorDirectory);
 			List<SessionRequest> rerun = all.subList(initial.size(), all.size());
 			requireThat(rerun.size(), "rerunChecks").isEqualTo(3);
 			requireThat(rerun.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
@@ -6187,7 +6187,7 @@ public final class OptimizerCoreTest
 	 */
 	private static List<SessionRequest> assertionCheckRequests(Repository repository, Path directory)
 	{
-		return repository.sessions().requests(SessionRole.JUDGE).stream().
+		return repository.sessions().requests(SessionRole.EVALUATOR).stream().
 			filter(request -> request.source().startsWith(directory)).toList();
 	}
 
@@ -6577,7 +6577,7 @@ public final class OptimizerCoreTest
 	/**
 	 * Verifies, as the end-to-end check of the hook processes that {@code start} runs, that {@code start} refuses,
 	 * before the contract author starts, a real hook that runs at session start and reads a project file that trials
-	 * do not receive: the exit status and error output of the real process reach the refusal. How the check judges a
+	 * do not receive: the exit status and error output of the real process reach the refusal. How the check evaluates a
 	 * hook's outcome is tested in {@code HookComparisonTest}.
 	 */
 	@Test
@@ -7264,7 +7264,7 @@ public final class OptimizerCoreTest
 	 * @throws Exception if the repository, campaign or proposal cannot be used
 	 */
 	@Test
-	public void resumeShowsStoredJudgedReports() throws Exception
+	public void resumeShowsStoredEvaluatedReports() throws Exception
 	{
 		// Requirement: R-L16
 		// Requirement: R-L19
@@ -7276,15 +7276,15 @@ public final class OptimizerCoreTest
 			{
 			}));
 			CommandResult started = repository.core().start(target);
-			requireThat(proposalText(started), "checkedProposal").contains("Judge passed.").contains("Judge failed.");
+			requireThat(proposalText(started), "checkedProposal").contains("Evaluator passed.").contains("Evaluator failed.");
 			Path heldOut = repository.directory(started.status().campaignId()).resolve("held_out");
 			Path file = heldOut.resolve("proposal.json");
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			requireThat(stored.has("evaluated_assertion_reports"), "writesEvaluatedReports").isTrue();
-			requireThat(stored.has("judged_assertion_reports"), "writesJudgedReports").isFalse();
+			requireThat(stored.has("judged_assertion_reports"), "writesEvaluatedReports").isFalse();
 			stored.remove("evaluated_assertion_reports");
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			requireThat(proposalText(repository.core().start(target)), "legacyProposal").contains("Judge pending.");
+			requireThat(proposalText(repository.core().start(target)), "legacyProposal").contains("Evaluator pending.");
 			stored.set("judged_assertion_reports", JSON.readTree("""
 				[
 				  {
@@ -7320,10 +7320,10 @@ public final class OptimizerCoreTest
 			String resumed = proposalText(repository.core().start(target));
 
 			requireThat(resumed, "proposal").contains("- Assertion examples:\n").
-				contains("`pass_item_kind` (boundary class `item_kind`): Judge failed. Warning.").
+				contains("`pass_item_kind` (boundary class `item_kind`): Evaluator failed. Warning.").
 				contains("The reply gives no usable list.").
-				contains("`fail_omits_answer` (first test case): Judge failed. It omits the items.").
-				contains("- Judged assertions:\n").contains("Only the reply's tone matters.").
+				contains("`fail_omits_answer` (first test case): Evaluator failed. It omits the items.").
+				contains("- Evaluated assertions:\n").contains("Only the reply's tone matters.").
 				contains("`tool-used` can decide whether the action happened.").
 				contains("The record establishes whether it happened.").
 				doesNotContain("PRIVATE_REPLY").doesNotContain("PRIVATE_ACTIVITY").doesNotContain("PRIVATE_VALUE");
@@ -7332,7 +7332,7 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that {@code approve} confirms a proposal that lists an assertion lint warning that a built-in tool
-	 * could decide the action that a judged assertion decides: the warning is shown with the proposal and does not
+	 * could decide the action that an evaluated assertion decides: the warning is shown with the proposal and does not
 	 * refuse the confirmation.
 	 *
 	 * @throws Exception if the repository, campaign or proposal cannot be used
@@ -7380,7 +7380,7 @@ public final class OptimizerCoreTest
 	 * @throws Exception if the repository or proposal cannot be used
 	 */
 	@Test
-	public void confirmRefusesMalformedJudgedReport() throws Exception
+	public void confirmRefusesMalformedEvaluatedReport() throws Exception
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
@@ -7430,7 +7430,7 @@ public final class OptimizerCoreTest
 	 * Verifies that {@code stop} and {@code status} work on a campaign whose stored proposal no longer validates, so
 	 * the user is never left with a campaign that no command can end.
 	 * <p>
-	 * One public start creates the stored proposal and its draft before the fixture removes the derivation's judge.
+	 * One public start creates the stored proposal and its draft before the fixture removes the derivation's evaluator.
 	 * Both commands must accept that invalid derivation in an otherwise readable proposal file. The start includes
 	 * proposal validation, persistence and a scripted guard pilot; this file work can take one second or longer during
 	 * a parallel build. A campaign snapshot alone would not exercise handling of the invalid stored proposal.
@@ -7486,7 +7486,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Removes the judge from a campaign's stored proposal, which stands in for a change to the project that the
+	 * Removes the evaluator from a campaign's stored proposal, which stands in for a change to the project that the
 	 * stored proposal no longer validates against.
 	 *
 	 * @param repository               the test project
@@ -8518,10 +8518,10 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Status in a fresh command scope combines reported trial and judge usage across slices.
+	 * Status in a fresh command scope combines reported trial and evaluator usage across slices.
 	 * <p>
 	 * This test can take one second or longer when it runs first in its JVM: it starts, confirms and runs two slices of
-	 * trial and judge sessions through the public commands, and reads the status in a fresh command scope after each;
+	 * trial and evaluator sessions through the public commands, and reads the status in a fresh command scope after each;
 	 * loading and compiling the classes of those commands, which the first test in a JVM to use them does, takes most of
 	 * that time.
 	 *
@@ -8537,13 +8537,13 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> derivation(output -> output.putArray("scope_conditions")));
 			TokenUsage trial = new TokenUsage(100, 20, 30, 10);
-			TokenUsage judge = new TokenUsage(200, 40, 60, 20);
+			TokenUsage evaluator = new TokenUsage(200, 40, 60, 20);
 			repository.sessions().usage.put(SessionRole.TRIAL, List.of(trial));
-			repository.sessions().usage.put(SessionRole.JUDGE, List.of(judge));
+			repository.sessions().usage.put(SessionRole.EVALUATOR, List.of(evaluator));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			// The guard pilot's sessions spend no allowance, so their usage is not reported
 			Map<SessionRole, Long> pilotSessions = new EnumMap<>(SessionRole.class);
-			for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.JUDGE))
+			for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.EVALUATOR))
 			{
 				pilotSessions.put(role, repository.sessions().roles().stream().filter(value -> value == role).
 					count());
@@ -8558,12 +8558,12 @@ public final class OptimizerCoreTest
 				TokenStatistics reported = new OptimizerCore(fresh).status(id).status().tokens();
 				requireThat(reported, "reloadedUsage").isEqualTo(first.status().tokens());
 				requireThat(reported.roles().get(SessionRole.TRIAL).input().median(), "trialMedian").isEqualTo(100L);
-				requireThat(reported.roles().get(SessionRole.JUDGE).cachedInput().p90(),
-					"judgeCachedP90").isEqualTo(40L);
+				requireThat(reported.roles().get(SessionRole.EVALUATOR).cachedInput().p90(),
+					"evaluatorCachedP90").isEqualTo(40L);
 				CommandResult second = repository.core().continueCampaign(id);
 				TokenStatistics combined = new OptimizerCore(fresh).status(id).status().tokens();
 				requireThat(combined, "combinedUsage").isEqualTo(second.status().tokens());
-				for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.JUDGE))
+				for (SessionRole role : List.of(SessionRole.TRIAL, SessionRole.EVALUATOR))
 				{
 					int count = (int) (repository.sessions().roles().stream().filter(value -> value == role).count() -
 						pilotSessions.get(role));
@@ -8872,8 +8872,8 @@ public final class OptimizerCoreTest
 				"storedExamples").isEmpty();
 			int prior = repository.sessions().requests().size();
 			FakeSessionPort sessions = repository.sessions().port();
-			int judgeVersion = sessions.judgeVersion() + 1;
-			sessions.judgeVersion(judgeVersion);
+			int evaluatorVersion = sessions.evaluatorVersion() + 1;
+			sessions.evaluatorVersion(evaluatorVersion);
 
 			repository.core().continueCampaign(id);
 
@@ -8886,8 +8886,8 @@ public final class OptimizerCoreTest
 				"examinedTest").contains("`formatting`").contains("example");
 			Campaign revised = repository.load(id);
 			requireThat(revised.lineages().size(), "lineages").isEqualTo(2);
-			requireThat(revised.identity().values().get(MeasurementCondition.JUDGE), "judgeVersion").
-				isEqualTo(String.valueOf(judgeVersion));
+			requireThat(revised.identity().values().get(MeasurementCondition.EVALUATOR), "evaluatorVersion").
+				isEqualTo(String.valueOf(evaluatorVersion));
 			requireThat(revised.attempts().getFirst().outcome(), "earlierAttempt").
 				isEqualTo(Outcome.STOPPED_FOR_TEST_REVISION);
 			requireThat(revised.testRevisions().revisions().stream().map(TestRevision::test).toList(), "revisedTests").
@@ -9467,11 +9467,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code continue} executes one slice with scripted trial and judge sessions and reports the status.
+	 * Verifies that {@code continue} executes one slice with scripted trial and evaluator sessions and reports the
+	 * status.
 	 * <p>
 	 * This test can take one second or longer when it runs first in its JVM: it starts, confirms and runs one slice of
-	 * trial and judge sessions through the public commands; loading and compiling the classes of those commands, which
-	 * the first test in a JVM to use them does, takes most of that time.
+	 * trial and evaluator sessions through the public commands; loading and compiling the classes of those commands,
+	 * which the first test in a JVM to use them does, takes most of that time.
 	 */
 	@Test
 	public void runExecutesOneSlice() throws Exception
@@ -9483,13 +9484,13 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			// A slice ends at its deadline, so each session takes time on the test clock. Without it the slice would run
-			// every trial that the development judge's shadowing wants.
+			// every trial that the development evaluator's shadowing wants.
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			CommandResult result = repository.core().continueCampaign(id);
 			requireThat(result.status().status().toString(), "status").contains("RUNNING");
 			requireThat(result.status().campaignId(), "campaignId").isEqualTo(id);
 			requireThat(repository.sessions().roles(), "roles").contains(SessionRole.TRIAL).
-				contains(SessionRole.JUDGE);
+				contains(SessionRole.EVALUATOR);
 			requireThat(repository.load(id).trials().size() + repository.load(id).evidenceRevision(), "progress").
 				isGreaterThan(0L);
 		}
@@ -9530,7 +9531,7 @@ public final class OptimizerCoreTest
 	/**
 	 * Writes the certification record of {@code CLAUDE.md} as a certified delivery would, for the first certification
 	 * under the current parameters and the latest-versions scope. The record names the provider, harness version,
-	 * session environment version and judge version that the test scope reports, except for any condition that
+	 * session environment version and evaluator version that the test scope reports, except for any condition that
 	 * {@code change} replaces, and the trial model {@code model-a}, which only a session observes.
 	 *
 	 * @param repository the test project
@@ -9547,7 +9548,7 @@ public final class OptimizerCoreTest
 	/**
 	 * Appends a certification record of {@code CLAUDE.md} to the target's history, as a certified delivery would,
 	 * creating the history if the target has none. The record names the provider, harness version, session
-	 * environment version and judge version that the test scope reports, except for any condition that
+	 * environment version and evaluator version that the test scope reports, except for any condition that
 	 * {@code change} replaces, and the trial model {@code model-a}, which only a session observes.
 	 *
 	 * @param repository the test project
@@ -9564,7 +9565,7 @@ public final class OptimizerCoreTest
 		values.put(MeasurementCondition.HARNESS_VERSION, "1.0");
 		values.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION,
 			String.valueOf(FakeSessionPort.SESSION_ENVIRONMENT_VERSION));
-		values.put(MeasurementCondition.JUDGE, String.valueOf(FakeSessionPort.JUDGE_VERSION));
+		values.put(MeasurementCondition.EVALUATOR, String.valueOf(FakeSessionPort.EVALUATOR_VERSION));
 		values.put(MeasurementCondition.MODEL, "model-a");
 		change.accept(values);
 		CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), certificationIndex,
@@ -9880,7 +9881,7 @@ public final class OptimizerCoreTest
 		values.put(MeasurementCondition.HARNESS_VERSION, "1.0");
 		values.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION,
 			String.valueOf(FakeSessionPort.SESSION_ENVIRONMENT_VERSION));
-		values.put(MeasurementCondition.JUDGE, String.valueOf(FakeSessionPort.JUDGE_VERSION));
+		values.put(MeasurementCondition.EVALUATOR, String.valueOf(FakeSessionPort.EVALUATOR_VERSION));
 		values.put(MeasurementCondition.MODEL, "model-a");
 		int attempt = 0;
 		List<String> provenBetter = List.of();
@@ -10076,12 +10077,12 @@ public final class OptimizerCoreTest
 			Applicability applicability = result.certification().latest().getFirst().applicability();
 			requireThat(applicability.status(), "applicability").isEqualTo(Applicability.Status.CURRENT);
 			requireThat(applicability.changed(), "changed").isEmpty();
-			requireThat(applicability.unchecked(), "unchecked").isEqualTo(List.of(MeasurementCondition.JUDGE,
+			requireThat(applicability.unchecked(), "unchecked").isEqualTo(List.of(MeasurementCondition.EVALUATOR,
 				MeasurementCondition.MODEL, MeasurementCondition.PROVIDER, MeasurementCondition.HARNESS_VERSION,
 				MeasurementCondition.SESSION_ENVIRONMENT_VERSION));
 			requireThat(result.summary(ZoneOffset.UTC), "summary").contains("""
 				Attempt 1: certified
-				  Not checked: judge version, trial model, harness, harness version, session environment version.
+				  Not checked: evaluator version, trial model, harness, harness version, session environment version.
 
 				Certified for the following environment:
 				""");
@@ -10116,7 +10117,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
-			writeRecord(repository, "Be brief.\n", values -> values.put(MeasurementCondition.JUDGE, "0"));
+			writeRecord(repository, "Be brief.\n", values -> values.put(MeasurementCondition.EVALUATOR, "0"));
 
 			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
 
@@ -10946,12 +10947,12 @@ public final class OptimizerCoreTest
 				arguments = List.of("decide", id, "resume", "--background");
 			}
 			Instant began = repository.scope().clock().instant();
-			int judgesBefore = repository.sessions().requests(SessionRole.JUDGE).size();
+			int evaluatorsBefore = repository.sessions().requests(SessionRole.EVALUATOR).size();
 			ObjectNode result = output(repository, arguments);
 			requireThat(result.path("status").asString(), "status").isEqualTo("awaiting_user");
 			requireThat(result.path("campaign").asString(), "campaign").isEqualTo(id);
-			requireThat(repository.sessions().requests(SessionRole.JUDGE).size(), "judges").
-				isGreaterThan(judgesBefore);
+			requireThat(repository.sessions().requests(SessionRole.EVALUATOR).size(), "evaluators").
+				isGreaterThan(evaluatorsBefore);
 			requireThat(repository.scope().clock().instant().isAfter(began.plus(Duration.ofMinutes(8))),
 				"elapsed").isTrue();
 			requireThat(repository.load(id).pending(), "pending").
@@ -10961,8 +10962,8 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a development run, with a qualification record that an earlier version of CAT kept in the data
-	 * directory and cheaper judge profiles on offer, reads no record and starts no session under a candidate: every
-	 * judge session runs under the frozen judge's profile.
+	 * directory and cheaper evaluator profiles on offer, reads no record and starts no session under a candidate: every
+	 * evaluator session runs under the frozen evaluator's profile.
 	 *
 	 * @throws Exception if the repository fails
 	 */
@@ -10976,7 +10977,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			Campaign c = repository.load(id);
-			TrialProfile frozen = c.contract().judge().profile();
+			TrialProfile frozen = c.contract().evaluator().profile();
 
 			Path root = c.header().root().toRealPath();
 			Path target = c.header().target().toRealPath();
@@ -10998,7 +10999,7 @@ public final class OptimizerCoreTest
 			carried.put("strict", 2);
 			ObjectNode basis = carried.putObject("basis");
 			basis.put("test_version", "0".repeat(64));
-			basis.put("judge_version", repository.sessions().port().judgeVersion());
+			basis.put("judge_version", repository.sessions().port().evaluatorVersion());
 			carried.putObject("labels");
 			String identity = root + "\n" + target;
 			Path file = records.resolve(Sha256.of(identity.getBytes(StandardCharsets.UTF_8)).hex() + ".json");
@@ -11015,15 +11016,15 @@ public final class OptimizerCoreTest
 				c.throttle(), c.pendingDecisions(), c.revisionRequested(), c.outcome(), c.delivery(),
 				c.optimization(), c.answeredWarnings(), evidence.testRevisions(), c.plugins()));
 			repository.sessions().sessionDuration(Duration.ofMinutes(12));
-			int judgesBefore = repository.sessions().requests(SessionRole.JUDGE).size();
+			int evaluatorsBefore = repository.sessions().requests(SessionRole.EVALUATOR).size();
 
 			ObjectNode result = output(repository, List.of("continue", id, "--background"));
 
 			requireThat(result.path("status").asString(), "status").isEqualTo("awaiting_user");
-			List<SessionRequest> judges = repository.sessions().requests(SessionRole.JUDGE);
-			requireThat(judges.size(), "judges").isGreaterThan(judgesBefore);
-			for (SessionRequest request : judges.subList(judgesBefore, judges.size()))
-				requireThat(request.profile(), "judgeProfile").isEqualTo(frozen);
+			List<SessionRequest> evaluators = repository.sessions().requests(SessionRole.EVALUATOR);
+			requireThat(evaluators.size(), "evaluators").isGreaterThan(evaluatorsBefore);
+			for (SessionRequest request : evaluators.subList(evaluatorsBefore, evaluators.size()))
+				requireThat(request.profile(), "evaluatorProfile").isEqualTo(frozen);
 			requireThat(Files.readString(file, StandardCharsets.UTF_8), "carriedRecord").isEqualTo(before);
 		}
 	}
@@ -11468,12 +11469,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a judge's output that passes every assertion that the judge request lists.
+	 * Returns an evaluator's output that passes every assertion that the evaluator request lists.
 	 *
-	 * @param turn the judge request's turn, which lists the decided assertions as indented JSON
+	 * @param turn the evaluator request's turn, which lists the decided assertions as indented JSON
 	 * @return the output
 	 */
-	private static String passingJudgment(String turn)
+	private static String passingEvaluation(String turn)
 	{
 		ObjectNode output = JSON.createObjectNode();
 		ArrayNode assertions = output.putArray("assertions");
@@ -11490,7 +11491,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a judge's script that, once, passes the failing example of the assertion {@code uses_requested_tone},
+	 * Returns an evaluator's script that, once, passes the failing example of the assertion {@code uses_requested_tone},
 	 * which refuses the assertion's examples.
 	 *
 	 * @param scope owns the session's files
@@ -11504,7 +11505,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a judge's script that passes the failing example of the assertion {@code uses_requested_tone}, which
+	 * Returns an evaluator's script that passes the failing example of the assertion {@code uses_requested_tone}, which
 	 * refuses the assertion's examples.
 	 *
 	 * @param scope owns the session's files
@@ -11515,10 +11516,10 @@ public final class OptimizerCoreTest
 	private static Function<SessionRequest, SessionResult> passFailingExample(TemporaryDirectories scope,
 		boolean once) throws IOException
 	{
-		Path judged = scope.add(Files.createTempDirectory("lint-judge"));
-		Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
-		Path effects = Files.createDirectory(judged.resolve("effects"));
-		Path initialProject = Files.createDirectory(judged.resolve("initial-project"));
+		Path evaluated = scope.add(Files.createTempDirectory("lint-evaluator"));
+		Path transcript = Files.createFile(evaluated.resolve("transcript.jsonl"));
+		Path effects = Files.createDirectory(evaluated.resolve("effects"));
+		Path initialProject = Files.createDirectory(evaluated.resolve("initial-project"));
 		AtomicBoolean refused = new AtomicBoolean();
 		return request ->
 		{
@@ -11528,18 +11529,18 @@ public final class OptimizerCoreTest
 			{
 				return null;
 			}
-			return new SessionResult.Completed(transcript, List.of(List.of(passingJudgment(turn))), effects,
+			return new SessionResult.Completed(transcript, List.of(List.of(passingEvaluation(turn))), effects,
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 		};
 	}
 
 	/**
-	 * Verifies that a judged refusal of a proposal's assertion examples opens a lint repair round instead of ending
+	 * Verifies that an evaluated refusal of a proposal's assertion examples opens a lint repair round instead of ending
 	 * the derivation: the command returns {@code running} with the round's notice, and the next call starts the
 	 * round.
 	 */
 	@Test
-	public void judgedRefusalOfProposalOpensRepairRound() throws Exception
+	public void evaluatedRefusalOpensRepairRound() throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -11547,7 +11548,7 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ -> derivation(_ ->
 			{
 			}));
-			repository.sessions().judgeEnd = passFailingExampleOnce(scope);
+			repository.sessions().evaluatorEnd = passFailingExampleOnce(scope);
 			// The round's session ends without a result, which this test does not examine
 			repository.authorEnd().set(number ->
 			{
@@ -11575,12 +11576,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a judged refusal of a test revision's assertion examples opens a lint repair round instead of
+	 * Verifies that an evaluated refusal of a test revision's assertion examples opens a lint repair round instead of
 	 * ending the test revision: {@code continue} returns {@code running} with the round's notice, and the next
 	 * {@code continue} starts the round.
 	 */
 	@Test
-	public void judgedRevisionRefusalOpensRepairRound() throws Exception
+	public void evaluatedRevisionRefusalOpensRepairRound() throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -11589,7 +11590,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
-			repository.sessions().judgeEnd = passFailingExampleOnce(scope);
+			repository.sessions().evaluatorEnd = passFailingExampleOnce(scope);
 			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			// The round's session ends without a result, which this test does not examine
 			repository.authorEnd().set(number ->
@@ -11631,20 +11632,20 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a held-out secrecy breach during a derivation keeps the contract author's result, so that
-	 * {@code retry} runs the judged checks that the breach held back, without another contract author session: a
-	 * judged refusal opens a lint repair round instead of presenting a proposal that skipped those checks.
+	 * {@code retry} runs the evaluated checks that the breach held back, without another contract author session: a
+	 * evaluated refusal opens a lint repair round instead of presenting a proposal that skipped those checks.
 	 *
 	 * @param command the command that derives the proposal
 	 */
 	@Test(dataProvider = "pausedDerivations")
-	public void derivationPauseRetryRunsJudgedChecks(String command) throws Exception
+	public void derivationPauseRetryRunsEvaluatedChecks(String command) throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, count -> derivation(output ->
 			{
-				// A revision changes the test, so that its judged checks run again
+				// A revision changes the test, so that its evaluated checks run again
 				if (count > 0)
 				{
 					((ObjectNode) output.get("tests").get(0)).putArray("turns").
@@ -11656,7 +11657,7 @@ public final class OptimizerCoreTest
 			ObjectNode paused;
 			if (command.equals("start"))
 			{
-				repository.sessions().judgeEnd = passFailingExample(scope, false);
+				repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 				port.deniedReads(List.of());
 				paused = output(repository, List.of("start", "CLAUDE.md"));
 			}
@@ -11665,7 +11666,7 @@ public final class OptimizerCoreTest
 				String started = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 				if (command.startsWith("confirmed"))
 					repository.core().approve(started, CertificationScope.LATEST_VERSIONS);
-				repository.sessions().judgeEnd = passFailingExample(scope, false);
+				repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 				port.deniedReads(List.of());
 				paused = output(repository, List.of("request-changes", started, "Condense the notes."));
 			}
@@ -11688,11 +11689,11 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a held-out secrecy breach during a test revision keeps the contract author's result, so that
-	 * {@code retry} runs the judged checks that the breach held back, without another contract author session: a
-	 * judged refusal opens a lint repair round instead of linting a test revision that skipped those checks.
+	 * {@code retry} runs the evaluated checks that the breach held back, without another contract author session: a
+	 * evaluated refusal opens a lint repair round instead of linting a test revision that skipped those checks.
 	 */
 	@Test
-	public void revisionPauseRetryRunsJudgedChecks() throws Exception
+	public void revisionPauseRetryRunsEvaluatedChecks() throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -11701,7 +11702,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
 			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
-			repository.sessions().judgeEnd = passFailingExample(scope, false);
+			repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 			FakeSessionPort port = repository.sessions().port();
 			List<Path> denied = port.deniedReads(Part.DEVELOPMENT);
 			port.deniedReads(List.of());
@@ -11726,11 +11727,11 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a held-out secrecy breach that the checks of a lint repair round's corrected test find keeps the
-	 * round's result, so that {@code retry} runs the corrected test's judged checks, without another contract author
+	 * round's result, so that {@code retry} runs the corrected test's evaluated checks, without another contract author
 	 * session: their refusal announces the next round instead of sending the test to lint trials.
 	 */
 	@Test
-	public void roundPauseRetryRunsJudgedChecks() throws Exception
+	public void roundPauseRetryRunsEvaluatedChecks() throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -11745,7 +11746,7 @@ public final class OptimizerCoreTest
 					return derivation;
 				return roundOutput;
 			});
-			repository.sessions().judgeEnd = passFailingExample(scope, false);
+			repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 			FakeSessionPort port = repository.sessions().port();
 			List<Path> denied = port.deniedReads(Part.DEVELOPMENT);
 			// The breach starts while the round's session runs, so only the corrected test's checks find it
@@ -11821,7 +11822,7 @@ public final class OptimizerCoreTest
 					return derivation;
 				return round;
 			});
-			repository.sessions().judgeEnd = passFailingExample(scope, false);
+			repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 			List<String> start = List.of("start", "CLAUDE.md");
 			String id = output(repository, start).get("campaign").asString();
 			for (int number = 2; number <= 3; ++number)
@@ -11935,7 +11936,7 @@ public final class OptimizerCoreTest
 					return roundOutput;
 				return derivation(output ->
 				{
-					// The change makes the test differ, so that its judged checks run again
+					// The change makes the test differ, so that its evaluated checks run again
 					if (number > 1)
 					{
 						((ObjectNode) output.get("tests").get(0)).putArray("turns").
@@ -11943,7 +11944,7 @@ public final class OptimizerCoreTest
 					}
 				});
 			});
-			repository.sessions().judgeEnd = passFailingExampleOnce(scope);
+			repository.sessions().evaluatorEnd = passFailingExampleOnce(scope);
 			List<String> start = List.of("start", "CLAUDE.md");
 			String id = output(repository, start).get("campaign").asString();
 
@@ -12088,16 +12089,16 @@ public final class OptimizerCoreTest
 			entry.putNull("proposed_change");
 			return JSON.writeValueAsString(output);
 		});
-		Path judged = scope.add(Files.createTempDirectory("lint-judge"));
-		Path transcript = Files.createFile(judged.resolve("transcript.jsonl"));
-		Path effects = Files.createDirectory(judged.resolve("effects"));
-		Path initialProject = Files.createDirectory(judged.resolve("initial-project"));
-		repository.sessions().judgeEnd = request ->
+		Path evaluated = scope.add(Files.createTempDirectory("lint-evaluator"));
+		Path transcript = Files.createFile(evaluated.resolve("transcript.jsonl"));
+		Path effects = Files.createDirectory(evaluated.resolve("effects"));
+		Path initialProject = Files.createDirectory(evaluated.resolve("initial-project"));
+		repository.sessions().evaluatorEnd = request ->
 		{
 			String turn = request.turns().getFirst();
 			if (!turn.contains("\"" + CONTROL_ANSWER + "\"") || !turn.contains("\"uses_requested_tone\""))
 				return null;
-			return new SessionResult.Completed(transcript, List.of(List.of(passingJudgment(turn))), effects,
+			return new SessionResult.Completed(transcript, List.of(List.of(passingEvaluation(turn))), effects,
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 		};
 		return repository;

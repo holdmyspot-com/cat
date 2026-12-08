@@ -5,13 +5,13 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import java.util.List;
 
 /**
- * Runs the judged checks of a prompt test: the judge's verdicts on its assertion examples and the review of its
+ * Runs the evaluated checks of a prompt test: the evaluator's verdicts on its assertion examples and the review of its
  * assertion declarations. They run no trial.
  * <p>
  * <b>Thread Safety:</b> Implementations are used by one caller at a time.
  */
 @FunctionalInterface
-public interface JudgedChecks
+public interface EvaluatedChecks
 {
 	/**
 	 * Checks one test.

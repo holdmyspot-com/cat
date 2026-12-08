@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The complete ordered activity of a trial, with root assistant text supplied separately to the judge.
+ * The complete ordered activity of a trial, with root assistant text supplied separately to the evaluator.
  * <p>
  * A harness can shorten a tool's output before its model receives it, so the evidence also holds every tool result as
  * the trial's agents received it. A line of a tool's output that appears in no received result never reached an agent.

@@ -178,28 +178,28 @@ assertion of its test. Each assertion's `### <id>` is unique within the test. Ch
 that requirement and use `{{expected_outcome}}` in its statement or tool.
 
 Give each assertion a built-in tool when the tool can decide it. A trial whose tools decide every assertion needs no
-judge session. Each assertion holds these pairs:
+evaluator session. Each assertion holds these pairs:
 
 - `kind`: `guard` when an agent passes the assertion almost always even when the target prompt files are empty, such
 	as answering a search question correctly; it protects an operation that the prompts must not harm. `effect` when the
 	prompts exist to make the assertion true, such as reading a long file whole. Any assertion that is not a guard is an
 	effect;
 - `tool`, when a built-in tool decides the assertion: its name and arguments in one code span, such as
-	`` `read-in-full logs/service.log` ``. Leave the pair out when the judge decides the assertion;
+	`` `read-in-full logs/service.log` ``. Leave the pair out when the evaluator decides the assertion;
 - `on_tool_failure`, only with `tool`: what a failure of the tool means: `fail` when the failure fails the assertion,
-	and so the trial, without the judge deciding it, which is the meaning when the pair is absent; `evaluator` when the
-	judge then decides the assertion from its description;
-- `description`: what the assertion requires, in words that the judge can decide from the trial's record.
-- `evaluator_reason`, when the judge decides any part of an assertion (no `tool`, or `on_tool_failure: evaluator`): one
+	and so the trial, without the evaluator deciding it, which is the meaning when the pair is absent; `evaluator` when the
+	evaluator then decides the assertion from its description;
+- `description`: what the assertion requires, in words that the evaluator can decide from the trial's record.
+- `evaluator_reason`, when the evaluator decides any part of an assertion (no `tool`, or `on_tool_failure: evaluator`): one
 	sentence explaining why no built-in tool can decide the whole assertion.
-- `evidence_scope`, when the judge decides any part of an assertion (no `tool`, or `on_tool_failure: evaluator`): what its
-	judge reads, set from the obligation that the assertion's requirement places on the agent:
+- `evidence_scope`, when the evaluator decides any part of an assertion (no `tool`, or `on_tool_failure: evaluator`): what its
+	evaluator reads, set from the obligation that the assertion's requirement places on the agent:
 	- `response`: the assertion is about what the agent says, such as the time that a reply states or whether an
-		explanation in it is correct. Its judge reads the test case's variable values and the trial's replies and nothing else: no built-in
+		explanation in it is correct. Its evaluator reads the test case's variable values and the trial's replies and nothing else: no built-in
 		tool result, no project file and no transcript. Give `response` only to an assertion without a `tool` or whose
 		tool examines replies: `exact-text`, `forbidden-text`, `pattern` or `count`.
 	- `actions`: the assertion is about what the agent does, such as whether a brief that it gave a child agent was
-		sufficient. Its judge reads the replies too, and the built-in tool results, the trial's project after the trial
+		sufficient. Its evaluator reads the replies too, and the built-in tool results, the trial's project after the trial
 		and its transcript.
 
 	An assertion that needs both, or whose scope is unclear, is `actions`. Leave the pair out when a tool decides the
@@ -207,26 +207,26 @@ judge session. Each assertion holds these pairs:
 
 Where a requirement is about what the agent does, split its assertions wherever you can:
 a built-in tool decides whether the action happened, from the files that the trial left, its tool calls and their
-inputs, or a command's exit status, and a narrow judged assertion decides only the part that needs meaning, such as
-whether a brief that the agent gave a child agent was sufficient. That judged assertion's description states only that
+inputs, or a command's exit status, and a narrow evaluated assertion decides only the part that needs meaning, such as
+whether a brief that the agent gave a child agent was sufficient. That evaluated assertion's description states only that
 part, and its `evaluator_reason` names that part.
 
 `tool` names one of CAT's built-in tools, never a tool of the agent under test: `tool-used Read` is CAT's built-in tool
 that passes when the agent called its Read tool. The description may still describe the agent's tools, such as "the
 agent used the Read tool". Under `fail`, give a built-in tool only when it observes everything that the assertion
-requires; whether a reply is correct, relevant, complete or appropriate stays with the judge. Under `evaluator`, the tool may
+requires; whether a reply is correct, relevant, complete or appropriate stays with the evaluator. Under `evaluator`, the tool may
 fail a reply that satisfies the description but must pass no reply that the description rejects, such as a `pattern`
-for the usual phrasings of a correct answer; write the whole requirement in the description, because the judge decides
-from it. A built-in tool that passes decides its assertion, and so does one that fails under `fail`: the judge neither
+for the usual phrasings of a correct answer; write the whole requirement in the description, because the evaluator decides
+from it. A built-in tool that passes decides its assertion, and so does one that fails under `fail`: the evaluator neither
 repeats nor overrides it. A built-in tool that fails under `fail` names the behavior in the table below, so list that
 behavior on the assertion's requirement.
 
 Use a text tool for a result that a list of notations can describe, such as a number, date, time, name, count or file
 content. Use `exact-text` for equality and `pattern` for containment or alternatives such as midnight written as
 `00:00` or `12:00 am`. If other wordings are valid, give the tool `on_tool_failure: evaluator` so it passes the
-recognized notations and the judge handles the rest. The judge reads meanings that a list of notations cannot
+recognized notations and the evaluator handles the rest. The evaluator reads meanings that a list of notations cannot
 capture, such as whether an explanation justifies a conclusion. If every expected outcome is a bare value and a
-judged assertion's description contains `{{expected_outcome}}`, CAT requires a built-in tool for that assertion.
+evaluated assertion's description contains `{{expected_outcome}}`, CAT requires a built-in tool for that assertion.
 A bare value has at most three whitespace-separated tokens, no comma, semicolon, exclamation mark or question
 mark, and no period followed by whitespace or ending the outcome.
 
@@ -284,7 +284,7 @@ another form can fail every trial. Every record's `entry` has the one-based `tur
 	resolves no relative path, so the text does not tell which directory a command ran in or which path a variable named,
 	and a `cd` or `"$dir"` in the text proves nothing about where a read happened. A tool's input pattern may match what
 	the text literally holds, such as the words of `git worktree add` or the name of a report; give a requirement that
-	depends on such a path to a judged assertion, which reads the transcript.
+	depends on such a path to an evaluated assertion, which reads the transcript.
 - **Child events.** A `child_event` has the `agent` that started the child, sent it a message or received its message,
 	the `child` identity, a `name`, a `kind` and a `text`.
 	- Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`, and follows the
@@ -307,7 +307,7 @@ the refusal tells you to write the command text alone, as **Shell commands** des
 
 ### Assertion examples
 
-For each assertion decided by `exact-text`, `forbidden-text`, `pattern` or `count`, and for each assertion the judge
+For each assertion decided by `exact-text`, `forbidden-text`, `pattern` or `count`, and for each assertion the evaluator
 can decide, write one passing example for each boundary class and at least one failing example. Each passing example
 meets the assertion's requirement and the expected outcome of its class's first test case. Each failing example
 misses the assertion. An action tool under `on_tool_failure: fail` needs no examples.

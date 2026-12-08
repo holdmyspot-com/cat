@@ -289,9 +289,9 @@ public final class DriverInterruptReplayContract
 		}
 
 		@Override
-		public int judgeVersion()
+		public int evaluatorVersion()
 		{
-			return scripted.judgeVersion();
+			return scripted.evaluatorVersion();
 		}
 
 		@Override

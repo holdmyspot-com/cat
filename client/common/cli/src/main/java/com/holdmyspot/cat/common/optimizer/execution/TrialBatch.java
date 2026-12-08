@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery.Discard;
@@ -177,17 +177,17 @@ public abstract class TrialBatch
 	public abstract Optional<SessionResult.Completed> reusable(int position);
 
 	/**
-	 * Returns the verdicts that a trial keeps from an earlier decision of its record, so that no judge decides those
+	 * Returns the verdicts that a trial keeps from an earlier decision of its record, so that no evaluator decides those
 	 * assertions again.
 	 *
 	 * @param position   the trial's position
 	 * @param testCase   the trial's test case
 	 * @param trial      the record of the session that is decided
-	 * @param assertions the trial's judged assertions of one evidence scope
+	 * @param assertions the trial's evaluated assertions of one evidence scope
 	 * @return the kept verdict of each of {@code assertions} that has one, by assertion identifier
 	 */
 	public abstract Map<String, VerdictRecord> keptVerdicts(int position, DrawnTestCase testCase,
-		SessionResult.Completed trial, List<JudgedAssertion> assertions);
+		SessionResult.Completed trial, List<EvaluatedAssertion> assertions);
 
 	/**
 	 * Indicates whether a trial was decided.

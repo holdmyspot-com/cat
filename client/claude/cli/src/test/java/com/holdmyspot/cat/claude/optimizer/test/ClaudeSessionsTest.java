@@ -178,7 +178,7 @@ public final class ClaudeSessionsTest
 	@DataProvider
 	public Object[][] sessionRoles()
 	{
-		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.JUDGE}, {SessionRole.TRIAL_FAILURE_CLASSIFIER},
+		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.EVALUATOR}, {SessionRole.TRIAL_FAILURE_CLASSIFIER},
 			{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}};
 	}
 
@@ -277,7 +277,7 @@ public final class ClaudeSessionsTest
 	public Object[][] sessionParts()
 	{
 		return new Object[][] {{SessionRole.TRIAL, Part.DEVELOPMENT}, {SessionRole.TRIAL, Part.HELD_OUT},
-			{SessionRole.JUDGE, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
+			{SessionRole.EVALUATOR, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}, {SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT},
 			{SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT}, {SessionRole.ASSERTION_REWRITER, Part.DEVELOPMENT}};
 	}
@@ -950,7 +950,7 @@ public final class ClaudeSessionsTest
 				ClaudeSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
 					arguments, List.of(Turn.replies("ok")));
 
-				await(sessions.start(request(source, List.of(first, second), "judge")));
+				await(sessions.start(request(source, List.of(first, second), "evaluator")));
 
 				requireThat(arguments.size(), "arguments.size()").isEqualTo(1);
 				List<String> options = arguments.get(0);
@@ -964,7 +964,7 @@ public final class ClaudeSessionsTest
 	}
 
 	/**
-	 * Verifies that a judge request sends its source as the project and each evidence path as read-only evidence.
+	 * Verifies that an evaluator request sends its source as the project and each evidence path as read-only evidence.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
@@ -972,7 +972,7 @@ public final class ClaudeSessionsTest
 	 * @throws TimeoutException if the session does not finish
 	 */
 	@Test(timeOut = 120_000)
-	public void passesJudgeEvidenceToRunnerReadOnly()
+	public void passesEvaluatorEvidenceToRunnerReadOnly()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
@@ -987,7 +987,7 @@ public final class ClaudeSessionsTest
 				List<List<String>> arguments = new CopyOnWriteArrayList<>();
 				ClaudeSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
 					arguments, List.of(Turn.replies("ok")));
-				SessionRequest request = new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, source, List.of("judge"),
+				SessionRequest request = new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, source, List.of("evaluator"),
 					List.of(first, second), LIMIT, SESSION_PROFILE);
 
 				SessionResult result = await(sessions.start(request));
@@ -1007,7 +1007,7 @@ public final class ClaudeSessionsTest
 
 	/**
 	 * Verifies that a trial asks the runner for session transcripts, so that the tool results its agents received can
-	 * be read, and that a judge does not.
+	 * be read, and that an evaluator does not.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
@@ -1030,19 +1030,19 @@ public final class ClaudeSessionsTest
 					arguments, List.of(Turn.replies("ok")));
 
 				await(sessions.start(request(source, List.of(), "trial")));
-				await(sessions.start(new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, source, List.of("judge"),
+				await(sessions.start(new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, source, List.of("evaluator"),
 					List.of(), LIMIT, SESSION_PROFILE)));
 
 				requireThat(arguments.size(), "arguments.size()").isEqualTo(2);
 				requireThat(arguments.get(0).contains("--session-transcripts"), "trial").isTrue();
-				requireThat(arguments.get(1).contains("--session-transcripts"), "judge").isFalse();
+				requireThat(arguments.get(1).contains("--session-transcripts"), "evaluator").isFalse();
 			}
 		}
 	}
 
 	/**
-	 * Verifies that only a trial and a judge are launched with a session role, which gives them their tools and prompt
-	 * cache lifetime, and that every author role keeps Claude Code's defaults.
+	 * Verifies that only a trial and an evaluator are launched with a session role, which gives them their tools and
+	 * prompt cache lifetime, and that every author role keeps Claude Code's defaults.
 	 *
 	 * @param role the session's role
 	 * @throws IOException if a fixture cannot be created or read
@@ -1051,7 +1051,7 @@ public final class ClaudeSessionsTest
 	 * @throws TimeoutException if the session does not finish
 	 */
 	@Test(dataProvider = "sessionRoles", timeOut = 120_000)
-	public void launchesOnlyTrialAndJudgeWithTheirRole(SessionRole role)
+	public void launchesOnlyTrialAndEvaluatorWithRole(SessionRole role)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
@@ -1078,8 +1078,8 @@ public final class ClaudeSessionsTest
 				List<String> options = arguments.getFirst();
 				if (role == SessionRole.TRIAL)
 					requireThat(ScriptedHarness.optionValue(options, "--session-role"), "trial").isEqualTo("trial");
-				else if (role == SessionRole.JUDGE)
-					requireThat(ScriptedHarness.optionValue(options, "--session-role"), "judge").isEqualTo("judge");
+				else if (role == SessionRole.EVALUATOR)
+					requireThat(ScriptedHarness.optionValue(options, "--session-role"), "evaluator").isEqualTo("evaluator");
 				else
 					requireThat(options, "options").doesNotContain("--session-role");
 			}
@@ -1883,8 +1883,8 @@ public final class ClaudeSessionsTest
 
 			ClaudeSessions sessions = new ClaudeSessions(settings);
 
-			SessionResult result = await(sessions.start(new SessionRequest(SessionRole.JUDGE,
-				partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
+			SessionResult result = await(sessions.start(new SessionRequest(SessionRole.EVALUATOR,
+				partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
 				List.of())));
 
 			requireThat(result, "result").isInstanceOf(SessionResult.LaunchRefused.class);
@@ -1934,8 +1934,8 @@ public final class ClaudeSessionsTest
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, home, home.resolve("results"), List::of,
 				false, environment, home, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
 
-			SessionResult result = await(new ClaudeSessions(settings).start(new SessionRequest(SessionRole.JUDGE,
-				partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
+			SessionResult result = await(new ClaudeSessions(settings).start(new SessionRequest(SessionRole.EVALUATOR,
+				partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
 				List.of())));
 
 			requireThat(result, "result").isInstanceOf(SessionResult.LaunchRefused.class);
@@ -1970,8 +1970,8 @@ public final class ClaudeSessionsTest
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, home, resultsFolder, List::of, false,
 				environment, home, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
 
-			SessionResult result = await(new ClaudeSessions(settings).start(new SessionRequest(SessionRole.JUDGE,
-				partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
+			SessionResult result = await(new ClaudeSessions(settings).start(new SessionRequest(SessionRole.EVALUATOR,
+				partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
 				List.of())));
 
 			requireThat(result, "result").isInstanceOf(SessionResult.LaunchRefused.class);
@@ -2005,8 +2005,8 @@ public final class ClaudeSessionsTest
 			{
 				ClaudeSessions sessions = inNestedSession(jvm, home, resultsFolder, parent);
 
-				SessionResult result = await(sessions.start(new SessionRequest(SessionRole.JUDGE,
-					partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE,
+				SessionResult result = await(sessions.start(new SessionRequest(SessionRole.EVALUATOR,
+					partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE,
 					TestWorkspace.NONE, List.of())));
 
 				requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
@@ -2062,7 +2062,7 @@ public final class ClaudeSessionsTest
 				sessionRequests))
 			{
 				ClaudeSessions sessions = inNestedSession(jvm, home, resultsFolder, parent);
-				SessionRequest request = new SessionRequest(SessionRole.JUDGE, partOf(SessionRole.JUDGE), source,
+				SessionRequest request = new SessionRequest(SessionRole.EVALUATOR, partOf(SessionRole.EVALUATOR), source,
 					List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE, List.of());
 				if (serveFirst)
 					requireThat(await(sessions.start(request)), "first").isInstanceOf(SessionResult.Completed.class);

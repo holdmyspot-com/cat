@@ -18,13 +18,13 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
-import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.JudgedExample;
+import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.EvaluatedExample;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.PreparedExample;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
@@ -48,42 +48,43 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Runs the judged checks of mechanically valid prompt tests through the caller's judge callback. The caller assigns
- * record keys to the unchanged inputs of each example or lint and schedules new attempts when a check is incomplete.
+ * Runs the evaluated checks of mechanically valid prompt tests through the caller's evaluator callback. The caller
+ * assigns record keys to the unchanged inputs of each example or lint and schedules new attempts when a check is
+ * incomplete.
  */
-public final class JudgedAssertionChecks
+public final class EvaluatedAssertionChecks
 {
 	private static final int FORMAT_VERSION = 1;
 	private final JsonMapper json;
-	private final JudgeProtocol judge;
+	private final EvaluatorProtocol evaluator;
 	private final AssertionExampleEvidence examples;
 	private final AssertionLint lints;
 	private final CampaignStore store;
 	private final String campaignId;
-	private final JudgeCallback callback;
+	private final EvaluatorCallback callback;
 
 	/**
 	 * Creates the proposal assertion checks.
 	 *
 	 * @param json the operation's mapper
-	 * @param judge the frozen trial judge protocol
+	 * @param evaluator the frozen trial evaluator protocol
 	 * @param store the campaign store
 	 * @param campaignId the campaign whose held-out records the checks use
-	 * @param callback the operation that runs a judge request
+	 * @param callback the operation that runs an evaluator request
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if the campaign identifier is blank
 	 */
-	public JudgedAssertionChecks(JsonMapper json, JudgeProtocol judge, CampaignStore store, String campaignId,
-		JudgeCallback callback)
+	public EvaluatedAssertionChecks(JsonMapper json, EvaluatorProtocol evaluator, CampaignStore store, String campaignId,
+		EvaluatorCallback callback)
 	{
 		requireThat(json, "json").isNotNull();
-		requireThat(judge, "judge").isNotNull();
+		requireThat(evaluator, "evaluator").isNotNull();
 		requireThat(store, "store").isNotNull();
 		requireThat(campaignId, "campaignId").isNotBlank();
 		requireThat(callback, "callback").isNotNull();
 		this.json = json;
-		this.judge = judge;
-		this.examples = new AssertionExampleEvidence(json, judge);
+		this.evaluator = evaluator;
+		this.examples = new AssertionExampleEvidence(json, evaluator);
 		this.lints = new AssertionLint(json);
 		this.store = store;
 		this.campaignId = campaignId;
@@ -91,10 +92,10 @@ public final class JudgedAssertionChecks
 	}
 
 	/**
-	 * Retrieves a complete example judgment or attempts the example once.
+	 * Retrieves a complete example evaluation or attempts the example once.
 	 *
 	 * @param key the campaign record key for these example inputs
-	 * @param profile the frozen judge profile
+	 * @param profile the frozen evaluator profile
 	 * @param prepared the example and its selected authored case
 	 * @param selected the only assertion being decided
 	 * @param project the staged base project
@@ -102,13 +103,13 @@ public final class JudgedAssertionChecks
 	 * @return the example's result, or empty if an attempt gives no valid verdict
 	 * @throws NullPointerException if an argument is null
 	 * @throws IllegalArgumentException if the prepared and selected examples differ, or the request is not a
-	 *   held-out judge under the frozen profile
+	 *   held-out evaluator under the frozen profile
 	 * @throws IOException if the evidence or stored result cannot be read, the session fails to start, or the result
 	 *   cannot be written
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	public Optional<ExampleResult> example(Sha256 key, AssertionEvaluatorProfile profile, PreparedExample prepared,
-		JudgedExample selected, Path project, Path scratch) throws IOException, InterruptedException
+		EvaluatedExample selected, Path project, Path scratch) throws IOException, InterruptedException
 	{
 		requireThat(key, "key").isNotNull();
 		requireThat(profile, "profile").isNotNull();
@@ -134,7 +135,7 @@ public final class JudgedAssertionChecks
 		if (completed == null)
 			return Optional.empty();
 
-		List<AssertionVerdict> verdicts = judge.verdicts(completed, List.of(selected.assertion())).orElse(List.of());
+		List<AssertionVerdict> verdicts = evaluator.verdicts(completed, List.of(selected.assertion())).orElse(List.of());
 		if (verdicts.size() != 1 || !verdicts.getFirst().assertion().equals(selected.check().assertionId()))
 			return Optional.empty();
 		AssertionVerdict verdict = verdicts.getFirst();
@@ -152,24 +153,24 @@ public final class JudgedAssertionChecks
 	 * Retrieves a complete assertion lint or attempts the lint once.
 	 *
 	 * @param key the campaign record key for these lint inputs
-	 * @param profile the frozen judge profile
+	 * @param profile the frozen evaluator profile
 	 * @param test the mechanically valid test to lint
 	 * @param requirements contract requirements by ID
-	 * @param judgeDirectory a directory that holds no prompt files
+	 * @param evaluatorDirectory a directory that holds no prompt files
 	 * @return the lint findings, an empty list for a valid lint without findings or a mechanical-only test,
 	 *   or an empty optional when an attempt gives no complete lint
 	 * @throws NullPointerException if an argument is null
-	 * @throws IllegalArgumentException if the requirements omit one that a judged assertion checks
+	 * @throws IllegalArgumentException if the requirements omit one that an evaluated assertion checks
 	 * @throws IOException if the stored result cannot be read, the session fails to start, or the result cannot be
 	 *   written
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	public Optional<List<Finding>> lint(Sha256 key, AssertionEvaluatorProfile profile, PromptTest test,
-		Map<String, Requirement> requirements, Path judgeDirectory) throws IOException, InterruptedException
+		Map<String, Requirement> requirements, Path evaluatorDirectory) throws IOException, InterruptedException
 	{
 		requireThat(key, "key").isNotNull();
 		requireThat(test, "test").isNotNull();
-		SessionRequest request = lints.request(judgeDirectory, profile, test.assertions(), requirements).orElse(null);
+		SessionRequest request = lints.request(evaluatorDirectory, profile, test.assertions(), requirements).orElse(null);
 		if (request == null)
 			return Optional.of(List.of());
 
@@ -197,17 +198,17 @@ public final class JudgedAssertionChecks
 	/**
 	 * Runs a held-out request and returns a completed result only if all its turns ran.
 	 *
-	 * @param request the judge request
-	 * @param profile the frozen judge profile
+	 * @param request the evaluator request
+	 * @param profile the frozen evaluator profile
 	 * @return the completed result, or empty if the request did not finish
-	 * @throws IllegalArgumentException if the request does not use the held-out judge profile
-	 * @throws IOException if the judge cannot start
+	 * @throws IllegalArgumentException if the request does not use the held-out evaluator profile
+	 * @throws IOException if the evaluator cannot start
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private Optional<SessionResult.Completed> run(SessionRequest request, AssertionEvaluatorProfile profile)
 		throws IOException, InterruptedException
 	{
-		requireThat(request.role(), "request.role()").isEqualTo(SessionRole.JUDGE);
+		requireThat(request.role(), "request.role()").isEqualTo(SessionRole.EVALUATOR);
 		requireThat(request.part(), "request.part()").isEqualTo(Part.HELD_OUT);
 		requireThat(request.profile(), "request.profile()").isEqualTo(profile.profile());
 		SessionResult result = callback.run(request);
@@ -230,11 +231,11 @@ public final class JudgedAssertionChecks
 	}
 
 	/**
-	 * Records the case and filled example, retaining the authored snapshots offered to an actions judge.
+	 * Records the case and filled example, retaining the authored snapshots offered to an actions evaluator.
 	 *
 	 * @param prepared the example and its authored case
 	 * @param testCase the case with expanded turns
-	 * @param rendered the example as rendered for the judge
+	 * @param rendered the example as rendered for the evaluator
 	 * @param actions whether to retain actions evidence
 	 * @param scratch the private directory for the example
 	 * @return the filled example with no temporary paths
@@ -297,15 +298,15 @@ public final class JudgedAssertionChecks
 	}
 
 	/**
-	 * Reads a stored example judgment using the stored decision format.
+	 * Reads a stored example evaluation using the stored decision format.
 	 *
 	 * @param record the stored record
 	 * @param identity the expected identity
-	 * @param selected the assertion and example the judgment belongs to
+	 * @param selected the assertion and example the evaluation belongs to
 	 * @return the stored result
-	 * @throws IOException if the record does not contain a complete judgment for the example
+	 * @throws IOException if the record does not contain a complete evaluation for the example
 	 */
-	private static ExampleResult readExample(ObjectNode record, ObjectNode identity, JudgedExample selected)
+	private static ExampleResult readExample(ObjectNode record, ObjectNode identity, EvaluatedExample selected)
 		throws IOException
 	{
 		try
@@ -384,15 +385,15 @@ public final class JudgedAssertionChecks
 	}
 
 	/**
-	 * Runs the proposal's judge request.
+	 * Runs the proposal's evaluator request.
 	 */
 	@FunctionalInterface
-	public interface JudgeCallback
+	public interface EvaluatorCallback
 	{
 		/**
-		 * Runs the judge and returns its result.
+		 * Runs the evaluator and returns its result.
 		 *
-		 * @param request the judge request
+		 * @param request the evaluator request
 		 * @return the session result
 		 * @throws IOException if the session cannot run
 		 * @throws InterruptedException if the operation is interrupted

@@ -115,7 +115,7 @@ public final class AdoptionTest
 	}
 
 	/**
-	 * Verifies that a cell's control trial judged before its earlier-assigned deciding control trial is discarded once
+	 * Verifies that a cell's control trial evaluated before its earlier-assigned deciding control trial is discarded once
 	 * that trial certifies the cell.
 	 */
 	@Test
@@ -152,8 +152,8 @@ public final class AdoptionTest
 
 	/**
 	 * Verifies that a candidate formal trial that failed a built-in tool under {@code on_tool_failure: fail} waits for
-	 * its control trial having failed only that tool's assertion: the assertions that its judge decided count as the
-	 * judge decided them, with nothing imputed.
+	 * its control trial having failed only that tool's assertion: the assertions that its evaluator decided count as the
+	 * evaluator decided them, with nothing imputed.
 	 */
 	@Test
 	public void failedToolFailsOnlyItsAssertion()

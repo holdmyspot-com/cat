@@ -219,14 +219,14 @@ public final class SessionPortContract
 	}
 
 	/**
-	 * Checks that a scripted judge session completes and leaves the local evidence fixture bytes unchanged.
+	 * Checks that a scripted evaluator session completes and leaves the local evidence fixture bytes unchanged.
 	 *
 	 * @throws IOException          if the subject cannot be set up or its evidence cannot be read
 	 * @throws InterruptedException if a wait is interrupted
 	 * @throws ExecutionException   if the session's completion failed
 	 * @throws TimeoutException     if the session did not end in time
 	 */
-	public void judgeKeepsLocalEvidence()
+	public void evaluatorKeepsLocalEvidence()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (Subject subject = opener.open())
@@ -234,7 +234,7 @@ public final class SessionPortContract
 			Path evidence = Files.createDirectories(subject.workspace().resolve("evidence"));
 			Path file = evidence.resolve("verdict.txt");
 			Files.writeString(file, "needs-review\n", UTF_8);
-			SessionRequest request = request(subject, SessionRole.JUDGE, List.of(evidence),
+			SessionRequest request = request(subject, SessionRole.EVALUATOR, List.of(evidence),
 				List.of("Read the file " + file + " and reply with its first word. Do not change any file."));
 			SessionHandle session = subject.port().start(request);
 			subject.finish(session);
@@ -312,7 +312,7 @@ public final class SessionPortContract
 	}
 
 	/**
-	 * Checks that the port names a positive session environment version and judge version, the release that
+	 * Checks that the port names a positive session environment version and evaluator version, the release that
 	 * introduced the environment version, and the absolute and distinct directories that hold its runs.
 	 *
 	 * @throws IOException if the subject cannot be set up or read
@@ -325,7 +325,7 @@ public final class SessionPortContract
 
 			requireThat(port.sessionEnvironmentVersion(), "sessionEnvironmentVersion").isPositive();
 			requireThat(port.sessionEnvironmentRelease(), "sessionEnvironmentRelease").isNotBlank();
-			requireThat(port.judgeVersion(), "judgeVersion").isPositive();
+			requireThat(port.evaluatorVersion(), "evaluatorVersion").isPositive();
 			List<Path> resultsFolders = port.resultsFolders();
 			requireThat(resultsFolders, "resultsFolders").isNotEmpty();
 			for (Path resultsFolder : resultsFolders)

@@ -46,7 +46,7 @@ public final class ProfileSetTest
 	{
 		List<MappedAssertion> assertions = new ArrayList<>();
 		for (String requirementId : requirementIds)
-			assertions.add(ContractFixtures.judged(requirementId, AssertionKind.EFFECT, "Complies.", requirementId));
+			assertions.add(ContractFixtures.evaluated(requirementId, AssertionKind.EFFECT, "Complies.", requirementId));
 		return new PromptTest(id, new RiskRank(1), List.of(requirementIds), List.of(), "Always.", List.of("Do it."),
 			Duration.ofMinutes(1), "Complies.", List.of(), List.of(), List.of(), List.of(), assertions, List.of(), List.of());
 	}

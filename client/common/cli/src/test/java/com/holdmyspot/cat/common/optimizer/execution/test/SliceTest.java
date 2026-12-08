@@ -112,7 +112,7 @@ public final class SliceTest
 				test.regressionScenarios(), List.of()));
 		}
 		return new Contract(contract.requirements(), tests,
-			ContractFixtures.profiles(contract.requirements(), tests), contract.judge(),
+			ContractFixtures.profiles(contract.requirements(), tests), contract.evaluator(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
 	}
 
@@ -345,7 +345,7 @@ public final class SliceTest
 			BlockingQueue<FakeSession> started = new LinkedBlockingQueue<>();
 			SessionPort sessions = new QueueingSessions(harness.sessions(), started);
 			DriverContext observed = new DriverContext(context.fileLocks(), context.store(), sessions, context.workspace(),
-				context.interrupts(), context.clock(), context.overlays(), context.judge(), context.classifier(),
+				context.interrupts(), context.clock(), context.overlays(), context.evaluator(), context.classifier(),
 					context.ranking(),
 				context.promptAuthor(), context.values(), context.deliverer(), context.calibrator(),
 				context.terminator(), context.leftoverSessions(), context.editableFiles(), context.promptSources(),
@@ -445,9 +445,9 @@ public final class SliceTest
 		}
 
 		@Override
-		public int judgeVersion()
+		public int evaluatorVersion()
 		{
-			return delegate.judgeVersion();
+			return delegate.evaluatorVersion();
 		}
 
 		@Override

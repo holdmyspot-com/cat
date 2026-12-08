@@ -44,14 +44,14 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 	}
 
 	/**
-	 * Verifies that a judge's settings deny its file tools none of its read-only evidence, and every other file of the
-	 * host project that holds the evidence, including the other responses beside the evidence and the runner's records
-	 * of its own nested session.
+	 * Verifies that an evaluator's settings deny its file tools none of its read-only evidence, and every other file of
+	 * the host project that holds the evidence, including the other responses beside the evidence and the runner's
+	 * records of its own nested session.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 */
 	@Test
-	public void judgeReadsEvidenceInDeniedHostProject() throws IOException
+	public void evaluatorReadsEvidenceInDeniedProject() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			HarnessRunnerScope scope = new TestHarnessRunnerScope();
@@ -59,8 +59,8 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 		{
 			Fixture fixture = new Fixture(scope, cleanup, jvm.temporaryDirectory(), false);
 
-			List<String> denials = fixture.denials(scope, ClaudeSessionRole.JUDGE.sandboxed(),
-				ClaudeSessionRole.JUDGE.tools());
+			List<String> denials = fixture.denials(scope, ClaudeSessionRole.EVALUATOR.sandboxed(),
+				ClaudeSessionRole.EVALUATOR.tools());
 
 			fixture.requireEvidenceReadable(denials);
 			fixture.requireRestOfHostProjectDenied(denials);
@@ -161,7 +161,7 @@ public final class ClaudeReadOnlyEvidenceAccessTest
 			root = cleanup.add(Files.createTempDirectory(temporary, "cat-evidence-read-")).toRealPath();
 			hostProject = Files.createDirectories(root.resolve("project"));
 			owner = Files.createDirectories(hostProject.resolve(".cat/sessions/owner"));
-			Path response = Files.createDirectories(owner.resolve("responses/judge-response"));
+			Path response = Files.createDirectories(owner.resolve("responses/evaluator-response"));
 			for (String name : List.of("0", "1"))
 			{
 				Path directory = Files.createDirectories(response.resolve("inputs/read_only_evidence").resolve(name));

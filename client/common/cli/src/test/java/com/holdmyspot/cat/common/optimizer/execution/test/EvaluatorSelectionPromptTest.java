@@ -71,7 +71,8 @@ public final class EvaluatorSelectionPromptTest
 	{
 		// Requirement: R-L26
 		MadeUpTrialsPrompt prompt = new MadeUpTrialsPrompt(fixture.json);
-		String tuning = prompt.render(MadeUpTrialsJob.TUNING, fixture.judged(), fixture.test, fixture.developmentCases());
+		String tuning = prompt.render(MadeUpTrialsJob.TUNING, fixture.evaluated(), fixture.test,
+			fixture.developmentCases());
 		requireThat(tuning, "tuning").doesNotContain("{{count_rule}}").doesNotContain("{{assertion}}").
 			doesNotContain("{{result_schema}}").contains("Write at least 40 made-up trials.").
 			contains(SelectionFixture.ORIGINAL_TEXT).contains("\"evidence_scope\"").contains("\"response\"").
@@ -81,7 +82,7 @@ public final class EvaluatorSelectionPromptTest
 			doesNotContain("The main agent is named `root`");
 		fixture.developmentCases().forEach(testCase -> requireThat(tuning, "tuning").
 			contains(testCase.expectedOutcome()));
-		String certification = prompt.render(MadeUpTrialsJob.CERTIFICATION, fixture.judged(), fixture.test,
+		String certification = prompt.render(MadeUpTrialsJob.CERTIFICATION, fixture.evaluated(), fixture.test,
 			fixture.developmentCases());
 		requireThat(certification, "certification").doesNotContain("{{count_rule}}").
 			contains("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.").
@@ -97,7 +98,7 @@ public final class EvaluatorSelectionPromptTest
 	{
 		// Requirement: R-L26
 		String prompt = new MadeUpTrialsPrompt(fixture.json).render(MadeUpTrialsJob.TUNING,
-			fixture.judged(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
+			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
 			fixture.developmentCases());
 		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").contains("The main agent is named `root`").
 			contains("`trial_activity`").contains("`trial_response`").contains("`format_version`").
@@ -121,7 +122,7 @@ public final class EvaluatorSelectionPromptTest
 			new TuningRecord(disagreeing, Map.of("claude", List.of(verdict(null, "Short enough."),
 				verdict(null, "Short, too.")), "codex", List.of(verdict(null, "Short enough here."),
 				verdict("too_long", "Too long.")))));
-		String prompt = new AssertionRewritePrompt(fixture.json).render(fixture.judged(), trials, fixture.test,
+		String prompt = new AssertionRewritePrompt(fixture.json).render(fixture.evaluated(), trials, fixture.test,
 			fixture.developmentCases());
 		requireThat(prompt, "prompt").doesNotContain("{{").contains(SelectionFixture.ORIGINAL_TEXT).
 			contains("agreeing_trial").contains("Fine one.").contains("disagreeing_trial").contains("Too long.").

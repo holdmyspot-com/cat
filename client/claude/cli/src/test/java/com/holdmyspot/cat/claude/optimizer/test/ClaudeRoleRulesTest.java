@@ -57,7 +57,7 @@ public final class ClaudeRoleRulesTest
 	{
 		return new Object[][]
 			{
-				{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}, {SessionRole.JUDGE},
+				{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}, {SessionRole.EVALUATOR},
 					{SessionRole.TRIAL_FAILURE_CLASSIFIER},
 				{SessionRole.PROMPT_APPROACH_RANKER}, {SessionRole.TRIAL}
 			};

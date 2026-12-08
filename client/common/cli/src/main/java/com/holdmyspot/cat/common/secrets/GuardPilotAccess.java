@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.secrets;
 
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
-import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
@@ -20,10 +20,10 @@ public interface GuardPilotAccess
 	/**
 	 * Creates a guard pilot whose passing trial project directories are removed by the supplied collaborator.
 	 *
-	 * @param sessions starts the trial and judge sessions
+	 * @param sessions starts the trial and evaluator sessions
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
-	 * @param judge writes the judge requests and reads their verdicts
+	 * @param evaluator writes the evaluator requests and reads their verdicts
 	 * @param verdicts the campaign's stored verdicts
 	 * @param schema writes the definition of each prompt test
 	 * @param json reads and writes the hook configurations
@@ -33,7 +33,7 @@ public interface GuardPilotAccess
 	 * @throws NullPointerException if any required argument is null
 	 * @throws IllegalArgumentException if {@code target} is absolute or {@code ceiling} is not positive
 	 */
-	GuardPilot create(SessionPort sessions, WorkspacePort workspace, Path target, JudgeProtocol judge,
+	GuardPilot create(SessionPort sessions, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
 		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
 		GuardPilot.DirectoryRemoval directoryRemoval);
 }

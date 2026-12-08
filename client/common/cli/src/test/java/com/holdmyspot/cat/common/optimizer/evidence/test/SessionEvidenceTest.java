@@ -104,7 +104,7 @@ public final class SessionEvidenceTest
 
 	/**
 	 * Verifies that child events name the child by identity and given name, keep the assignment and received text
-	 * whole, and say so when the harness recorded no readable text, instead of leaving the judge to guess.
+	 * whole, and say so when the harness recorded no readable text, instead of leaving the evaluator to guess.
 	 */
 	@Test
 	public void rendersChildEvents()

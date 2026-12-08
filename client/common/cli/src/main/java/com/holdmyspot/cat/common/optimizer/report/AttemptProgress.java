@@ -120,7 +120,7 @@ public record AttemptProgress(int round, int number, Sha256 working, String cell
 				}
 				long totalReplays = AttemptSelection.plannedReplays(attempt.replays());
 				if (accepted != null)
-					totalReplays = AttemptSelection.judgedReplays(attempt.replays());
+					totalReplays = AttemptSelection.evaluatedReplays(attempt.replays());
 				boolean rejectedEarly = Boolean.FALSE.equals(accepted) && totalReplays < AttemptSelection.plannedReplays(
 					attempt.replays());
 				progress.put(entry.getKey(), new AttemptProgress(roundPositions.get(round.number()), entry.getKey(), working,

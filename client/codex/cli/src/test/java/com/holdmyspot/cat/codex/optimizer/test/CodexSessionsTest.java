@@ -32,7 +32,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -47,7 +47,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.execution.EarlyTrialEnd;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
@@ -59,7 +59,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -607,7 +607,7 @@ public final class CodexSessionsTest
 	@DataProvider
 	public Object[][] sessionRoles()
 	{
-		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.JUDGE}, {SessionRole.TRIAL_FAILURE_CLASSIFIER},
+		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.EVALUATOR}, {SessionRole.TRIAL_FAILURE_CLASSIFIER},
 			{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}};
 	}
 
@@ -706,7 +706,7 @@ public final class CodexSessionsTest
 	public Object[][] sessionParts()
 	{
 		return new Object[][] {{SessionRole.TRIAL, Part.DEVELOPMENT}, {SessionRole.TRIAL, Part.HELD_OUT},
-			{SessionRole.JUDGE, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
+			{SessionRole.EVALUATOR, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}, {SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT},
 			{SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT}, {SessionRole.ASSERTION_REWRITER, Part.DEVELOPMENT}};
 	}
@@ -1134,7 +1134,7 @@ public final class CodexSessionsTest
 				CodexSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
 					arguments, List.of(Turn.replies("ok")));
 
-				await(sessions.start(request(source, List.of(), "judge")));
+				await(sessions.start(request(source, List.of(), "evaluator")));
 
 				requireThat(arguments.size(), "arguments.size()").isEqualTo(1);
 				List<String> options = arguments.get(0);
@@ -1144,7 +1144,7 @@ public final class CodexSessionsTest
 	}
 
 	/**
-	 * Verifies that a judge request sends its source as the project and each evidence path as read-only evidence.
+	 * Verifies that an evaluator request sends its source as the project and each evidence path as read-only evidence.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
@@ -1152,7 +1152,7 @@ public final class CodexSessionsTest
 	 * @throws TimeoutException if the session does not finish
 	 */
 	@Test(timeOut = 120_000)
-	public void passesJudgeEvidenceToRunnerReadOnly()
+	public void passesEvaluatorEvidenceToRunnerReadOnly()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope())
@@ -1167,7 +1167,7 @@ public final class CodexSessionsTest
 				List<List<String>> arguments = new CopyOnWriteArrayList<>();
 				CodexSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
 					arguments, List.of(Turn.replies("ok")));
-				SessionRequest request = new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, source, List.of("judge"),
+				SessionRequest request = new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, source, List.of("evaluator"),
 					List.of(first, second), LIMIT, SESSION_PROFILE);
 
 				SessionResult result = await(sessions.start(request));
@@ -1187,7 +1187,7 @@ public final class CodexSessionsTest
 
 	/**
 	 * Verifies that a trial asks the runner for session transcripts, so that the tool results its agents received can
-	 * be read, and that a judge does not.
+	 * be read, and that an evaluator does not.
 	 *
 	 * @throws IOException if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted
@@ -1210,12 +1210,12 @@ public final class CodexSessionsTest
 					arguments, List.of(Turn.replies("ok")));
 
 				await(sessions.start(request(source, List.of(), "trial")));
-				await(sessions.start(new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, source, List.of("judge"),
+				await(sessions.start(new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, source, List.of("evaluator"),
 					List.of(), LIMIT, SESSION_PROFILE)));
 
 				requireThat(arguments.size(), "arguments.size()").isEqualTo(2);
 				requireThat(arguments.get(0).contains("--session-transcripts"), "trial").isTrue();
-				requireThat(arguments.get(1).contains("--session-transcripts"), "judge").isFalse();
+				requireThat(arguments.get(1).contains("--session-transcripts"), "evaluator").isFalse();
 			}
 		}
 	}
@@ -2267,8 +2267,8 @@ public final class CodexSessionsTest
 
 			CodexSessions sessions = new CodexSessions(settings);
 
-			SessionResult result = await(sessions.start(new SessionRequest(SessionRole.JUDGE,
-				partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
+			SessionResult result = await(sessions.start(new SessionRequest(SessionRole.EVALUATOR,
+				partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
 				List.of())));
 
 			requireThat(result, "result").isInstanceOf(SessionResult.LaunchRefused.class);
@@ -2314,8 +2314,8 @@ public final class CodexSessionsTest
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, home, resultsFolder, List::of, false,
 				environment, home, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
 
-			SessionResult result = await(new CodexSessions(settings).start(new SessionRequest(SessionRole.JUDGE,
-				partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
+			SessionResult result = await(new CodexSessions(settings).start(new SessionRequest(SessionRole.EVALUATOR,
+				partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE,
 				List.of())));
 
 			requireThat(result, "result").isInstanceOf(SessionResult.LaunchRefused.class);
@@ -2349,8 +2349,8 @@ public final class CodexSessionsTest
 			{
 				CodexSessions sessions = inNestedSession(jvm, home, resultsFolder, parent);
 
-				SessionResult result = await(sessions.start(new SessionRequest(SessionRole.JUDGE,
-					partOf(SessionRole.JUDGE), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE,
+				SessionResult result = await(sessions.start(new SessionRequest(SessionRole.EVALUATOR,
+					partOf(SessionRole.EVALUATOR), source, List.of("brief"), List.of(), LIMIT, SESSION_PROFILE,
 					TestWorkspace.NONE, List.of())));
 
 				requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
@@ -2375,7 +2375,7 @@ public final class CodexSessionsTest
 	@DataProvider
 	public static Object[][] servedEvidence()
 	{
-		return new Object[][]{{SessionRole.JUDGE, "trial/artifacts", 2}, {SessionRole.TRIAL_FAILURE_CLASSIFIER,
+		return new Object[][]{{SessionRole.EVALUATOR, "trial/artifacts", 2}, {SessionRole.TRIAL_FAILURE_CLASSIFIER,
 			"trial/project", 1}};
 	}
 
@@ -2399,7 +2399,7 @@ public final class CodexSessionsTest
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "served-judge-")).toRealPath();
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "served-evaluator-")).toRealPath();
 			Path effects = Files.createDirectories(root.resolve("trial/project"));
 			Path artifacts = Files.createDirectories(root.resolve(transcriptDirectory));
 			Path transcript = Files.writeString(artifacts.resolve("transcript.jsonl"), "{\"method\":\"turn/completed\"}\n");
@@ -2417,18 +2417,18 @@ public final class CodexSessionsTest
 			String section = "Transcript: " + transcript + "\nEffects directory: " + effects +
 				"\n\nTurn 1\nCompleted the dispatch check.";
 			SessionRequest request;
-			if (role == SessionRole.JUDGE)
+			if (role == SessionRole.EVALUATOR)
 			{
-				JudgePrompt judge = new JudgePrompt(json, harnessDirectory);
+				EvaluatorPrompt evaluator = new EvaluatorPrompt(json, harnessDirectory);
 				Requirement requirement = new Requirement("confirm_dispatch",
 					"Use the dispatch record to confirm whether loading can start.", Requirement.GOAL, null,
 					List.of("dispatch_not_confirmed"));
 				Assertion assertion = new Assertion("dispatch_confirmed", AssertionKind.GUARD, null,
 					OnToolFailure.FAIL, "The dispatch record supports the reply {{expected_outcome}}.",
 					"A tool cannot determine whether the record supports the reply.", EvidenceScope.ACTIONS);
-				request = judge.request(new JudgeTemplate(json, SESSION_PROFILE).
+				request = evaluator.request(new EvaluatorTemplate(json, SESSION_PROFILE).
 					profile("Use the dispatch record.", "Pass when the evidence confirms the answer."), testCase, evidence,
-					List.of(new JudgedAssertion(assertion, requirement)), List.of(), section);
+					List.of(new EvaluatedAssertion(assertion, requirement)), List.of(), section);
 			}
 			else
 			{
@@ -2509,7 +2509,7 @@ public final class CodexSessionsTest
 				sessionRequests))
 			{
 				CodexSessions sessions = inNestedSession(jvm, home, resultsFolder, parent);
-				SessionRequest request = new SessionRequest(SessionRole.JUDGE, partOf(SessionRole.JUDGE), source,
+				SessionRequest request = new SessionRequest(SessionRole.EVALUATOR, partOf(SessionRole.EVALUATOR), source,
 					List.of("brief"), List.of(), LIMIT, SESSION_PROFILE, TestWorkspace.NONE, List.of());
 				if (serveFirst)
 					requireThat(await(sessions.start(request)), "first").isInstanceOf(SessionResult.Completed.class);

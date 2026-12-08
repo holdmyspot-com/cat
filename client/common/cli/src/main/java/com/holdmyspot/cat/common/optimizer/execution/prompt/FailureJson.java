@@ -32,7 +32,7 @@ public final class FailureJson
 	 * @param evidenceSection the failing trial's evidence section, or {@code null} if the trial's harness events are
 	 *   no longer retained
 	 * @return the failing test case with its {@code boundary_class}, an empty string if it is untagged, and the reason
-	 *   for its failure in {@code rationale}: the judge's rationale,
+	 *   for its failure in {@code rationale}: the evaluator's rationale,
 	 *   preceded by the record of each failed built-in tool, if any; each assertion that it failed with its behavior
 	 *   in {@code failed_assertions}; the failure's {@code impact}, or {@code null} if no classification
 	 *   decided one; and the trial's {@code evidence_section}, or {@code null} if its events are no longer retained

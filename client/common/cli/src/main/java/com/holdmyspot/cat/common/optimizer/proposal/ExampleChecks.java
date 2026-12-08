@@ -278,11 +278,11 @@ final class ExampleChecks
 	 * Indicates whether an assertion needs examples before the proposal can be accepted.
 	 *
 	 * @param assertion the declared assertion
-	 * @return whether the judge or a reply tool can decide the assertion
+	 * @return whether the evaluator or a reply tool can decide the assertion
 	 */
 	private static boolean requiresExamples(Assertion assertion)
 	{
-		return assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE ||
+		return assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR ||
 			assertion.builtInTool().map(BuiltInTool::examinesOnlyReplies).orElse(false);
 	}
 

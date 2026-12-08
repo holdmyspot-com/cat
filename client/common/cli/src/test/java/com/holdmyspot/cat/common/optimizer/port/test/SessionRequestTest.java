@@ -58,7 +58,7 @@ public final class SessionRequestTest
 		{
 			{SessionRole.TRIAL, Part.DEVELOPMENT},
 			{SessionRole.TRIAL, Part.HELD_OUT},
-			{SessionRole.JUDGE, Part.HELD_OUT},
+			{SessionRole.EVALUATOR, Part.HELD_OUT},
 			{SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_APPROACH_RANKER, Part.DEVELOPMENT},
@@ -76,7 +76,7 @@ public final class SessionRequestTest
 	{
 		return new Object[][]
 		{
-			{SessionRole.JUDGE, Part.DEVELOPMENT},
+			{SessionRole.EVALUATOR, Part.DEVELOPMENT},
 			{SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.HELD_OUT},
 			{SessionRole.PROMPT_AUTHOR, Part.HELD_OUT},
 			{SessionRole.PROMPT_APPROACH_RANKER, Part.HELD_OUT},
@@ -95,7 +95,7 @@ public final class SessionRequestTest
 	{
 		return new Object[][]
 		{
-			{SessionRole.JUDGE, Part.HELD_OUT},
+			{SessionRole.EVALUATOR, Part.HELD_OUT},
 			{SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_APPROACH_RANKER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}
@@ -103,7 +103,7 @@ public final class SessionRequestTest
 	}
 
 	/**
-	 * Verifies that a trial may request either part, that a judge requests the held-out part, and that trial failure
+	 * Verifies that a trial may request either part, that an evaluator requests the held-out part, and that trial failure
 	 * classifiers, prompt authors, prompt approach rankers and the contract author request the development part.
 	 *
 	 * @param role the session's role
@@ -117,7 +117,7 @@ public final class SessionRequestTest
 	}
 
 	/**
-	 * Verifies that a judge cannot request the development part, and that trial failure classifiers, prompt authors,
+	 * Verifies that an evaluator cannot request the development part, and that trial failure classifiers, prompt authors,
 	 * prompt approach rankers and the contract author cannot request the held-out part.
 	 *
 	 * @param role the session's role
@@ -131,8 +131,9 @@ public final class SessionRequestTest
 	}
 
 	/**
-	 * Verifies that a trial's workspace may receive fixture files and that a judge, a trial failure classifier, a prompt
-	 * approach ranker and a prompt author refuse them. The contract author is the one other role that receives files.
+	 * Verifies that a trial's workspace may receive fixture files and that an evaluator, a trial failure classifier, a
+	 * prompt approach ranker and a prompt author refuse them. The contract author is the one other role that receives
+	 * files.
 	 *
 	 * @param role the session's role, other than a trial and the contract author
 	 * @param part the part that the role reads

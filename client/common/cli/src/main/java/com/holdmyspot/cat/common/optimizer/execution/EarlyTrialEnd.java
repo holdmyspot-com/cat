@@ -159,7 +159,7 @@ public final class EarlyTrialEnd implements TurnObserver
 	{
 		if (tool instanceof BuiltInTool.Count count && count.turn() == null)
 		{
-			if (result.leftToJudge() || evidence.replies().isEmpty())
+			if (result.leftToEvaluate() || evidence.replies().isEmpty())
 				return false;
 			// Later replies can repair a count below the minimum, but cannot undo matches above the maximum.
 			BuiltInTool.Count maximumOnly = new BuiltInTool.Count(null, count.regex(), 0, count.maximum());
@@ -180,7 +180,7 @@ public final class EarlyTrialEnd implements TurnObserver
 	 */
 	public static boolean isSettled(BuiltInTool tool, BuiltInToolResult result, int turn)
 	{
-		if (result.leftToJudge())
+		if (result.leftToEvaluate())
 			return false;
 		if (tool instanceof BuiltInTool.ExactText || tool instanceof BuiltInTool.ForbiddenText ||
 			tool instanceof BuiltInTool.PatternMatch || tool instanceof BuiltInTool.Count)

@@ -79,7 +79,7 @@ public final class FakeSessionPortContractTest
 	}
 
 	/**
-	 * Runs the shared check that a scripted judge session completes and leaves
+	 * Runs the shared check that a scripted evaluator session completes and leaves
 	 * the local evidence fixture bytes unchanged.
 	 *
 	 * @throws IOException          if the fixtures cannot be created or read
@@ -88,11 +88,11 @@ public final class FakeSessionPortContractTest
 	 * @throws TimeoutException     if the session does not complete
 	 */
 	@Test
-	public void judgeKeepsLocalEvidence()
+	public void evaluatorKeepsLocalEvidence()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		// Requirement: R-E13
-		contract().judgeKeepsLocalEvidence();
+		contract().evaluatorKeepsLocalEvidence();
 	}
 
 	/**

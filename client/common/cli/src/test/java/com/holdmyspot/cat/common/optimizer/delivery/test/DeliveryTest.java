@@ -1137,7 +1137,7 @@ public final class DeliveryTest
 				new PromptTest.Draft(TESTS.resolve("release_dates"), createdScenario, Map.of(),
 					Map.of(evidencePath, new FileContent(evidence)), Set.of())));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
-				fixtureContract.judge(), fixtureContract.limitations(),
+				fixtureContract.evaluator(), fixtureContract.limitations(),
 				fixtureContract.minimumPassRate(), fixtureContract.salt());
 
 			List<DeliveredTest> tests = DeliveredTest.of(contract, AddedTestCases.NONE, Path.of("rules/main.md")).
@@ -1211,7 +1211,7 @@ public final class DeliveryTest
 					Map.of("listed/pass_colors/replies.json", content("[[\"Three {{kind}}: red, green, blue.\"]]\n")),
 					Set.of("listed/pass_colors/initial", "listed/fail_missing_items/project", "listed/pass_fruits"))));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
-				fixtureContract.judge(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
+				fixtureContract.evaluator(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
 				fixtureContract.salt());
 			List<DeliveredTest> tests = DeliveredTest.of(contract, AddedTestCases.NONE, Path.of("rules/main.md")).
 				subList(1, 2);
@@ -1288,7 +1288,7 @@ public final class DeliveryTest
 					Map.of("listed/pass_colors/replies.json", content("[[\"Red, green and blue.\"]]\n")),
 					Set.of("listed/pass_colors"))));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
-				fixtureContract.judge(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
+				fixtureContract.evaluator(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
 				fixtureContract.salt());
 			List<DeliveredTest> tests = DeliveredTest.of(contract, AddedTestCases.NONE, Path.of("rules/main.md")).
 				subList(0, 2);
@@ -1320,7 +1320,7 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Renders one example of a prompt test as the judge would see it.
+	 * Renders one example of a prompt test as the evaluator would see it.
 	 *
 	 * @param files    the prompt test's files
 	 * @param example  the example's directory relative to {@value PromptTestFiles#EXAMPLES}
@@ -1435,7 +1435,7 @@ public final class DeliveryTest
 			promptTests.set(0, withDraft(promptTests.getFirst(), List.of(PortablePaths.text(EDITED_SCENARIO)), List.of(),
 				draft));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
-				fixtureContract.judge(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
+				fixtureContract.evaluator(), fixtureContract.limitations(), fixtureContract.minimumPassRate(),
 				fixtureContract.salt());
 			DeliveredTest test = DeliveredTest.of(contract, AddedTestCases.NONE, Path.of("rules/main.md")).getFirst();
 			String recordedReplies = "[[\"The agent read the file.\"]]\n";
@@ -1509,7 +1509,7 @@ public final class DeliveryTest
 				new PromptTest.Draft(TESTS.resolve("release_dates"), createdScenario,
 					Map.of("guide.md", "../../shared/docs/guide.md"))));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
-				fixtureContract.judge(), fixtureContract.limitations(),
+				fixtureContract.evaluator(), fixtureContract.limitations(),
 				fixtureContract.minimumPassRate(), fixtureContract.salt());
 			List<DeliveredTest> tests = DeliveredTest.of(contract, AddedTestCases.NONE, Path.of("rules/main.md")).
 				subList(0, 2);
@@ -1570,7 +1570,7 @@ public final class DeliveryTest
 				workspaceFiles, new PromptTest.Draft(EDITED_SCENARIO.getParent(), editedScenario,
 					Map.of("AGENTS.md", "../../shared/AGENTS.md", "logs", "../../shared/logs"))));
 			Contract contract = new Contract(fixtureContract.requirements(), promptTests, fixtureContract.profiles(),
-				fixtureContract.judge(), fixtureContract.limitations(),
+				fixtureContract.evaluator(), fixtureContract.limitations(),
 				fixtureContract.minimumPassRate(), fixtureContract.salt());
 			List<DeliveredTest> tests = DeliveredTest.of(contract, AddedTestCases.NONE, Path.of("rules/main.md")).
 				subList(0, 1);

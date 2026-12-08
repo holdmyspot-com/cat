@@ -70,7 +70,7 @@ public record AttemptResult(int round, Sha256 working, int number, String cell, 
 	 */
 	public long totalReplays()
 	{
-		return AttemptSelection.judgedReplays(replays);
+		return AttemptSelection.evaluatedReplays(replays);
 	}
 
 	/**
@@ -80,6 +80,6 @@ public record AttemptResult(int round, Sha256 working, int number, String cell, 
 	 */
 	public boolean rejectedEarly()
 	{
-		return !accepted && AttemptSelection.judgedReplays(replays) < AttemptSelection.plannedReplays(replays);
+		return !accepted && AttemptSelection.evaluatedReplays(replays) < AttemptSelection.plannedReplays(replays);
 	}
 }

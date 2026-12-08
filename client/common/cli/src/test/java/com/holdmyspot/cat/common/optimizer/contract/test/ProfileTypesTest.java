@@ -149,7 +149,7 @@ public final class ProfileTypesTest
 		// Requirement: R-C10
 		PromptTest test = new PromptTest("formatting", new RiskRank(1), List.of("missing"), List.of(), "Always.",
 			List.of("Do it."), Duration.ofMinutes(1), "Complies.", List.of(), List.of(), List.of(), List.of(),
-			List.of(ContractFixtures.judged("follows_skill", AssertionKind.EFFECT, "Complies.", "missing")),
+			List.of(ContractFixtures.evaluated("follows_skill", AssertionKind.EFFECT, "Complies.", "missing")),
 			List.of(), List.of());
 		List<Requirement> requirements = List.of(new Requirement("skill", "Follows the skill.",
 			"skills/a/SKILL.md", null, List.of("skill_ignored")));

@@ -22,8 +22,8 @@ import java.util.Map;
 import org.testng.annotations.Test;
 
 /**
- * Tests that the judge's record of a Codex trial shows the children that the root started and what the root received
- * from them.
+ * Tests that the evaluator's record of a Codex trial shows the children that the root started and what the root
+ * received from them.
  */
 public final class CodexChildEvidenceTest
 {

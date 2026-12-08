@@ -7,7 +7,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * An assertion that a trial failed, and the behavior through which it failed.
  * <p>
- * A failed built-in tool contributes the behavior that the tool detects. A judge contributes one of the behaviors
+ * A failed built-in tool contributes the behavior that the tool detects. An evaluator contributes one of the behaviors
  * that the assertion admits, or {@code other} when none of them describes the failure.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.

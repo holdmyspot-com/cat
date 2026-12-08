@@ -81,7 +81,7 @@ public final class ApproachRankingPrompt implements ApproachRankingProtocol
 			"earlier_attempts", PromptAuthorPrompt.earlierAttemptsTable(brief.earlierManifests()),
 			"approaches", json.writeValueAsString(approaches), "result_schema", schema));
 		return new SessionRequest(SessionRole.PROMPT_APPROACH_RANKER, Part.DEVELOPMENT, directory, List.of(turn), List.of(),
-			Duration.ofMinutes(10), brief.contract().judge().profile());
+			Duration.ofMinutes(10), brief.contract().evaluator().profile());
 	}
 
 	@Override

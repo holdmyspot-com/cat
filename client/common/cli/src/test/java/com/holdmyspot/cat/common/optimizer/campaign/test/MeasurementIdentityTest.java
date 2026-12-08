@@ -43,23 +43,23 @@ public final class MeasurementIdentityTest
 	public void acceptsOnlyObservedChanges()
 	{
 		// Requirement: R-M3, R-M4
-		MeasurementIdentity original = identity(MeasurementCondition.JUDGE, "judge-original");
-		MeasurementIdentity observed = identity(MeasurementCondition.JUDGE, "judge-accepted");
+		MeasurementIdentity original = identity(MeasurementCondition.EVALUATOR, "evaluator-original");
+		MeasurementIdentity observed = identity(MeasurementCondition.EVALUATOR, "evaluator-accepted");
 		MeasurementIdentity accepted = original.acceptChanges(observed);
 
 		requireThat(accepted.values(), "originalValues").isEqualTo(original.values());
 		requireThat(accepted.acceptedChanges(), "acceptedChanges").containsExactly(List.of(observed));
 		requireThat(accepted.differences(observed), "acceptedDifference").isEmpty();
 		requireThat(accepted.differences(original), "originalDifference").isEmpty();
-		requireThat(accepted.differences(identity(MeasurementCondition.JUDGE, "judge-unknown")), "unknownChange").
-			containsExactly(List.of(MeasurementCondition.JUDGE));
+		requireThat(accepted.differences(identity(MeasurementCondition.EVALUATOR, "evaluator-unknown")), "unknownChange").
+			containsExactly(List.of(MeasurementCondition.EVALUATOR));
 		requireThat(accepted.missing(MeasurementIdentity.EMPTY), "missingObservation").
-			containsExactly(List.of(MeasurementCondition.JUDGE));
+			containsExactly(List.of(MeasurementCondition.EVALUATOR));
 		requireThat(accepted.extendWith(observed).acceptedChanges(), "extendedAcceptances").
 			isEqualTo(accepted.acceptedChanges());
 		requireThat(accepted.replaceWith(original).differences(observed), "newIdentityDifference").
-			containsExactly(List.of(MeasurementCondition.JUDGE));
-		MeasurementIdentity later = identity(MeasurementCondition.JUDGE, "judge-later");
+			containsExactly(List.of(MeasurementCondition.EVALUATOR));
+		MeasurementIdentity later = identity(MeasurementCondition.EVALUATOR, "evaluator-later");
 		MeasurementIdentity twice = accepted.acceptChanges(later);
 		requireThat(twice.differences(observed), "earlierAcceptance").isEmpty();
 		requireThat(twice.differences(later), "laterAcceptance").isEmpty();
@@ -123,9 +123,9 @@ public final class MeasurementIdentityTest
 	public void differencesNameEachDifferingCondition()
 	{
 		// Requirement: R-M1
-		MeasurementIdentity first = identity(MeasurementCondition.MODEL, "model-a", MeasurementCondition.JUDGE, "j1",
+		MeasurementIdentity first = identity(MeasurementCondition.MODEL, "model-a", MeasurementCondition.EVALUATOR, "j1",
 			MeasurementCondition.PROMPT_SOURCES, "CLAUDE.md");
-		MeasurementIdentity second = identity(MeasurementCondition.MODEL, "model-b", MeasurementCondition.JUDGE, "j1",
+		MeasurementIdentity second = identity(MeasurementCondition.MODEL, "model-b", MeasurementCondition.EVALUATOR, "j1",
 			MeasurementCondition.REASONING, "high");
 
 		requireThat(first.differences(second), "differences").containsExactly(List.of(MeasurementCondition.MODEL));
@@ -144,11 +144,11 @@ public final class MeasurementIdentityTest
 	{
 		// Requirement: R-M1
 		MeasurementIdentity recorded = identity(MeasurementCondition.MODEL, "model-a");
-		MeasurementIdentity observed = identity(MeasurementCondition.MODEL, "model-b", MeasurementCondition.JUDGE,
+		MeasurementIdentity observed = identity(MeasurementCondition.MODEL, "model-b", MeasurementCondition.EVALUATOR,
 			"j1");
 
 		requireThat(recorded.extendWith(observed), "extended").isEqualTo(identity(MeasurementCondition.MODEL,
-			"model-a", MeasurementCondition.JUDGE, "j1"));
+			"model-a", MeasurementCondition.EVALUATOR, "j1"));
 		requireThat(recorded.replaceWith(observed), "replaced").isEqualTo(observed);
 	}
 
@@ -248,7 +248,7 @@ public final class MeasurementIdentityTest
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
 		values.put(MeasurementCondition.MODEL, model);
 		values.put(MeasurementCondition.REASONING, reasoning);
-		return new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "judge-model"), Map.of(cell, values));
+		return new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "evaluator-model"), Map.of(cell, values));
 	}
 
 	/**

@@ -199,13 +199,13 @@ public final class ContractCheckTest
 	}
 
 	/**
-	 * Verifies that {@code contract check} refuses a judged assertion that declares no evidence scope, naming its
+	 * Verifies that {@code contract check} refuses an evaluated assertion that declares no evidence scope, naming its
 	 * scenario, the assertion and the key.
 	 *
 	 * @throws IOException if a file cannot be read or written
 	 */
 	@Test
-	public void refusesJudgedAssertionWithoutScope() throws IOException
+	public void refusesEvaluatedAssertionWithoutScope() throws IOException
 	{
 		// Requirement: R-C27
 		// Requirement: R-L19

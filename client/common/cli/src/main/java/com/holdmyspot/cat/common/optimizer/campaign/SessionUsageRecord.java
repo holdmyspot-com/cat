@@ -15,7 +15,8 @@ import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
  *
  * @param harness the harness that ran the session
  * @param stage the stage that was running when the session started
- * @param role the label of the session's role, such as {@code judge}, or {@code null} if the record carries no label
+ * @param role the label of the session's role, such as {@code evaluator}, or {@code null} if the record carries no
+ *   label
  * @param agent the session's agent, or {@code null} if its role has none
  * @param sessionId the harness's own ID of the session, or {@code null} if the harness reported none
  * @param model the model that the session ran under, or {@code null} if the record does not show it

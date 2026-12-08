@@ -507,7 +507,7 @@ public final class SchedulerTest
 				test.assertions(), test.regressionScenarios(), List.of()));
 		}
 		return new Contract(fixture.requirements(), tests,
-			ContractFixtures.profiles(fixture.requirements(), tests), fixture.judge(),
+			ContractFixtures.profiles(fixture.requirements(), tests), fixture.evaluator(),
 			fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 	}
 
@@ -681,7 +681,7 @@ public final class SchedulerTest
 	 * Assigns the first new admission of a plan, then runs and completes it.
 	 *
 	 * @param campaign the campaign
-	 * @param verdict the judged outcome
+	 * @param verdict the evaluated outcome
 	 * @return the updated campaign
 	 */
 	private static Campaign runNext(Campaign campaign, Verdict verdict)

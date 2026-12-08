@@ -38,7 +38,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.Step;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
@@ -104,12 +104,12 @@ import java.util.function.Supplier;
 /**
  * The ports, fakes and session script of one driver test.
  * <p>
- * Trial sessions reply with the response that the {@link #trials(Function) trial script} chooses. Judge sessions return
- * scripted judgment JSON that {@link JudgePrompt} parses, classifier sessions find every failure self-recovering unless
- * the {@link #classifiers(Function) classifier script} decides otherwise, prompt author sessions write a new {@code
- * CLAUDE.md} into their effects directory, and the sessions that write reproduction values return {@link
- * #newValues(SessionRequest) new values} unless the {@link #contractAuthors(Function) contract author script} decides
- * otherwise.
+ * Trial sessions reply with the response that the {@link #trials(Function) trial script} chooses. Evaluator sessions
+ * return scripted evaluation JSON that {@link EvaluatorPrompt} parses, classifier sessions find every failure
+ * self-recovering unless the {@link #classifiers(Function) classifier script} decides otherwise, prompt author sessions
+ * write a new {@code CLAUDE.md} into their effects directory, and the sessions that write reproduction values return
+ * {@link #newValues(SessionRequest) new values} unless the {@link #contractAuthors(Function) contract author script}
+ * decides otherwise.
  */
 public final class DriverHarness
 {
@@ -130,9 +130,9 @@ public final class DriverHarness
 	 */
 	public static final String MODEL = "model-a";
 	/**
-	 * The model that judge sessions observe.
+	 * The model that evaluator sessions observe.
 	 */
-	public static final String JUDGE_MODEL = "judge-1";
+	public static final String EVALUATOR_MODEL = "evaluator-1";
 	/**
 	 * The prompt sources that every session observes loading, as the campaign recorded them.
 	 */
@@ -157,10 +157,10 @@ public final class DriverHarness
 	private final AliasedOverlays overlays;
 	private final RecordingPromptAuthorProtocol promptAuthor = new RecordingPromptAuthorProtocol();
 	private final JsonMapper json = JsonMapper.builder().build();
-	private final JudgePrompt judge;
+	private final EvaluatorPrompt evaluator;
 	private final TrialFailureClassifierPrompt classifier;
 	private final ValuesPrompt values;
-	private final Map<Path, Verdict> judgments = new HashMap<>();
+	private final Map<Path, Verdict> evaluations = new HashMap<>();
 	/**
 	 * The driver's own process, which no recorded nested session names and which the driver never terminates.
 	 */
@@ -178,7 +178,7 @@ public final class DriverHarness
 	private Function<Integer, Optional<List<NeededEdit>>> neededEdits = _ -> Optional.of(List.of());
 	private Function<PromptAuthorBrief, List<PromptAuthorConflict>> conflicts = _ -> List.of();
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
-	private Function<SessionRequest, SessionResult> judges = this::scriptedJudgment;
+	private Function<SessionRequest, SessionResult> evaluators = this::scriptedEvaluation;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
 	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(Impact.SELF_RECOVERING);
 	private Function<SessionRequest, SessionResult> contractAuthors = this::newValues;
@@ -242,7 +242,7 @@ public final class DriverHarness
 		this.overlays = new AliasedOverlays(new FileCandidateOverlays(FileCampaignStore.directory(
 			directory.resolve("campaigns"), CAMPAIGN), fork, json, Yielding.fileReplacer()));
 		this.base = project;
-		this.judge = new JudgePrompt(json, Files.createDirectories(directory.resolve("judge")));
+		this.evaluator = new EvaluatorPrompt(json, Files.createDirectories(directory.resolve("evaluator")));
 		this.classifier = new TrialFailureClassifierPrompt(json,
 			Files.createDirectories(directory.resolve("trial-failure-classifier")));
 		this.values = new ValuesPrompt(json, new ProposalSchema(json), Files.createDirectories(
@@ -429,7 +429,7 @@ public final class DriverHarness
 				}
 			});
 		return new DriverContext(fileLocks, crashingStore, sessions, workspace, interrupts, clock, overlays,
-			judge, classifier, new ApproachRankingPrompt(json, directory), promptAuthor, values, this::deliver,
+			evaluator, classifier, new ApproachRankingPrompt(json, directory), promptAuthor, values, this::deliver,
 			calibrator, terminator,
 			LeftoverNestedSessionsSecrets.getLeftoverNestedSessionsAccess().create(sessions, JsonMapper.builder().build(),
 				liveness),
@@ -526,13 +526,13 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Replaces the judge script.
+	 * Replaces the evaluator script.
 	 *
-	 * @param script returns each judge session's result
+	 * @param script returns each evaluator session's result
 	 */
-	public void judges(Function<SessionRequest, SessionResult> script)
+	public void evaluators(Function<SessionRequest, SessionResult> script)
 	{
-		this.judges = script;
+		this.evaluators = script;
 	}
 
 	/**
@@ -585,7 +585,7 @@ public final class DriverHarness
 			approaches.addObject().put("name", EnumNames.lowerCase(approach)).put("fit", fit).
 				put("reason", "This approach fits the supplied failures.");
 		}
-		return completed(json.writeValueAsString(json.createObjectNode().set("approaches", approaches)), JUDGE_MODEL);
+		return completed(json.writeValueAsString(json.createObjectNode().set("approaches", approaches)), EVALUATOR_MODEL);
 	}
 
 	/**
@@ -649,7 +649,7 @@ public final class DriverHarness
 	public SessionResult.Completed derived(String response)
 	{
 		return new SessionResult.Completed(directory.resolve("values-transcript"), List.of(List.of(response)),
-			directory.resolve("values-effects"), directory.resolve("values-initial-project"), JUDGE_MODEL, null, null,
+			directory.resolve("values-effects"), directory.resolve("values-initial-project"), EVALUATOR_MODEL, null, null,
 			List.of(), PROMPT_SOURCES, List.of());
 	}
 
@@ -674,7 +674,8 @@ public final class DriverHarness
 	public SessionResult.Completed classified(String response)
 	{
 		return new SessionResult.Completed(directory.resolve("classifier-transcript"), List.of(List.of(response)),
-			directory.resolve("classifier-effects"), directory.resolve("classifier-initial-project"), JUDGE_MODEL, null, null,
+			directory.resolve("classifier-effects"), directory.resolve("classifier-initial-project"), EVALUATOR_MODEL, null,
+				null,
 			List.of(), PROMPT_SOURCES, List.of());
 	}
 
@@ -690,15 +691,15 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the scripted judgment associated with the trial's read-only effects directory. Trial text does not
+	 * Returns the scripted evaluation associated with the trial's read-only effects directory. Trial text does not
 	 * determine this verdict; {@link #completed(String, String, String)} scripts a pass and {@link #failed()}
 	 * scripts a failure. A session that reads no file sees only the replies, so it fails exactly the trials whose
 	 * reply is that of {@link #failed()}.
 	 *
-	 * @param request the judge session's request
+	 * @param request the evaluator session's request
 	 * @return the result
 	 */
-	public SessionResult.Completed scriptedJudgment(SessionRequest request)
+	public SessionResult.Completed scriptedEvaluation(SessionRequest request)
 	{
 		Verdict verdict;
 		if (request.readOnly().isEmpty())
@@ -709,28 +710,28 @@ public final class DriverHarness
 				verdict = Verdict.PASS;
 		}
 		else
-			verdict = judgments.get(request.readOnly().getFirst());
+			verdict = evaluations.get(request.readOnly().getFirst());
 		if (verdict == null)
-			throw new AssertionError("No judgment scripted for trial evidence: " + request.readOnly());
+			throw new AssertionError("No evaluation scripted for trial evidence: " + request.readOnly());
 		String rationale = switch (verdict)
 		{
 			case PASS -> "The trial met the requirements.";
 			case FAIL -> "The trial did not meet the requirements.";
 		};
-		return judged(request, verdict, rationale);
+		return evaluated(request, verdict, rationale);
 	}
 
 	/**
-	 * Returns a judge session's schema-valid final response that gives every assertion the request asks the judge to
-	 * decide the scripted rationale. A failed verdict fails the first of those assertions through its first listed
-	 * behavior and passes the others; a passing verdict passes them all.
+	 * Returns an evaluator session's schema-valid final response that gives every assertion the request asks the
+	 * evaluator to decide the scripted rationale. A failed verdict fails the first of those assertions through its first
+	 * listed behavior and passes the others; a passing verdict passes them all.
 	 *
-	 * @param request the judge session's request
+	 * @param request the evaluator session's request
 	 * @param verdict the scripted verdict
 	 * @param rationale the scripted rationale
-	 * @return the completed judge session
+	 * @return the completed evaluator session
 	 */
-	public SessionResult.Completed judged(SessionRequest request, Verdict verdict, String rationale)
+	public SessionResult.Completed evaluated(SessionRequest request, Verdict verdict, String rationale)
 	{
 		JsonNode assertions = decidedAssertions(request);
 		ObjectNode output = json.createObjectNode();
@@ -747,14 +748,14 @@ public final class DriverHarness
 			else
 				item.put("verdict", "pass").put("rationale", rationale).putNull("behavior");
 		}
-		return judged(output.toString());
+		return evaluated(output.toString());
 	}
 
 	/**
-	 * Returns the first assertion that a judge request asks the judge to decide, failed through its first listed
+	 * Returns the first assertion that an evaluator request asks the evaluator to decide, failed through its first listed
 	 * behavior.
 	 *
-	 * @param request the judge session's request
+	 * @param request the evaluator session's request
 	 * @return the failure
 	 */
 	public FailedAssertion firstDecidedFailure(SessionRequest request)
@@ -764,9 +765,9 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the replies that a judge request shows.
+	 * Returns the replies that an evaluator request shows.
 	 *
-	 * @param request the judge session's request
+	 * @param request the evaluator session's request
 	 * @return each turn's assistant messages
 	 */
 	public List<List<String>> replies(SessionRequest request)
@@ -786,9 +787,9 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the assertions that a judge request asks the judge to decide.
+	 * Returns the assertions that an evaluator request asks the evaluator to decide.
 	 *
-	 * @param request the judge session's request
+	 * @param request the evaluator session's request
 	 * @return the assertions as JSON objects
 	 */
 	public JsonNode decidedAssertions(SessionRequest request)
@@ -800,15 +801,16 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the result of a judge session.
+	 * Returns the result of an evaluator session.
 	 *
-	 * @param response the judge's response
+	 * @param response the evaluator's response
 	 * @return the result
 	 */
-	public SessionResult.Completed judged(String response)
+	public SessionResult.Completed evaluated(String response)
 	{
-		return new SessionResult.Completed(directory.resolve("judge-transcript"), List.of(List.of(response)),
-			directory.resolve("judge-effects"), directory.resolve("judge-initial-project"), JUDGE_MODEL, null, null,
+		return new SessionResult.Completed(directory.resolve("evaluator-transcript"), List.of(List.of(response)),
+			directory.resolve("evaluator-effects"), directory.resolve("evaluator-initial-project"), EVALUATOR_MODEL, null,
+				null,
 			List.of(), PROMPT_SOURCES, List.of());
 	}
 
@@ -856,7 +858,7 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns a completed trial session that the judge passes.
+	 * Returns a completed trial session that the evaluator passes.
 	 *
 	 * @return the result
 	 */
@@ -866,7 +868,7 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns a completed trial session that the judge fails.
+	 * Returns a completed trial session that the evaluator fails.
 	 *
 	 * @return the result
 	 */
@@ -876,7 +878,7 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns a completed trial under an observed model, with a scripted failing judge response.
+	 * Returns a completed trial under an observed model, with a scripted failing evaluator response.
 	 *
 	 * @param model the model observed by the trial session
 	 * @return the trial result
@@ -884,14 +886,14 @@ public final class DriverHarness
 	public SessionResult.Completed failed(String model)
 	{
 		SessionResult.Completed result = completed("fail", model);
-		judgments.put(result.effects(), Verdict.FAIL);
+		evaluations.put(result.effects(), Verdict.FAIL);
 		return result;
 	}
 
 	/**
-	 * Returns a completed trial session with a scripted passing judge response.
+	 * Returns a completed trial session with a scripted passing evaluator response.
 	 *
-	 * @param response the trial's response, supplied to the judge as evidence
+	 * @param response the trial's response, supplied to the evaluator as evidence
 	 * @param model the observed model
 	 * @return the result
 	 */
@@ -901,9 +903,9 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns a completed trial session with a scripted passing judge response and distinct evidence paths.
+	 * Returns a completed trial session with a scripted passing evaluator response and distinct evidence paths.
 	 *
-	 * @param response the trial's response, supplied to the judge as evidence
+	 * @param response the trial's response, supplied to the evaluator as evidence
 	 * @param model the observed model
 	 * @param promptSources the prompt sources that the session observed loading
 	 * @return the result
@@ -927,7 +929,7 @@ public final class DriverHarness
 		{
 			throw new UncheckedIOException(e);
 		}
-		judgments.put(effects, Verdict.PASS);
+		evaluations.put(effects, Verdict.PASS);
 		return new SessionResult.Completed(evidence.resolve("artifacts").resolve("transcript-" + trialResults),
 			List.of(List.of(response)),
 			effects, initialProject, model, "reasoning-1", null, List.of(), promptSources, List.of());
@@ -1124,8 +1126,8 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Steps a driver and ends its judge, classifier and ranking sessions until none runs, so every trial session that
-	 * the test ended is judged, classified and adopted.
+	 * Steps a driver and ends its evaluator, classifier and ranking sessions until none runs, so every trial session that
+	 * the test ended is evaluated, classified and adopted.
 	 *
 	 * @param driver the driver
 	 * @return the last step
@@ -1140,7 +1142,7 @@ public final class DriverHarness
 			for (FakeSession session : running())
 			{
 				SessionRole role = session.request().role();
-				if (role == SessionRole.JUDGE || role == SessionRole.TRIAL_FAILURE_CLASSIFIER ||
+				if (role == SessionRole.EVALUATOR || role == SessionRole.TRIAL_FAILURE_CLASSIFIER ||
 					role == SessionRole.PROMPT_APPROACH_RANKER)
 				{
 					session.end(respond(session.request()));
@@ -1150,7 +1152,7 @@ public final class DriverHarness
 			if (settled == 0)
 				return step;
 		}
-		throw new AssertionError("The judges, classifiers and rankings did not settle after " + STEP_LIMIT + " steps");
+		throw new AssertionError("The evaluators, classifiers and rankings did not settle after " + STEP_LIMIT + " steps");
 	}
 
 	/**
@@ -1213,7 +1215,7 @@ public final class DriverHarness
 		return switch (request.role())
 		{
 			case TRIAL -> trials.apply(request);
-			case JUDGE -> judges.apply(request);
+			case EVALUATOR -> evaluators.apply(request);
 			case TRIAL_FAILURE_CLASSIFIER -> classifiers.apply(request);
 			case PROMPT_APPROACH_RANKER -> rankings.apply(request);
 			case PROMPT_AUTHOR -> promptAuthors.apply(request);

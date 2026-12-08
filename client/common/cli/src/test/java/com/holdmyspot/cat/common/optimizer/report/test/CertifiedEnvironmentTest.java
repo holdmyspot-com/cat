@@ -40,15 +40,16 @@ public final class CertifiedEnvironmentTest
 	public void disclosesAcceptedChanges()
 	{
 		// Requirement: R-M7
-		MeasurementIdentity original = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE, "judge-original"));
+		MeasurementIdentity original = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR,
+			"evaluator-original"));
 		MeasurementIdentity accepted = original.acceptChanges(new MeasurementIdentity(
-			Map.of(MeasurementCondition.JUDGE, "judge-accepted")));
+			Map.of(MeasurementCondition.EVALUATOR, "evaluator-accepted")));
 		CertifiedEnvironment environment = new CertifiedEnvironment(accepted, List.of(), List.of(), List.of());
 
 		String text = String.join("\n", environment.lines());
 
 		requireThat(text, "disclosure").contains("retained earlier results").contains("did not verify equivalence").
-			contains("judge-original").contains("judge-accepted");
+			contains("evaluator-original").contains("evaluator-accepted");
 	}
 
 	/**

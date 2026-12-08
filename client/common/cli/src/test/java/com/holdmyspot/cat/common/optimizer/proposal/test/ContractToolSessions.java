@@ -9,7 +9,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
-import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
+import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.OutputFile;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
@@ -83,7 +83,7 @@ public final class ContractToolSessions
 	public static ContractAuthorProtocol contractAuthor(JsonMapper json,
 		Function<TrialProfile, OptionalLong> toolOutputBytes, Path project)
 	{
-		return new ContractAuthorProtocol(json, new ProposalSchema(json), new JudgeTemplate(json, ROLE),
+		return new ContractAuthorProtocol(json, new ProposalSchema(json), new EvaluatorTemplate(json, ROLE),
 			new RegressionScenarios(project, List.of()), project.resolve("CLAUDE.md"), null, true, List.of(),
 			LAUNCHER, toolOutputBytes);
 	}

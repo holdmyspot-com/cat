@@ -40,7 +40,7 @@ public final class TrialSelectionTest
 		// Requirement: R-W15
 		Contract base = ContractFixtures.contract();
 		Contract contract = ContractFixtures.withDependents(new Contract(base.requirements(), base.tests(),
-				base.profiles(), base.judge(), base.limitations(),
+				base.profiles(), base.evaluator(), base.limitations(),
 				base.minimumPassRate(), base.salt(), base.dependents()),
 			List.of(new Dependent(Dependent.Location.PROJECT, "", Path.of("scripts/repair.sh"),
 				new Dependent.WholeFile(), "Repairs a file.")));

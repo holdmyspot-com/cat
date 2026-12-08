@@ -605,7 +605,7 @@ public final class ClaudeRunnerCliTest
 			Map.of(SessionRequestAccess.REQUESTS_VARIABLE, "requests")))
 		{
 			for (List<String> role : List.of(List.<String>of(), List.of("--session-role", "trial"),
-				List.of("--session-role", "judge")))
+				List.of("--session-role", "evaluator")))
 			{
 				StringWriter errors = new StringWriter();
 				List<String> args = new ArrayList<>(List.of("--project", "project", "--model", "sonnet", "--effort",

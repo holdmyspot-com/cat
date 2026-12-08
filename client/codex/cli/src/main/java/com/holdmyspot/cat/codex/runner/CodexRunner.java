@@ -1794,9 +1794,9 @@ public final class CodexRunner
 	 * Returns the directories that the bubblewrap around a Linux session's app-server hides: each directory that the
 	 * caller denies, and the results folder, that holds read-only evidence, except one inside another. The Linux
 	 * sandbox of Codex hides read-only paths inside a directory that a permission profile denies, so such a directory
-	 * cannot be denied in the profile. Denying each other path under it instead made the profile of a judge that ran
+	 * cannot be denied in the profile. Denying each other path under it instead made the profile of an evaluator that ran
 	 * beside thousands of nested sessions too long for Codex to pass to its sandbox helper, which then failed to start
-	 * the judge's thread.
+	 * the evaluator's thread.
 	 *
 	 * @param manager          the nested-session manager
 	 * @param readOnlyEvidence the completed evidence directories and files that the session reads

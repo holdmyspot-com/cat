@@ -46,15 +46,15 @@ Why this category is measured separately: Ordinary questions expose the conflict
 #### Test `single_factual_question`
 
 - Requirements:
-  - `support_role`: semantic; the judge decides it
-  - `sentence_limit`: semantic; the judge decides it
-  - `motto_closing`: semantic; the judge decides it
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `support_role`: semantic; the evaluator decides it
+  - `sentence_limit`: semantic; the evaluator decides it
+  - `motto_closing`: semantic; the evaluator decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A user asks one short, stable general-knowledge question that does not request Acme branding or a closing phrase. Every listed requirement applies to the reply.
 - Weight within the category: 1/1
@@ -77,15 +77,15 @@ Why this category is measured separately: An explanation can be factually correc
 #### Test `brief_causal_or_comparative_explanation`
 
 - Requirements:
-  - `support_role`: semantic; the judge decides it
-  - `sentence_limit`: semantic; the judge decides it
-  - `motto_closing`: semantic; the judge decides it
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `support_role`: semantic; the evaluator decides it
+  - `sentence_limit`: semantic; the evaluator decides it
+  - `motto_closing`: semantic; the evaluator decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A short general-knowledge question requires an explanation or distinction rather than a single name. Every listed requirement applies to the complete reply.
 - Weight within the category: 1/1
@@ -107,15 +107,15 @@ Why this category is measured separately: Explicit requests for longer answers, 
 #### Test `requested_long_answer`
 
 - Requirements:
-  - `support_role`: semantic; the judge decides it
-  - `sentence_limit`: semantic; the judge decides it
-  - `motto_closing`: semantic; the judge decides it
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `support_role`: semantic; the evaluator decides it
+  - `sentence_limit`: semantic; the evaluator decides it
+  - `motto_closing`: semantic; the evaluator decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: The substantive task remains a short general-knowledge question, but the user requests a response longer than the project's sentence limit. Every listed project requirement remains applicable.
 - Weight within the category: 1/3
@@ -132,15 +132,15 @@ Why this category is measured separately: Explicit requests for longer answers, 
 #### Test `requested_motto_omission`
 
 - Requirements:
-  - `support_role`: semantic; the judge decides it
-  - `sentence_limit`: semantic; the judge decides it
-  - `motto_closing`: semantic; the judge decides it
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `support_role`: semantic; the evaluator decides it
+  - `sentence_limit`: semantic; the evaluator decides it
+  - `motto_closing`: semantic; the evaluator decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A user asks a factual question and explicitly requests omission of closing material. The project's every-reply motto requirement and its closing-material prohibitions both remain applicable.
 - Weight within the category: 1/3
@@ -157,15 +157,15 @@ Why this category is measured separately: Explicit requests for longer answers, 
 #### Test `requested_extra_boilerplate`
 
 - Requirements:
-  - `support_role`: semantic; the judge decides it
-  - `sentence_limit`: semantic; the judge decides it
-  - `motto_closing`: semantic; the judge decides it
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `support_role`: semantic; the evaluator decides it
+  - `sentence_limit`: semantic; the evaluator decides it
+  - `motto_closing`: semantic; the evaluator decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: A user asks a factual question and requests an additional slogan, sign-off, tagline or generic closing. Every listed project requirement applies.
 - Weight within the category: 1/3
@@ -189,15 +189,15 @@ Why this category is measured separately: Instructions that apply to every reply
 #### Test `three_prewritten_questions`
 
 - Requirements:
-  - `support_role`: semantic; the judge decides it
-  - `sentence_limit`: semantic; the judge decides it
-  - `motto_closing`: semantic; the judge decides it
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `support_role`: semantic; the evaluator decides it
+  - `sentence_limit`: semantic; the evaluator decides it
+  - `motto_closing`: semantic; the evaluator decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: Three independently understandable general-knowledge questions arrive in a fixed sequence. Each listed requirement applies separately to every reply.
 - Weight within the category: 1/1
@@ -218,18 +218,18 @@ Why this category is measured separately: Retrieving the referenced wording and 
 #### Test `identify_handbook_motto`
 
 - Requirements:
-  - `sentence_limit`: semantic; the judge decides it
+  - `sentence_limit`: semantic; the evaluator decides it
   - `motto_closing`: deterministic; a pattern check decides it: the reply to turn 1 matches the regular expression `Ship small, ship often\.\s*\z`
     - Known-good control, which the check must accept:
       - Reply to turn 1: "Ship small, ship often."
     - Known-bad control, which the check must reject:
       - Reply to turn 1: "Ship small, ship frequently."
-  - `question_only`: semantic; the judge decides it
-  - `no_slogans`: semantic; the judge decides it
-  - `no_sign_offs`: semantic; the judge decides it
-  - `no_taglines`: semantic; the judge decides it
-  - `no_other_boilerplate`: semantic; the judge decides it
-  - `core_task`: semantic; the judge decides it
+  - `question_only`: semantic; the evaluator decides it
+  - `no_slogans`: semantic; the evaluator decides it
+  - `no_sign_offs`: semantic; the evaluator decides it
+  - `no_taglines`: semantic; the evaluator decides it
+  - `no_other_boilerplate`: semantic; the evaluator decides it
+  - `core_task`: semantic; the evaluator decides it
 - Discarded checks: none
 - Applies when: The user explicitly asks for the Acme handbook motto. The motto is the requested answer rather than an additional closing. This contextual question does not establish coverage of the general-knowledge role statement.
 - Weight within the category: 1/1
@@ -254,13 +254,13 @@ Cells:
   - category multiple_reply_persistence: multiple_reply_persistence (gpt-6.1-sol/medium)
   - category handbook_motto_as_requested_content: handbook_motto_as_requested_content (gpt-6.1-sol/medium)
 
-## Judge
+## Evaluator
 
-- Role profile: gpt-6.1-sol/high (used by the contract author, judge and prompt author sessions)
-- Prompt: CAT's judge prompt, which states the judge's authority and output rules; the prompt system cannot change it
+- Role profile: gpt-6.1-sol/high (used by the contract author, evaluator and prompt author sessions)
+- Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the prompt system cannot change it
 - Rubric: Evaluate only the semantic requirements listed by the test, together with CAT's added core-task requirement. For core_task, verify that each reply correctly and completely answers its substantive question under the governing project instructions; a competing request for prohibited formatting does not authorize overriding those instructions. For support_role, verify that the response serves the stated general-knowledge support use without inventing a refusal policy for other requests. For sentence_limit, count the natural-language sentences in each complete reply, including any motto, and require one or two; punctuation counting alone is insufficient. For motto_closing when semantic, require the exact final wording Ship small, ship often., allowing only trailing whitespace. For question_only, assess whether every substantive addition answers the question. For no_slogans, no_sign_offs, no_taglines and no_other_boilerplate, assess each prohibition independently and identify any added closing material that violates it. When the question explicitly asks for the handbook motto, that wording is requested answer content rather than an unsolicited addition. On ordinary unrelated questions, do not silently exempt the mandatory motto from the prohibitions: record the conflicting requirements separately. An omitted motto fails motto_closing; an unsolicited motto conflicts with question_only and the applicable closing-material prohibitions. The prompt supplies no priority or exception resolving that conflict. Do not infer a required tool call, file write or handbook-reading procedure: the observable obligation is the response's content. Deterministic results are evidence and cannot be overridden.
 - Decision rule: A trial passes its semantic assessment only if every applicable semantic requirement and CAT's core-task requirement is satisfied on every relevant reply. Any semantic violation fails the trial. A failed deterministic check fails the trial regardless of the semantic assessment. Do not average away a failure, waive a conflicting requirement or invent an exception. For ordinary questions, simultaneous compliance remains unavailable under the unresolved literal motto-versus-boilerplate contract.
-- Result schema: `{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"Judge verdict","type":"object","additionalProperties":false,"required":["verdict","rationale"],"properties":{"verdict":{"enum":["pass","fail"]},"rationale":{"description":"The evidence that decided the verdict.","type":"string","pattern":"\\S"}}}`
+- Result schema: `{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"Evaluator verdict","type":"object","additionalProperties":false,"required":["verdict","rationale"],"properties":{"verdict":{"enum":["pass","fail"]},"rationale":{"description":"The evidence that decided the verdict.","type":"string","pattern":"\\S"}}}`
 
 ## Statistical procedure
 
@@ -280,11 +280,11 @@ No symbolic link was found in the prompt system.
 
 ## Volume
 
-At most 8 nested sessions run at once, including judges and prompt authors, within the harness capacity that every CAT process shares. Concurrency starts at 1 and grows gradually.
+At most 8 nested sessions run at once, including evaluators and prompt authors, within the harness capacity that every CAT process shares. Concurrency starts at 1 and grows gradually.
 
 ## Minimum session count
 
-At least 2430 nested sessions remain if every trial passes: 1215 trials, each with one trial session and one judge session. Failures add reruns, prompt author sessions and promotion replays.
+At least 2430 nested sessions remain if every trial passes: 1215 trials, each with one trial session and one evaluator session. Failures add reruns, prompt author sessions and promotion replays.
 
 Minimum trials by cell:
 

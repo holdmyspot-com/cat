@@ -31,8 +31,8 @@ import java.util.TreeMap;
  * counted sessions, which are the sessions with token counts, are the denominator of each token share. Both
  * denominators are in {@link #total()}.
  * <p>
- * Only the judge has agents. The profile breaks every other role down by role and by model and effort instead of by
- * tier, and a judge session without an agent the same way.
+ * Only the evaluator has agents. The profile breaks every other role down by role and by model and effort instead of by
+ * tier, and an evaluator session without an agent the same way.
  * <p>
  * The share of sessions that ran on a harness's xhigh binding is one more view of the same records: {@link #xhigh()}
  * counts a harness's sessions by role label against the binding that {@link #bindings()} holds.

@@ -24,7 +24,7 @@ public enum ClaudeSessionRole
 	 * else, so it has no command for a sandbox to confine and runs without one; permission rules alone keep its
 	 * tools out of the paths that it must not read. Its prompt cache lives five minutes.
 	 */
-	JUDGE(ClaudeSessionSandbox.READ_ONLY_TOOLS, "5m", false);
+	EVALUATOR(ClaudeSessionSandbox.READ_ONLY_TOOLS, "5m", false);
 
 	/**
 	 * The runner option whose value is a role's {@link #optionValue() option value}.
