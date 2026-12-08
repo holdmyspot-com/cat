@@ -10458,6 +10458,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `executor-high`. Needs nothing.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs.
+- **Status:** implemented 2026-12-07 on a delegate's branch, not yet integrated. The new tests failed first for the missing behavior and pass; the focused suites and the module's Checkstyle and PMD pass. The uncached clean verify, the gate-1 Bats files and the `requirements-*` review have not run, and no model-driven check of the review has run: the prompt and schema are in place and the reviewer's judgment of a real assertion is unchecked.
 
 ### WI-265 — The development judge, near misses, shadowing, spot checks and carried qualification are removed (D256)
 

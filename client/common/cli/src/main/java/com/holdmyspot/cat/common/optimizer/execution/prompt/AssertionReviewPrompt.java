@@ -46,8 +46,8 @@ public final class AssertionReviewPrompt
 	}
 
 	/**
-	 * Renders the test's declared assertions, their tools, and the scope and requirement of each judged assertion.
-	 * Statement and tool placeholders keep their original form.
+	 * Renders the test's declared assertions, their tools, and the scope, requirement and {@code judge_reason} of each
+	 * judged assertion. Statement and tool placeholders keep their original form.
 	 *
 	 * @param assertions the test's declared assertions
 	 * @param requirementById the requirements of the contract, by id
@@ -79,6 +79,7 @@ public final class AssertionReviewPrompt
 						mapped.requirementId() + "', which is not listed");
 				}
 				declaration.put("evidence_scope", EnumNames.lowerCase(scope)).
+					put("judge_reason", assertion.judgeReason()).
 					putObject("requirement").
 					put("description", requirement.description()).
 					put("trigger", requirement.trigger());

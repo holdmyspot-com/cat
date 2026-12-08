@@ -23,10 +23,13 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -115,8 +118,9 @@ public final class AssertionReview
 	}
 
 	/**
-	 * Extracts the findings from a complete review. Each judged assertion must appear exactly once, its decision
-	 * must suit its scope, and a tool warning must specify a built-in tool that observes actions.
+	 * Extracts the findings from a complete review. Each judged assertion must have either one {@code no_finding}
+	 * row or one row for each of its findings, never the same finding twice, each finding must suit the assertion's
+	 * scope and its tool, and a tool warning must specify a built-in tool that observes actions.
 	 *
 	 * @param result the completed reviewer session
 	 * @param assertions the test's declared assertions
@@ -131,51 +135,77 @@ public final class AssertionReview
 		if (output == null || !schema.violations(output).isEmpty())
 			return Optional.empty();
 
-		Map<String, EvidenceScope> remaining = new HashMap<>();
+		Map<String, EvidenceScope> scopes = new HashMap<>();
 		for (MappedAssertion mapped : assertions)
 		{
 			Assertion assertion = mapped.assertion();
-			scopeOf(assertion).ifPresent(scope -> remaining.put(assertion.id(), scope));
+			scopeOf(assertion).ifPresent(scope -> scopes.put(assertion.id(), scope));
 		}
+		Set<String> clear = new HashSet<>();
+		Map<String, Set<Kind>> kinds = new HashMap<>();
 		List<Finding> findings = new ArrayList<>();
 		try
 		{
 			for (JsonNode row : output.get("reviews"))
 			{
 				String id = row.get("assertion_id").asString();
-				EvidenceScope scope = remaining.remove(id);
-				if (scope == null)
+				EvidenceScope scope = scopes.get(id);
+				if (scope == null || clear.contains(id))
 					return Optional.empty();
 				String decision = row.get("kind").asString();
 				JsonNode tool = row.get("tool");
 				if (decision.equals("no_finding"))
 				{
-					if (!tool.isNull())
+					if (!tool.isNull() || kinds.containsKey(id))
 						return Optional.empty();
+					clear.add(id);
 					continue;
 				}
 				Kind kind = EnumNames.parse(decision, Kind.class);
-				boolean namesTool = !tool.isNull();
-				if (kind.scope != scope || namesTool != (kind == Kind.ACTION_DECIDABLE_BY_TOOL))
+				boolean unsuitedScope = kind.scope != null && kind.scope != scope;
+				Set<Kind> found = kinds.computeIfAbsent(id, _ -> EnumSet.noneOf(Kind.class));
+				if (unsuitedScope || !found.add(kind))
 					return Optional.empty();
-				String toolName = null;
-				if (namesTool)
-				{
-					BuiltInTool parsed = BuiltInTool.parse(tool.asString());
-					if (parsed.examinesOnlyReplies())
-						return Optional.empty();
-					toolName = parsed.name();
-				}
-				findings.add(new Finding(id, kind, row.get("rationale").asString(), toolName));
+				findings.add(new Finding(id, kind, row.get("rationale").asString(), toolOf(kind, tool)));
 			}
 		}
 		catch (IllegalArgumentException _)
 		{
 			return Optional.empty();
 		}
-		if (!remaining.isEmpty())
-			return Optional.empty();
+		for (String id : scopes.keySet())
+		{
+			if (!clear.contains(id) && !kinds.containsKey(id))
+				return Optional.empty();
+		}
 		return Optional.of(List.copyOf(findings));
+	}
+
+	/**
+	 * Reads the built-in tool that a finding names.
+	 *
+	 * @param kind the finding's kind
+	 * @param tool the row's {@code tool} value
+	 * @return the tool's name, or {@code null} if the row names none
+	 * @throws IllegalArgumentException if the kind requires a tool and the row names none, the kind takes no tool and
+	 *   the row names one, the line names no built-in tool, or a tool that only examines replies is offered as the
+	 *   decision of whether an action happened
+	 */
+	private static String toolOf(Kind kind, JsonNode tool)
+	{
+		if (tool.isNull())
+		{
+			if (kind.toolUse == ToolUse.REQUIRED)
+				throw new IllegalArgumentException("A finding of kind " + kind + " names a tool");
+			return null;
+		}
+		if (kind.toolUse == ToolUse.NONE)
+			throw new IllegalArgumentException("A finding of kind " + kind + " names no tool");
+		BuiltInTool parsed = BuiltInTool.parse(tool.asString());
+		// A tool that reads only replies cannot decide whether an action happened
+		if (kind == Kind.ACTION_DECIDABLE_BY_TOOL && parsed.examinesOnlyReplies())
+			throw new IllegalArgumentException("The tool " + parsed.name() + " cannot observe actions");
+		return parsed.name();
 	}
 
 	/**
@@ -184,7 +214,8 @@ public final class AssertionReview
 	 * @param assertionId the declared assertion that the reviewer identified
 	 * @param kind the type of finding
 	 * @param rationale why the reviewer made the finding
-	 * @param tool the name of the built-in tool for {@link Kind#ACTION_DECIDABLE_BY_TOOL}, otherwise {@code null}
+	 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
+	 *   {@link Kind#DEGREE_WORD_WITHOUT_CUTOFF} may suggest, otherwise {@code null}
 	 */
 	public record Finding(String assertionId, Kind kind, String rationale, String tool)
 	{
@@ -194,8 +225,9 @@ public final class AssertionReview
 		 * @param assertionId the declared assertion that the reviewer identified
 		 * @param kind the type of finding
 		 * @param rationale why the reviewer made the finding
-		 * @param tool the name of the built-in tool for {@link Kind#ACTION_DECIDABLE_BY_TOOL}, otherwise {@code null}
-		 * @throws NullPointerException if {@code assertionId}, {@code kind}, or {@code rationale} is null
+		 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
+		 *   {@link Kind#DEGREE_WORD_WITHOUT_CUTOFF} may suggest, otherwise {@code null}
+		 * @throws NullPointerException     if {@code assertionId}, {@code kind}, or {@code rationale} is null
 		 * @throws IllegalArgumentException if a supplied string is blank or {@code tool} does not suit the kind
 		 */
 		public Finding
@@ -203,10 +235,41 @@ public final class AssertionReview
 			requireThat(assertionId, "assertionId").isNotBlank();
 			requireThat(kind, "kind").isNotNull();
 			requireThat(rationale, "rationale").isNotBlank();
-			if ((kind == Kind.ACTION_DECIDABLE_BY_TOOL) != (tool != null))
-				throw new IllegalArgumentException("Only a finding that an action is decidable by a tool names a tool");
+			if (tool == null && kind.toolUse == ToolUse.REQUIRED)
+				throw new IllegalArgumentException("A finding that an action is decidable by a tool names a tool");
+			if (tool != null && kind.toolUse == ToolUse.NONE)
+				throw new IllegalArgumentException("Only a finding that suggests a tool names a tool");
 			if (tool != null)
 				requireThat(tool, "tool").isNotBlank();
+		}
+
+		/**
+		 * Returns the diagnostic that asks the contract author to correct the assertion.
+		 *
+		 * @param testId the prompt test that declares the assertion
+		 * @return the diagnostic, or empty if the finding is only a warning
+		 * @throws NullPointerException     if {@code testId} is null
+		 * @throws IllegalArgumentException if {@code testId} is blank
+		 */
+		public Optional<String> refusal(String testId)
+		{
+			requireThat(testId, "testId").isNotBlank();
+			String where = "For prompt test `" + testId + "`, assertion `" + assertionId + "`, ";
+			return switch (kind)
+			{
+				case RESPONSE_DEPENDS_ON_ACTIONS ->
+					Optional.of(where + "a response judge would need evidence of actions. " + rationale);
+				case DEGREE_WORD_WITHOUT_CUTOFF ->
+				{
+					String suggestion = "";
+					if (tool != null)
+						suggestion = " The built-in tool `" + tool + "` can decide it.";
+					yield Optional.of(where + "the text uses a degree word without a measurable condition. " + rationale +
+						suggestion + " State a measurable condition that a built-in tool decides, or explain in " +
+						"`judge_reason` why none can exist for that word.");
+				}
+				case ACTIONS_DEPENDS_ONLY_ON_REPLIES, ACTION_DECIDABLE_BY_TOOL -> Optional.empty();
+			};
 		}
 	}
 
@@ -218,36 +281,64 @@ public final class AssertionReview
 		/**
 		 * A response judge lacks evidence about the agent's actions.
 		 */
-		RESPONSE_DEPENDS_ON_ACTIONS(EvidenceScope.RESPONSE),
+		RESPONSE_DEPENDS_ON_ACTIONS(EvidenceScope.RESPONSE, ToolUse.NONE),
 		/**
 		 * An actions judge could decide the assertion from the replies.
 		 */
-		ACTIONS_DEPENDS_ONLY_ON_REPLIES(EvidenceScope.ACTIONS),
+		ACTIONS_DEPENDS_ONLY_ON_REPLIES(EvidenceScope.ACTIONS, ToolUse.NONE),
 		/**
 		 * A CAT built-in tool can decide whether the action happened.
 		 */
-		ACTION_DECIDABLE_BY_TOOL(EvidenceScope.ACTIONS);
+		ACTION_DECIDABLE_BY_TOOL(EvidenceScope.ACTIONS, ToolUse.REQUIRED),
+		/**
+		 * The text uses a degree word and states no measurable condition that says where passing ends. It applies to
+		 * an assertion of either scope.
+		 */
+		DEGREE_WORD_WITHOUT_CUTOFF(null, ToolUse.OPTIONAL);
 
 		private final EvidenceScope scope;
+		private final ToolUse toolUse;
 
 		/**
 		 * Creates a kind of finding.
 		 *
-		 * @param scope the scope of the assertion to which the finding applies
+		 * @param scope   the scope of the assertion to which the finding applies, or {@code null} for either scope
+		 * @param toolUse whether the finding names a built-in tool
 		 */
-		Kind(EvidenceScope scope)
+		Kind(EvidenceScope scope, ToolUse toolUse)
 		{
 			this.scope = scope;
+			this.toolUse = toolUse;
 		}
 
 		/**
 		 * Indicates whether the finding refuses the assertion.
 		 *
-		 * @return {@code true} when the judge would lack evidence that the assertion needs
+		 * @return {@code true} when the judge would lack evidence that the assertion needs, or would place the boundary
+		 *   of a degree word that a built-in tool could decide
 		 */
 		public boolean refuses()
 		{
-			return this == RESPONSE_DEPENDS_ON_ACTIONS;
+			return this == RESPONSE_DEPENDS_ON_ACTIONS || this == DEGREE_WORD_WITHOUT_CUTOFF;
 		}
+	}
+
+	/**
+	 * Whether a finding names a built-in tool.
+	 */
+	private enum ToolUse
+	{
+		/**
+		 * The finding names a tool.
+		 */
+		REQUIRED,
+		/**
+		 * The finding may name a tool.
+		 */
+		OPTIONAL,
+		/**
+		 * The finding names no tool.
+		 */
+		NONE
 	}
 }

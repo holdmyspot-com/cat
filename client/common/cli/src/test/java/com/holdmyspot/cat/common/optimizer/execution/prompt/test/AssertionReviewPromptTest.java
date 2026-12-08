@@ -68,6 +68,52 @@ public final class AssertionReviewPromptTest
 	}
 
 	/**
+	 * Checks that the review instructions direct the reviewer to refuse a degree word that has no measurable condition
+	 * and to accept one that the assertion's {@code judge_reason} explains, and to give one row for each finding.
+	 */
+	@Test
+	public void directsDegreeWordFinding()
+	{
+		// Requirement: R-L24
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-review.md").fill(Map.of(
+			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
+		requireThat(prompt, "prompt").contains("`degree_word_without_cutoff`").contains("a measurable condition").
+			contains("Name the word in `rationale`").contains("`judge_reason` explains why no measurable condition").
+			contains("one row for each finding of each judged assertion").
+			contains("one `no_finding` row for a judged assertion with none");
+	}
+
+	/**
+	 * Checks that the request holds each judged assertion's {@code judge_reason}, null for a judged assertion that has
+	 * none, and none for a mechanical assertion.
+	 */
+	@Test
+	public void rendersEachJudgeReason()
+	{
+		// Requirement: R-L24
+		Requirement brevity = new Requirement("brevity", "Answer briefly.", "rules/answers.md", null,
+			List.of("rambling"));
+		MappedAssertion reasoned = new MappedAssertion(new Assertion("short_answer", AssertionKind.EFFECT, null,
+			OnToolFailure.FAIL, "The reply is short.", "No tool can say what brevity means here.",
+			EvidenceScope.RESPONSE), "brevity");
+		MappedAssertion unreasoned = new MappedAssertion(new Assertion("tone", AssertionKind.EFFECT, null,
+			"The reply is polite."), "brevity");
+		MappedAssertion mechanical = new MappedAssertion(new Assertion("delegated", AssertionKind.EFFECT,
+			"tool-used delegate", "The delegation happened."), "brevity");
+
+		JsonMapper json = JsonMapper.builder().build();
+		String prompt = new AssertionReviewPrompt(json).render(List.of(reasoned, unreasoned, mechanical),
+			Map.of("brevity", brevity));
+		int start = prompt.indexOf("<assertions>") + "<assertions>".length();
+		JsonNode assertions = json.readTree(prompt.substring(start, prompt.indexOf("</assertions>", start)));
+
+		requireThat(assertions.get(0).get("judge_reason").asString(), "reasoned").
+			isEqualTo("No tool can say what brevity means here.");
+		requireThat(assertions.get(1).get("judge_reason").isNull(), "unreasoned").isTrue();
+		requireThat(assertions.get(2).has("judge_reason"), "mechanical").isFalse();
+	}
+
+	/**
 	 * Checks that rendering includes tools and scopes without expanding placeholders or including unrelated requirements.
 	 */
 	@Test

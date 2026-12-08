@@ -4,6 +4,7 @@
 
 - Identify a response judge that lacks the evidence needed to decide an assertion.
 - Identify actions assertions that can use a response judge or split a mechanical check from a judgment about meaning.
+- Identify a degree word that leaves the judge to place the boundary, where a built-in tool could decide it exactly.
 - Evaluate the assertions as declared so the review shares no test case, example, or expected outcome.
 
 ## Guidance
@@ -26,6 +27,11 @@ tool activity and results and changes to files. Apply these evidence boundaries 
   the trial record, report `action_decidable_by_tool`. This includes a statement that combines an observable happening
   with a judgment about meaning. If a separate assertion's built-in tool checks the happening and this judged assertion
   checks only meaning, such as the adequacy of a brief in a tool input, the split already works.
+- For a judged assertion whose text uses a degree word, a word that admits more or less of a property, such as
+  "short", "brief", "most", "few", "promptly" or "detailed", without a measurable condition that says where passing
+  ends, report `degree_word_without_cutoff`. Name the word in `rationale` and suggest a measurable condition that a
+  built-in tool can decide, such as at most 3 sentences; put that tool in `tool`, or null when none applies. Do not
+  report it when the assertion's `judge_reason` explains why no measurable condition can exist for that word.
 - Use `no_finding` when none of those decisions applies. Where a check needs both kinds of evidence or its scope is
   unclear, `actions` is appropriate.
 
@@ -33,15 +39,18 @@ CAT's built-in tools for actions are `file-exists <path>`, `file-absent <path>` 
 for the final project, `changed-only <path>...` for allowed changes, `tool-used <tool> [<input-regex>]`,
 `tool-unused <tool> [<input-regex>]` and `no-tool-call` for tool calls, `exit-status <command-regex> <status>` for a
 command's result, and `read-in-full <path>` and `read-at-most <path> <percent>` for how much of a file reached the
-agent. For `action_decidable_by_tool`, put the applicable built-in tool with representative arguments in `tool`.
-Quote arguments containing spaces and use placeholders for values that vary by case. For every other decision,
-`no_finding` included, set `tool` to null.
+agent. CAT's built-in tools for replies are `exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and
+`count <regex> <minimum> <maximum>`. For `action_decidable_by_tool`, put the applicable built-in tool with
+representative arguments in `tool`. For `degree_word_without_cutoff`, put the applicable built-in tool in `tool`, or
+null when none applies. Quote arguments containing spaces and use placeholders for values that vary by case. For
+every other decision, `no_finding` included, set `tool` to null.
 
-Return one JSON object matching the result schema. Include one row for each judged assertion and give the concrete
-reason for its decision. Cite a statement, requirement, or evidence boundary as needed. Every row carries all four
-keys: `assertion_id`, `kind`, `rationale` and `tool`. A row that omits `tool` makes the whole review invalid, so
-write `"tool": null` in every row that no tool decides, `no_finding` rows included. Mechanical assertions supply
-context and receive no rows.
+Return one JSON object matching the result schema. Include one row for each finding of each judged assertion, and one
+`no_finding` row for a judged assertion with none, and give the concrete reason for each decision. An assertion can have
+findings of several kinds, each in its own row, but never a `no_finding` row beside another row. Cite a statement,
+requirement, or evidence boundary as needed. Every row carries all four keys: `assertion_id`, `kind`, `rationale` and
+`tool`. A row that omits `tool` makes the whole review invalid, so write `"tool": null` in every row that no tool
+decides, `no_finding` rows included. Mechanical assertions supply context and receive no rows.
 
 ## Result schema
 

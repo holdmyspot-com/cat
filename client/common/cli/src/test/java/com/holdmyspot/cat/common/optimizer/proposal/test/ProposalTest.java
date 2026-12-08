@@ -1998,6 +1998,36 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that a degree word that the assertion review refuses reaches the proposal as the failed assertion
+	 * check of its test, naming the assertion, the word that the reviewer names and the tool that it suggests.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void showsDegreeWordRefusal() throws InvalidProposalException
+	{
+		// Requirement: R-L24
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			Set.of(), SALT);
+		Finding degreeWord = new Finding("uses_requested_tone", Kind.DEGREE_WORD_WITHOUT_CUTOFF,
+			"The word 'brief' leaves the length to the judge; at most 3 sentences is a measurable condition.", "count");
+		String diagnostic = degreeWord.refusal("formatting").orElseThrow();
+		Map<String, List<LintFailure>> failures = Map.of("formatting",
+			List.of(new LintFailure("formatting", LintCheck.JUDGED_ASSERTIONS, diagnostic)));
+		LintState lint = new LintState(Map.of("formatting", List.of("scenario")), failures, Map.of(), Map.of(), Map.of(),
+			Set.of(), LintRepair.start(), false, List.of(), List.of(), List.of(), List.of());
+		DerivedProposal reported = derived.withJudgedReports(Map.of("formatting",
+			new TestReport(List.of(), List.of(degreeWord))));
+
+		String text = Proposal.of(reported, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).withLint(lint).render();
+
+		requireThat(text, "text").contains("  - Check assertion examples: failed: For prompt test `formatting`, " +
+			"assertion `uses_requested_tone`").contains("The word 'brief' leaves the length to the judge").
+			contains("`count`");
+	}
+
+	/**
 	 * Verifies that the revision brief carries the latest guard pilot results after the previous proposal.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected

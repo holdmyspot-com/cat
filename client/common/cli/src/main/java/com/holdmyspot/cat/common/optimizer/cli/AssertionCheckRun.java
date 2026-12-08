@@ -281,13 +281,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 		List<String> refusals)
 	{
 		for (Finding finding : findings)
-		{
-			if (finding.kind().refuses())
-			{
-				refusals.add("For prompt test `" + test.id() + "`, assertion `" + finding.assertionId() +
-					"`, a response judge would need evidence of actions. " + finding.rationale());
-			}
-		}
+			finding.refusal(test.id()).ifPresent(refusals::add);
 		return new TestReport(examples, findings);
 	}
 
