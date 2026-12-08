@@ -310,6 +310,24 @@
 			"description": "Each project file that the target prompt file refers to in its text, such as a file that it tells the agent to read, when no loader loads that file. CAT copies each into every trial with the content that the incumbent has, at this path, and no candidate changes it; the proposal shows the user that the campaign does not optimize it. Give each file once, by its path relative to the project root. The path may be a symbolic link. Omit or leave empty if the target refers to no such file.",
 			"type": "array",
 			"items": {"type": "string", "pattern": "\\S"}
+		},
+		"evaluator_settings": {
+			"description": "CAT records the certified evaluator of each evaluated assertion here. Never write it: leave it out of a proposal.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["harness", "test_id", "assertion_id", "agent", "model", "effort"],
+				"properties": {
+					"harness": {"type": "string", "pattern": "\\S"},
+					"test_id": {"type": "string", "pattern": "\\S"},
+					"assertion_id": {"type": "string", "pattern": "\\S"},
+					"agent": {"type": "string", "pattern": "\\S"},
+					"model": {"type": "string", "pattern": "\\S"},
+					"effort": {"type": "string", "pattern": "\\S"},
+					"reason": {"type": "string", "pattern": "\\S"}
+				}
+			}
 		}
 	}
 }

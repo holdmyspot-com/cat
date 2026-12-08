@@ -109,6 +109,10 @@ public final class ProposalSchema
 	 * The property that holds the project files that the target prompt file refers to in its text.
 	 */
 	public static final String REFERENCED_FILES = "referenced_files";
+	/**
+	 * The property that holds the certified assertion evaluator of each evaluated assertion.
+	 */
+	private static final String EVALUATOR_SETTINGS = "evaluator_settings";
 	private final JsonMapper json;
 	private final String schemaText;
 	private final SchemaValidator validator;
@@ -616,6 +620,7 @@ public final class ProposalSchema
 		root.put(SALT, contract.salt());
 		writeDependents(contract.dependents(), root);
 		writeReferencedFiles(contract, root);
+		writeEvaluatorSettings(contract, root);
 		return json.writeValueAsString(root);
 	}
 
@@ -715,6 +720,32 @@ public final class ProposalSchema
 		ArrayNode files = root.putArray(REFERENCED_FILES);
 		for (Path file : contract.referencedFiles())
 			files.add(PortablePaths.text(file));
+	}
+
+	/**
+	 * Writes the certified assertion evaluator of each evaluated assertion, if the contract records any.
+	 *
+	 * @param contract the contract
+	 * @param root the object that receives the {@value #EVALUATOR_SETTINGS} property
+	 */
+	private static void writeEvaluatorSettings(Contract contract, ObjectNode root)
+	{
+		// A contract without settings keeps the identity that it had before the property existed
+		if (contract.evaluatorSettings().isEmpty())
+			return;
+		ArrayNode settings = root.putArray(EVALUATOR_SETTINGS);
+		for (AssertionEvaluatorSetting setting : contract.evaluatorSettings())
+		{
+			ObjectNode node = settings.addObject();
+			node.put("harness", setting.harness().commandName());
+			node.put("test_id", setting.testId());
+			node.put("assertion_id", setting.assertionId());
+			node.put("agent", setting.resolution().agent());
+			node.put("model", setting.resolution().model());
+			node.put("effort", setting.resolution().effort());
+			if (setting.reason() != null)
+				node.put("reason", setting.reason());
+		}
 	}
 
 	/**
@@ -1101,6 +1132,7 @@ public final class ProposalSchema
 				if (parsed != null)
 					referencedFiles = parsed;
 			}
+			List<AssertionEvaluatorSetting> evaluatorSettings = evaluatorSettings(root, rule);
 			if (problems.size() > problemsBefore)
 				return null;
 			TrialProfiles profiles;
@@ -1117,9 +1149,44 @@ public final class ProposalSchema
 				contractSalt = salt;
 			List<Dependent> contractDependents = dependents;
 			List<Path> contractReferencedFiles = referencedFiles;
+			List<AssertionEvaluatorSetting> contractSettings = evaluatorSettings;
 			return attempt("$", () -> new Contract(requirements, tests, profiles, judge,
 				strings(root.get("limitations")), root.get("minimum_pass_rate").decimalValue(), contractSalt,
-				contractDependents, contractReferencedFiles));
+				contractDependents, contractReferencedFiles, contractSettings));
+		}
+
+		/**
+		 * Reads the certified evaluator of each assertion that has one.
+		 *
+		 * @param root the contract
+		 * @param rule computes the trial profiles, or {@code null} to read them from the proposal
+		 * @return the settings that the contract records, or none if the author derives it, because only CAT records
+		 *   settings
+		 */
+		private List<AssertionEvaluatorSetting> evaluatorSettings(JsonNode root, ProfileRule rule)
+		{
+			JsonNode settingsNode = root.get(EVALUATOR_SETTINGS);
+			if (rule != null || settingsNode == null || settingsNode.isNull())
+				return List.of();
+			return list(settingsNode, "$." + EVALUATOR_SETTINGS, (node, location) ->
+				attempt(location, () -> evaluatorSetting(node)));
+		}
+
+		/**
+		 * Reads the certified evaluator of one assertion.
+		 *
+		 * @param node the setting object
+		 * @return the setting
+		 * @throws IllegalArgumentException if the setting names an unknown harness or holds a blank value
+		 */
+		private AssertionEvaluatorSetting evaluatorSetting(JsonNode node)
+		{
+			String harnessName = text(node, "harness");
+			Harness harness = Harness.fromCommandName(harnessName).orElseThrow(() ->
+				new IllegalArgumentException("Unknown harness '" + harnessName + "'"));
+			return new AssertionEvaluatorSetting(harness, text(node, "test_id"), text(node, "assertion_id"),
+				new AssertionEvaluatorTierResolution(text(node, "agent"), text(node, "model"), text(node, "effort")),
+				optionalText(node, "reason"));
 		}
 
 		/**

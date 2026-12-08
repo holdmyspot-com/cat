@@ -2,7 +2,10 @@ package com.holdmyspot.cat.common.optimizer.contract.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
@@ -96,6 +99,47 @@ public final class ContractTest
 			try
 			{
 				blank.run();
+			}
+			catch (IllegalArgumentException _)
+			{
+				rejected = true;
+			}
+			requireThat(rejected, "rejected").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a contract finds the evaluator setting of an assertion by harness, test and assertion, and that it
+	 * refuses a setting for a test or assertion that it does not list and two settings for one assertion.
+	 */
+	@Test
+	public void rejectsInconsistentEvaluatorSettings()
+	{
+		// Requirement: R-L25
+		Contract valid = ContractFixtures.contract();
+		AssertionEvaluatorTierResolution low = new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku",
+			"medium");
+		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list",
+			"keeps_requested_tone", low, null);
+		Contract contract = ContractFixtures.withEvaluatorSettings(valid, List.of(setting));
+
+		requireThat(contract.evaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone"), "found").
+			isEqualTo(Optional.of(setting));
+		requireThat(contract.evaluatorSetting(Harness.CODEX, "plain_list", "keeps_requested_tone"), "otherHarness").
+			isEqualTo(Optional.empty());
+		requireThat(contract.evaluatorSetting(Harness.CLAUDE, "plain_list", "other"), "otherAssertion").
+			isEqualTo(Optional.empty());
+		List<List<AssertionEvaluatorSetting>> invalid = List.of(
+			List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, "missing", "keeps_requested_tone", low, null)),
+			List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "missing", low, null)),
+			List.of(setting, new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-high", "sonnet", "high"), null)));
+		for (List<AssertionEvaluatorSetting> settings : invalid)
+		{
+			boolean rejected = false;
+			try
+			{
+				ContractFixtures.withEvaluatorSettings(valid, settings);
 			}
 			catch (IllegalArgumentException _)
 			{

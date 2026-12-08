@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.contract.test;
 
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -345,6 +346,20 @@ public final class ContractFixtures
 	{
 		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.judge(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt(), dependents);
+	}
+
+	/**
+	 * Returns a contract that records evaluator settings.
+	 *
+	 * @param contract the contract to copy
+	 * @param settings the evaluator settings
+	 * @return the contract with the settings
+	 */
+	public static Contract withEvaluatorSettings(Contract contract, List<AssertionEvaluatorSetting> settings)
+	{
+		return new Contract(contract.requirements(), contract.tests(), contract.profiles(), contract.judge(),
+			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
+			contract.referencedFiles(), settings);
 	}
 
 	/**

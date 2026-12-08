@@ -5,6 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.ContractIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -28,6 +30,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
@@ -165,6 +168,99 @@ public final class ProposalSchemaTest
 		ProposalSchema schema = schema();
 		requireThat(ContractIdentity.of(schema, loaded), "identity").
 			isNotEqualTo(ContractIdentity.of(schema, ContractFixtures.contract()));
+	}
+
+	/**
+	 * Returns the settings of two assertions of the fixture contract: one that records a reason and one that does not.
+	 *
+	 * @return the settings
+	 */
+	private static List<AssertionEvaluatorSetting> settings()
+	{
+		return List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
+				"confirmed_before_calibration"));
+	}
+
+	/**
+	 * Verifies that each assertion's evaluator setting, with its agent, model, effort and reason, survives writing the
+	 * contract and reading it back.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void evaluatorSettingsSurviveStorage() throws InvalidProposalException
+	{
+		// Requirement: R-L25
+		Contract original = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), settings());
+		ObjectNode stored = (ObjectNode) json.readTree(schema().toJson(original));
+
+		Contract loaded = schema().parse(json.writeValueAsString(stored));
+
+		requireThat(loaded.evaluatorSettings(), "evaluatorSettings").isEqualTo(settings());
+		requireThat(json.readTree(schema().toJson(loaded)), "roundTrip").isEqualTo(stored);
+	}
+
+	/**
+	 * Returns the settings of {@link #settings()} with the first setting's agent, model or effort changed.
+	 *
+	 * @return each change, by the dimension that it changes
+	 */
+	@DataProvider(name = "changedSettings")
+	public static Object[][] changedSettings()
+	{
+		return new Object[][]
+			{
+				{"agent", new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "haiku", "medium")},
+				{"model", new AssertionEvaluatorTierResolution("assertion-evaluator-low", "sonnet", "medium")},
+				{"effort", new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "high")}
+			};
+	}
+
+	/**
+	 * Verifies that changing the agent, the model or the effort of an evaluator setting changes the contract identity,
+	 * and that a contract without settings keeps the identity that it had before settings existed.
+	 *
+	 * @param dimension the dimension that the change alters
+	 * @param changed the resolution of the changed first setting
+	 */
+	@Test(dataProvider = "changedSettings")
+	public void settingChangesTheContractIdentity(String dimension, AssertionEvaluatorTierResolution changed)
+	{
+		// Requirement: R-L25
+		ProposalSchema schema = schema();
+		Contract original = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), settings());
+		List<AssertionEvaluatorSetting> edited = new ArrayList<>(settings());
+		edited.set(0, new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", changed, null));
+		Contract edit = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), edited);
+
+		requireThat(ContractIdentity.of(schema, edit), "identityAfterChanging_" + dimension).
+			isNotEqualTo(ContractIdentity.of(schema, original));
+		requireThat(ContractIdentity.of(schema, original), "identityWithSettings").
+			isNotEqualTo(ContractIdentity.of(schema, ContractFixtures.contract()));
+	}
+
+	/**
+	 * Verifies that a contract without settings writes no setting property, so that a stored contract from before
+	 * settings existed loads and keeps its identity.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void storedContractWithoutSettingsLoads() throws InvalidProposalException
+	{
+		// Requirement: R-L25
+		ProposalSchema schema = schema();
+		String stored = schema.toJson(ContractFixtures.contract());
+
+		Contract loaded = schema.parse(stored);
+
+		requireThat(json.readTree(stored).has("evaluator_settings"), "writesProperty").isFalse();
+		requireThat(loaded.evaluatorSettings(), "evaluatorSettings").isEmpty();
+		requireThat(schema.toJson(loaded), "roundTrip").isEqualTo(stored);
 	}
 
 	/**

@@ -32,10 +32,12 @@ import java.util.Set;
  * @param referencedFiles the project files that the target prompt file refers to in its text without a loader
  *   loading them, each relative to the project: every trial receives them with the content that the incumbent has, and
  *   no candidate changes them
+ * @param evaluatorSettings the certified assertion evaluator of each evaluated assertion that has one, per harness; an
+ *   assertion without a setting is decided by the xhigh-tier evaluator
  */
 public record Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
 	AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt,
-	List<Dependent> dependents, List<Path> referencedFiles)
+	List<Dependent> dependents, List<Path> referencedFiles, List<AssertionEvaluatorSetting> evaluatorSettings)
 {
 	/**
 	 * The minimum pass rate when the contract author proposes none.
@@ -100,6 +102,33 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	}
 
 	/**
+	 * Creates a contract that records no evaluator setting.
+	 *
+	 * @param requirements every requirement and its source
+	 * @param tests every prompt test, in the order used to break otherwise equal allocation choices
+	 * @param profiles the trial profiles and the cells, which are the statistical units
+	 * @param judge the judge's model, effort and instructions, fixed when the user confirms the contract
+	 * @param limitations the material interactions and conditions that the contract does not cover
+	 * @param minimumPassRate the minimum pass rate {@code p_min}: a cell certifies only when its pass probability is
+	 *   proven to exceed it
+	 * @param salt the random value, frozen at confirmation, under which each test's outcome-changing combinations are
+	 *   split into the development part and the held-out part
+	 * @param dependents the parts of the prompt system that exist only to serve the target prompt file, which control
+	 *   trials remove
+	 * @param referencedFiles the project files that the target prompt file refers to in its text without a loader
+	 *   loading them, each relative to the project
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if the canonical constructor rejects the values
+	 */
+	public Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
+		AssertionEvaluatorProfile judge, List<String> limitations, BigDecimal minimumPassRate, long salt,
+		List<Dependent> dependents, List<Path> referencedFiles)
+	{
+		this(requirements, tests, profiles, judge, limitations, minimumPassRate, salt, dependents, referencedFiles,
+			List.of());
+	}
+
+	/**
 	 * Creates a contract.
 	 *
 	 * @param requirements every requirement and its source
@@ -115,10 +144,13 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	 *   trials remove
 	 * @param referencedFiles the project files that the target prompt file refers to in its text without a loader
 	 *   loading them, each relative to the project
+	 * @param evaluatorSettings the certified assertion evaluator of each evaluated assertion that has one, per harness
 	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code requirements} or {@code tests} are empty, two dependents name one
-	 *   removal, a dependent removes a whole file that another dependent edits, a referenced file has an absolute,
-	 *   empty, non-normalized or outside path or appears twice, two requirements or two tests share an
+	 * @throws IllegalArgumentException if {@code requirements} or {@code tests} are empty, two settings name one
+	 *   assertion of one harness, a setting names a test or an assertion that the contract does not list, two
+	 *   dependents name one removal, a dependent removes a whole file that another dependent edits, a referenced
+	 *   file has an absolute, empty, non-normalized or outside path or appears twice, two requirements or two tests
+	 *   share an
 	 *   identifier, a test names a requirement that the contract does not list, no test names a requirement that the
 	 *   contract lists, {@code minimumPassRate} is outside
 	 *   [{@link #LOWEST_MINIMUM_PASS_RATE}, {@link #HIGHEST_MINIMUM_PASS_RATE}] or has more than
@@ -136,6 +168,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 		requireThat(limitations, "limitations").isNotNull();
 		requireThat(dependents, "dependents").isNotNull();
 		requireThat(referencedFiles, "referencedFiles").isNotNull();
+		requireThat(evaluatorSettings, "evaluatorSettings").isNotNull();
 		requireThat(minimumPassRate, "minimumPassRate").
 			isBetween(LOWEST_MINIMUM_PASS_RATE, true, HIGHEST_MINIMUM_PASS_RATE, true);
 		requireThat(minimumPassRate.stripTrailingZeros().scale(), "minimumPassRate.stripTrailingZeros().scale()").
@@ -149,6 +182,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 		requireDependents(dependents);
 		referencedFiles = List.copyOf(referencedFiles);
 		requireReferencedFiles(referencedFiles);
+		evaluatorSettings = List.copyOf(evaluatorSettings);
 
 		Map<String, Requirement> requirementById = new HashMap<>();
 		for (Requirement requirement : requirements)
@@ -207,6 +241,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 					"happen");
 			}
 		}
+		requireEvaluatorSettings(evaluatorSettings, tests);
 		for (String dropped : profiles.dropped())
 		{
 			if (!testIds.contains(dropped))
@@ -264,7 +299,63 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	public Contract withScope(CertificationScope scope)
 	{
 		return new Contract(requirements, tests, profiles.withScope(scope), judge, limitations,
-			minimumPassRate, salt, dependents, referencedFiles);
+			minimumPassRate, salt, dependents, referencedFiles, evaluatorSettings);
+	}
+
+	/**
+	 * Finds the certified assertion evaluator of an assertion.
+	 *
+	 * @param harness the harness that runs the evaluator
+	 * @param testId a test identifier
+	 * @param assertionId an assertion identifier within the test
+	 * @return the assertion's setting, or empty if the contract records none for it, in which case the xhigh-tier
+	 *   evaluator decides it
+	 * @throws NullPointerException if any argument is null
+	 */
+	public Optional<AssertionEvaluatorSetting> evaluatorSetting(Harness harness, String testId, String assertionId)
+	{
+		requireThat(harness, "harness").isNotNull();
+		requireThat(testId, "testId").isNotNull();
+		requireThat(assertionId, "assertionId").isNotNull();
+		return evaluatorSettings.stream().filter(setting -> setting.harness() == harness &&
+			setting.testId().equals(testId) && setting.assertionId().equals(assertionId)).findFirst();
+	}
+
+	/**
+	 * Requires evaluator settings that each name one assertion of the contract's tests, once per harness.
+	 *
+	 * @param settings the settings
+	 * @param tests the contract's tests
+	 * @throws IllegalArgumentException if a setting names a test or an assertion that the tests do not list, or two
+	 *   settings name one assertion of one harness
+	 */
+	private static void requireEvaluatorSettings(List<AssertionEvaluatorSetting> settings, List<PromptTest> tests)
+	{
+		Map<String, PromptTest> testById = new HashMap<>();
+		for (PromptTest test : tests)
+			testById.put(test.id(), test);
+		Set<String> seen = new HashSet<>();
+		for (AssertionEvaluatorSetting setting : settings)
+		{
+			PromptTest test = testById.get(setting.testId());
+			if (test == null)
+			{
+				throw new IllegalArgumentException("The evaluator setting names the test '" + setting.testId() +
+					"', which the contract does not list");
+			}
+			boolean listed = test.assertions().stream().
+				anyMatch(mapped -> mapped.assertion().id().equals(setting.assertionId()));
+			if (!listed)
+			{
+				throw new IllegalArgumentException("The evaluator setting names the assertion '" +
+					setting.assertionId() + "', which the test '" + setting.testId() + "' does not list");
+			}
+			if (!seen.add(setting.harness() + "/" + setting.testId() + "/" + setting.assertionId()))
+			{
+				throw new IllegalArgumentException("The assertion '" + setting.assertionId() + "' of the test '" +
+					setting.testId() + "' has two evaluator settings for " + setting.harness());
+			}
+		}
 	}
 
 	/**

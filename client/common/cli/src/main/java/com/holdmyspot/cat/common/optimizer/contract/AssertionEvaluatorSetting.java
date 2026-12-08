@@ -1,0 +1,49 @@
+package com.holdmyspot.cat.common.optimizer.contract;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+
+/**
+ * The certified assertion evaluator of one evaluated assertion in one harness, recorded in the contract.
+ * <p>
+ * The setting records the evaluator agent with the model and effort that the agent resolved to when the certification
+ * was made, so that a later change to the agent's definition does not alter which evaluator decided the recorded
+ * verdicts. The contract identity covers every setting.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
+ *
+ * @param harness the harness whose evaluator the setting names
+ * @param testId the identifier of the prompt test that holds the assertion
+ * @param assertionId the identifier of the assertion within its test
+ * @param resolution the evaluator agent and the model and effort that it resolved to
+ * @param reason why this evaluator was chosen when it is not the result of evaluator selection, such as
+ *   {@code confirmed_before_calibration} for the xhigh-tier evaluator of a contract that was confirmed before
+ *   evaluator selection existed, or {@code null} if there is none
+ */
+public record AssertionEvaluatorSetting(Harness harness, String testId, String assertionId,
+	AssertionEvaluatorTierResolution resolution, String reason)
+{
+	/**
+	 * Creates a setting.
+	 *
+	 * @param harness the harness whose evaluator the setting names
+	 * @param testId the identifier of the prompt test that holds the assertion
+	 * @param assertionId the identifier of the assertion within its test
+	 * @param resolution the evaluator agent and the model and effort that it resolved to
+	 * @param reason why this evaluator was chosen when it is not the result of evaluator selection, or {@code null}
+	 *   if there is none
+	 * @throws NullPointerException if {@code harness}, {@code testId}, {@code assertionId} or {@code resolution} are
+	 *   null
+	 * @throws IllegalArgumentException if {@code testId}, {@code assertionId} or a non-null {@code reason} is blank
+	 */
+	public AssertionEvaluatorSetting
+	{
+		requireThat(harness, "harness").isNotNull();
+		requireThat(testId, "testId").isNotBlank();
+		requireThat(assertionId, "assertionId").isNotBlank();
+		requireThat(resolution, "resolution").isNotNull();
+		if (reason != null)
+			requireThat(reason, "reason").isNotBlank();
+	}
+}
