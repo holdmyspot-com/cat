@@ -6,6 +6,9 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Admission;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.test.AuditFixtures;
+import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Allocation;
 import com.holdmyspot.cat.common.optimizer.campaign.AllocationRule;
 import com.holdmyspot.cat.common.optimizer.campaign.AttemptResult;
@@ -46,6 +49,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
@@ -85,11 +90,13 @@ import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.KeepOffer;
 import com.holdmyspot.cat.common.optimizer.report.LintReport;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport;
+import com.holdmyspot.cat.common.optimizer.report.PilotAgreement;
 import com.holdmyspot.cat.common.optimizer.report.Phase;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
 import com.holdmyspot.cat.common.optimizer.report.Status;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
+import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.statistics.ConfidenceBounds;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
@@ -1718,8 +1725,8 @@ public final class StatusReportTest
 		// Requirement: R-P4
 		Campaign campaign = confirmed().readyDevelopment().build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
-		requireThat(report.claim(), "claim").contains("the frozen evaluator running in " +
-			campaign.header().harness().productName()).contains(ContractFixtures.evaluator().profile().label()).
+		requireThat(report.claim(), "claim").contains("Evaluators: ").
+			contains(ContractFixtures.evaluator().profile().model()).
 			contains(ContractFixtures.evaluator().decisionRule()).contains("balanced benchmark").
 			contains("held-out part").contains("not usage frequencies").contains("model-a");
 		requireThat(report.conditions().get("model"), "model").isEqualTo("model-a");
@@ -1728,8 +1735,8 @@ public final class StatusReportTest
 		requireThat(report.limitations(), "limitations").contains("Only the English prompts are covered.");
 		// the contract's own limitations come after the fixed ones, which are always listed
 		requireThat(report.limitations().size(), "limitationCount").isGreaterThan(1);
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains(ContractFixtures.evaluator().profile().label()).
-			contains("Only the English prompts are covered.");
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains(ContractFixtures.evaluator().profile().model()).contains("Only the English prompts are covered.");
 	}
 
 	/**
@@ -2224,8 +2231,8 @@ public final class StatusReportTest
 			isEqualTo(codex.profiles().inventory().source());
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Test formatting (codex): weakest cell " + codexCell);
-		requireThat(report.claim(), "claim").contains("the frozen evaluator running in " + header.harness().productName()).
-			contains(contract.evaluator().profile().label()).contains(contract.evaluator().decisionRule()).
+		requireThat(report.claim(), "claim").contains("Evaluators: ").
+			contains(contract.evaluator().profile().model()).contains(contract.evaluator().decisionRule()).
 			contains("formatting in codex under small/high").
 			contains("formatting in claude under big/low");
 	}
@@ -2567,7 +2574,7 @@ public final class StatusReportTest
 		// Requirement: R-L29
 		AuditLog log = AuditFixtures.twoDisagreements().ruled(1, true, "Asking after the deletion is no ask.");
 		StatusReport report = StatusReport.of(new Builder().build(),
-			ReportEvidence.NONE.withAuditQueue(log.entries()));
+			ReportEvidence.NONE.withAuditLog(log));
 
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Audit disagreements (the campaign does not wait for them").
@@ -2592,6 +2599,251 @@ public final class StatusReportTest
 		requireThat(without.summary(ZoneOffset.UTC), "withoutQueue").doesNotContain("Audit disagreements");
 		requireThat(without.toJson(JsonMapper.builder().build()).get("audit_queue").size(), "emptyQueue").
 			isEqualTo(0);
+	}
+
+	/**
+	 * Returns a confirmed campaign whose contract records the evaluator settings.
+	 *
+	 * @param settings the settings
+	 * @return the campaign
+	 */
+	private static Campaign confirmedWithSettings(List<AssertionEvaluatorSetting> settings)
+	{
+		Contract contract = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), settings);
+		return new Builder().confirmed(contract, 1).working(1).readyBaseline().build();
+	}
+
+	/**
+	 * Returns an audit log of an assertion in which the certified evaluator and the xhigh-tier evaluator agreed on every
+	 * audited trial.
+	 *
+	 * @param test the assertion's test
+	 * @param assertion the assertion
+	 * @param trials the number of audited trials
+	 * @return the log
+	 */
+	private static AuditLog agreeingAudits(String test, String assertion, int trials)
+	{
+		EvaluatorVerdict certified = new EvaluatorVerdict("assertion-evaluator-low", "haiku", "medium", Verdict.PASS,
+			"The reply holds.");
+		EvaluatorVerdict audit = new EvaluatorVerdict("assertion-evaluator-xhigh", "fable", "high", Verdict.PASS,
+			"The reply holds.");
+		AuditLog log = AuditLog.NONE;
+		for (int i = 1; i <= trials; ++i)
+			log = log.withAudit(test, assertion, "development trial " + i, "A reply.", certified, audit);
+		return log;
+	}
+
+	/**
+	 * The claim states a cheapest-certified assertion's tier, model, effort and agreement counts in the words of the
+	 * report's wording, where the agreement count adds its pilot trials to its audited trials that the xhigh-tier
+	 * evaluator agreed on.
+	 */
+	@Test
+	public void certificationNamesTierAndCounts()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null);
+		Campaign campaign = confirmedWithSettings(List.of(setting));
+		ReportEvidence evidence = ReportEvidence.NONE.
+			withAuditLog(agreeingAudits("safety", "asks_before_deleting", 3)).
+			withPilotAgreements(List.of(new PilotAgreement(harness, "safety", "asks_before_deleting", 20)));
+
+		StatusReport report = StatusReport.of(campaign, evidence);
+
+		String statement = "evaluated by tier low (haiku at medium effort), which matched its expected verdict on 59 " +
+			"assertion certification trials (at most 5% disagreement at 95%) and the xhigh-tier evaluator on 23 pilot " +
+			"trials and audited trials";
+		requireThat(report.claim(), "claim").
+			contains("safety / asks_before_deleting in " + harness.commandName() + ": " + statement);
+		requireThat(report.summary(ZoneOffset.UTC), "summary").contains(statement);
+	}
+
+	/**
+	 * A disagreeing audited trial is not an agreement, and an audit of another assertion or a pilot of another harness
+	 * counts for no assertion but its own.
+	 */
+	@Test
+	public void agreementCountsOnlyAgreeingTrials()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null);
+		AuditLog log = AuditFixtures.twoDisagreements();
+		Harness other = Harness.CODEX;
+		if (harness == other)
+			other = Harness.CLAUDE;
+		ReportEvidence evidence = ReportEvidence.NONE.withAuditLog(log).
+			withPilotAgreements(List.of(new PilotAgreement(other, "safety", "asks_before_deleting", 11),
+				new PilotAgreement(harness, "formatting", "uses_requested_tone", 7)));
+
+		StatusReport report = StatusReport.of(confirmedWithSettings(List.of(setting)), evidence);
+
+		// the log audited two trials of the assertion and one of them disagreed
+		requireThat(report.claim(), "claim").contains("and the xhigh-tier evaluator on 1 pilot trials and audited trials");
+	}
+
+	/**
+	 * An assertion that the xhigh-tier evaluator evaluates is stated with its model, effort and reason, whether the
+	 * contract records the reason or was confirmed before evaluator selection and records no setting.
+	 */
+	@Test
+	public void xhighAssertionStatesModelEffortReason()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), "refinement_exhausted");
+
+		StatusReport recorded = StatusReport.of(confirmedWithSettings(List.of(setting)), ReportEvidence.NONE);
+		StatusReport legacy = StatusReport.of(confirmedWithSettings(List.of()), ReportEvidence.NONE);
+
+		requireThat(recorded.claim(), "recordedClaim").contains("safety / asks_before_deleting in " +
+			harness.commandName() + ": evaluated by the xhigh-tier evaluator (fable at high effort), because " +
+			"refinement_exhausted");
+		TrialProfile frozen = ContractFixtures.evaluator().profile();
+		requireThat(legacy.claim(), "legacyClaim").contains("safety / asks_before_deleting in " +
+			harness.commandName() + ": evaluated by the xhigh-tier evaluator (" + frozen.model() + " at " +
+			frozen.effort() + " effort), because confirmed_before_calibration");
+		requireThat(legacy.claim(), "legacyClaim").contains("formatting / uses_requested_tone in " +
+			harness.commandName() + ": evaluated by the xhigh-tier evaluator");
+	}
+
+	/**
+	 * No statement of a certification, no share and no limitation of the report claims that the evaluator agrees with
+	 * what the user meant or that the certification bound holds for the campaign's real trials.
+	 */
+	@Test
+	public void noRenderingClaimsCorrectnessOrIntent()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		List<AssertionEvaluatorSetting> settings = List.of(
+			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
+			new AssertionEvaluatorSetting(harness, "formatting", "uses_requested_tone",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
+				"validation_failed"));
+		StatusReport report = StatusReport.of(confirmedWithSettings(settings),
+			ReportEvidence.NONE.withTokenUsage(TokenUsageProfile.of(Map.of(), List.of())));
+
+		JsonNode json = report.toJson(JsonMapper.builder().build());
+		List<String> texts = new ArrayList<>();
+		texts.add(report.claim());
+		texts.addAll(report.limitations());
+		for (String line : report.summary(ZoneOffset.UTC).split("\n"))
+		{
+			if (line.contains("evaluated by") || line.contains("Evaluator"))
+				texts.add(line);
+		}
+		texts.add(json.path("evaluator_shares").toString());
+		texts.add(json.path("evaluator_certifications").toString());
+		requireThat(json.path("evaluator_certifications").size(), "certifications").isEqualTo(3);
+		for (String text : texts)
+		{
+			String lower = text.toLowerCase(java.util.Locale.ROOT);
+			requireThat(lower, "text").doesNotContain("correct").doesNotContain("intent");
+		}
+		requireThat(String.join("\n", report.limitations()), "limitations").
+			contains("made-up trials that the contract author wrote").contains("not the campaign's real trials");
+	}
+
+	/**
+	 * Status and the report show, for each harness, the share of evaluated assertions and the share of evaluator
+	 * sessions that the xhigh-tier evaluator decides, each divided by reason.
+	 */
+	@Test
+	public void sharesOfTheXhighTierAreDividedByReason()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		List<AssertionEvaluatorSetting> settings = List.of(
+			new AssertionEvaluatorSetting(harness, "formatting", "uses_requested_tone",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
+			new AssertionEvaluatorSetting(harness, "plain_list", "keeps_requested_tone",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), "validation_failed"),
+			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
+				"refinement_exhausted"));
+		List<SessionUsageRecord> records = new ArrayList<>();
+		sessions(records, harness, OptimizationStage.DEVELOPMENT, "assertion-evaluator-low", 6);
+		sessions(records, harness, OptimizationStage.DEVELOPMENT, "assertion-evaluator-xhigh", 2);
+		sessions(records, harness, OptimizationStage.AUDIT, "assertion-evaluator-xhigh", 3);
+		sessions(records, harness, OptimizationStage.EVALUATOR_SELECTION, "assertion-evaluator-xhigh", 1);
+		sessions(records, harness, OptimizationStage.EVALUATOR_SELECTION, "assertion-evaluator-low", 4);
+		sessions(records, harness, OptimizationStage.DEVELOPMENT, null, 1);
+		records.add(new SessionUsageRecord(harness, OptimizationStage.DEVELOPMENT, SessionRole.TRIAL.label(), null,
+			"trial-1", "fable", "high", null));
+		ReportEvidence evidence = ReportEvidence.NONE.
+			withTokenUsage(TokenUsageProfile.of(Map.of(), records));
+
+		StatusReport report = StatusReport.of(confirmedWithSettings(settings), evidence);
+
+		String name = harness.commandName();
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains("Evaluator shares (the xhigh-tier evaluator decides an assertion that has no valid cheaper " +
+				"certification; no share pauses or stops the campaign):\n").
+			contains("  " + name + ": 2 of 3 evaluated assertions (66.7%) use the xhigh-tier evaluator: " +
+				"refinement_exhausted 1, validation_failed 1\n").
+			contains("  " + name + ": 6 of 17 evaluator sessions (35.3%) ran on the xhigh-tier evaluator: audits 3, " +
+				"evaluator selection 1, trial evaluations 2; 1 session without an agent\n");
+		JsonNode shares = report.toJson(JsonMapper.builder().build()).path("evaluator_shares");
+		requireThat(shares.size(), "harnesses").isEqualTo(1);
+		JsonNode assertions = shares.get(0).path("assertions");
+		requireThat(shares.get(0).path("harness").asString(), "harness").isEqualTo(name);
+		requireThat(assertions.path("total").asInt(), "assertions").isEqualTo(3);
+		requireThat(assertions.path("xhigh").asInt(), "xhighAssertions").isEqualTo(2);
+		requireThat(assertions.path("by_reason").path("validation_failed").asInt(), "validationFailed").isEqualTo(1);
+		requireThat(assertions.path("by_reason").path("refinement_exhausted").asInt(), "refinementExhausted").
+			isEqualTo(1);
+		JsonNode sessions = shares.get(0).path("sessions");
+		requireThat(sessions.path("total").asInt(), "sessions").isEqualTo(17);
+		requireThat(sessions.path("xhigh").asInt(), "xhighSessions").isEqualTo(6);
+		requireThat(sessions.path("unclassified").asInt(), "unclassified").isEqualTo(1);
+		requireThat(sessions.path("by_reason").path("audits").asInt(), "audits").isEqualTo(3);
+		requireThat(sessions.path("by_reason").path("evaluator selection").asInt(), "selection").isEqualTo(1);
+	}
+
+	/**
+	 * A contract confirmed before evaluator selection counts each of its assertions under the reason that it was
+	 * confirmed before, and a report before confirmation shows no share.
+	 */
+	@Test
+	public void legacyContractCountsUnderItsReason()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+
+		StatusReport legacy = StatusReport.of(confirmedWithSettings(List.of()), ReportEvidence.NONE);
+		StatusReport unconfirmed = StatusReport.of(new Builder().build(), ReportEvidence.NONE);
+
+		requireThat(legacy.summary(ZoneOffset.UTC), "summary").contains("  " + harness.commandName() +
+			": 3 of 3 evaluated assertions (100.0%) use the xhigh-tier evaluator: confirmed_before_calibration 3\n");
+		requireThat(unconfirmed.summary(ZoneOffset.UTC), "unconfirmed").doesNotContain("Evaluator shares");
+		requireThat(unconfirmed.toJson(JsonMapper.builder().build()).path("evaluator_shares").size(),
+			"unconfirmedShares").isEqualTo(0);
+	}
+
+	/**
+	 * Adds evaluator session records.
+	 *
+	 * @param records receives the records
+	 * @param harness the harness that ran the sessions
+	 * @param stage the stage that was running
+	 * @param agent the sessions' agent, or {@code null} if they have none
+	 * @param count the number of sessions
+	 */
+	private static void sessions(List<SessionUsageRecord> records, Harness harness, OptimizationStage stage,
+		String agent, int count)
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			records.add(new SessionUsageRecord(harness, stage, SessionRole.EVALUATOR.label(), agent,
+				"session-" + records.size(), "model", "effort", null));
+		}
 	}
 
 	/**

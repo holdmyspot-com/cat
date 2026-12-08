@@ -1,0 +1,120 @@
+package com.holdmyspot.cat.common.optimizer.report;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * How much of one harness's evaluation the xhigh-tier evaluator does, by reason.
+ * <p>
+ * The share never pauses or stops a campaign.
+ * <p>
+ * <b>Thread Safety:</b> This class is immutable and thread-safe.
+ *
+ * @param harness the harness
+ * @param assertions the evaluated assertions
+ * @param xhighAssertions the evaluated assertions that the xhigh-tier evaluator decides
+ * @param assertionReasons the xhigh-tier evaluator's assertions by the reason that they fell back to it
+ * @param sessions the evaluator sessions that the harness started
+ * @param xhighSessions the evaluator sessions that ran under the xhigh-tier evaluator agent
+ * @param sessionsWithoutAgent the evaluator sessions whose records name no agent
+ * @param sessionReasons the xhigh-tier evaluator's sessions by the work that they did
+ */
+public record EvaluatorShares(Harness harness, int assertions, int xhighAssertions,
+	Map<String, Integer> assertionReasons, int sessions, int xhighSessions, int sessionsWithoutAgent,
+	Map<String, Integer> sessionReasons)
+{
+	/**
+	 * Creates the shares of a harness.
+	 *
+	 * @param harness the harness
+	 * @param assertions the evaluated assertions
+	 * @param xhighAssertions the evaluated assertions that the xhigh-tier evaluator decides
+	 * @param assertionReasons the xhigh-tier evaluator's assertions by reason
+	 * @param sessions the evaluator sessions that the harness started
+	 * @param xhighSessions the evaluator sessions that ran under the xhigh-tier evaluator agent
+	 * @param sessionsWithoutAgent the evaluator sessions whose records name no agent
+	 * @param sessionReasons the xhigh-tier evaluator's sessions by the work that they did
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if a count is negative or exceeds the count that contains it
+	 */
+	public EvaluatorShares
+	{
+		requireThat(harness, "harness").isNotNull();
+		requireThat(assertions, "assertions").isNotNegative();
+		requireThat(xhighAssertions, "xhighAssertions").isNotNegative().isLessThanOrEqualTo(assertions);
+		requireThat(assertionReasons, "assertionReasons").isNotNull();
+		requireThat(sessions, "sessions").isNotNegative();
+		requireThat(xhighSessions, "xhighSessions").isNotNegative();
+		requireThat(sessionsWithoutAgent, "sessionsWithoutAgent").isNotNegative();
+		requireThat(xhighSessions + sessionsWithoutAgent, "classifiedSessions").isLessThanOrEqualTo(sessions);
+		requireThat(sessionReasons, "sessionReasons").isNotNull();
+		assertionReasons = Collections.unmodifiableMap(new TreeMap<>(assertionReasons));
+		sessionReasons = Collections.unmodifiableMap(new TreeMap<>(sessionReasons));
+	}
+
+	/**
+	 * Returns the line that states the share of assertions.
+	 *
+	 * @return the line, without indentation
+	 */
+	String assertionLine()
+	{
+		String line = harness.commandName() + ": " + xhighAssertions + " of " + assertions +
+			" evaluated assertions (" + percent(xhighAssertions, assertions) + ") use the xhigh-tier evaluator";
+		return line + reasons(xhighAssertions, assertionReasons);
+	}
+
+	/**
+	 * Returns the line that states the share of sessions.
+	 *
+	 * @return the line, without indentation
+	 */
+	String sessionLine()
+	{
+		StringBuilder line = new StringBuilder(harness.commandName());
+		line.append(": ").append(xhighSessions).append(" of ").append(sessions).append(" evaluator sessions (").
+			append(percent(xhighSessions, sessions)).append(") ran on the xhigh-tier evaluator").
+			append(reasons(xhighSessions, sessionReasons));
+		if (sessionsWithoutAgent == 1)
+			line.append("; 1 session without an agent");
+		else if (sessionsWithoutAgent > 1)
+			line.append("; ").append(sessionsWithoutAgent).append(" sessions without an agent");
+		return line.toString();
+	}
+
+	/**
+	 * Returns the text that divides a count by reason.
+	 *
+	 * @param count the count that the reasons divide
+	 * @param reasons the count of each reason, in the order to show them
+	 * @return the empty text if the count is zero, otherwise a colon and the reasons
+	 */
+	private static String reasons(int count, Map<String, Integer> reasons)
+	{
+		if (count == 0)
+			return "";
+		List<String> parts = new ArrayList<>();
+		for (Map.Entry<String, Integer> entry : reasons.entrySet())
+			parts.add(entry.getKey() + " " + entry.getValue());
+		return ": " + String.join(", ", parts);
+	}
+
+	/**
+	 * Formats a share.
+	 *
+	 * @param part the part
+	 * @param whole the whole
+	 * @return the percentage of the whole, with one decimal
+	 */
+	private static String percent(int part, int whole)
+	{
+		return String.format(Locale.ROOT, "%.1f%%", 100.0 * part / whole);
+	}
+}

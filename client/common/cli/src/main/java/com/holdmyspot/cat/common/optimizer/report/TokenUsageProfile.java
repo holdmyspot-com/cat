@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.util.ArrayList;
@@ -50,10 +51,12 @@ import java.util.TreeMap;
  * @param bindings each harness's xhigh binding
  * @param xhigh the sessions of each harness by role label, classified against the harness's xhigh binding, where
  *   {@link #UNLABELLED} stands for the sessions whose records carry no role label
+ * @param evaluatorSessions the evaluator sessions of each harness by stage and agent, in the order of the stages
  */
 public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<StageSubjectUsage> stageSubjects,
 	List<SubjectUsage> subjects, List<SessionUsageRecord> withoutCounts, int withoutSessionId,
-	Map<Harness, TrialProfile> bindings, Map<Harness, Map<String, XhighCounts>> xhigh)
+	Map<Harness, TrialProfile> bindings, Map<Harness, Map<String, XhighCounts>> xhigh,
+	List<EvaluatorSessions> evaluatorSessions)
 {
 	/**
 	 * The role label under which the sessions whose records carry no role label are counted.
@@ -310,6 +313,38 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	}
 
 	/**
+	 * The evaluator sessions that one harness started in one stage under one agent.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is immutable and thread-safe.
+	 *
+	 * @param harness the harness that ran the sessions
+	 * @param stage the stage that was running when the sessions started
+	 * @param agent the agent of the sessions, or {@code null} if they have none
+	 * @param sessions the number of sessions
+	 */
+	public record EvaluatorSessions(Harness harness, OptimizationStage stage, String agent, int sessions)
+	{
+		/**
+		 * Creates a row.
+		 *
+		 * @param harness the harness that ran the sessions
+		 * @param stage the stage that was running when the sessions started
+		 * @param agent the agent of the sessions, or {@code null} if they have none
+		 * @param sessions the number of sessions
+		 * @throws NullPointerException if {@code harness} or {@code stage} are null
+		 * @throws IllegalArgumentException if {@code agent} is blank or {@code sessions} is not positive
+		 */
+		public EvaluatorSessions
+		{
+			requireThat(harness, "harness").isNotNull();
+			requireThat(stage, "stage").isNotNull();
+			if (agent != null)
+				requireThat(agent, "agent").isNotBlank();
+			requireThat(sessions, "sessions").isPositive();
+		}
+	}
+
+	/**
 	 * Creates a profile.
 	 *
 	 * @param total the usage of every session
@@ -320,6 +355,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	 * @param withoutSessionId the number of sessions that have no harness session ID
 	 * @param bindings each harness's xhigh binding
 	 * @param xhigh the sessions of each harness by role label, classified against the harness's xhigh binding
+	 * @param evaluatorSessions the evaluator sessions of each harness by stage and agent
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code withoutSessionId} is negative
 	 */
@@ -333,10 +369,12 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 		requireThat(withoutSessionId, "withoutSessionId").isNotNegative();
 		requireThat(bindings, "bindings").isNotNull();
 		requireThat(xhigh, "xhigh").isNotNull();
+		requireThat(evaluatorSessions, "evaluatorSessions").isNotNull();
 		stages = List.copyOf(stages);
 		stageSubjects = List.copyOf(stageSubjects);
 		subjects = List.copyOf(subjects);
 		withoutCounts = List.copyOf(withoutCounts);
+		evaluatorSessions = List.copyOf(evaluatorSessions);
 		bindings = Map.copyOf(bindings);
 		Map<Harness, Map<String, XhighCounts>> copy = new EnumMap<>(Harness.class);
 		for (Map.Entry<Harness, Map<String, XhighCounts>> entry : xhigh.entrySet())
@@ -376,6 +414,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 		Map<Subject, Usage> bySubject = new LinkedHashMap<>();
 		List<SessionUsageRecord> withoutCounts = new ArrayList<>();
 		Map<Harness, Map<String, XhighCounts>> xhigh = new EnumMap<>(Harness.class);
+		Map<EvaluatorKey, Integer> evaluators = new LinkedHashMap<>();
 		int withoutSessionId = 0;
 		for (SessionUsageRecord record : log.records())
 		{
@@ -389,6 +428,8 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 				withoutCounts.add(record);
 			if (record.sessionId() == null)
 				++withoutSessionId;
+			if (SessionRole.EVALUATOR.label().equals(record.role()))
+				evaluators.merge(new EvaluatorKey(record.harness(), record.stage(), record.agent()), 1, Integer::sum);
 			TrialProfile binding = bindings.get(record.harness());
 			if (binding != null)
 			{
@@ -422,8 +463,27 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 		subjects.sort(Comparator.comparing((SubjectUsage row) -> row.usage().tokens()).reversed().
 			thenComparing(Comparator.comparing((SubjectUsage row) -> row.usage().sessions()).reversed()).
 			thenComparing(row -> row.subject().label()));
+		List<EvaluatorSessions> evaluatorSessions = new ArrayList<>();
+		for (Map.Entry<EvaluatorKey, Integer> entry : evaluators.entrySet())
+		{
+			EvaluatorKey key = entry.getKey();
+			evaluatorSessions.add(new EvaluatorSessions(key.harness(), key.stage(), key.agent(), entry.getValue()));
+		}
+		evaluatorSessions.sort(Comparator.comparing(EvaluatorSessions::harness).
+			thenComparing(EvaluatorSessions::stage));
 		return new TokenUsageProfile(total, stages, stageSubjects, subjects, withoutCounts, withoutSessionId,
-			bindings, xhigh);
+			bindings, xhigh, evaluatorSessions);
+	}
+
+	/**
+	 * Groups the evaluator sessions that one row counts.
+	 *
+	 * @param harness the harness that ran the sessions
+	 * @param stage the stage that was running when the sessions started
+	 * @param agent the agent of the sessions, or {@code null} if they have none
+	 */
+	private record EvaluatorKey(Harness harness, OptimizationStage stage, String agent)
+	{
 	}
 
 	/**

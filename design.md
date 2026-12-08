@@ -3768,6 +3768,14 @@ evaluator is the xhigh-tier evaluator and the share of evaluator sessions that r
 `refinement_exhausted`, `validation_failed`, `confirmed_before_calibration`, voiding checks in evaluator selection and audits. The
 share is reported and warned on, and CAT sets no cap on it.
 
+The report takes each assertion's reason from its evaluator setting, and from `confirmed_before_calibration` when the contract records
+none. A session's record names no reason, so the sessions' share is divided by the stage that started each session: audits, evaluator
+selection (which holds the voiding checks), trial evaluations and contract checks. A session whose record names no agent is counted in the
+total and in neither share. The claim lists each evaluated assertion as "<test> / <assertion> in <harness>: <statement>". An audit log
+names no harness, so a campaign that more than one harness evaluates attributes no audited trial to a harness's evaluator, which can only
+understate K. A limitation says that the agreement counts hold for made-up trials and for the pilot and audited trials, not for the
+campaign's real trials, and say nothing about what the user wants.
+
 **Contracts confirmed before this ruling.** A contract confirmed before this ruling holds no evaluator settings. Each of
 its evaluated assertions is evaluated by the xhigh-tier evaluator, with the reason `confirmed_before_calibration`, until evaluator selection
 runs for it at the next confirmation. A stored contract or campaign that holds near misses, a development evaluator, shadow

@@ -258,6 +258,30 @@ public final class EvaluatorSettingDriverTest
 	}
 
 	/**
+	 * Verifies that a campaign in which every assertion fell back to the xhigh-tier evaluator, each with its reason,
+	 * runs its trials to their outcomes with no pause and no refusal.
+	 *
+	 * @param scope the scope of the assertions
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test(dataProvider = "scopes")
+	public void onlyXhighAssertionsRunToDecision(EvidenceScope scope) throws IOException
+	{
+		// Requirement: R-L30
+		List<AssertionEvaluatorSetting> settings = new ArrayList<>();
+		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, XHIGH, "validation_failed"));
+		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, XHIGH, "refinement_exhausted"));
+		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "validation_failed"));
+		Contract contract = ContractFixtures.withEvaluatorSettings(contract(scope, null, null), settings);
+
+		Map<List<String>, List<TrialProfile>> sessions = run(contract, tiers -> tiers.define(XHIGH));
+
+		requireThat(sessions, "sessions").isNotEmpty();
+		for (List<String> ids : sessions.keySet())
+			requireProfile(sessions, ids, XHIGH.profile());
+	}
+
+	/**
 	 * Returns the changes that make a certification stale.
 	 *
 	 * @return the change to the harness's agents

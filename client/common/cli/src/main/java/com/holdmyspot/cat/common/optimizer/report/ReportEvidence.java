@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 
 import java.time.Instant;
 import java.util.List;
@@ -30,11 +31,15 @@ import java.util.List;
  *   the report shows none
  * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
  *   in the order the audits found them; empty if none
+ * @param auditCounts the number of trials that the xhigh-tier evaluator audited for each assertion that has one
+ * @param pilotAgreements the guard pilot trials on which an assertion's certified evaluator gave the verdict that the
+ *   xhigh-tier evaluator gave, for each assertion and harness that has one
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
 	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint,
-	TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue)
+	TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, List<AuditLog.AuditCount> auditCounts,
+	List<PilotAgreement> pilotAgreements)
 {
 	/**
 	 * No observations beyond the campaign state.
@@ -56,7 +61,11 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	 *   lint
 	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
 	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
-	 * @throws NullPointerException if {@code observations} or {@code auditQueue} are null
+	 * @param auditCounts the number of audited trials of each assertion that has one
+	 * @param pilotAgreements the guard pilot trials of each assertion and harness on which the certified evaluator and
+	 *   the xhigh-tier evaluator agreed
+	 * @throws NullPointerException if {@code observations}, {@code auditQueue}, {@code auditCounts} or
+	 *   {@code pilotAgreements} are null
 	 * @throws IllegalArgumentException if {@code infrastructureFailure} is blank
 	 */
 	public ReportEvidence
@@ -66,6 +75,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 			requireThat(infrastructureFailure, "infrastructureFailure").isNotBlank();
 		observations = List.copyOf(observations);
 		auditQueue = List.copyOf(auditQueue);
+		auditCounts = List.copyOf(auditCounts);
+		pilotAgreements = List.copyOf(pilotAgreements);
 	}
 
 	/**
@@ -81,7 +92,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks, boolean interrupted,
 		String infrastructureFailure)
 	{
-		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null, null, List.of());
+		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null, null, List.of(),
+			List.of(), List.of());
 	}
 
 	/**
@@ -93,7 +105,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withSharedHoldUntil(Instant sharedHoldUntil)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
+			auditCounts, pilotAgreements);
 	}
 
 	/**
@@ -106,7 +119,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withCertifiedEnvironment(CertifiedEnvironment certifiedEnvironment)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
+			auditCounts, pilotAgreements);
 	}
 
 	/**
@@ -117,7 +131,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withUnfinishedPilot()
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint, tokenUsage, auditQueue);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint, tokenUsage, auditQueue,
+			auditCounts, pilotAgreements);
 	}
 
 	/**
@@ -129,7 +144,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withLint(LintReport lint)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
+			auditCounts, pilotAgreements);
 	}
 
 	/**
@@ -141,20 +157,38 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withTokenUsage(TokenUsageProfile tokenUsage)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
+			auditCounts, pilotAgreements);
 	}
 
 	/**
-	 * Returns this evidence with the audit queue.
+	 * Returns this evidence with what the campaign's audits recorded: the disagreements and the number of audited
+	 * trials of each assertion.
 	 *
-	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
+	 * @param log the audit log
 	 * @return the evidence
-	 * @throws NullPointerException if {@code auditQueue} is null
+	 * @throws NullPointerException if {@code log} is null
 	 */
-	public ReportEvidence withAuditQueue(List<AuditEntry> auditQueue)
+	public ReportEvidence withAuditLog(AuditLog log)
+	{
+		requireThat(log, "log").isNotNull();
+		return new ReportEvidence(observations, symbolicLinks, interrupted,
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
+			log.entries(), log.counts(), pilotAgreements);
+	}
+
+	/**
+	 * Returns this evidence with the guard pilot trials on which certified evaluators agreed with the xhigh-tier
+	 * evaluator.
+	 *
+	 * @param pilotAgreements the agreeing trials of each assertion and harness that has any
+	 * @return the evidence
+	 * @throws NullPointerException if {@code pilotAgreements} is null
+	 */
+	public ReportEvidence withPilotAgreements(List<PilotAgreement> pilotAgreements)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
-			auditQueue);
+			auditQueue, auditCounts, pilotAgreements);
 	}
 }

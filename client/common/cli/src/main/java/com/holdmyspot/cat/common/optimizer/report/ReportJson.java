@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Revert;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -79,6 +80,7 @@ final class ReportJson
 		addedTestCases(root.putArray("added_test_cases"), report.addedTestCases());
 		lint(root, report.lint());
 		auditQueue(root.putArray("audit_queue"), report.auditQueue());
+		evaluators(root, report.evaluators());
 		tokenUsage(root, report.tokenUsage());
 		StatusReport.Concurrency concurrency = report.concurrency();
 		ObjectNode concurrencyNode = root.putObject("concurrency");
@@ -192,6 +194,69 @@ final class ReportJson
 			element.put("status", EnumNames.lowerCase(entry.status()));
 			putText(element, "ruling", entry.ruling());
 		}
+	}
+
+	/**
+	 * Adds the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the evaluation.
+	 *
+	 * @param root the object that receives the arrays
+	 * @param evaluators the evaluators
+	 */
+	private static void evaluators(ObjectNode root, EvaluatorReport evaluators)
+	{
+		ArrayNode certifications = root.putArray("evaluator_certifications");
+		for (EvaluatorCertification certification : evaluators.certifications())
+		{
+			ObjectNode element = certifications.addObject();
+			element.put("harness", certification.harness().commandName());
+			element.put("test", certification.test());
+			element.put("assertion", certification.assertion());
+			element.put("tier", certification.tier());
+			element.put("agent", certification.agent());
+			element.put("model", certification.model());
+			element.put("effort", certification.effort());
+			putText(element, "reason", certification.reason());
+			if (certification.xhigh())
+			{
+				element.putNull("certification_trials");
+				element.putNull("pilot_trials");
+				element.putNull("audited_agreements");
+			}
+			else
+			{
+				element.put("certification_trials", AssertionEvaluatorSetting.CERTIFICATION_TRIALS);
+				element.put("pilot_trials", certification.pilotTrials());
+				element.put("audited_agreements", certification.auditedAgreements());
+			}
+			element.put("statement", certification.statement());
+		}
+		ArrayNode shares = root.putArray("evaluator_shares");
+		for (EvaluatorShares share : evaluators.shares())
+		{
+			ObjectNode element = shares.addObject();
+			element.put("harness", share.harness().commandName());
+			ObjectNode assertions = element.putObject("assertions");
+			assertions.put("total", share.assertions());
+			assertions.put("xhigh", share.xhighAssertions());
+			reasons(assertions.putObject("by_reason"), share.assertionReasons());
+			ObjectNode sessions = element.putObject("sessions");
+			sessions.put("total", share.sessions());
+			sessions.put("xhigh", share.xhighSessions());
+			sessions.put("unclassified", share.sessionsWithoutAgent());
+			reasons(sessions.putObject("by_reason"), share.sessionReasons());
+		}
+	}
+
+	/**
+	 * Adds a count for each reason.
+	 *
+	 * @param node the object that receives the counts
+	 * @param reasons the count of each reason
+	 */
+	private static void reasons(ObjectNode node, Map<String, Integer> reasons)
+	{
+		for (Map.Entry<String, Integer> reason : reasons.entrySet())
+			node.put(reason.getKey(), reason.getValue());
 	}
 
 	/**

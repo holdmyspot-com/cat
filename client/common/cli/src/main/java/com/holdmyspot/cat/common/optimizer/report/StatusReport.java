@@ -116,6 +116,7 @@ import tools.jackson.databind.node.ObjectNode;
  *   the report shows none
  * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
  *   each with the user's ruling once the user made one, in the order the audits found them
+ * @param evaluators the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the evaluation
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -129,7 +130,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, CertifiedEnvironment certifiedEnvironment,
-	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue)
+	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, EvaluatorReport evaluators)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -156,6 +157,12 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		"Provider prompt caching is assumed to behave as it did during the measurements.",
 		CertifiedEnvironment.MACHINE_LIMITATION,
 		"Conditions that CAT cannot observe may differ, and trials cannot be replayed deterministically.");
+	/**
+	 * The limitation that applies when an evaluator below the xhigh tier decides an assertion.
+	 */
+	private static final String CHEAPER_TIER_LIMITATION = "An evaluator below the xhigh tier is certified on made-up " +
+		"trials that the contract author wrote, so its agreement counts hold for those trials and for the pilot and " +
+		"audited trials, not the campaign's real trials, and they say nothing about what the user wants.";
 	/**
 	 * The limitation that applies when the prompt system has symbolic links.
 	 */
@@ -276,6 +283,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *   lint
 	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
 	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
+	 * @param evaluators the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the
+	 *   evaluation
 	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
 	 *   {@code delivery}, {@code pending},
 	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment},
@@ -305,6 +314,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		requireThat(limitations, "limitations").isNotNull();
 		requireThat(conditions, "conditions").isNotNull();
 		requireThat(optimization, "optimization").isNotNull();
+		requireThat(evaluators, "evaluators").isNotNull();
 		choices = List.copyOf(choices);
 		blockedEdits = List.copyOf(blockedEdits);
 		cells = List.copyOf(cells);
@@ -388,6 +398,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		Benchmark benchmark = null;
 		TrialProfiles trialProfiles = null;
 		String claim = null;
+		EvaluatorReport evaluators = EvaluatorReport.of(campaign, evidence);
 		List<AttemptSummary> attempts = new ArrayList<>();
 		List<KeepOffer> keepOffers = new ArrayList<>();
 		List<String> limitations = new ArrayList<>(FIXED_LIMITATIONS);
@@ -399,7 +410,9 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 				allocation.put(cell.cell(), cell.trials());
 			benchmark = benchmark(campaign.contract());
 			trialProfiles = campaign.contract().profiles();
-			claim = claim(campaign, candidate);
+			claim = claim(campaign, candidate, evaluators);
+			if (evaluators.hasCheaperTier())
+				limitations.add(CHEAPER_TIER_LIMITATION);
 			limitations.addAll(campaign.contract().limitations());
 			attempts = attempts(campaign);
 			keepOffers = keepOffers(campaign);
@@ -419,7 +432,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			attempts, keepOffers, claim, limitations, conditions,
 			OptimizationReport.of(campaign), campaign.development().reverts(), AddedTestCaseReport.of(campaign),
 			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage(),
-			evidence.auditQueue());
+			evidence.auditQueue(), evaluators);
 	}
 
 	/**
@@ -892,9 +905,10 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *
 	 * @param campaign the campaign, which has a confirmed contract
 	 * @param candidate the candidate that the report describes
+	 * @param evaluators the evaluator of each evaluated assertion
 	 * @return the claim
 	 */
-	private static String claim(Campaign campaign, Candidate candidate)
+	private static String claim(Campaign campaign, Candidate candidate, EvaluatorReport evaluators)
 	{
 		Contract contract = campaign.contract();
 		AssertionEvaluatorProfile evaluator = contract.evaluator();
@@ -902,13 +916,18 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		for (Map.Entry<String, String> entry : new TreeMap<>(conditions(campaign.identity())).entrySet())
 			values.add(entry.getKey() + "=" + entry.getValue());
 		List<Cell> scopeCells = CellTier.scopeCells(contract);
-		String claim = "The pass rates describe candidate " + candidate.number() +
-			" under the frozen evaluator running in " +
-			campaign.header().harness().productName() + " (role profile " + evaluator.profile().label() +
-				"; decision rule: " +
-			evaluator.decisionRule() + ") on the held-out part " +
-			"of the balanced benchmark of " + scopeCells.size() + " cells, whose weights are testing assumptions, not " +
-			"usage frequencies, under the measured conditions " + String.join(", ", values) + ".";
+		StringBuilder text = new StringBuilder(1_024).append("The pass rates describe candidate ").
+			append(candidate.number()).
+			append(" on the held-out part of the balanced benchmark of ").append(scopeCells.size()).
+			append(" cells, whose weights are testing assumptions, not usage frequencies, under the measured " +
+				"conditions ").append(String.join(", ", values)).
+			append(". The evaluators apply the decision rule: ").append(evaluator.decisionRule());
+		if (text.charAt(text.length() - 1) != '.')
+			text.append('.');
+		List<String> statements = evaluators.statements();
+		if (!statements.isEmpty())
+			text.append(" Evaluators: ").append(String.join("; ", statements)).append('.');
+		String claim = text.toString();
 		if (contract.profiles().scope() != CertificationScope.WEAKEST_CELL)
 			return claim;
 		List<String> profiles = new ArrayList<>();

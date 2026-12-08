@@ -25,6 +25,16 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 	AssertionEvaluatorTierResolution resolution, String reason)
 {
 	/**
+	 * The reason of the xhigh-tier evaluator of an assertion whose contract was confirmed before evaluator selection
+	 * existed.
+	 */
+	public static final String CONFIRMED_BEFORE_CALIBRATION = "confirmed_before_calibration";
+	/**
+	 * The number of assertion certification trials on which a cheaper evaluator matched its expected verdict.
+	 */
+	public static final int CERTIFICATION_TRIALS = 59;
+
+	/**
 	 * Creates a setting.
 	 *
 	 * @param harness the harness whose evaluator the setting names

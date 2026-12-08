@@ -48,7 +48,8 @@ public final class SliceReports
 			report.concurrency(), report.earlyEndShare(), report.assumptions(), report.attempts(), report.keepOffers(),
 			report.claim(),
 			report.limitations(), report.conditions(), report.optimization(), report.reverts(), report.addedTestCases(),
-			report.certifiedEnvironment(), report.lint(), report.tokenUsage(), report.auditQueue());
+			report.certifiedEnvironment(), report.lint(), report.tokenUsage(), report.auditQueue(),
+			report.evaluators());
 	}
 
 	/**

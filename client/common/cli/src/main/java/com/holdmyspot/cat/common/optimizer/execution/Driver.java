@@ -3752,7 +3752,7 @@ public final class Driver implements AutoCloseable
 		StatusReport report = StatusReport.of(campaign,
 			evidence.toReportEvidence(symbolicLinks, interrupted, infrastructureFailure).
 				withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(environment).
-				withTokenUsage(tokenUsage()).withAuditQueue(auditLog.entries()));
+				withTokenUsage(tokenUsage()).withAuditLog(auditLog));
 		DeliveryResult delivered = null;
 		if (delivery != null)
 			delivered = delivery.result();
