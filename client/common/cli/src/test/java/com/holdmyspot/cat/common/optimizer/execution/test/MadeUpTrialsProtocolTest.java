@@ -50,7 +50,7 @@ public final class MadeUpTrialsProtocolTest
 		List<MadeUpTrial> trials = read(fixture.trials(45, cases.size()), MadeUpTrialsJob.TUNING);
 		requireThat(trials.size(), "trials").isEqualTo(45);
 		requireThat(trials.getFirst().id(), "id").isEqualTo("t0");
-		requireThat(trials.getFirst().trialClass(), "class").isEqualTo("too_long");
+		requireThat(trials.getFirst().trialClass(), "class").isEqualTo(fixture.classes().getFirst());
 		requireThat(trials.getFirst().kind(), "kind").isEqualTo(MadeUpTrial.Kind.CLEAR_PASS);
 		requireThat(trials.getFirst().expectedVerdict().name(), "expectedVerdict").isEqualTo("PASS");
 		requireThat(read(fixture.trials(40, cases.size()), MadeUpTrialsJob.TUNING).size(), "exactly40").isEqualTo(40);
@@ -81,6 +81,28 @@ public final class MadeUpTrialsProtocolTest
 		}
 		IOException e = expectThrows(IOException.class, () -> read(output, MadeUpTrialsJob.TUNING));
 		requireThat(e.getMessage(), "message").contains("off_topic").contains("at least 3");
+	}
+
+	/**
+	 * Verifies that a class that the trials leave out is refused, because each boundary class and each behavior needs
+	 * at least 3 made-up trials, whether or not the author used it.
+	 */
+	@Test
+	public void everyAllowedClassNeedsThreeTrials()
+	{
+		// Requirement: R-L26
+		List<String> classes = fixture.classes();
+		requireThat(classes.size(), "classes").isGreaterThan(3);
+		String left = classes.getLast();
+		ObjectNode output = fixture.trials(45, cases.size());
+		for (tools.jackson.databind.JsonNode trial : output.get("trials"))
+		{
+			if (trial.get("class").asString().equals(left))
+				((ObjectNode) trial).put("class", classes.getFirst());
+		}
+		IOException e = expectThrows(IOException.class, () -> read(output, MadeUpTrialsJob.TUNING));
+		requireThat(e.getMessage(), "message").contains("'" + left + "'").contains("0 made-up trials").
+			contains("at least 3");
 	}
 
 	/**

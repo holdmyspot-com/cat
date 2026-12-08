@@ -25,9 +25,11 @@ import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -39,7 +41,6 @@ final class SelectionFixture
 {
 	static final String ASSERTION_ID = "short_answer";
 	static final String ORIGINAL_TEXT = "The answer is short.";
-	static final List<String> CLASSES = List.of("too_long", "off_topic", "short_input");
 	static final int TRIALS = 45;
 	static final TrialProfile AUTHORING = new TrialProfile("author-model", "high");
 	static final Map<String, String> TIER_MODELS = Map.of("assertion-evaluator-low", "model-low",
@@ -164,8 +165,23 @@ final class SelectionFixture
 	}
 
 	/**
-	 * Returns the made-up trials that an author writes for a response assertion: three classes with the same number
-	 * of trials, and each kind in each class.
+	 * Returns the classes that a made-up trial may name: the boundary classes of the development test cases and the
+	 * behaviors of the requirement.
+	 *
+	 * @return the classes
+	 */
+	List<String> classes()
+	{
+		Set<String> classes = new LinkedHashSet<>();
+		for (TestCase testCase : developmentCases())
+			classes.add(testCase.boundaryClass());
+		classes.addAll(requirement.behaviors());
+		return List.copyOf(classes);
+	}
+
+	/**
+	 * Returns the made-up trials that an author writes for a response assertion: every class that a trial may name with
+	 * the same number of trials, and each kind in each class.
 	 *
 	 * @param count the number of trials
 	 * @param cases the number of development test cases
@@ -174,8 +190,9 @@ final class SelectionFixture
 	ObjectNode trials(int count, int cases)
 	{
 		ArrayNode trials = json.createArrayNode();
+		List<String> classes = classes();
 		for (int i = 0; i < count; ++i)
-			trials.add(trial(i, CLASSES.get(i % CLASSES.size()), kind(i), expected(i), cases));
+			trials.add(trial(i, classes.get(i % classes.size()), kind(i), expected(i), cases));
 		return json.createObjectNode().set("trials", trials);
 	}
 

@@ -161,7 +161,7 @@ public final class MadeUpTrialsProtocol
 			}
 			trials.add(trial);
 		}
-		requireSpread(trials);
+		requireSpread(trials, classes);
 		return List.copyOf(trials);
 	}
 
@@ -364,35 +364,38 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Requires at least 3 made-up trials of each class and of each kind that the trials use.
+	 * Requires at least 3 made-up trials of each class that a trial may name, whether or not any trial names it, and
+	 * of each kind.
 	 *
-	 * @param trials the trials
+	 * @param trials  the trials
+	 * @param classes the classes that a trial may name
 	 * @throws IOException if a class or kind has fewer
 	 */
-	private static void requireSpread(List<MadeUpTrial> trials) throws IOException
+	private static void requireSpread(List<MadeUpTrial> trials, Set<String> classes) throws IOException
 	{
-		Map<String, Integer> classes = new HashMap<>();
-		Map<MadeUpTrial.Kind, Integer> kinds = new EnumMap<>(MadeUpTrial.Kind.class);
+		Map<String, Integer> classCounts = new HashMap<>();
+		Map<MadeUpTrial.Kind, Integer> kindCounts = new EnumMap<>(MadeUpTrial.Kind.class);
 		for (MadeUpTrial trial : trials)
 		{
-			classes.merge(trial.trialClass(), 1, Integer::sum);
-			kinds.merge(trial.kind(), 1, Integer::sum);
+			classCounts.merge(trial.trialClass(), 1, Integer::sum);
+			kindCounts.merge(trial.kind(), 1, Integer::sum);
 		}
 		for (MadeUpTrial.Kind kind : MadeUpTrial.Kind.values())
 		{
-			int count = kinds.getOrDefault(kind, 0);
+			int count = kindCounts.getOrDefault(kind, 0);
 			if (count < MINIMUM_PER_GROUP)
 			{
 				throw new IOException("The kind " + EnumNames.lowerCase(kind) + " has " + count + " made-up trials, but " +
 					"each kind needs at least " + MINIMUM_PER_GROUP);
 			}
 		}
-		for (Map.Entry<String, Integer> entry : classes.entrySet())
+		for (String trialClass : classes)
 		{
-			if (entry.getValue() < MINIMUM_PER_GROUP)
+			int count = classCounts.getOrDefault(trialClass, 0);
+			if (count < MINIMUM_PER_GROUP)
 			{
-				throw new IOException("The class '" + entry.getKey() + "' has " + entry.getValue() + " made-up trials, " +
-					"but each class that is used needs at least " + MINIMUM_PER_GROUP);
+				throw new IOException("The class '" + trialClass + "' has " + count + " made-up trials, but each " +
+					"boundary class and each behavior needs at least " + MINIMUM_PER_GROUP);
 			}
 		}
 	}
