@@ -10702,7 +10702,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   - Report (WI-272): an xhigh statement without a recorded reason says "no reason recorded"; the session share is labelled by stage unless the user rules that a stage stands in for a reason; a marker when audits are not attributed to a harness, with a two-harness test; the word "frozen" leaves the status report.
   - Tier mapping (WI-279): amend the plan scope to say that the kind case job reuses the made-up-trials role, and test that its requests carry the held-out read denial; state whether the no-pass notice covers one round or both, with a test that has a replacement round and an `OptimizerCoreTest` that the campaign report carries it.
 - **Tier and dependencies:** `executor-high`. Overlaps WI-282 in `EvaluatorSelection`, `Driver` audit code and `SelectionFile`: start it after WI-282 is integrated.
-- **Status:** queued. Two choices await the user: whether a certification set is checked again after voiding (recommended: yes), and whether the session share is labelled by stage (recommended: yes).
+- **Status:** queued. User rulings, 2026-12-08: a certification set is checked again after voiding and replacement (option A), and the report's session share is labelled by stage, not by reason (option A). Design 6.4 and R-L30 change to say so when this item lands.
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
