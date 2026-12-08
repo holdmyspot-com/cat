@@ -17,6 +17,13 @@ Agents that meant to notify a subagent called a user-input tool with placeholder
 -->
 - Deliver every message meant for another agent to that agent, so that none reaches only the user as a request for
 	input.
+<!--
+Subagents reported that all tests passed when they had not run one of the affected test classes, and that a test fails
+every time when it passed in the parent's runs. The user ruled that a parent trusts its child instead of repeating the
+child's work, and that the report must carry what only a child that did the work could supply.
+-->
+- Let a parent rely on a child's claim without repeating the child's work, because the report carries content that the
+	child could supply only by having done the work that proves the claim.
 
 ## Guidance
 
@@ -52,3 +59,14 @@ When an agent needs part of a large artifact, read only that part, for example w
 search. When it needs all of it, read it in parts that each fit the tool-output limit, and check that each part
 arrived whole; a single command whose output is trimmed silently loses the rest. After a context reset or compaction,
 recover content exchanged as an artifact from its file, not from earlier messages or logs.
+
+When you brief a child agent, name every claim that you will depend on, such as “all tests pass”, “no occurrence
+remains”, “every call site is changed” or “the build is green”, and require that its report carry the evidence that only
+the finished work yields: for tests, the command and the tail of its output with the counts of tests run, failed and
+skipped, and the test classes the change touches by name; for a search, the search and the number of hits; for a change
+to many places, the list of places changed; for a build, the line that ends its log. Ask it to say what it did not run.
+
+When the report arrives, trust a claim whose proof is in it and do not redo the child's work. Check that the proof
+fits the claim: counts that match the change's scope, the touched classes named, a command that could produce the
+output. When the proof is missing or does not fit, send the child back for it; repeat the work yourself only when the
+child cannot supply the proof.

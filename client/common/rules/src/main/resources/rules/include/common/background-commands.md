@@ -43,3 +43,10 @@ A hand-back or final reply is never a placeholder, an empty report, or a progres
 If you must hand back before the work is done, for example because you are blocked, first stop your background commands
 as above. Then mark the report as interim and give what your caller needs to resume you: what is done, the results so
 far, what remains, and what you were waiting on.
+
+To learn that a build or test run that you started in the background has finished, read the end of its own log for the
+line that its wrapper writes when the command ends, such as `exit 0`, or wait on the process that you started. Do not
+infer that it has finished from a process listing: a listing such as `pgrep` can match processes of other commands or of
+the sandbox, and it can report a finished run as running and the reverse. Have the wrapper write the exit status as the
+last line of the log, and read that line.
+
