@@ -325,7 +325,8 @@
 					"agent": {"type": "string", "pattern": "\\S"},
 					"model": {"type": "string", "pattern": "\\S"},
 					"effort": {"type": "string", "pattern": "\\S"},
-					"reason": {"type": "string", "pattern": "\\S"}
+					"reason": {"type": "string", "pattern": "\\S"},
+					"tuned_text": {"type": "string", "pattern": "\\S"}
 				}
 			}
 		}

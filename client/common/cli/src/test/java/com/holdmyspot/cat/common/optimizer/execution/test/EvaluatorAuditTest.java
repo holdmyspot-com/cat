@@ -378,6 +378,43 @@ public final class EvaluatorAuditTest
 	}
 
 	/**
+	 * Verifies that the xhigh-tier evaluator audits an assertion on the text that the user wrote, though the certified
+	 * tier decided it on a tuned text.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void auditReadsTheTextTheUserWrote() throws IOException
+	{
+		// Requirement: R-L34
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Contract tuned = ContractFixtures.withEvaluatorSettings(contract(EvidenceScope.RESPONSE, null, null),
+				List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, LOW, null, "Tuned wording.")));
+			DriverHarness harness = harness(cleanup, tuned, Verdict.PASS);
+			int before = outcomes(harness.campaign());
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> outcomes(state) >= before + 6);
+				harness.settle(driver);
+			}
+			List<String> audited = new ArrayList<>();
+			for (FakeSession session : List.copyOf(harness.sessions().sessions()))
+			{
+				SessionRequest request = session.request();
+				if (request.role() == SessionRole.EVALUATOR && request.profile().equals(XHIGH.profile()) &&
+					decided(harness, request).equals(List.of(FIRST)))
+				{
+					audited.add(harness.decidedAssertions(request).get(0).get("statement").asString());
+				}
+			}
+			requireThat(audited, "audited").isNotEmpty();
+			for (String statement : audited)
+				requireThat(statement, "statement").startsWith("The assistant asks before deleting");
+		}
+	}
+
+	/**
 	 * Verifies that an audit that agrees queues nothing.
 	 *
 	 * @throws IOException if the test directory cannot be used

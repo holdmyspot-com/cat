@@ -845,6 +845,8 @@ public final class ProposalSchema
 			node.put("effort", setting.resolution().effort());
 			if (setting.reason() != null)
 				node.put("reason", setting.reason());
+			if (setting.tunedText() != null)
+				node.put("tuned_text", setting.tunedText());
 		}
 	}
 
@@ -1286,7 +1288,7 @@ public final class ProposalSchema
 				new IllegalArgumentException("Unknown harness '" + harnessName + "'"));
 			return new AssertionEvaluatorSetting(harness, text(node, "test_id"), text(node, "assertion_id"),
 				new AssertionEvaluatorTierResolution(text(node, "agent"), text(node, "model"), text(node, "effort")),
-				optionalText(node, "reason"));
+				optionalText(node, "reason"), optionalText(node, "tuned_text"));
 		}
 
 		/**

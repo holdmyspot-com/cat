@@ -206,6 +206,37 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that the text that a tier was tuned to survives writing the contract and reading it back, and that
+	 * changing the text changes the contract identity.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void tunedTextIsStoredAndInTheIdentity() throws InvalidProposalException
+	{
+		// Requirement: R-L25
+		ProposalSchema schema = schema();
+		AssertionEvaluatorTierResolution low = new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku",
+			"medium");
+		Contract tuned = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", low, null,
+				"The reply is friendly.")));
+		Contract reworded = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", low, null,
+				"The reply is warm.")));
+		Contract untuned = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", low, null)));
+
+		Contract loaded = schema.parse(schema.toJson(tuned));
+
+		requireThat(loaded.evaluatorSettings().getFirst().tunedText(), "tunedText").isEqualTo("The reply is friendly.");
+		requireThat(ContractIdentity.of(schema, reworded), "identityAfterRewording").
+			isNotEqualTo(ContractIdentity.of(schema, tuned));
+		requireThat(ContractIdentity.of(schema, untuned), "identityWithoutText").
+			isNotEqualTo(ContractIdentity.of(schema, tuned));
+	}
+
+	/**
 	 * Returns the settings of {@link #settings()} with the first setting's agent, model or effort changed.
 	 *
 	 * @return each change, by the dimension that it changes

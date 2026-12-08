@@ -74,6 +74,31 @@ final class CertifiedEvaluators
 	}
 
 	/**
+	 * Returns the text that the certified tier of an assertion reads in place of the text that the user wrote.
+	 * <p>
+	 * The text is used while the certification holds, which is when {@link #of} returns the recorded agent.
+	 *
+	 * @param contract the campaign's contract
+	 * @param testId the identifier of the assertion's test
+	 * @param assertionId the identifier of the assertion
+	 * @return the tuned text, or empty if the assertion is decided on the text that the user wrote
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException if an agent cannot be resolved
+	 */
+	Optional<String> tunedText(Contract contract, String testId, String assertionId) throws IOException
+	{
+		requireThat(contract, "contract").isNotNull();
+		requireThat(testId, "testId").isNotNull();
+		requireThat(assertionId, "assertionId").isNotNull();
+		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, testId, assertionId);
+		if (setting.isEmpty() || setting.get().tunedText() == null)
+			return Optional.empty();
+		if (Applicability.certificationStale(setting.get().resolution(), resolve(setting.get().resolution().agent())))
+			return Optional.empty();
+		return Optional.of(setting.get().tunedText());
+	}
+
+	/**
 	 * Returns the xhigh-tier evaluator.
 	 *
 	 * @return the resolution of the xhigh-tier evaluator agent

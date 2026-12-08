@@ -61,6 +61,7 @@ import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -1213,12 +1214,35 @@ public final class Driver implements AutoCloseable
 					continue;
 				AssertionEvaluatorTierResolution resolution = evaluators.of(contract, testId, assertion.assertion().id());
 				AssertionEvaluatorProfile evaluator = contract.evaluator().withResolution(resolution);
-				byEvaluator.computeIfAbsent(evaluator, _ -> new ArrayList<>()).add(assertion);
+				EvaluatedAssertion decided = withTunedText(contract, testId, assertion);
+				byEvaluator.computeIfAbsent(evaluator, _ -> new ArrayList<>()).add(decided);
 			}
 			for (Map.Entry<AssertionEvaluatorProfile, List<EvaluatedAssertion>> group : byEvaluator.entrySet())
 				units.add(new TrialEvaluations.Unit(scope, group.getKey(), group.getValue()));
 		}
 		return units;
+	}
+
+	/**
+	 * Returns an assertion with the text that its certified tier was tuned to, if the contract records one that is still
+	 * certified.
+	 *
+	 * @param contract the campaign's contract
+	 * @param testId the identifier of the assertion's test
+	 * @param assertion the assertion with the text that the user wrote
+	 * @return the assertion that the evaluator decides
+	 * @throws IOException if an assertion evaluator agent cannot be resolved
+	 */
+	private EvaluatedAssertion withTunedText(Contract contract, String testId, EvaluatedAssertion assertion)
+		throws IOException
+	{
+		Optional<String> tuned = evaluators.tunedText(contract, testId, assertion.assertion().id());
+		if (tuned.isEmpty())
+			return assertion;
+		Assertion declared = assertion.assertion();
+		return new EvaluatedAssertion(new Assertion(declared.id(), declared.kind(), declared.tool(),
+			declared.onToolFailure(), tuned.get(), declared.evaluatorReason(), declared.evidenceScope()),
+			assertion.requirement());
 	}
 
 	/**
@@ -1619,8 +1643,8 @@ public final class Driver implements AutoCloseable
 			int reserved = reservedAudits.getOrDefault(subject, 0);
 			if (auditLog.audited(test, verdict.assertion()) + reserved >= AUDIT_SAMPLE)
 				continue;
-			EvaluatedAssertion assertion = evaluating.assertions().stream().
-				filter(candidate -> candidate.assertion().id().equals(verdict.assertion())).findFirst().orElseThrow();
+			EvaluatedAssertion assertion = userText(test, evaluating.assertions().stream().
+				filter(candidate -> candidate.assertion().id().equals(verdict.assertion())).findFirst().orElseThrow());
 			reservedAudits.put(subject, reserved + 1);
 			hold.add();
 			audits.add(new Auditing(hold, assertion, evaluatorVerdict(certified, verdict), 1));
@@ -1629,6 +1653,22 @@ public final class Driver implements AutoCloseable
 			return Optional.empty();
 		auditQueue.addAll(audits);
 		return Optional.of(hold);
+	}
+
+	/**
+	 * Returns an assertion with the text that the user wrote, which the xhigh-tier evaluator reads when it audits a trial
+	 * that a tier decided on a tuned text.
+	 *
+	 * @param testId the identifier of the assertion's test
+	 * @param assertion the assertion, with the text that the certified tier read
+	 * @return the assertion with the contract's text
+	 */
+	private EvaluatedAssertion userText(String testId, EvaluatedAssertion assertion)
+	{
+		PromptTest test = campaign.contract().findTest(testId).orElseThrow();
+		Assertion written = test.allAssertions().stream().
+			filter(candidate -> candidate.id().equals(assertion.assertion().id())).findFirst().orElseThrow();
+		return new EvaluatedAssertion(written, assertion.requirement());
 	}
 
 	/**

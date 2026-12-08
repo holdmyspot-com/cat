@@ -17,8 +17,8 @@ import java.util.List;
  * What evaluator selection decided for one evaluated assertion of one harness, kept so that a later proposal shows
  * it and a later campaign reuses it while it is valid.
  * <p>
- * An evaluator setting of the contract holds the evaluator and the reason alone. The text that the evaluator reads
- * is kept here.
+ * An evaluator setting of the contract holds the evaluator and the reason, and the text of a tier that was certified.
+ * The text that the evaluator reads is also kept here.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -112,7 +112,10 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	 */
 	public AssertionEvaluatorSetting setting()
 	{
-		return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, reason);
+		String text = null;
+		if (reason == null)
+			text = tunedText;
+		return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, reason, text);
 	}
 
 	/**

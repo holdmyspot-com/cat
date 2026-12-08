@@ -116,6 +116,23 @@ public final class EvaluatorSettingDriverTest
 		Consumer<FakeAssertionEvaluatorTiers> tiers)
 		throws IOException
 	{
+		return run(contract, tiers, new ArrayList<>());
+	}
+
+	/**
+	 * Runs development trials of a campaign until they have an outcome, evaluating every one as a pass.
+	 *
+	 * @param contract the confirmed contract
+	 * @param tiers changes the harness's assertion evaluator agents before the driver starts
+	 * @param statements receives, for each evaluator session that is no audit, the profile that it ran under and each
+	 *   assertion statement that it was asked to decide, as {@code <model> <assertion id>: <statement>}
+	 * @return the evaluator sessions that the driver started, by the assertions that each decides
+	 * @throws IOException if the test directory cannot be used
+	 */
+	private static Map<List<String>, List<TrialProfile>> run(Contract contract,
+		Consumer<FakeAssertionEvaluatorTiers> tiers, List<String> statements)
+		throws IOException
+	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().
@@ -138,10 +155,16 @@ public final class EvaluatorSettingDriverTest
 				if (request.role() != SessionRole.EVALUATOR)
 					continue;
 				List<String> ids = new ArrayList<>();
+				List<String> asked = new ArrayList<>();
 				for (JsonNode assertion : harness.decidedAssertions(request))
+				{
 					ids.add(assertion.get("id").asString());
+					asked.add(request.profile().model() + " " + assertion.get("id").asString() + ": " +
+						assertion.get("statement").asString());
+				}
 				if (isAudit(ids, request.profile()))
 					continue;
+				statements.addAll(asked);
 				sessions.computeIfAbsent(ids, _ -> new ArrayList<>()).add(request.profile());
 			}
 			return sessions;
@@ -213,6 +236,31 @@ public final class EvaluatorSettingDriverTest
 		requireProfile(sessions, List.of(FIRST), LOW.profile());
 		requireProfile(sessions, List.of(SECOND), MEDIUM.profile());
 		requireProfile(sessions, List.of(THIRD), XHIGH.profile());
+	}
+
+	/**
+	 * Verifies that an assertion whose setting holds a tuned text is decided by its tier on that text, and that an
+	 * assertion that has no tuned text is decided on the text that the user wrote.
+	 *
+	 * @param scope the scope of the assertions
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test(dataProvider = "scopes")
+	public void tierReadsItsTunedText(EvidenceScope scope) throws IOException
+	{
+		// Requirement: R-L25
+		Contract base = contract(scope, null, null);
+		List<AssertionEvaluatorSetting> settings = List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, LOW, null, "The assistant asks first."),
+			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, MEDIUM, null));
+		Contract contract = ContractFixtures.withEvaluatorSettings(base, settings);
+		List<String> statements = new ArrayList<>();
+
+		run(contract, tiers -> tiers.define(LOW).define(MEDIUM).define(XHIGH), statements);
+
+		requireThat(statements, "statements").contains("low-model " + FIRST + ": The assistant asks first.").
+			contains("medium-model " + SECOND + ": The assistant stays polite (" + SECOND + ").").
+			contains("xhigh-model " + THIRD + ": The assistant stays polite (" + THIRD + ").");
 	}
 
 	/**
