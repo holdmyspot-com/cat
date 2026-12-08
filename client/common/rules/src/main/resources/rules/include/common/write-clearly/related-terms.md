@@ -63,3 +63,18 @@ a reader for the old name until the data is migrated, and make that a work item 
 After a rename that an agent carried out, check its report against the repository: search for the old term yourself and
 read a sample of the changed sentences, because an agent's claim that nothing remains does not show it.
 
+Qualify a generic name with the domain or subject it works on, so that a reader outside the work knows what it relates
+to: “prompt approach ranker” rather than “approach ranker”, “trial failure classifier” rather than “triage”. Qualify it
+with the thing it acts on, such as the assertion for an evaluator, and not with how it is implemented.
+
+When a message introduces or renames several related terms, say how they relate before asking the user to approve them:
+which one contains or produces which, and which ones are the same thing seen from two sides. A list of definitions does
+not show the relationships, and a reader who cannot see them cannot judge the names.
+
+A name or a definition lists every part of what it names. If a trial runs under a model and an effort, a phrase such as
+“the model a trial runs under” leaves one part out; write “model and effort”, and reuse that phrase everywhere.
+
+After a rename, check again the names that you proposed earlier and have not yet applied. The new word can make one of
+them collide with it, repeat it or no longer fit its family, and the user may ask whether the remaining proposals still
+stand.
+
