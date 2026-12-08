@@ -25,15 +25,15 @@ and material architecture/design classification; that rule decides which decisio
 concrete alternatives, their consequences, and your recommendation. A question about missing information qualifies only
 when that information is needed to settle such a decision.
 
-Write each question so that someone who has not read the work's files can answer it: describe what each alternative
-does for the user or the product in plain terms, and name a row, decision, or identifier only alongside that
-description.
-
 Open each question with the context before the alternatives: what the item is in plain terms, the situation that
 raised it, what the user already settled that bears on it, and what each answer changes in the work or product. A
 question that names only a label, such as "provisional, awaiting your ruling", or that restates an alternative without
 the situation behind it, does not give the user enough to answer. When the user asks for more context, explain the item
 from its origin instead of rewording the question, and keep that fuller form for later questions.
+
+Write each question so that someone who has not read the work's files can answer it: describe what each alternative
+does for the user or the product in plain terms, and name a row, decision, or identifier only alongside that
+description.
 
 Before offering options for a step that a condition blocks, find what produced the condition. If an agent or step in the
 workflow made it and can correct it, offer sending it there, and recommend that unless correcting it is impossible. Do
