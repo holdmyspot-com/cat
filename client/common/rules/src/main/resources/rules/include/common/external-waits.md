@@ -9,6 +9,9 @@
 - A wait's check reports that the operation has not finished only after reading the operation's state, and one run
 	before the wait starts shows that it does, so a check whose lookup fails ends the wait with that failure instead of
 	holding the agent until the deadline. That run tests the check; it is not a check of whether the change has occurred.
+- A wait never outlives the process that would end it: no wait runs on after the command that was to produce its
+	result has exited, and none waits for a word that nothing is left to write, so that no agent is held open by a wait
+	that cannot end.
 - While the agent waits with no other work, it wakes only when a wait limit passes or the awaited change occurs.
 - A query for a fact other than whether the change has occurred, such as a failed job's log, stays available whenever
 	the agent's work needs it.
@@ -51,6 +54,15 @@ wait operation, wait on that operation. Otherwise, such as for a hosted build, a
 	command's last output, with status 0 or 1 respectively. When the deadline passes first, it prints each command's last
 	output and exits with 124. When a command cannot start, or a check exits with another status three times in a row,
 	it prints that command's output and exits with 3.
+
+Never wait with a loop that you write yourself, such as `until grep -q done build.log; do sleep 10; done`. It has no
+deadline, and it runs for ever when the word never reaches the file, for example because the build that was to write it
+exited with another last line, was started again with a new log, or was never started. When the change is a command that
+you started ending, wait on that command's process, or give `wait-until` a `--check` that reads the log and reports a
+state: 0 for the success line, 1 for the failure line or when no process of yours still writes the log, and 75 only
+while that process runs. Confirm that a process of yours will write the file before you wait on it. When the harness
+lists a wait loop that you started, stop it by its process ID once the command that it waits on has ended, before you
+hand back or reply, as the background commands rule says.
 
 Before starting the wait, run each `--check` command once yourself and confirm that it prints the operation's current
 state. This one run is part of building the wait, not a completion check: it tests the command that the wait will
